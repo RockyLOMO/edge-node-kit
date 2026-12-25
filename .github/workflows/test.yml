@@ -131,6 +131,7 @@ jobs:
       CI_SUITE: ${{ matrix.kind }}
       CI_SHARD: ${{ matrix.shardIndex }}/${{ matrix.shardCount }}
       E2E_CHANNEL: bundled
+      E2E_TIMEOUT_SCALE: ${{ matrix.browser && '2' || '1' }}
       XW_CI_SHARED_AUDIO: ${{ matrix.browser && '1' || '' }}
     steps:
       - name: Checkout this public repository

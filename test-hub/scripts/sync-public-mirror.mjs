@@ -23,6 +23,12 @@ const DEFAULT_SOURCE_ROOT = resolve(SCRIPT_DIR, '..', '..');
 
 const TOP_DIRS = Object.freeze(['game-client', 'game-server', 'shared', 'tools', 'test-hub']);
 const TOP_FILES = Object.freeze(['package.json', 'package-lock.json', '.node-version']);
+// 单测显式按仓库内已提交基线逐字节比对的少量 fixture（非文档用途，测试硬断言其存在与内容）
+const TEST_BASELINE_FIXTURES = Object.freeze([
+  'docs/game/reports/plan57-entity-audit.json',
+  'docs/game/reports/assets/plan55-base-geometry-gate.json',
+  'docs/game/reports/PLAN-55-BASE-GEOMETRY-GATE.md',
+]);
 
 const EXCLUDED_DIR_NAMES = new Set([
   'node_modules', '.git', 'dist', 'dist-lab', 'test-results', 'playwright-report', 'blob-report',
@@ -279,9 +285,9 @@ export function buildPublicMirror({ sourceRoot = DEFAULT_SOURCE_ROOT, outDir, in
 
   const stats = { files: [], excludedPaths: [], sanitizedFiles: [], skippedSymlinkDirs: [] };
   for (const dir of TOP_DIRS) walkAndCopy(sourceRoot, dir, outDir, stats);
-  for (const f of TOP_FILES) {
+  for (const f of [...TOP_FILES, ...TEST_BASELINE_FIXTURES]) {
     const src = join(sourceRoot, f);
-    if (!existsSync(src)) throw new Error(`缺少根文件 ${f}`);
+    if (!existsSync(src)) throw new Error(`缺少必需文件 ${f}`);
     walkAndCopy(sourceRoot, f, outDir, stats);
   }
 

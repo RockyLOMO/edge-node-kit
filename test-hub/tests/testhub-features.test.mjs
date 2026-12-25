@@ -47,6 +47,7 @@ test('GPU 型号分类（独显/集显/虚拟/未知）与清洗、Hub health �
   assert.equal(classifyGpuKind('Microsoft Basic Display Adapter'), 'virtual');
   assert.equal(classifyGpuKind('Red Hat Virtio 1.0 GPU'), 'virtual');
   assert.equal(classifyGpuKind('Unknown Vendor Display'), 'unknown');
+  assert.equal(classifyGpuKind('OrayIddDriver Device'), 'virtual');
 
   const norm = normalizeGpuInfo({ model: '  NVIDIA\nGeForce\tRTX 4060  ', kind: 'bogus-kind' });
   assert.deepEqual(norm, { model: 'NVIDIA GeForce RTX 4060', kind: 'discrete' });

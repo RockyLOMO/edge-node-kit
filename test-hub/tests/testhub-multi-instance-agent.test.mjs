@@ -456,7 +456,8 @@ test('runAgent handles offers array concurrently, reports display health fields 
   assert.ok(Number.isFinite(hb.totalMemMb) && hb.totalMemMb > 0, 'health has totalMemMb');
   assert.ok(Number.isFinite(hb.diskFreeBytes) && hb.diskFreeBytes >= 0, 'health has diskFreeBytes');
   assert.ok(Number.isFinite(hb.diskTotalBytes) && hb.diskTotalBytes > 0, 'health has diskTotalBytes');
-  assert.match(hb.diskDrive, /^[A-Za-z]:$/);
+  if (process.platform === 'win32') assert.match(hb.diskDrive, /^[A-Za-z]:$/);
+  else assert.equal(hb.diskDrive, '/', 'POSIX disk root reported as /');
   assert.deepEqual(hb.labels, ['multi-instance']);
   assert.equal(typeof hb.busy, 'boolean');
 

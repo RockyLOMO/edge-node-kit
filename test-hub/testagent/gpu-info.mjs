@@ -11,7 +11,7 @@ const cleanText = (value, max = 160) => String(value ?? '').replace(/[\x00-\x1f\
 
 export function classifyGpuKind(model, vendorHint = '') {
   const text = `${vendorHint} ${model}`.toLowerCase();
-  if (/basic display|basic render|remote display|remote desktop|citrix|vmware|virtio|qxl|bochs|hyper-v|parallels display|virtualbox/.test(text)) return 'virtual';
+  if (/basic display|basic render|remote display|remote desktop|citrix|vmware|virtio|qxl|bochs|hyper-v|parallels display|virtualbox|orayidd|oray.*display|iddcx|indirect display|virtual display|sunlogin|todesk|parsec/.test(text)) return 'virtual';
   if (/nvidia|geforce|\brtx\b|\bgtx\b|quadro|tesla/.test(text)) return 'discrete';
   if (/intel/.test(text)) {
     if (/\barc\b/.test(text)) return 'discrete';

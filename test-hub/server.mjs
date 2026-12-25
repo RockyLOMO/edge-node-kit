@@ -3,7 +3,7 @@ import { serveMirror } from './mirror.mjs';
  * 71 TestHub 常驻服务：只监听 127.0.0.1，admin / agent 分权 Bearer 鉴权。
  * 提交计划交给 checkout.plan，任务状态与 agent 操作交给 HubEngine，bundle 只在已分配时流式下发。
  */
-import { assets } from "../test-hub/viewer.mjs";
+import { assets } from './viewer.mjs';
 import { timingSafeEqual, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

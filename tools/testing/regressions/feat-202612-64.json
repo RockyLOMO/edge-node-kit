@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "taskId": "feat-202612-64",
+  "bugs": [
+    {
+      "id": "sku-fallback",
+      "domain": "supermarket",
+      "trigger": "用与对象原型属性同名的未知商品 ID 渲染缩略图时，图标缺失且输出含 undefined。",
+      "expected": "所有未知商品都使用指定的备用图标。",
+      "rootCause": "超市原画表使用普通对象，读取时误将继承属性当成原画。",
+      "tests": [
+        { "runner": "vitest", "file": "game/tests/unit/supermarket/doc38M6MarketVisual.test.ts", "case": "64 未知商品即使与对象原型属性同名也使用备用图标", "kind": "added" }
+      ]
+    }
+  ]
+}

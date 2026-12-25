@@ -1,0 +1,523 @@
+/**
+ * 49 号 §5：人物步态绑定点（步态唯一写 DOM 的地方）。
+ *
+ * 挂载或换外观时 bind 一次：按视角记下腿、脚、手臂、手和手里东西的静止值；
+ * 之后每帧只按 ActorGaitState（与脚印同一个相位）写十几个 transform，值没变就不写，
+ * 步态权重回到 0 时把这些属性恢复成静止。不重建 SVG、不改缓存 key；头发和脸只随躯干起伏 / 前倾。
+ *
+ * 节点契约由 renderers/character.ts 在站立姿态里输出：
+ *   .dir-view > .rig-legs > .rig-thigh[data-limb] / .rig-shin[data-limb][data-hip|knee|sole] > .rig-foot
+ *   .dir-view > .rig-torso > … .rig-arm[data-limb][data-rest-elbow] > path，手掌 / 手指 / 手持物 [data-hand]
+ * 有手势或推着车 / 端着托盘时手臂不摆（原姿态优先）；手里拿着包或手持物的那只手臂摆幅减半。
+ */
+import type { ArmSolution } from '../../../core/scene/movement/upperLimb';
+import {
+  CHIBI_LEG_EXCURSION_SCALE,
+  FRONT_BACK_FOOT_DEPTH_SIN,
+  sleeveSwingAngle,
+} from '../../../core/scene/movement/biomechanics';
+import { handPaths, pushingArm, carryAngles, gestureFrame, actionFrame } from '../../../renderers/actor/limbs';
+import { pantDecorTransform, pantLayerD, type PantRuntimeParams } from '../../../renderers/actor/pantArt';
+import { bindAnimalRig } from './animalRig';
+import {
+  GAIT_SPECS,
+  REDUCED_MOTION_GAIT_SCALE,
+  armDriveOf,
+  armPoseOf,
+  armSpecForView,
+  gaitViewOf,
+  solveGaitFrame,
+  type ArmRigRest,
+  type GaitKind,
+  type GaitView,
+  type LegRigRest,
+} from '../../../core/scene/movement/gait';
+import type { FacingDir } from '../../../core/types';
+import { HUMAN_BODY_PROFILES } from '../../../renderers/actor/character';
+import { motionOn } from '../../feedback';
+import type { ActorGaitState } from '../movement/footprintLayer';
+
+type Limb = 'a' | 'b';
+type Hand = 'left' | 'right';
+
+/** 49/54/56 号共用：依据人物朝向将画布前后手臂槽位（a/b）映射到解剖左右手 */
+export function armHandMappingForFacing(facing: FacingDir): Readonly<Record<Limb, Hand>> {
+  const view = gaitViewOf(facing);
+  const nearHand: Hand = view === 'front' ? 'right' : view === 'back' ? 'left' : facing === 'left' ? 'left' : 'right';
+  return { a: nearHand, b: nearHand === 'left' ? 'right' : 'left' };
+}
+/** SVG / HTML 元素的 data-* */
+const dataOf = (el: Element): DOMStringMap => (el as unknown as { dataset: DOMStringMap }).dataset;
+
+interface WriteSlot {
+  readonly el: Element;
+  readonly attr: 'transform'|'d';
+  /** 静止值（null = 原本没有这个属性） */
+  readonly rest: string | null;
+  last: string | null;
+}
+
+interface LegNodes {
+  readonly rest: LegRigRest;
+  readonly thigh: WriteSlot;
+  readonly shin: WriteSlot;
+  readonly calf?: WriteSlot;
+  readonly offset:number;
+  readonly foot: WriteSlot;
+  readonly pants?: PantNodes;
+}
+
+/** 连续裤筒（.rig-pants）：每帧在 .rig-shin 局部坐标里用 hipLocal→knee→sole 重写同一条折线的 d / 装饰 transform */
+interface PantNodes {
+  readonly params: PantRuntimeParams;
+  readonly dSlots: readonly { slot: WriteSlot; layer: string }[];
+  readonly tfSlots: readonly { slot: WriteSlot; kind: string }[];
+  readonly all: readonly WriteSlot[];
+}
+
+/** 55 号：绑在手臂骨骼上的一段袖片（上臂或前臂的子段 [a, b]），每帧和皮肤手臂用同一组关节重写 d */
+interface SleeveStrokeNode extends WriteSlot {
+  readonly seg: 'upper' | 'fore';
+  readonly a: number;
+  readonly b: number;
+}
+
+interface ArmNodes {
+  readonly upper: WriteSlot;
+  readonly lower: WriteSlot;
+  readonly sleeves: readonly (WriteSlot & { readonly px: number; readonly py: number })[];
+  readonly sleeveStrokes: readonly SleeveStrokeNode[];
+  readonly rest: ArmRigRest;
+  readonly locked:boolean;
+  readonly action:string;
+  readonly prop?:WriteSlot;
+}
+
+interface HandNodes {
+  readonly contour?:{paths:WriteSlot[];radius:number;mirror:number;width?:number};
+  readonly gravity: boolean;
+  readonly umbrella: boolean;
+  /** 手掌 / 手指：整条 transform 按新的腕位与朝向重写（scale 部分保持静止值） */
+  readonly palms: readonly WriteSlot[];
+  /** 手里拿的东西：静止 transform 前叠加「绕静止腕位转动 + 平移」 */
+  readonly items: readonly WriteSlot[];
+  readonly restAngle: number;
+  readonly restWristX: number;
+  readonly restWristY: number;
+}
+
+interface ViewRig {
+  readonly view: GaitView;
+  readonly facing: 'down' | 'up' | 'right' | 'left';
+  readonly accessories: {node:WriteSlot;head:boolean;hair:boolean}[];
+  readonly torso: WriteSlot | null;
+  readonly skirt: (WriteSlot & { readonly x: number; readonly y: number }) | null;
+  readonly legs: Record<Limb, LegNodes | null>;
+  readonly arms: Record<Limb, ArmNodes | null>;
+  readonly rolling?:WriteSlot;
+  readonly level:boolean;
+  readonly animated:boolean;
+  readonly handOf: Record<Limb, Hand>;
+  readonly holds: Record<Hand, boolean>;
+  readonly hands: Record<Hand, HandNodes | null>;
+
+  /** 每个世界单位在 320×400 角色画布里占的像素（体型预设再按身高缩放） */
+  readonly pxPerUnit: number;
+}
+
+// Map a rest segment to its projected endpoints without reparsing SVG paths.
+function segment(x:number,y:number,x2:number,y2:number,u:number,v:number,u2:number,v2:number) {
+  const dx=x2-x, dy=y2-y;
+  const len=Math.hypot(dx,dy)||1;
+  const a=Math.atan2(v2-v,u2-u)*180/Math.PI;
+  const b=Math.atan2(dy,dx)*180/Math.PI;
+  return `translate(${fmt(u)} ${fmt(v)}) rotate(${a.toFixed(1)}) scale(${(Math.hypot(u2-u,v2-v)/len).toFixed(3)} 1) rotate(${(-b).toFixed(1)}) translate(${-x} ${-y})`;
+}
+const HAND_TF = /^translate\(([-\d.]+) ([-\d.]+)\) rotate\(([-\d.]+)\) scale\([^)]*\)$/;
+const LEAD_TF = /^translate\(([-\d.]+) ([-\d.]+)\)/;
+const LIMBS: readonly Limb[] = ['a', 'b'];
+const SIDES: readonly Hand[] = ['left', 'right'];
+
+const pair = (raw: string | undefined, fallback: readonly [number, number]): readonly [number, number] => {
+  const parts = raw?.split(',');
+  return parts && parts.length === 2 ? [Number(parts[0]), Number(parts[1])] : fallback;
+};
+const fmt = (v: number): string => (Math.round(v * 20) / 20).toString();
+const limbOf = (el: Element): Limb => (dataOf(el).limb === 'b' ? 'b' : 'a');
+const slotOf = (el: Element, attr: WriteSlot['attr']): WriteSlot => {
+  const rest = el.getAttribute(attr);
+  return { el, attr, rest, last: rest };
+};
+function write(slot: WriteSlot, value: string | null): void {
+  if (value === slot.last) return;
+  slot.last = value;
+  if (value === null) slot.el.removeAttribute(slot.attr);
+  else slot.el.setAttribute(slot.attr, value);
+}
+
+function liftGrip(slot: WriteSlot, delta: string): void {
+  write(slot, slot.rest ? `${delta} ${slot.rest}` : delta);
+}
+
+/** 世界比例 0.265 下每个世界单位在角色画布里占的像素；体型预设的整身缩放要除回去 */
+function pxPerUnitOf(root: Element): number {
+  const raw = root.querySelector('.layer-body-profile')?.getAttribute('data-body-profile') as keyof typeof HUMAN_BODY_PROFILES | null;
+  const scale = Number(root.closest?.('[data-actor-scale]')?.getAttribute('data-actor-scale')) || .265;
+  return 1 / scale / (raw && HUMAN_BODY_PROFILES[raw] ? HUMAN_BODY_PROFILES[raw].widthScale : 1);
+}
+
+function viewRigOf(root: Element): ViewRig {
+  const cls = root.getAttribute('class') ?? '';
+  const facing = cls.includes('dir-up') ? 'up' : cls.includes('dir-side-left') ? 'left' : cls.includes('dir-side') ? 'right' : 'down';
+  const view = gaitViewOf(facing);
+  const legs = { a: null, b: null } as Record<Limb, LegNodes | null>;
+  const arms = { a: null, b: null } as Record<Limb, ArmNodes | null>;
+  for (const shin of root.querySelectorAll('.rig-shin')) {
+    const limb = limbOf(shin);
+    const thigh = root.querySelector(`.rig-thigh[data-limb="${limb}"]`);
+    const foot = shin.querySelector('.rig-foot');
+    if (!thigh || !foot) continue;
+    const ds = dataOf(shin);
+    const [hipX, hipY] = pair(ds.hip, [160, 300]);
+    const [kneeX, kneeY] = pair(ds.knee, [160, 339]);
+    const [soleX, soleY] = pair(ds.sole, [160, 378]);
+    const calf=shin.querySelector('.rig-calf');
+    const pantGroup = Array.from(shin.children).find((el) => el.getAttribute('class')?.split(/\s+/).includes('rig-pants'));
+    let pants: PantNodes | undefined;
+    if (pantGroup) {
+      const pds = dataOf(pantGroup);
+      const params: PantRuntimeParams = {
+        kind: pds.kind === 'shorts' ? 'shorts' : 'pants',
+        topExtend: Number(pds.topExtend ?? 6),
+        thighCoverT: Number(pds.coverT ?? 1),
+        hemPathT: Number(pds.hemT ?? 1),
+        width: Number(pds.w ?? 20),
+        outer: Number(pds.outer) === -1 ? -1 : 1,
+        cuffHeight: Number(pds.cuffH ?? 0),
+      };
+      const dSlots = Array.from(pantGroup.querySelectorAll('[data-pant-layer]')).map((el) => ({ slot: slotOf(el, 'd'), layer: dataOf(el).pantLayer ?? 'fill' }));
+      const tfSlots = Array.from(pantGroup.querySelectorAll('[data-pant-tf]')).map((el) => ({ slot: slotOf(el, 'transform'), kind: dataOf(el).pantTf ?? '' }));
+      pants = { params, dSlots, tfSlots, all: [...dSlots.map((s) => s.slot), ...tfSlots.map((s) => s.slot)] };
+    }
+    legs[limb] = { calf:calf?slotOf(calf,'transform'):undefined,offset:Number(calf?.getAttribute('data-offset')),rest: { hipX, hipY, kneeX, kneeY, soleX, soleY }, thigh: slotOf(thigh, 'transform'), shin: slotOf(shin, 'transform'), foot: slotOf(foot, 'transform'), pants };
+  }
+  for (const group of root.querySelectorAll('.rig-arm')) {
+    const n = dataOf(group).ends?.split(',').map(Number);
+    if (!n || n.length<4) continue;
+    const limb = limbOf(group);
+    const [ex, ey] = pair(dataOf(group).restElbow, [(n[0] + n[2]) / 2, (n[1] + n[3]) / 2]);
+    // 皮肤的上臂 / 前臂按 data-seg 找（55 号起袖片描边也排在这个组里，不能再按下标取 children[1]）；旧标记没有 data-seg 时退回下标
+    const skin = Array.from(group.children).filter((el) => el.tagName.toLowerCase() === 'path' && !(el.classList?.contains('rig-sleeve-stroke')));
+    const lower = skin.find((el) => el.getAttribute('data-seg') === 'fore') ?? (skin[0]?.getAttribute('data-seg') ? undefined : skin[1]) ?? root.querySelector(`[data-forearm="${limb}"]`);
+    if(!lower) continue;
+    const action=dataOf(group).action??'stand';
+    const rest=carryAngles(action);
+    const prop=action==='brush'||action==='pat'?root.querySelector('.gesture-prop'):null;
+    const sleeves = Array.from(root.querySelectorAll(`.rig-sleeve[data-limb="${limb}"]`), (sleeveEl) => {
+      const [spx, spy] = pair(dataOf(sleeveEl).pivot, [n[0], n[1]]);
+      return { ...slotOf(sleeveEl, 'transform'), px: spx, py: spy };
+    });
+    // 55 号：袖片描边（上臂 / 前臂子段），可以在这个组里，也可以在前臂单独输出的位置（正面视角）
+    const sleeveStrokes = Array.from(root.querySelectorAll(`.rig-sleeve-stroke[data-limb="${limb}"]`), (el) => {
+      const [a, b] = pair(dataOf(el).span, [0, 1]);
+      return { ...slotOf(el, 'd'), seg: (dataOf(el).seg === 'fore' ? 'fore' : 'upper') as 'upper' | 'fore', a, b };
+    });
+    arms[limb] = {action,prop:prop?slotOf(prop,'transform'):undefined,sleeves,sleeveStrokes,locked:action!=='stand'&&!rest,upper: slotOf(skin[0]??group.children[0],'d'), lower:slotOf(lower,'d'), rest: { facing,rest,body:dataOf(group).body==='boy'?'boy':'girl',sx: n[0], sy: n[1], ex, ey, wx: n[2], wy: n[3], inward: limb === 'a' ? 1 : -1 } };
+  }
+  const holds: Record<Hand, boolean> = { left: false, right: false };
+  const collected: Record<Hand, { palms: WriteSlot[]; items: WriteSlot[]; slot: WriteSlot | null }> = {
+    left: { palms: [], items: [], slot: null },
+    right: { palms: [], items: [], slot: null },
+  };
+  for (const el of root.querySelectorAll('[data-hand]')) {
+    const side: Hand = dataOf(el).hand === 'left' ? 'left' : 'right';
+    const tf = el.getAttribute('transform') ?? '';
+    const c = collected[side];
+    if (HAND_TF.test(tf)) {
+      c.palms.push(slotOf(el, 'transform'));
+      if (!c.slot) c.slot = slotOf(el, 'transform');
+    } else if (LEAD_TF.test(tf)) {
+      c.items.push(slotOf(el, 'transform'));
+      holds[side] = true;
+    }
+  }
+  const hands = { left: null, right: null } as Record<Hand, HandNodes | null>;
+  for (const side of SIDES) {
+    const c = collected[side];
+    const lead = c.slot ? HAND_TF.exec(c.slot.rest ?? '') : null;
+    if (!lead) continue;
+    const palm=c.slot!.el;
+    const contour=dataOf(palm).contour?{
+      paths:[1,2,3].map(i=>slotOf(palm.children[i],'d')),radius:Number(palm.children[0].getAttribute('r')),
+      mirror:Number(dataOf(palm).contour),width:Number(dataOf(palm).width)||undefined
+    }:undefined;
+    hands[side] = { contour,gravity: c.items.some(it=>it.el.hasAttribute('data-bag-id')), umbrella: c.items.some(it => it.el.getAttribute('data-handheld-id')?.startsWith('umbrella_')), palms: c.palms, items: c.items, restAngle: Number(lead[3]), restWristX: Number(lead[1]), restWristY: Number(lead[2]) };
+  }
+  const skirtEl = root.querySelector('.rig-skirt');
+  const skirtSlot = skirtEl ? slotOf(skirtEl, 'transform') : null;
+  const [sx, sy] = skirtEl ? pair(dataOf(skirtEl).pivot, [160, 236]) : [160, 236];
+  // 正面画布左 = 解剖右手，背面画布左 = 解剖左手；侧面近侧是朝右时的右手（朝左的独立画面里是左手）
+  const rollingGrip = root.querySelector('[data-cart-handle],.prop-trolley');
+  return {
+    view,
+    facing,
+    accessories: Array.from(root.querySelectorAll('.rig-head,.rig-hair,.layer-back-hair,.layer-equipped-backpack-side,.layer-equipped-backpack-behind,.layer-equipped-backpack-back'),el=>({node:slotOf(el,'transform'),head:el.classList.contains('rig-head'),hair:el.matches('.rig-hair,.layer-back-hair')})),
+    torso: root.querySelector('.rig-torso') ? slotOf(root.querySelector('.rig-torso')!, 'transform') : null,
+    skirt: skirtSlot ? { ...skirtSlot, x: sx, y: sy } : null,
+    legs,
+    arms,
+    rolling:rollingGrip?slotOf(rollingGrip,'transform'):undefined,
+    level:LIMBS.some(l=>['cart','tray','trolley','box','basket','umbrella','small'].includes(arms[l]?.action??'')),
+    animated:LIMBS.some(l=>['wave','pat','brush','jump','twirl','bath_scrub','cover_eyes'].includes(arms[l]?.action??'')),
+    handOf: armHandMappingForFacing(facing),
+    holds,
+    hands,
+
+    pxPerUnit: pxPerUnitOf(root),
+  };
+}
+
+function clearView(v: ViewRig): void {
+  for (const part of v.accessories) write(part.node,part.node.rest);
+  if(v.rolling) write(v.rolling,v.rolling.rest);
+  if (v.torso) write(v.torso, v.torso.rest);
+  if (v.skirt) write(v.skirt, v.skirt.rest);
+  for (const limb of LIMBS) {
+    const leg = v.legs[limb];
+    if (leg) {
+      write(leg.thigh, leg.thigh.rest);
+      write(leg.shin, leg.shin.rest);
+      write(leg.foot, leg.foot.rest);
+      if(leg.calf) write(leg.calf,null);
+      if (leg.pants) for (const slot of leg.pants.all) write(slot, slot.rest);
+    }
+    const arm = v.arms[limb];
+    if(arm?.prop) write(arm.prop,arm.prop.rest);
+    if(arm) for (const sl of arm.sleeves) write(sl, sl.rest);
+    if (arm) {write(arm.upper,arm.upper.rest); write(arm.lower,arm.lower.rest); for (const s of arm.sleeveStrokes) write(s, s.rest);}
+  }
+  for (const side of SIDES) {
+    const h = v.hands[side];
+    if (!h) continue;
+    if(h.contour) for(const slot of h.contour.paths) write(slot,slot.rest);
+    for (const p of h.palms) write(p, p.rest);
+    for (const it of h.items) write(it, it.rest);
+  }
+}
+
+export class ActorGaitRig {
+  private animal: ReturnType<typeof bindAnimalRig> = null;
+  private views: ViewRig[] = [];
+  private active: ViewRig | null = null;
+  /** 上一次 apply 之后这个视角已经是静止画面：停着的人物每帧不再碰 DOM */
+  private idle = false;
+
+  constructor(readonly art: Element) {
+    this.bind();
+  }
+
+  /** 外观重画之后重新绑定（节点换了一批，静止值要重新记） */
+  bind(): void {
+    this.animal = bindAnimalRig(this.art);
+    this.active = null;
+    this.started=undefined;
+    this.idle = false;
+    const dirs = this.art.querySelectorAll('.dir-view');
+    this.views = dirs.length ? Array.from(dirs, viewRigOf) : [viewRigOf(this.art)];
+  }
+
+  private pick(facing: FacingDir): ViewRig {
+    const view = gaitViewOf(facing);
+    return this.views.find((v) => v.view === view && v.facing === facing) ?? this.views.find((v) => v.view === view) ?? this.views[0];
+  }
+
+  /** 这个人物美术里有没有可动的腿（宠物、坐姿、洗澡等没有：步态不做任何事） */
+  inspect?: (side:Hand,solution:ArmSolution)=>void;
+  /**
+   * 55 号 §4.1：袖片跟着手臂走。每段袖片是上臂（肩→肘）或前臂（肘→腕）上的子段 [a, b]，
+   * 用和皮肤手臂同一组肩 / 肘 / 腕坐标重写 d，所以袖口永远贴着手腕、屈肘时前臂袖片跟着前臂转。
+   */
+  private writeSleeveStrokes(arm: ArmNodes, sx: number, sy: number, ex: number, ey: number, wx: number, wy: number): void {
+    for (const s of arm.sleeveStrokes) {
+      const [x0, y0, x1, y1] = s.seg === 'upper' ? [sx, sy, ex, ey] : [ex, ey, wx, wy];
+      write(s, `M${fmt(x0 + (x1 - x0) * s.a)} ${fmt(y0 + (y1 - y0) * s.a)}L${fmt(x0 + (x1 - x0) * s.b)} ${fmt(y0 + (y1 - y0) * s.b)}`);
+    }
+  }
+  private started?:number;
+  get riggable(): boolean {
+    return !!this.animal || this.views.some((v) => v.animated || v.legs.a || v.legs.b);
+  }
+
+  /** 每帧：按步态快照更新当前视角；gait 为空或权重为 0 时恢复静止 */
+  apply(gait: ActorGaitState | null, facing: FacingDir,actionMs?:number): void {
+    if (this.animal) return this.animal(gait,facing,(gait?.blend??0)*(motionOn()?1:REDUCED_MOTION_GAIT_SCALE));
+    const view = this.pick(facing);
+    if (view !== this.active) {
+      if (this.active) clearView(this.active);
+      this.active = view;
+      this.idle = false;
+    }
+    const w = gait?.blend ?? 0;
+    const time=gait?.elapsedMs??0;
+    if(this.started===undefined||time<this.started) this.started=time;
+    const ms=actionMs??time-this.started;
+    const animated=gait&&(view.animated||gait.dragHand);
+    if (w <= 0.002&&!animated) {
+      if (!this.idle) {
+        clearView(view);
+        this.idle = true;
+      }
+      return;
+    }
+    this.idle = false;
+    const kind: GaitKind = gait!.kind;
+    const raw = gait!.spec ?? GAIT_SPECS[kind];
+    const spec = view.level?{...raw,lean:0,sway:0}:raw;
+    const motion = motionOn() ? 1 : REDUCED_MOTION_GAIT_SCALE;
+    const ease = w * w * (3 - 2 * w);
+    const legPxPerUnit = view.pxPerUnit * CHIBI_LEG_EXCURSION_SCALE;
+    const frame = solveGaitFrame(
+      {
+        kind,
+        spec,
+        phase: gait!.phase,
+        blend: ease,
+        facing,
+        pxPerUnit: legPxPerUnit,
+        motionScale: motion,
+        depthProjection: FRONT_BACK_FOOT_DEPTH_SIN,
+      },
+      { a: view.legs.a?.rest ?? IDLE_LEG, b: view.legs.b?.rest ?? IDLE_LEG },
+    );
+    const pitchBreath = view.view === 'side' && spec.lean > 0
+      ? Math.sin(4 * Math.PI * (gait!.phase - 0.14)) * (kind === 'walk' ? 0.9 : kind === 'run' ? 1.35 : 1.2)
+      : 0;
+    if (view.torso) write(view.torso, w>.002?frame.torso||null:null);
+    // The cart chassis stays on the floor while its grip follows the animated hands.
+    const gripShift = `translate(0 ${fmt(frame.hipRise)})`;
+    if (view.rolling) liftGrip(view.rolling, gripShift);
+    LIMBS.forEach((limb, i) => {
+      const leg = view.legs[limb];
+      if (!leg) return;
+      write(leg.thigh, frame.legs[i].thigh || null);
+      write(leg.shin, frame.legs[i].shin || null);
+      write(leg.foot, frame.legs[i].foot || null);
+      if (leg.pants) {
+        const hip = { x: frame.legs[i].pantHipX, y: frame.legs[i].pantHipY };
+        for (const s of leg.pants.dSlots) write(s.slot, pantLayerD(s.layer, hip, leg.rest, leg.pants.params));
+        for (const s of leg.pants.tfSlots) write(s.slot, pantDecorTransform(s.kind, hip, leg.rest, leg.pants.params));
+      }
+      if(leg.calf){
+        const {kneeX:x,kneeY:y,soleX:sx,soleY:sy}=leg.rest;
+        const a=frame.legs[i].ankleTurn??0;
+        write(leg.calf,segment(x,y,sx,sy-leg.offset,x,y,sx+Math.sin(a)*leg.offset,sy-Math.cos(a)*leg.offset*(frame.legs[i].ankleScale??1)));
+      }
+    });
+    if (view.skirt && gait?.secondary!==false) {
+      // 侧面裙摆随迈步轻摆；正/背面裙摆随 2.5D 交替迈步微幅呼吸摆动，消除死板钟罩滑行感
+      const amp = view.view === 'side'
+        ? (kind === 'walk' ? 4.8 : kind === 'run' ? 8.0 : 8.5)
+        : (kind === 'walk' ? 1.8 : kind === 'run' ? 2.8 : 3.0);
+      const sway = amp * armDriveOf(spec, gait!.phase - 0.06, 1) * ease * motion;
+      write(view.skirt, Math.abs(sway) > 0.05 ? `rotate(${fmt(sway)} ${fmt(view.skirt.x)} ${fmt(view.skirt.y)})` : null);
+    }
+    if (gait?.secondary!==false) for (const part of view.accessories) {
+      const swing = armDriveOf(spec,gait!.phase-(part.hair?.10:.08),0);
+      const headNod = view.view === 'side' && spec.lean > 0
+        ? Math.sin(4 * Math.PI * (gait!.phase - 0.24)) * (kind === 'walk' ? 0.8 : kind === 'run' ? 1.1 : 1.4)
+        : 0;
+      const tilt = part.head
+        ? -(spec.lean + pitchBreath) * (kind==='walk'?.8:.7) + headNod
+        : part.hair
+          ? (view.view === 'side' ? 3.2 : 2.2) * swing
+          : (kind==='walk'?2.2:kind==='run'?4.2:5.0) * swing;
+      write(part.node,`rotate(${fmt(tilt*ease*motion)} 160 ${part.head?190:part.hair?138:216}) ${part.node.rest??''}`);
+    }
+
+    let armSpec=spec;
+    if(gait!.previousKind){
+      const prev=GAIT_SPECS[gait!.previousKind],u=gait!.transition??1;
+      const value=(key:'armSwing'|'backSwing'|'elbow'|'minFlex'|'contactAt')=>prev[key]+(spec[key]-prev[key])*u;
+      armSpec={...spec,armSwing:value('armSwing'),backSwing:value('backSwing'),elbow:value('elbow'),minFlex:value('minFlex'),contactAt:value('contactAt')};
+    }
+    // 侧面投影下跑步摆臂按跑步权重收敛：有效规格由步态核心给出（armSpecForView），
+    // 渲染和「肩-肘-腕轨迹与步态解算一致」的验收用同一个数；这里只换规格，不自己改幅度。
+    const blend = gait!.transition ?? 1;
+    const runWeight = (kind === 'run' ? blend : 0) + (gait!.previousKind === 'run' ? 1 - blend : 0);
+    armSpec = armSpecForView(armSpec, view.view, runWeight);
+    const pull=gait!.dragHand;
+    const lead=pull&&view.holds[pull]?(pull==='left'?'right':'left'):pull;
+    for (const limb of LIMBS) {
+      const arm = view.arms[limb];
+      if(!arm) continue;
+      const side=view.handOf[limb];
+      if(view.rolling && (arm.action==='cart'||arm.action==='trolley')){
+        const {sx,sy,body}=arm.rest;
+        const pose=pushingArm(body!,side,view.facing,frame.hipRise);
+        const elbow=`${fmt(sx+pose.ex)} ${fmt(sy+pose.ey)}`;
+        write(arm.upper,`M${sx} ${sy}L${elbow}`);
+        write(arm.lower,`M${elbow}L${fmt(sx+pose.wx)} ${fmt(sy+pose.wy)}`);
+        this.writeSleeveStrokes(arm, sx, sy, sx+pose.ex, sy+pose.ey, sx+pose.wx, sy+pose.wy);
+        for (const palm of view.hands[side]?.palms ?? []) liftGrip(palm, gripShift);
+        this.inspect?.(side,pose);
+        continue;
+      }
+      const guided=side===lead&&!view.holds[side]&&!arm.locked;
+      const gesture=animated&&gestureFrame(arm.action,side,arm.rest.body!,view.facing,ms*motion);
+      const override=guided?actionFrame('hold_hand',ms,gait!.pull??1):animated?actionFrame(arm.action,ms,motion):undefined;
+      if(arm.locked&&!gesture&&!override) continue;
+      const hand = view.hands[view.handOf[limb]];
+      const lag = spec.lag ?? 0;
+      const delay = gait!.phase - lag;
+      const wristDelay = lag > 0 ? delay - 0.02 : gait!.phase;
+      const index = limb==='a'?0:1;
+      const {sx,sy,wx,wy}=arm.rest;
+      const holdSwing = hand && view.holds[side] ? (hand.gravity && !hand.umbrella ? .32 : .20) : 1;
+      const pose=gesture?{solution:gesture,ex:sx+gesture.ex,ey:sy+gesture.ey,wx:sx+gesture.wx,wy:sy+gesture.wy,projection:gesture.projection,
+        turn:gesture.projection.angle-(hand?.restAngle??0)}:armPoseOf(arm.rest,armSpec,armDriveOf(armSpec,gait!.phase,index),view.view,ease,
+        holdSwing,motion,armDriveOf(armSpec,delay,index),armDriveOf(armSpec,wristDelay,index),override);
+      this.inspect?.(side,pose.solution);
+      const elbow=`${fmt(pose.ex)} ${fmt(pose.ey)}`;
+      write(arm.upper,`M${sx} ${sy}L${elbow}`);
+      write(arm.lower,`M${elbow}L${fmt(pose.wx)} ${fmt(pose.wy)}`);
+      this.writeSleeveStrokes(arm, sx, sy, pose.ex, pose.ey, pose.wx, pose.wy);
+      if (arm.sleeves.length > 0 && view.view === 'side') {
+        const upperDeg = (Math.atan2(-(pose.ex - sx), pose.ey - sy) * 180) / Math.PI;
+        const restUpperDeg = (Math.atan2(-(arm.rest.ex - sx), arm.rest.ey - sy) * 180) / Math.PI;
+        const sleeveTurn = sleeveSwingAngle(upperDeg - restUpperDeg, kind);
+        for (const sl of arm.sleeves) {
+          write(sl, Math.abs(sleeveTurn) > 0.1 ? `rotate(${fmt(sleeveTurn)} ${fmt(sl.px)} ${fmt(sl.py)})` : sl.rest);
+        }
+      }
+      if (!hand) continue;
+      if(hand.contour){
+        const {paths,radius,mirror,width}=hand.contour;
+        const next=handPaths(pose.projection,radius,mirror,width);
+        for(let i=0;i<paths.length;i++) write(paths[i],next[i]);
+      }
+      const angle = fmt(pose.projection.angle);
+      const wrist = `translate(${fmt(pose.wx)} ${fmt(pose.wy)}) rotate(${angle})`;
+      for (const p of hand.palms) write(p, `${wrist} ${scalePart(p.rest ?? '')}`);
+      if(arm.prop) write(arm.prop,`translate(${fmt(pose.wx-wx)} ${fmt(pose.wy-wy)}) rotate(${fmt(pose.turn)} ${wx} ${wy}) ${arm.prop.rest??''}`);
+      for (const it of hand.items) {
+        // Rotate the grip with the palm, then restore gravity around the grip itself.
+        const gravity = hand.umbrella || hand.gravity;
+        const tilt = view.view==='side' ? (spec.lean + pitchBreath)*ease*motion : 0;
+        const delta = `translate(${fmt(pose.wx-hand.restWristX)} ${fmt(pose.wy-hand.restWristY)}) rotate(${fmt(pose.turn)} ${hand.restWristX} ${hand.restWristY})`;
+        const rest=it.rest??'';
+        const item=gravity ? rest.replace(LEAD_TF,`$& rotate(${fmt(-pose.turn-tilt)})`) : rest;
+        write(it, `${delta} ${item}`);
+      }
+    }
+  }
+}
+
+/** 手掌 transform 里的 `scale(...)` 段（拇指朝向与肢体比例保持静止值） */
+function scalePart(rest: string): string {
+  const i = rest.lastIndexOf(' scale(');
+  return i >= 0 ? rest.slice(i + 1) : 'scale(1 1)';
+}
+
+const IDLE_LEG: LegRigRest = { hipX: 160, hipY: 300, kneeX: 160, kneeY: 339, soleX: 160, soleY: 378 };
+
+export { pxPerUnitOf };

@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "taskId": "bug-20261213-9561810b866e",
+  "bugs": [
+    {
+      "id": "standing-half-o-arm",
+      "domain": "home",
+      "trigger": "角色在正面或背面空手自然站立",
+      "expected": "大臂与小臂在肘部微向外拉并向手腕轻收，呈现真实人体自然半O站姿弧度",
+      "rootCause": "REST默认外展仅7度且前臂偏航仅2度，正背面正交投影成贴紧裙摆的笔直竖线",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/walkBiomechanics.test.ts",
+          "case": "正面与背面自然站立时肘部微向外拉形成自然半O弧线且手腕收在身侧",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "upper-arm-driven-walk",
+      "domain": "home",
+      "trigger": "角色在房间或小镇中正常步行",
+      "expected": "由肩部驱动大臂带动小臂整体摆动，小臂保持恒定自然微屈而不独立甩动，侧视袖口随大臂联动",
+      "rootCause": "walk步态下屈肘在5度至25度间大幅往复并叠加相位滞后与腕部摆动，且侧视袖口静止遮挡上臂",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/walkBiomechanics.test.ts",
+          "case": "行走时由大臂带动小臂整体摆动且小臂肘角恒定不独立甩动",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "walk-cadence-and-25d-isotropy",
+      "domain": "home",
+      "trigger": "角色分别沿水平方向与上下方向步行",
+      "expected": "步行步频舒缓自然，上下走按2.5D地面透视缩减屏幕纵移速度并展现清晰的整臂与脚步景深摆幅",
+      "rootCause": "步行速度过快且纵横使用等值屏幕像素速度，正背面投影丢弃了Z向摆臂与脚步纵深位移",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/walkBiomechanics.test.ts",
+          "case": "步行节奏舒缓自然且上下走与水平走保持2.5D透视等速与均衡摆幅",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "pet-limb-and-tail-cohesion",
+      "domain": "home",
+      "trigger": "四物种宠物在场景中跟随或自主走跑",
+      "expected": "四足腿骨带完整描边与踝部过渡，肩髋及尾根严格跟随躯干姿态变换，全程零分裂零断节",
+      "rootCause": "旧腿骨缺外描边且行程超出二段骨长上限，尾巴与肢体挂点未统一耦合躯干俯仰缩放矩阵",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/walkBiomechanics.test.ts",
+          "case": "四物种宠物在全相位走跑下腿爪躯干与尾巴零分裂且带完整轮廓描边",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "back-view-carry-layering",
+      "domain": "home",
+      "trigger": "角色手持手提袋或随身物背向镜头行走",
+      "expected": "手提袋与侧手位于裙裤外侧、后发下方，双肩包位于后发上方，图层自然不穿模",
+      "rootCause": "背面渲染将手持包与双肩包混入同一前景层或将手掌整体压在躯干前",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/walkBiomechanics.test.ts",
+          "case": "背面行走提包或持物时物品与侧手位于裙裤外且被后发自然遮挡",
+          "kind": "added"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+/*
+ * 48 号：公共交通、公交公司与公园景观灯的样式。
+ * 由小镇场景 import（base.css / scenes.css 不在这里改）。
+ *
+ * 亮度全部由场景根节点（svg.town-2d-svg）上的 CSS 变量驱动，时间边界之外零 DOM 写入：
+ * - --tw-interior / --tw-lamp / --tw-shop-*：既有的室内灯 / 路灯 / 营业窗灯变量（scenes.css）；
+ * - --tw-park（0..1）：公园景观灯，18:00→19:00 渐亮，19:00 起全亮；白天为 0；
+ * - --tw-park-late（0..1）：凌晨调暗系数，00:00–06:00 为 1（蘑菇灯 / 星星灯 / 树上串灯降到 35%，喷泉灯 / 荷花灯降到 30%）。
+ * 光晕本身是复用的 radialGradient + 低透明度椭圆（renderers/townProps.ts、busArt.ts），这里没有滤镜、没有动画。
+ */
+
+/* 公交公司的营业窗灯：跟随自己的营业表（场景按 shared/worldSchedule 写入 --tw-shop-bus_company；没写时默认随室内灯亮） */
+.tw-win-lit[data-light="bus_company"] {
+  opacity: calc(var(--tw-interior, 0) * var(--tw-shop-bus_company, 1));
+}
+
+/* ── 48 号 §8 公园景观灯（32 组）── */
+.tw-park-glow {
+  opacity: var(--tw-park, 0);
+}
+/* 蘑菇灯 / 星星灯 / 树上串灯：凌晨 35% */
+.tw-park-glow[data-park-kind="mushroom"],
+.tw-park-glow[data-park-kind="star"],
+.tw-park-glow[data-park-kind="tree_string"] {
+  opacity: calc(var(--tw-park, 0) * (1 - var(--tw-park-late, 0) * 0.65));
+}
+/* 喷泉灯 / 荷花灯：凌晨 30% */
+.tw-park-glow[data-park-kind="fountain"],
+.tw-park-glow[data-park-kind="lotus"] {
+  opacity: calc(var(--tw-park, 0) * (1 - var(--tw-park-late, 0) * 0.7));
+}
+/* 水面灯的灯体（灯珠 / 荷花）白天也看得见，不随亮度变化 */
+.tw-park-lamp-body {
+  opacity: 1;
+}
+
+/* ── 48 号 §3.1 车库安全灯：夜间常亮，和路灯同一条曲线（18:00→19:00 渐亮，19:00–06:00 全亮）── */
+.tw-depot-glow {
+  opacity: var(--tw-lamp, 0);
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "taskId": "feat-202612-63",
+  "bugs": [
+    {
+      "id": "home-and-runtime",
+      "domain": "home",
+      "trigger": "清空衣服、打开冰箱、梳妆、唱歌或结束性能录制",
+      "expected": "保留空槽和白色打底、冰箱开门可见、矢量图标、话筒和灯球可见，停止录制释放诊断",
+      "rootCause": "空槽回填，视图遗漏实际状态或依赖系统字体，临时诊断没有成对释放",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc63Bugs.test.ts",
+          "case": "empty layers stay empty above the white base",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc63Bugs.test.ts",
+          "case": "opening the fridge changes its drawing with the same inventory",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc63Bugs.test.ts",
+          "case": "vanity menu has a portable vector icon",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc63Bugs.test.ts",
+          "case": "singing shows a handheld microphone and a disco ball",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc63Bugs.test.ts",
+          "case": "stopping a recording releases temporary diagnostics",
+          "kind": "added"
+        }
+      ]
+    }
+  ]
+}

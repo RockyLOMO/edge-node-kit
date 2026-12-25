@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {syncMirror,serveMirror} from '../mirror.mjs';
+
+test('private mirror verifies origin and advances test refs only, idempotently',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mirror-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const source=join(dir,'source'),root=join(dir,'cli'),hub=join(dir,'hub');
+  const git=(cwd,...args)=>execFileSync('git',['-c','user.name=fixture','-c','user.email=tests@example.invalid',...args],
+    {cwd,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','pipe']}).trim();
+  git(dir,'init','-b','main',source);
+  const commit=message=>{git(source,'commit','--allow-empty','-m',message);return git(source,'rev-parse','HEAD')};
+  const base=commit('base');
+  for(const dest of [root,hub])git(dir,'clone',source,dest);
+  const server=createServer((req,res)=>serveMirror(req,res,{dir,repos:{fixture:{path:hub}}}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.address().port;
+  const config={base:origin,origin,token:'fixture'};
+  const sync=(branch='test/check')=>syncMirror({config,repo:'fixture',branch,root});
+  git(source,'switch','-c','test/check');
+  const head=commit('first');
+  assert.deepEqual(await sync(),{head,changed:true});
+  assert.deepEqual(await sync(),{head,changed:false});
+  const second=commit('second');
+  assert.deepEqual(await sync(),{head:second,changed:true});
+  git(source,'switch','main');
+  const other=commit('different');
+  git(source,'branch','-f','test/check',other);
+  await assert.rejects(sync());
+  await assert.rejects(sync('main'));
+  assert.equal(git(hub,'rev-parse','test/check'),second);
+  assert.equal(git(hub,'rev-parse','HEAD'),base);
+  assert.equal(git(root,'for-each-ref','refs/testhub/uploads'),'');
+  assert.equal(git(root,'rev-parse','HEAD'),base);
+});

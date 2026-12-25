@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- 不禁用浏览器缩放：家长和孩子都可以放大页面 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FFE4F0" />
+    <meta name="description" content="星语小镇（Starry Town）：每一天，都是新的奇遇。给小朋友的过家家小镇：我的角色、我的房间、我的宠物、我的小店、我的朋友。" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 18L5 8L9.5 12L12 5L14.5 12L19 8L21 18H3Z' fill='%23FEF08A' stroke='%23FFFFFF' stroke-width='1.6' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='12' r='2.2' fill='%23F472B6'/%3E%3C/svg%3E" />
+    <title>星语小镇</title>
+    <!-- 加载界面的首屏样式：游戏自己的样式表到达之前就要有画面。完整样式在 src/styles/base.css 的 .loading-* -->
+    <style>
+      .loading-root{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(180deg,#ffe4f0 0%,#f3e8ff 55%,#fff7fb 100%);font-family:"Baloo 2","Nunito","Comic Sans MS","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#6b3f78;text-align:center}
+      .loading-root[hidden]{display:none}
+      .loading-card{box-sizing:border-box;width:100%;max-width:560px;padding:34px 28px 28px;border-radius:28px;background:rgba(255,255,255,.88);border:2px solid rgba(251,191,36,.6);box-shadow:0 12px 40px rgba(190,120,200,.28)}
+      .loading-crown{font-size:56px;line-height:1}
+      .loading-title{margin:8px 0 4px;font-size:30px;font-weight:800}
+      .loading-title small,.loading-stage small,.loading-note small{display:block;font-size:.62em;font-weight:600;opacity:.85}
+      .loading-stage{margin:6px 0 14px;font-size:19px;font-weight:700;min-height:2.6em}
+      .loading-bar{height:18px;border-radius:999px;background:#fce7f3;border:2px solid #f9a8d4;overflow:hidden}
+      .loading-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#f472b6,#c084fc)}
+      .loading-count{margin:8px 0 0;font-size:14px;min-height:1.4em;opacity:.85}
+      .loading-note{margin:10px 0 0;font-size:15px;font-weight:600;color:#b45309}
+      .loading-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:16px}
+      .loading-actions:empty{display:none}
+      .loading-btn{font:inherit;font-size:17px;font-weight:700;padding:12px 22px;border-radius:999px;border:2px solid #f472b6;background:#fff;color:#9d174d;cursor:pointer;min-height:48px}
+      .loading-btn-pink{background:linear-gradient(180deg,#f9a8d4,#f472b6);color:#fff;border-color:#ec4899}
+    </style>
+  </head>
+  <body>
+    <!-- 梦幻渐变背景装饰 -->
+    <div class="bg-decor" id="bg-decor" aria-hidden="true">
+      <div class="bg-orb orb-1"></div>
+      <div class="bg-orb orb-2"></div>
+      <div class="bg-orb orb-3"></div>
+    </div>
+
+    <div id="app" class="app-shell">
+      <main class="scene bare"></main>
+    </div>
+
+    <!-- 启动加载界面：真实的资源进度。JS 接管后由 src/ui/platform/loading.ts 更新；加载完成后点「开始游戏」才进入 -->
+    <div id="loading-root" class="loading-root" role="dialog" aria-modal="true" aria-label="正在加载">
+      <div class="loading-card">
+        <div class="loading-crown" aria-hidden="true">👑</div>
+        <h1 class="loading-title"><span lang="en">Starry Town</span><small>星语小镇</small></h1>
+        <p class="loading-stage" data-loading-stage role="status" aria-live="polite"><span lang="en">Loading world</span><small>正在加载小镇</small></p>
+        <div class="loading-bar" data-loading-bar role="progressbar" aria-label="加载进度" aria-valuemin="0" aria-valuemax="100"><div class="loading-fill" data-loading-fill></div></div>
+        <p class="loading-count" data-loading-count></p>
+        <p class="loading-note" data-loading-note hidden></p>
+        <div class="loading-actions" data-loading-actions></div>
+      </div>
+    </div>
+
+    <!-- 粒子特效与轻提示层 -->
+    <div id="fx-layer" aria-hidden="true"></div>
+    <div id="toast" class="toast-pill"></div>
+    <div id="modal-root"></div>
+
+    <noscript>
+      <div class="glass-card fatal">
+        <h1 class="game-title">需要打开 JavaScript</h1>
+        <p>这个游戏在浏览器里运行，请允许此页面使用 JavaScript 后再打开。</p>
+      </div>
+    </noscript>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

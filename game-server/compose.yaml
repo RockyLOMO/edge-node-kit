@@ -1,0 +1,37 @@
+# 星语小镇服务端（单容器）。在仓库根目录执行：docker compose -f game-server/compose.yaml up -d --build
+# 注册是开放的，不需要邀请码；需要的话把 game-server/.env.example 复制成 game-server/.env 再按需修改。
+services:
+  dreamtown:
+    build:
+      context: ..
+      dockerfile: game-server/Dockerfile
+    image: dreamtown-server:0.1.0
+    restart: unless-stopped
+    # 只映射到本机回环地址：局域网和公网都访问不到，必须经过本机的 HTTPS 反向代理
+    ports:
+      - "127.0.0.1:4180:4180"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "4180"
+      DATA_DIR: /data
+      STATIC_DIR: /app/game-client/dist
+      BASE_PATH: /xiaowang
+      COOKIE_SECURE: auto
+      TRUST_PROXY: loopback
+      SESSION_TTL_HOURS: "24"
+      REMEMBER_TTL_DAYS: "30"
+      MAX_CHARACTERS: "4"
+      BACKUP_KEEP: "5"
+      LOG_LEVEL: info
+      NODE_ENV: production
+    volumes:
+      - dreamtown-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4180/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  dreamtown-data:

@@ -1,0 +1,48 @@
+# 仓库级的通用忽略。各工程特有的产物写在各自的 .gitignore 里（game/.gitignore、game-next/.gitignore）。
+# 注意不要误伤正式素材：这里不按图片/音频扩展名忽略。
+
+# 依赖与构建产物
+node_modules/
+dist/
+
+# Python 虚拟环境
+.venv/
+__pycache__/
+
+# 工具缓存 / 模型缓存
+.cache/
+
+# 测试与试玩产物（临时截图、快照、日志、trace）
+test-results/
+playwright-report/
+.playwright-cli/
+
+# 本地密钥与个人配置，永不入库
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+.claude/settings.local.json
+
+# Agent 的本地工作目录
+.ai/
+# 测试 / 采集的临时目录（tools/testing/tempEnv.mjs 在系统临时目录只读时把 TEMP/TMP 归一化到这里）
+.tmp/
+
+# 官方测试入口在系统临时目录不可写时用的兜底临时目录（tools/testing/tempEnv.mjs）
+.tmp/
+
+# 任务工作区、候选验证的临时工作区和独立副本统一收口在这里（agent:new 的默认根目录，见 tools/agent/state.mjs）
+.worktrees/
+
+# 日志与系统文件
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

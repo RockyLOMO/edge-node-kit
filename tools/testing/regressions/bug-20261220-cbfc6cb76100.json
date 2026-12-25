@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "taskId": "bug-20261220-cbfc6cb76100",
+  "bugs": [
+    {
+      "id": "bath",
+      "domain": "home",
+      "trigger": "鸭子洗澡时脸被挡且穿缸",
+      "expected": "脸部露出，进出跳过缸沿",
+      "rootCause": "鸭子使用滑行动作和过低的水面锚点",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/doc49Species.test.ts",
+          "case": "pet tub hops clear the rim and leave the duck face visible",
+          "kind": "strengthened"
+        }
+      ]
+    },
+    {
+      "id": "spacing",
+      "domain": "home",
+      "trigger": "追随路线经过玩家",
+      "expected": "宠物避开玩家脚点",
+      "rootCause": "地面步进未检查动态角色",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/petSpacing.test.ts",
+          "case": "宠物追随的旧路线经过已停下的玩家时不会穿过脚点",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "shorts",
+      "domain": "home",
+      "trigger": "短裤侧面出现横摆",
+      "expected": "裤腰收至大腿",
+      "rootCause": "侧面复用过宽的髋部轮廓",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/shortsHem.test.ts",
+          "case": "side shorts taper into the moving thighs without a hanging waist flap",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "domain": "home",
+      "trigger": "小跑肢体摆动太快",
+      "expected": "略提速并降低步频",
+      "rootCause": "步距过短",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/runCadence.test.ts",
+          "case": "小跑提速降频，四向连续落脚与实际位移同步",
+          "kind": "added"
+        }
+      ]
+    }
+  ]
+}

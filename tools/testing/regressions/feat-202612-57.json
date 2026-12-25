@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "taskId": "feat-202612-57",
+  "bugs": [
+    {
+      "id": "dining-table-pass-through",
+      "domain": "home",
+      "trigger": "五区大宅里，主角在餐桌下方的空地（约 x 852、y 316）点餐桌左半侧里的一点（约 x 852、y 262）",
+      "expected": "主角走到餐桌跟前被挡在桌腿外侧：脚点不进入餐桌的落地范围（x 844..916、y 258..282），到达回调不在桌子里面触发",
+      "rootCause": "home：粗导航格把餐桌记在第 22..24 列（x 880..960），餐桌左边的 x 844..880 在网格里算可走；主角移动只看网格、没有实体几何碰撞，从左边一直走进桌子",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc57HomeCollision.test.ts",
+          "case": "57 用户反馈：主角走向餐桌左半侧时被挡在桌腿外侧，不会穿过餐桌",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "object-approach-always-walks",
+      "domain": "core",
+      "trigger": "点一个约 200 世界单位外的物品，让主角走近它",
+      "expected": "点物品接近、要走的路超过 160 时自动小跑，剩余路径降到 80 以下切回步行走到对象跟前；同样的距离点地面仍按 220 契约全程步行",
+      "rootCause": "core：PlayerWalker.walkToPoint 和点地面共用 220 的自动小跑阈值，没有接近对象专用的 160 阈值，160–220 之间的物品只能一路走过去",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/doc57ApproachJog.test.ts",
+          "case": "57 用户反馈：远距离点物品自动跑近再走，而地面单击保持 220 契约",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "candidate-deps-missing-server",
+      "domain": "tooling",
+      "trigger": "只改 game/ 的任务执行 agent:release：新建的候选工作区按写入范围只装了仓库根和 game/ 的依赖",
+      "expected": "候选工作区同时装上 server/ 的依赖，候选验证的 game-e2e（起真服务端）和 T4 的 server-unit 能跑",
+      "rootCause": "tooling：dependencyProjects 只在改到 server/、shared/ 或工具自检涉及的路径时才装 server/，没把 game 的端到端要用真服务端算进去，候选验证 MODULE_NOT_FOUND",
+      "tests": [
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/dual-mode.test.mjs",
+          "case": "game-only write scopes also install server dependencies because game e2e and T4 run the real server",
+          "kind": "strengthened"
+        }
+      ]
+    },
+    {
+      "id": "broken-local-run-not-stopped-or-explained",
+      "domain": "tooling",
+      "trigger": "三机 verify 里本机 runner 在机器队列里等了很久，其间工作区指纹变了（或被阻塞），以 stale / blocked 退出",
+      "expected": "本机 runner 一出现 stale / blocked 就让两台测试服早退，不再白跑；报告写出真实原因（等了多久、指纹从什么变成什么、HEAD 动没动、有没有没提交的文件、日志在哪），runner 完全没给报告时也按退出码和 stderr 如实说明，不拿 stderr 最后一行「Queued for the machine test slot」冒充原因",
+      "rootCause": "tooling：distribute 只在 hasTestFailures（退出码 1 且 status = failed）时触发跨机早退，stale / blocked 不算；runner 在 stale 时不写 report.error，aggregate 的 describeBrokenLocal 于是退回到 stderr 最后一行（2026-12-14 第 5 轮 verify 因此白等 48.8 分钟、报错还是错的）",
+      "tests": [
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "gate mode: a stale or blocked local runner stops the remote runs early like test failures do; a passing or remotely broken one does not",
+          "kind": "added"
+        },
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "describeBrokenLocal tells a report with a status from a runner that gave no report at all, instead of passing off stderr as the cause",
+          "kind": "added"
+        },
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "a local runner that went stale while waiting in the machine queue reports the real cause instead of \"gave no report: Queued for the machine test slot\"",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "dead-lease-and-stale-lock-need-manual-recovery",
+      "domain": "tooling",
+      "trigger": "持有重任务租约或调度事务锁的进程被结束后，别的客户端（agent:deps、候选验证、自测、verify）再来拿这把租约 / 这把锁",
+      "expected": "拥有者和它管理的进程都确认已经退出时自动回收并继续，记下回收的 token 和 pid；拥有者还活着或确认不了时绝不回收，报错点名 pid；回收同一把死锁的多个客户端只回收一次、任意时刻只有一个在临界区里",
+      "rootCause": "tooling：死租约只能在 verify 路径上由 recoverLocalLease 回收，调度事务锁只能手删（agent:queue --recover 或删文件）；被结束的 job 之后排队的命令一律报「Transaction lock is blocked」（2026-12-14 57 的第 3–5 轮验证因此作废）",
+      "tests": [
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "manual recovery clears a lease only after its owner and managed processes are confirmed dead",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "every entry point recovers a dead lease on its own; live or unconfirmed owners are refused by name",
+          "kind": "added"
+        },
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "a transaction lock left by a dead process is recovered exactly once under three concurrent clients, one critical section at a time",
+          "kind": "added"
+        },
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/agent.test.mjs",
+          "case": "a transaction lock held by a live process is never recovered: every contender is blocked with the pid named and the lock untouched",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "pet-support-paw-slides",
+      "domain": "core",
+      "trigger": "四物种的小伙伴按自己的步速走或跑（侧向看），支撑脚在地面上应该原地不动",
+      "expected": "支撑爪在一个支撑窗内的世界坐标漂移不超过 1 个单位（D05 接地检测）：动物求解器的支撑行程和地面行程一致",
+      "rootCause": "core：animalSolver 的支撑行程是 2·halfTravel（按 distance × 0.195 × stanceBias 取，再乘 PET_ACTOR_SCALE），和根节点在支撑相里的地面行程（distance × stance）对不上；侧向陆地 case 实测每个支撑窗滑 3.3–15.2 个单位（猫走 12.7、狗走 15.2、鸭走 11.0、鸭跑 10.1、兔跑 9.1、狗跑 8.5、兔走 6.4、猫跑 3.3）。此前没有宠物的不滑步门：doc49Gait 的「支撑脚不滑步」只测人形的旧两段式腿",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/dynamicVisualPets.test.ts",
+          "case": "cat：每个 case 33 帧，D01/D06/D07/D08 全 PASS，D12 没有帧 BLOCKED；侧视陆地 4 个 case 另要 D05 支撑爪漂移 ≤ 1u（autoVerdict PASS）",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/dynamicVisualPets.test.ts",
+          "case": "dog：每个 case 33 帧，D01/D06/D07/D08 全 PASS，D12 没有帧 BLOCKED；侧视陆地 4 个 case 另要 D05 支撑爪漂移 ≤ 1u（autoVerdict PASS）",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/dynamicVisualPets.test.ts",
+          "case": "duck：每个 case 33 帧，D01/D06/D07/D08 全 PASS，D12 没有帧 BLOCKED；侧视陆地 4 个 case 另要 D05 支撑爪漂移 ≤ 1u（autoVerdict PASS）",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/dynamicVisualPets.test.ts",
+          "case": "rabbit：每个 case 33 帧，D01/D06/D07/D08 全 PASS，D12 没有帧 BLOCKED；侧视陆地 4 个 case 另要 D05 支撑爪漂移 ≤ 1u（autoVerdict PASS）",
+          "kind": "added"
+        }
+      ]
+    }
+  ]
+}

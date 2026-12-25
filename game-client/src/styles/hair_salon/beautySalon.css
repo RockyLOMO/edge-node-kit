@@ -1,0 +1,307 @@
+/* 52 号：星光美容院沉浸式二维场景与顾客/打工交互样式 */
+
+.beauty-salon-scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #fdf2f8;
+}
+
+.beauty-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.beauty-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.beauty-world-svg {
+  display: block;
+  overflow: visible;
+}
+
+.beauty-hotspot {
+  cursor: pointer;
+}
+
+.beauty-hotspot:hover {
+  filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.45));
+}
+
+.beauty-seat-highlight {
+  fill: rgba(250, 204, 21, 0.24);
+  stroke: #f59e0b;
+  stroke-width: 4;
+  stroke-dasharray: 8 6;
+  animation: beautySeatPulse 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes beautySeatPulse {
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.45; }
+}
+
+.beauty-fx-anim {
+  pointer-events: none;
+  animation: beautyFxFloat 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes beautyFxFloat {
+  from { opacity: 0.8; }
+  to { opacity: 1; }
+}
+
+/* 顾客试造型与选服务面板 */
+.modal-wide.beauty-modal-shell { max-width: 994px; }
+.beauty-customer-modal {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  height: min(580px, 72dvh);
+  overflow: hidden;
+}
+
+.beauty-modal-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.beauty-tab-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.beauty-tab-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 51px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  border: 2px solid #f3d6ec;
+  background: #fff9fc;
+  color: #5b466e;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.beauty-tab-btn.active {
+  background: linear-gradient(180deg, #f472b6, #db2777);
+  border-color: #db2777;
+  color: #ffffff;
+}
+
+.beauty-customer-modal :is(.beauty-tab-btn, [data-hair-unlock]) .bilingual-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+  line-height: 1.15;
+  white-space: normal;
+}
+.beauty-customer-modal :is(.beauty-tab-btn, [data-hair-unlock]) [lang=en] { font-size: 16px; font-weight: 850; }
+.beauty-customer-modal :is(.beauty-tab-btn, [data-hair-unlock]) [lang=zh-CN] { font-size: 14px; }
+.beauty-opt-card[data-hair-unlock] { align-items: center; min-height: 158px; }
+.beauty-opt-card[data-hair-unlock] > :last-child { color: #8d385b; }
+.beauty-opt-card[data-hair-unlock] > svg { width: 56px; height: 56px; }
+
+/* Keep the mirror behind the doll so the name and controls have their own row. */
+.beauty-customer-modal:has([data-beauty-tab="collection"][aria-selected="true"]) > .create-preview {
+  display: grid;
+  grid-template: "mirror" minmax(0, 1fr) "caption" auto / minmax(0, 1fr);
+}
+.beauty-customer-modal:has([data-beauty-tab="collection"][aria-selected="true"]) :is(.create-preview-backdrop, .create-preview-actors) {
+  grid-area: mirror;
+  margin: 0;
+  width: 100%;
+  max-height: 100%;
+}
+.beauty-customer-modal:has([data-beauty-tab="collection"][aria-selected="true"]) .create-preview-footer {
+  grid-area: caption;
+  padding-bottom: 6px;
+}
+.beauty-customer-modal:has([data-beauty-tab="collection"][aria-selected="true"]) .beauty-modal-summary {
+  padding: 8px 8px 10px 0;
+}
+
+.beauty-opt-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 8px;
+  padding: 2px 4px 8px 2px;
+}
+
+.beauty-opt-card {
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 2px solid #ead8f3;
+  background: #ffffff;
+  color: #473b55;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.beauty-opt-card.is-selected {
+  border-color: #db2777;
+  background: #fff0f7;
+  box-shadow: 0 0 0 2px rgba(219, 39, 119, 0.18);
+}
+
+.beauty-opt-card.is-current {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.beauty-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(71, 59, 85, 0.25);
+}
+
+.beauty-opt-en {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #6b3f78;
+}
+
+.beauty-opt-zh {
+  font-size: 12px;
+  font-weight: 700;
+  color: #6a5b7a;
+}
+
+.beauty-modal-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1.5px solid #f3e4f5;
+  flex-wrap: wrap;
+}
+
+.beauty-quote-text {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #473b55;
+}
+
+/* 打工工位选择与三岗位面板 */
+.beauty-role-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.beauty-role-btn {
+  min-height: 54px;
+  width: 100%;
+}
+
+.beauty-work-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.beauty-work-prompt-card {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fdf4ff;
+  border: 2px solid #e9d5ff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.beauty-work-en {
+  font-size: 18px;
+  font-weight: 900;
+  color: #581c87;
+  margin: 0;
+}
+
+.beauty-work-zh {
+  font-size: 14px;
+  font-weight: 700;
+  color: #6b5b7a;
+  margin: 0;
+}
+
+.beauty-work-tools-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.beauty-work-opt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  padding: 2px 4px 6px 2px;
+}
+
+.beauty-work-opt-card {
+  min-height: 76px;
+  padding: 10px;
+  border-radius: 16px;
+  border: 2px solid #ead8f3;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.beauty-work-opt-card:hover {
+  border-color: #ec4899;
+  background: #fff5fa;
+}
+
+.beauty-work-opt-ico {
+  font-size: 24px;
+}
+
+.beauty-work-opt-en {
+  font-size: 14px;
+  font-weight: 900;
+  color: #581c87;
+}
+
+.beauty-work-opt-zh {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #6a5b7a;
+}

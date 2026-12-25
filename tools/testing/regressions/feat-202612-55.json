@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "taskId": "feat-202612-55",
+  "bugs": [
+    {
+      "id": "back-view-seated-hands",
+      "domain": "home",
+      "trigger": "角色坐在椅子或席地，镜头从背后看",
+      "expected": "搭在身前腿上的前臂和手掌被躯干和裙摆挡住，背面只看到上臂",
+      "rootCause": "坐姿不在背面身前动作集合里，整条手臂和手掌画在躯干之上，新服饰管线的背身还把身前手臂排在裙摆之后",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/actor/doc55BackView.test.ts",
+          "case": "坐姿背面：搭在身前的手掌画在身体之下",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/actor/doc55BackView.test.ts",
+          "case": "坐姿背面：连到手的前臂同样画在身体之下",
+          "kind": "added"
+        }
+      ]
+    }
+  ]
+}

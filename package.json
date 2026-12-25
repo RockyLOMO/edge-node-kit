@@ -1,0 +1,49 @@
+{
+  "name": "xiaowang",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "setup": "pwsh -NoLogo -NoProfile -File scripts/setup.ps1",
+    "doctor": "pwsh -NoLogo -NoProfile -File scripts/check-env.ps1",
+    "skills:sync": "pwsh -NoLogo -NoProfile -File scripts/sync-skills.ps1",
+    "skills:check": "pwsh -NoLogo -NoProfile -File scripts/sync-skills.ps1 -Check",
+    "dev:game": "npm --prefix game-client run dev",
+    "test:game": "npm --prefix game-client run test:all",
+    "dev:server": "npm --prefix game-server run dev",
+    "build:server": "node tools/testing/command.mjs server-build",
+    "test:server": "npm --prefix game-server test",
+    "dev:full": "node scripts/dev-full.mjs",
+    "test:full": "node tools/testing/test-full.mjs",
+    "browser:check": "node tools/testing/command.mjs browser-check",
+    "browser:install": "node tools/playwright/install-browser.mjs",
+    "docs:check": "node scripts/check-docs.mjs",
+    "verify": "node tools/testing/distribute.mjs",
+    "verify:plan": "node tools/testing/distribute.mjs --dry-run",
+    "verify:job": "node tools/testing/jobs.mjs",
+    "verify:selftest": "node tools/testing/command.mjs tooling",
+    "verify:replay": "node tools/testing/scheduler-replay.mjs",
+    "perf:t27": "node tools/perf/t27.mjs",
+    "visual:review": "node tools/visual-review.mjs",
+    "regression": "node tools/testing/regression.mjs",
+    "agent:new": "node tools/agent/cli.mjs new",
+    "agent:adopt": "node tools/agent/cli.mjs adopt",
+    "agent:list": "node tools/agent/cli.mjs list",
+    "agent:status": "node tools/agent/cli.mjs status",
+    "agent:sync": "node tools/agent/cli.mjs sync",
+    "agent:deps": "node tools/agent/cli.mjs deps",
+    "agent:grant": "node tools/agent/cli.mjs grant",
+    "agent:integrate": "node tools/agent/cli.mjs integrate",
+    "agent:revert": "node tools/agent/cli.mjs revert",
+    "agent:clean": "node tools/agent/cli.mjs clean",
+    "agent:doctor": "node tools/agent/cli.mjs doctor",
+    "agent:queue": "node tools/agent/cli.mjs queue",
+    "visual:plan": "node tools/visual-plan.mjs",
+    "artifacts:audit": "node tools/testing/artifacts.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

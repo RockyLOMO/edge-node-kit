@@ -1,0 +1,31 @@
+{
+  "name": "dream-town-server",
+  "private": true,
+  "version": "0.1.0",
+  "description": "星语小镇 —— 账号、会话与权威存档服务端（Fastify + node:sqlite）",
+  "type": "module",
+  "engines": {
+    "node": ">=24.22.2"
+  },
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node dist/game-server/src/main.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "node ../tools/testing/command.mjs server-typecheck",
+    "test": "node ../tools/testing/command.mjs server-unit",
+    "admin:reset-password": "node src/cli.ts reset-password",
+    "admin:backup": "node src/cli.ts backup",
+    "admin:restore": "node src/cli.ts restore"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.5",
+    "@fastify/static": "11.0.0",
+    "fastify": "5.12.8"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,397 @@
+/*
+ * 48 号 §3.1：星光公交公司室内的样式。由 scenes/busCompany.ts import。
+ * 舞台外壳的全幅规则在 scenes.css（和小屋、超市、银行、小镇同一份选择器清单）。
+ *
+ * - 舞台全出血：世界节点（1200×720）由 SceneRuntime 的镜头 transform 平移缩放，HUD 不占中央画面；
+ * - 点击热区画在 SVG 的 interaction 层：任何一边都不小于 48 世界单位，键盘聚焦有虚线框；
+ * - 售票、套餐、线路、时刻弹窗复用收银台已有的面额按钮和托盘样式（.checkout-*），这里只补公交自己的排布；
+ * - 所有按钮最小 48px 高；英语为主、中文为辅（bilingual）。
+ */
+
+/* ── 舞台与世界 ── */
+.bus-company-scene-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #eaf4fb;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bus-company-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.bus-company-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.bus-company-entities-svg {
+  display: block;
+  pointer-events: none;
+  overflow: visible;
+}
+/* 人物、宠物默认不拦截点击；值班的售票员可以点（点她 = 点售票柜台） */
+.bus-company-actor {
+  pointer-events: none;
+}
+.bus-company-actor.is-clickable,
+.bus-company-actor.is-clickable * {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+
+/* ── 设施点击热区 ── */
+.bus-company-entities-svg .bc-prop-hit {
+  pointer-events: all;
+  cursor: pointer;
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2.5;
+  stroke-dasharray: 7 6;
+  transition: stroke 140ms ease, fill 140ms ease;
+}
+.bus-company-entities-svg .bc-prop-hit:hover,
+.bus-company-entities-svg .bc-prop-hit:focus-visible {
+  stroke: rgba(2, 132, 199, 0.72);
+  fill: rgba(186, 230, 253, 0.26);
+  outline: none;
+}
+
+/* ── 字幕 ── */
+.bus-company-subtitle {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  max-width: min(82%, 540px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84);
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+.bus-company-subtitle[hidden] {
+  display: none;
+}
+
+/* ── 公交弹窗（套餐 / 售票 / 线路 / 时刻）共用的外壳 ── */
+.bus-company-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bus-company-modal .bilingual-label [lang='zh-CN'] {
+  opacity: 0.82;
+}
+
+/* ── 公交卡套餐 ── */
+.bus-card-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #f0f9ff;
+  border: 1.5px solid #bae6fd;
+  color: #075985;
+  font-size: 14px;
+  font-weight: 800;
+}
+/* 三份套餐竖着一列一行一份：每行的「次数 · 总价 · 立省」和套餐名都读得全（1180 宽下横排三列会把价钱拆成三行） */
+.bus-offer-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.bus-offer-btn {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 16px;
+  border: 2px solid #bae6fd;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+.bus-offer-btn:hover:not(:disabled),
+.bus-offer-btn:focus-visible {
+  border-color: #0284c7;
+  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.16);
+  outline: none;
+}
+.bus-offer-btn.is-selected {
+  border-color: #ec4899;
+  background: #fdf2f8;
+}
+.bus-offer-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.bus-offer-btn svg {
+  display: block;
+  width: 96px;
+  height: 64px;
+}
+.bus-offer-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.bus-offer-text strong {
+  font-size: 16px;
+  color: #0f172a;
+}
+.bus-offer-text strong [lang='zh-CN'] {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+.bus-offer-line {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0369a1;
+}
+.bus-offer-line [lang='zh-CN'] {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+/* ── 售票柜台：顾客的订单 ── */
+/* 1180×820 下不用滚动就能看到「递给顾客」和确认按钮（2026-12-11 实测：钱箱 3 列 × 76px 时主按钮被挤到面板下面；
+   量过的可见高度是 634px）：钱箱一排四个、图标缩到 30px 高（按钮仍不小于 60px），各块之间的间距收紧 */
+.modal-bus-company .checkout-work {
+  padding: 10px 14px 8px;
+  gap: 6px;
+}
+.modal-bus-company .checkout-wallet-picker {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.modal-bus-company .checkout-wallet-btn {
+  min-height: 60px;
+  padding: 4px 6px;
+  gap: 2px;
+}
+.modal-bus-company .checkout-wallet-btn svg {
+  height: 30px;
+  width: auto;
+}
+.modal-bus-company .checkout-tray-box {
+  padding: 8px 12px;
+  gap: 6px;
+}
+.modal-bus-company .checkout-tray-bills {
+  min-height: 0;
+}
+/* 托盘里「拿回去」的那一枚（点一下从找零里去掉）也是按钮：热区不小于 48px */
+.modal-bus-company .checkout-tray-chip {
+  min-height: 48px;
+  min-width: 48px;
+}
+.modal-bus-company .checkout-eq-line {
+  font-size: 20px;
+}
+/* 答错后的那一句反馈：紧凑一点，出现时确认按钮还留在面板里 */
+.modal-bus-company .checkout-feedback {
+  padding: 6px 12px;
+}
+.bus-order-card {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: #fffdf5;
+  border: 2px solid #fde68a;
+}
+.bus-order-card svg {
+  display: block;
+  width: 72px;
+  height: 48px;
+}
+.bus-order-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 14.5px;
+}
+.bus-order-text [lang='en'] {
+  font-weight: 800;
+  color: #1e293b;
+}
+.bus-order-text [lang='zh-CN'] {
+  color: #64748b;
+  font-size: 13px;
+}
+.bus-order-money {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.bus-order-money svg {
+  width: 40px;
+  height: 23px;
+}
+/* 递给顾客的东西：单程票和三种次数卡，点一下选中 */
+.bus-give-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bus-give-label {
+  font-size: 14px;
+  font-weight: 800;
+}
+.bus-give-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 104px;
+  min-height: 56px;
+  padding: 4px 8px;
+  border-radius: 14px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bus-give-btn svg {
+  display: block;
+  width: 48px;
+  height: 32px;
+}
+.bus-give-btn.is-selected {
+  border-color: #ec4899;
+  background: #fdf2f8;
+  color: #9d174d;
+}
+.bus-give-btn:hover,
+.bus-give-btn:focus-visible {
+  border-color: #0284c7;
+  outline: none;
+}
+
+/* ── 线路与时刻（只看不买） ── */
+.bus-route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+}
+.bus-route-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.bus-route-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 900;
+}
+.bus-stop-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bus-stop-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.bus-stop-list li [lang='en'] {
+  font-weight: 800;
+  color: #1e293b;
+}
+.bus-stop-list li [lang='zh-CN'] {
+  color: #64748b;
+  font-size: 12.5px;
+}
+.bus-stop-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.25);
+}
+.bus-timetable-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1.5px solid #a7f3d0;
+  color: #065f46;
+  font-size: 14px;
+  font-weight: 800;
+}
+.bus-timetable-status[data-bus-service-open='false'] {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+.bus-timetable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.bus-timetable th,
+.bus-timetable td {
+  padding: 8px 10px;
+  border-bottom: 1.5px solid #e2e8f0;
+  text-align: left;
+}
+.bus-timetable th {
+  font-size: 13px;
+  color: #475569;
+}
+.bus-timetable td:first-child .bus-route-chip {
+  min-width: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bus-company-entities-svg .bc-prop-hit,
+  .bus-offer-btn {
+    transition: none;
+  }
+}

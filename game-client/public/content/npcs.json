@@ -1,0 +1,627 @@
+{
+  "version": "1.0.0",
+  "npcs": [
+    {
+      "id": "claire",
+      "name": "克莱尔镇长",
+      "en": "Mayor Claire",
+      "species": "human",
+      "role": "guide",
+      "uniform": "mayor",
+      "likes": ["flower","star"],
+      "home": "town",
+      "titleEn": "Mayor",
+      "titleZh": "镇长",
+      "questPool": true,
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "brown", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_bob", "hairColor": "hairc_brown", "dress": "dress_pink", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_coral", "blush": "blush_peach", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! I am Mayor Claire. Welcome to Dream Town!", "Good to see you! Where shall we go today?"],
+      "bye": ["Have fun in Dream Town! Call me on your Star Phone anytime."],
+      "lines": ["Tap the Star Phone to call any shopkeeper in Dream Town.", "You can shop, cook at home, style hair, or work at any store!"],
+      "helloZh": ["你好！我是克莱尔镇长，欢迎来到星语小镇！","见到你真高兴！今天想去哪里玩呢？"],
+      "byeZh": ["祝你在星语小镇玩得开心！随时可以用星光手机联系我。"],
+      "linesZh": ["点一点星光手机，就能给小镇上的店主打电话。","你可以去购物、在家做菜、做美发，也可以去任何一家店打工！"],
+      "story": [{ "en": "I love our little town.", "zh": "我喜欢我们的小镇。" }, { "en": "I walk around the plaza.", "zh": "我在广场上散步。" }],
+      "preference": { "en": "The plaza garden", "zh": "花园广场" }
+    },
+    {
+      "id": "leo",
+      "name": "阿阳哥哥",
+      "en": "Leo",
+      "species": "human",
+      "uniform": "supermarket",
+      "likes": ["apple", "carrot", "milk"],
+      "home": "supermarket",
+      "titleEn": "Supermarket Boss",
+      "titleZh": "超市老板",
+      "questPool": true,
+      "look": {
+        "appearance": { "skin": "honey", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_short", "hairColor": "hairc_brown", "dress": "dress_none", "top": "top_polo", "bottom": "bottom_joggers", "outerwear": "outerwear_varsity", "shoes": "shoes_low_runner", "socks": "socks_crew_stripes", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Welcome to Star Supermarket! Push a cart and pick fresh food.", "Fresh apples, milk, and fish are ready today!"],
+      "bye": ["Thank you for shopping! Have fun cooking at home!"],
+      "lines": ["Everything you buy here goes into your home fridge!", "Want to help me at the supermarket and earn star coins?"],
+      "helloZh": ["欢迎光临星光超市！推上购物车，挑些新鲜食材吧。","今天的苹果、牛奶和鱼都很新鲜哦！"],
+      "byeZh": ["谢谢惠顾！回家做顿好吃的吧！"],
+      "linesZh": ["在这里买的每一样东西，都会放进你家的冰箱！","想来超市帮我干活、赚星星币吗？"],
+      "story": [{ "en": "I run the supermarket.", "zh": "我经营这家超市。" }, { "en": "I keep the shelves tidy.", "zh": "我把货架整理得整整齐齐。" }],
+      "preference": { "en": "Tidy shelves", "zh": "整齐的货架" }
+    },
+    {
+      "id": "ethan",
+      "name": "小枫哥哥",
+      "en": "Ethan",
+      "species": "human",
+      "uniform": "bakery",
+      "likes": ["cake", "donut", "milk"],
+      "home": "bakery",
+      "titleEn": "Baker",
+      "titleZh": "面包师",
+      "questPool": true,
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_curly", "hairColor": "hairc_black", "dress": "dress_none", "top": "top_plain_star", "bottom": "bottom_joggers", "outerwear": "outerwear_none", "shoes": "shoes_low_runner", "socks": "socks_crew_stripes", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Welcome to Magic Bakery! What sweet treat would you like?", "Fresh donuts and cupcakes are out of the oven!"],
+      "bye": ["Enjoy your sweet treat! Come bake with me again soon!"],
+      "lines": ["You can eat your treat at the table or take it home for your pet.", "Tap me whenever you want to be a little baker and earn coins!"],
+      "helloZh": ["欢迎来到甜甜圈魔法屋！想吃点什么甜点呢？","刚出炉的甜甜圈和纸杯蛋糕热乎乎的！"],
+      "byeZh": ["慢慢享用你的甜点！下次再来和我一起烘焙吧！"],
+      "linesZh": ["甜点可以在店里吃，也可以带回家给小伙伴。","想当小面包师赚星星币的时候，随时来找我！"],
+      "story": [{ "en": "I bake cakes every day.", "zh": "我每天都烤蛋糕。" }, { "en": "I like strawberries.", "zh": "我喜欢草莓。" }],
+      "preference": { "en": "Desserts", "zh": "甜品" }
+    },
+    {
+      "id": "anna",
+      "name": "安娜姐姐",
+      "en": "Anna",
+      "species": "human",
+      "uniform": "hair_salon",
+      "likes": ["bow", "hair", "star"],
+      "home": "hair_salon",
+      "titleEn": "Hair Stylist",
+      "titleZh": "发型师",
+      "questPool": true,
+      "look": {
+        "appearance": { "skin": "cream", "eyes": "violet", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_princess_waves", "hairColor": "hairc_pink", "dress": "dress_starlight_lavender", "shoes": "shoes_lavender", "crown": "crown_bow", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_pink", "blush": "blush_pink", "eyeshadow": "eyes_pink" }
+      },
+      "hello": ["Welcome to Shine Hair Salon! Ready for bubbles and a new hairstyle?", "Sit back and enjoy a starry hair spa!"],
+      "bye": ["Your hair looks sparkling! See you next time!"],
+      "lines": ["Try a bubble wash, fun hair dye, or cute star pins!", "Want to style customers' hair and run the salon counter?"],
+      "helloZh": ["欢迎来到闪亮理发店！准备好泡泡洗头和新发型了吗？","靠好放松，享受一场星光头发护理吧！"],
+      "byeZh": ["你的头发闪闪发亮！下次再见！"],
+      "linesZh": ["试试泡泡洗头、趣味染发，或者可爱的星星发夹！","想给客人做头发、在店里帮忙收银吗？"],
+      "story": [{ "en": "I love pretty hairstyles.", "zh": "我喜欢漂亮的发型。" }, { "en": "I can help you style your hair.", "zh": "我可以帮你做头发。" }],
+      "preference": { "en": "Pretty hairstyles", "zh": "漂亮的发型" }
+    },
+    {
+      "id": "iris",
+      "name": "艾莉",
+      "en": "Iris",
+      "species": "human",
+      "uniform": "boutique",
+      "likes": [
+        "dress",
+        "shoes"
+      ],
+      "home": "boutique",
+      "titleEn": "Fashion House Manager",
+      "titleZh": "时尚馆经理",
+      "questPool": false,
+      "look": {
+        "appearance": {
+          "skin": "peach",
+          "eyes": "blue",
+          "bodyType": "girl"
+        },
+        "outfit": {
+          "hairStyle": "hair_bob",
+          "hairColor": "hairc_brown",
+          "dress": "dress_mint_ribbon",
+          "shoes": "shoes_white",
+          "crown": "crown_none",
+          "bag": "bag_none",
+          "wings": "wings_none",
+          "wand": "wand_none",
+          "lips": "lips_pink",
+          "blush": "blush_pink",
+          "eyeshadow": "eyes_purple"
+        }
+      },
+      "hello": [
+        "Welcome! Would you like to try something on?"
+      ],
+      "helloZh": [
+        "欢迎光临，想试试哪一件？"
+      ],
+      "bye": [
+        "See you soon!"
+      ],
+      "byeZh": [
+        "下次见！"
+      ],
+      "lines": [
+        "The fitting rooms are behind the pink curtains."
+      ],
+      "linesZh": [
+        "粉色帘子后面是试衣间。"
+      ],
+      "story": [
+        {
+          "en": "I work at Starry Fashion House.",
+          "zh": "我在星光时尚馆工作。"
+        },
+        {
+          "en": "I love mint green.",
+          "zh": "我喜欢薄荷绿。"
+        }
+      ],
+      "preference": {
+        "en": "Mint green",
+        "zh": "薄荷绿"
+      }
+    },
+    {
+      "id": "zoe",
+      "name": "佐伊",
+      "en": "Zoe",
+      "species": "human",
+      "uniform": "boutique",
+      "likes": [
+        "dress",
+        "shoes"
+      ],
+      "home": "boutique",
+      "titleEn": "Tailor",
+      "titleZh": "裁缝",
+      "questPool": false,
+      "look": {
+        "appearance": {
+          "skin": "peach",
+          "eyes": "brown",
+          "bodyType": "girl"
+        },
+        "outfit": {
+          "hairStyle": "hair_ribbon_braids",
+          "hairColor": "hairc_black",
+          "dress": "dress_pink",
+          "shoes": "shoes_white",
+          "crown": "crown_none",
+          "bag": "bag_none",
+          "wings": "wings_none",
+          "wand": "wand_none",
+          "lips": "lips_pink",
+          "blush": "blush_pink",
+          "eyeshadow": "eyes_purple"
+        }
+      },
+      "hello": [
+        "Come and choose a fabric!"
+      ],
+      "helloZh": [
+        "来选一块布吧！"
+      ],
+      "bye": [
+        "See you soon!"
+      ],
+      "byeZh": [
+        "下次见！"
+      ],
+      "lines": [
+        "Follow the line with your scissors."
+      ],
+      "linesZh": [
+        "沿着线慢慢剪。"
+      ],
+      "story": [
+        {
+          "en": "I work at Starry Fashion House.",
+          "zh": "我在星光时尚馆工作。"
+        },
+        {
+          "en": "I love strawberry prints.",
+          "zh": "我喜欢草莓花纹。"
+        }
+      ],
+      "preference": {
+        "en": "Strawberry prints",
+        "zh": "草莓花纹"
+      }
+    },
+    {
+      "id": "lily",
+      "name": "莉莉姐姐",
+      "en": "Miss Lily",
+      "species": "human",
+      "uniform": "boutique",
+      "likes": ["dress","shoes","crown","flower"],
+      "home": "boutique",
+      "titleEn": "Fashion Designer",
+      "titleZh": "服饰设计师",
+      "questPool": true,
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "blue", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_pony", "hairColor": "hairc_purple", "dress": "dress_cherry_blossom", "shoes": "shoes_pink", "crown": "crown_crystal_tiara", "bag": "bag_ribbon", "wings": "wings_none", "wand": "wand_none", "lips": "lips_pink", "blush": "blush_pink", "eyeshadow": "eyes_purple" }
+      },
+      "hello": ["Welcome to Starry Fashion House! Try any dress at the Magic Mirror.", "Let's mix and match outfits you love!"],
+      "bye": ["You have wonderful style! Enjoy your new clothes!"],
+      "lines": ["Step in front of the Magic Mirror to try outfits for free.", "Want to be a fashion stylist and help customers pick outfits?"],
+      "helloZh": ["欢迎来到星光时尚馆！在魔镜前试试任何一条裙子吧。","来搭配出你喜欢的造型吧！"],
+      "byeZh": ["你的品味真棒！喜欢你的新衣服！"],
+      "linesZh": ["站到魔镜前，就可以免费试穿。","想当时装造型师，帮客人挑选衣服吗？"],
+      "story": [{ "en": "I design pretty dresses.", "zh": "我设计漂亮的裙子。" }, { "en": "Flowers give me ideas.", "zh": "花朵给我灵感。" }],
+      "preference": { "en": "Flowers and dresses", "zh": "花朵和裙子" }
+    },
+    {
+      "id": "mimi",
+      "name": "米米兔",
+      "en": "Mimi",
+      "species": "rabbit",
+      "likes": ["star", "carrot"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "brown" },
+        "outfit": { "hairStyle": "hair_bob", "hairColor": "hairc_pink", "dress": "dress_pink", "shoes": "shoes_white", "crown": "crown_bow", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_pink", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! 我是米米兔，是你的小镇向导。", "Good morning! 今天想去哪里玩呀？"],
+      "bye": ["Goodbye! 下次再来找我玩哦～"],
+      "lines": ["需要帮忙的时候，点一点右下角的我就可以啦！", "每个地方都可以随便玩，做错了也没关系。"]
+    },
+    {
+      "id": "princess",
+      "name": "白雪小公主",
+      "en": "Princess",
+      "species": "princess",
+      "likes": ["dress", "crown"],
+      "home": "boutique",
+      "titleEn": "Dream Town Friend",
+      "titleZh": "小镇好朋友",
+      "questPool": true,
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "violet" },
+        "outfit": { "hairStyle": "hair_long", "hairColor": "hairc_black", "dress": "dress_pink", "shoes": "shoes_white", "crown": "crown_gold", "bag": "bag_none", "wings": "wings_pink", "wand": "wand_none", "lips": "lips_red", "blush": "blush_pink", "eyeshadow": "eyes_purple" }
+      },
+      "hello": ["Hello! 我是白雪小公主。", "我最喜欢漂亮的裙子和皇冠啦。"],
+      "bye": ["Thank you! You're so kind!", "Goodbye!"],
+      "lines": ["听说星空主题的时装秀快要开始了呢。", "时尚馆里可以自由试穿，怎么搭配都可以。"],
+      "helloZh": ["你好！我是白雪小公主。","我最喜欢漂亮的裙子和皇冠啦。"],
+      "byeZh": ["谢谢你！你真好！","再见！"],
+      "linesZh": ["听说星空主题的时装秀快要开始了呢。","时尚馆里可以自由试穿，怎么搭配都可以。"],
+      "story": [{ "en": "I like meeting friends.", "zh": "我喜欢见朋友。" }, { "en": "See you at the plaza.", "zh": "广场见！" }],
+      "preference": { "en": "Meeting friends", "zh": "和朋友见面" }
+    },
+    {
+      "id": "bear",
+      "name": "蜂蜜小熊",
+      "en": "Bear",
+      "species": "bear",
+      "likes": ["cake", "honey"],
+      "home": "bakery",
+      "look": {
+        "appearance": { "skin": "honey", "eyes": "brown" },
+        "outfit": { "hairStyle": "hair_buns", "hairColor": "hairc_brown", "dress": "dress_yellow", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_peach", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! 我是蜂蜜小熊，最喜欢吃蛋糕。", "Have some cake, please. 这是我的口头禅！"],
+      "bye": ["Thank you! 下次再做给我吃哦。"],
+      "lines": ["香甜的草莓蛋糕要放进烤箱烤一烤才好吃。", "如果算账算错了也没关系，再试一次就好。"]
+    },
+    {
+      "id": "kitty",
+      "name": "星星小猫咪",
+      "en": "Kitty",
+      "species": "kitty",
+      "likes": ["macaron", "ribbon"],
+      "home": "boutique",
+      "look": {
+        "appearance": { "skin": "cream", "eyes": "blue" },
+        "outfit": { "hairStyle": "hair_twin", "hairColor": "hairc_yellow", "dress": "dress_blue", "shoes": "shoes_pink", "crown": "crown_bow", "bag": "bag_heart", "wings": "wings_none", "wand": "wand_star", "lips": "lips_pink", "blush": "blush_pink", "eyeshadow": "eyes_blue" }
+      },
+      "hello": ["Hello! 我是星星小猫咪。", "I like pink bows!"],
+      "bye": ["Goodbye! 下次再一起玩哦～"],
+      "lines": ["蝴蝶结要戴在头上才最可爱。", "帮我换个发型好不好？"]
+    },
+    {
+      "id": "fox",
+      "name": "桔桔狐",
+      "en": "Fox",
+      "species": "fox",
+      "likes": ["juice", "orange"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "green" },
+        "outfit": { "hairStyle": "hair_pony", "hairColor": "hairc_brown", "dress": "dress_yellow", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_heart", "wings": "wings_none", "wand": "wand_star", "lips": "lips_coral", "blush": "blush_peach", "eyeshadow": "eyes_pink" }
+      },
+      "hello": ["Hello! 我是桔桔狐，我喜欢橙色的东西。", "I like peach juice."],
+      "bye": ["Goodbye! 记得多喝果汁哦。"],
+      "lines": ["橙色的裙子配花环，是不是很好看？", "果园里的桃子成熟啦。"]
+    },
+    {
+      "id": "sheep",
+      "name": "云朵羊",
+      "en": "Sheep",
+      "species": "sheep",
+      "likes": ["soft", "rain"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "cream", "eyes": "violet" },
+        "outfit": { "hairStyle": "hair_curly", "hairColor": "hairc_yellow", "dress": "dress_blue", "shoes": "shoes_white", "crown": "crown_bow", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_pink", "eyeshadow": "eyes_purple" }
+      },
+      "hello": ["Hello! 我是云朵羊，最喜欢软软的东西。", "下雨天的时候，记得开灯哦。"],
+      "bye": ["Goodbye! 要好好休息呀。"],
+      "lines": ["抱着我的小宠物一起午睡，最舒服了。", "白色的云朵裙是我想象出来的呢。"]
+    },
+    {
+      "id": "owen",
+      "name": "欧文保安",
+      "en": "Owen",
+      "species": "human",
+      "uniform": "security_guard",
+      "titleEn": "Bank Guard",
+      "titleZh": "银行保安",
+      "bodyProfile": "adult_man",
+      "questPool": false,
+      "likes": ["clock"],
+      "home": "bank",
+      "look": {
+        "appearance": { "skin": "honey", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_short", "hairColor": "hairc_black", "dress": "dress_none", "top": "top_polo", "bottom": "bottom_joggers", "outerwear": "outerwear_none", "shoes": "shoes_high_canvas", "socks": "socks_crew_stripes", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Good morning! Welcome to Starlight Bank.", "Please take a number at the ticket machine."],
+      "bye": ["Mind your step. See you tomorrow!"],
+      "lines": ["The bank opens at nine and closes at seven.", "I walk around the hall to keep everyone safe."],
+      "helloZh": ["早上好！欢迎来到星光银行。","请在取号机取一张号码。"],
+      "byeZh": ["走路小心。明天见！"],
+      "linesZh": ["银行九点开门，七点关门。","我会在大厅里巡视，保护大家的安全。"],
+      "story": [{ "en": "I work at the bank.", "zh": "我在银行工作。" }, { "en": "Please wait here.", "zh": "请在这里等。" }],
+      "preference": { "en": "Everything in order", "zh": "整齐有序" }
+    },
+    {
+      "id": "grace",
+      "name": "格蕾丝柜员",
+      "en": "Grace",
+      "species": "human",
+      "uniform": "bank_teller_f",
+      "titleEn": "Bank Teller",
+      "titleZh": "银行柜员",
+      "bodyProfile": "young_woman",
+      "questPool": false,
+      "likes": [],
+      "home": "bank",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "blue", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_bob", "hairColor": "hairc_black", "dress": "dress_blue", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! Counter one, please.", "Saving coins today? I can help."],
+      "bye": ["Have a lovely day!"],
+      "lines": ["I sit at the first counter.", "Coins and notes are always equal here."],
+      "helloZh": ["你好！请到一号柜台。","今天来存钱吗？我可以帮你。"],
+      "byeZh": ["祝你今天愉快！"],
+      "linesZh": ["我坐在一号柜台。","在这里，硬币和纸币的价值总是相等的。"],
+      "story": [{ "en": "I help you save money.", "zh": "我帮你存钱。" }, { "en": "Here is your receipt.", "zh": "这是你的凭证。" }],
+      "preference": { "en": "Saving money", "zh": "存钱" }
+    },
+    {
+      "id": "david",
+      "name": "大卫柜员",
+      "en": "David",
+      "species": "human",
+      "uniform": "bank_teller_m",
+      "titleEn": "Bank Teller",
+      "titleZh": "银行柜员",
+      "bodyProfile": "young_man",
+      "questPool": false,
+      "likes": [],
+      "home": "bank",
+      "look": {
+        "appearance": { "skin": "warm", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_curly", "hairColor": "hairc_brown", "dress": "dress_none", "top": "top_polo", "bottom": "bottom_joggers", "outerwear": "outerwear_none", "shoes": "shoes_low_runner", "socks": "socks_crew_stripes", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! Counter two is open.", "Your savings receipt, please."],
+      "bye": ["Take care! See you next time."],
+      "lines": ["I sit at the second counter.", "Come back tomorrow morning for deposits."],
+      "helloZh": ["你好！二号柜台可以办理。","请出示你的存单。"],
+      "byeZh": ["保重！下次再见。"],
+      "linesZh": ["我坐在二号柜台。","存钱请明天上午再来。"],
+      "story": [{ "en": "Let's count the coins.", "zh": "一起来数硬币吧。" }, { "en": "There are two coins.", "zh": "这里有两枚硬币。" }],
+      "preference": { "en": "Counting coins", "zh": "数硬币" }
+    },
+    {
+      "id": "sam",
+      "name": "山姆理货员",
+      "en": "Sam",
+      "species": "human",
+      "uniform": "supermarket_staff",
+      "titleEn": "Shelf Stocker",
+      "titleZh": "超市理货员",
+      "bodyProfile": "young_man",
+      "questPool": false,
+      "likes": ["apple", "carrot"],
+      "home": "supermarket",
+      "look": {
+        "appearance": { "skin": "honey", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_short", "hairColor": "hairc_black", "dress": "dress_none", "top": "top_hoodie_star", "bottom": "bottom_denim_shorts", "outerwear": "outerwear_none", "shoes": "shoes_high_canvas", "socks": "socks_crew_stripes", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hi! I am Sam. I fill the shelves.", "Fresh apples are on the produce stand."],
+      "bye": ["See you! Come back soon."],
+      "lines": ["I carry boxes from the stock room.", "The shelves are full by nine."],
+      "helloZh": ["你好！我是山姆，我负责给货架上货。","新鲜苹果就在果蔬架上。"],
+      "byeZh": ["再见！欢迎再来。"],
+      "linesZh": ["我从仓库把箱子搬出来。","九点前货架就都摆满了。"],
+      "story": [{ "en": "I put things on shelves.", "zh": "我把东西摆到货架上。" }, { "en": "Apples go here.", "zh": "苹果放这里。" }],
+      "preference": { "en": "Sorting things", "zh": "分类摆放" }
+    },
+    {
+      "id": "mia",
+      "name": "米亚餐饮员",
+      "en": "Mia",
+      "species": "human",
+      "uniform": "food_staff",
+      "titleEn": "Food Counter",
+      "titleZh": "超市餐饮员",
+      "bodyProfile": "young_woman",
+      "questPool": false,
+      "likes": ["milk", "bread"],
+      "home": "supermarket",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "brown", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_buns", "hairColor": "hairc_brown", "dress": "dress_yellow", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! Enjoy a snack at the dining table.", "Free water is right over here."],
+      "bye": ["Bye! Have a yummy day."],
+      "lines": ["I keep the dining corner tidy.", "Please put empty cups in the bin."],
+      "helloZh": ["你好！在餐桌这边吃点东西吧。","免费饮水就在这里。"],
+      "byeZh": ["再见！祝你吃得开心。"],
+      "linesZh": ["我把用餐角整理得干干净净。","空杯子请放进垃圾桶。"],
+      "story": [{ "en": "I make the table ready.", "zh": "我把桌子收拾好。" }, { "en": "Here is some water.", "zh": "给你一些水。" }],
+      "preference": { "en": "Snacks and drinks", "zh": "点心和饮料" }
+    },
+    {
+      "id": "brown",
+      "name": "布朗叔叔",
+      "en": "Mr. Brown",
+      "species": "human",
+      "titleEn": "Friendly Neighbor",
+      "titleZh": "友好邻居",
+      "bodyProfile": "adult_man",
+      "questPool": false,
+      "likes": ["sun"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "honey", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_short", "hairColor": "hairc_brown", "dress": "dress_none", "top": "top_plain_star", "bottom": "bottom_joggers", "outerwear": "outerwear_none", "shoes": "shoes_low_runner", "socks": "socks_crew_stripes", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Good day! Starlight Bank is just down this avenue.", "A morning walk keeps me happy."],
+      "bye": ["Goodbye! Enjoy your day."],
+      "lines": ["I save a few coins at the bank every morning.", "The plaza benches are sunny at noon."],
+      "helloZh": ["你好！星光银行就在这条街上。","早上散散步，一天都开心。"],
+      "byeZh": ["再见！祝你今天愉快。"],
+      "linesZh": ["我每天早上都去银行存几枚硬币。","中午的时候，广场的长椅晒得到太阳。"],
+      "story": [{ "en": "My morning walk takes me past the bank.", "zh": "我早上散步会路过银行。" }, { "en": "This bench is my favourite spot.", "zh": "这张长椅是我最爱坐的地方。" }],
+      "preference": { "en": "Morning walks", "zh": "散步" }
+    },
+    {
+      "id": "lin",
+      "name": "林阿姨",
+      "en": "Mrs. Lin",
+      "species": "human",
+      "titleEn": "Shopper",
+      "titleZh": "爱买菜的邻居",
+      "bodyProfile": "adult_woman",
+      "questPool": false,
+      "likes": ["apple", "grape"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "violet", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_long", "hairColor": "hairc_black", "dress": "dress_starlight_lavender", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! I love shopping for fresh apples at Star Supermarket.", "The market opens at eight."],
+      "bye": ["See you later!"],
+      "lines": ["I go home for a nap after lunch.", "Fresh fruit makes a sweet afternoon snack."],
+      "helloZh": ["你好！我最喜欢去星光超市买新鲜苹果。","超市八点开门。"],
+      "byeZh": ["回头见！"],
+      "linesZh": ["午饭后我会回家睡个午觉。","新鲜水果是下午的甜甜点心。"],
+      "story": [{ "en": "I need some apples.", "zh": "我需要一些苹果。" }, { "en": "I carry a shopping bag.", "zh": "我提着购物袋。" }],
+      "preference": { "en": "Fresh fruit", "zh": "新鲜水果" }
+    },
+    {
+      "id": "lucas",
+      "name": "乐乐哥哥",
+      "en": "Lucas",
+      "species": "human",
+      "titleEn": "Community Helper",
+      "titleZh": "社区志愿者",
+      "bodyProfile": "young_man",
+      "questPool": false,
+      "likes": ["flower","sun"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "honey", "eyes": "green", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_curly", "hairColor": "hairc_black", "dress": "dress_none", "top": "top_rainbow_stripe", "bottom": "bottom_sport_shorts", "outerwear": "outerwear_none", "shoes": "shoes_low_runner", "socks": "socks_ankle_confetti", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["What a sunny day in Dream Town Plaza!", "Hi! I am Lucas. I walk around town all day."],
+      "bye": ["See you around!"],
+      "lines": ["I say hello to everyone on the avenue.", "The garden path is lovely in the afternoon."],
+      "helloZh": ["星语小镇广场今天阳光真好！","你好！我是乐乐，我整天在镇上走来走去。"],
+      "byeZh": ["回头见！"],
+      "linesZh": ["我会跟街上的每个人打招呼。","下午的花园小路特别美。"],
+      "story": [{ "en": "I like the park.", "zh": "我喜欢公园。" }, { "en": "How many trees can you see?", "zh": "你能看到几棵树？" }],
+      "preference": { "en": "The park", "zh": "公园" }
+    },
+    {
+      "id": "chloe",
+      "name": "可可姐姐",
+      "en": "Chloe",
+      "species": "human",
+      "titleEn": "Style Lover",
+      "titleZh": "爱打扮的居民",
+      "bodyProfile": "young_woman",
+      "questPool": false,
+      "likes": ["dress","bow","blue","pink"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "blue", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_twin", "hairColor": "hairc_pink", "dress": "dress_pink", "shoes": "shoes_pink", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Your outfit looks wonderful today!", "I love the little dresses in the boutique window."],
+      "bye": ["Bye! Wear something pretty tomorrow."],
+      "lines": ["I stop by the fashion boutique every morning.", "Pink is my favorite color."],
+      "helloZh": ["你今天的造型真好看！","我好喜欢服饰店橱窗里的那些小裙子。"],
+      "byeZh": ["再见！明天也穿得漂漂亮亮的。"],
+      "linesZh": ["我每天早上都会去星光时尚馆看看。","粉色是我最喜欢的颜色。"],
+      "story": [{ "en": "I like blue and pink.", "zh": "我喜欢蓝色和粉色。" }, { "en": "What color is your bag?", "zh": "你的包是什么颜色的？" }],
+      "preference": { "en": "Blue and pink", "zh": "蓝色和粉色" }
+    },
+    {
+      "id": "timmy",
+      "name": "天天弟弟",
+      "en": "Timmy",
+      "species": "human",
+      "titleEn": "Park Kid",
+      "titleZh": "爱玩的小朋友",
+      "bodyProfile": "young_boy",
+      "questPool": false,
+      "likes": ["duck", "star"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "cream", "eyes": "brown", "bodyType": "boy" },
+        "outfit": { "hairStyle": "hair_boy_cap", "hairColor": "hairc_yellow", "dress": "dress_none", "top": "top_rainbow_stripe", "bottom": "bottom_denim_shorts", "outerwear": "outerwear_none", "shoes": "shoes_low_runner", "socks": "socks_ankle_confetti", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hi! Let's watch the ducks in the park!", "I go home for lunch at noon."],
+      "bye": ["Bye bye! See you at the pond."],
+      "lines": ["The pond ducks swim all day.", "I play in the park after three."],
+      "helloZh": ["你好！一起去公园看小鸭吧！","中午我会回家吃午饭。"],
+      "byeZh": ["拜拜！池塘边见。"],
+      "linesZh": ["池塘里的小鸭整天游来游去。","三点以后我会在公园里玩。"],
+      "story": [{ "en": "Look at the duck.", "zh": "看那只小鸭。" }, { "en": "It is by the pond.", "zh": "它在池塘边。" }],
+      "preference": { "en": "The ducks", "zh": "小鸭" }
+    },
+    {
+      "id": "nora",
+      "name": "诺诺妹妹",
+      "en": "Nora",
+      "species": "human",
+      "titleEn": "Flower Friend",
+      "titleZh": "爱花的居民",
+      "bodyProfile": "young_girl",
+      "questPool": false,
+      "likes": ["flower","pink"],
+      "home": "town",
+      "look": {
+        "appearance": { "skin": "peach", "eyes": "green", "bodyType": "girl" },
+        "outfit": { "hairStyle": "hair_buns", "hairColor": "hairc_brown", "dress": "dress_yellow", "shoes": "shoes_white", "crown": "crown_none", "bag": "bag_none", "wings": "wings_none", "wand": "wand_none", "lips": "lips_natural", "blush": "blush_none", "eyeshadow": "eyes_none" }
+      },
+      "hello": ["Hello! The flowers in the garden smell so sweet.", "Have you seen the bunny near Magic Garden?"],
+      "bye": ["Goodbye! Come and smell the flowers again."],
+      "lines": ["I water the flower beds with Miss Lily.", "The pocket garden cat is napping."],
+      "helloZh": ["你好！花园里的花好香啊。","你看见魔法花园旁边的小兔子了吗？"],
+      "byeZh": ["再见！再来看看花吧。"],
+      "linesZh": ["我和莉莉姐姐一起给花坛浇水。","口袋花园的小猫正在打盹。"],
+      "story": [{ "en": "The flowers smell sweet today.", "zh": "今天的花闻起来真香。" }, { "en": "Pink flowers are my favourite.", "zh": "我最喜欢粉色的花。" }],
+      "preference": { "en": "Pink flowers", "zh": "粉色的花" }
+    }
+  ]
+}

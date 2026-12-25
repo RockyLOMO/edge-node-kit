@@ -1,0 +1,266 @@
+/*
+ * 48 号：公交运行时的样式——车辆节点、乘车 HUD、司机 HUD、公交状态条。
+ * 由小镇场景（scenes/town.ts）import；base.css / scenes.css / bus.css 不在这里改。
+ *
+ * - 车辆是 y 排序层里的 SVG 实体，车身美术与车灯在 renderers/busArt.ts，亮度规则在 core/scene/busLighting.ts；
+ *   这里只管「哪些车可以点」和一个静止的可点提示光圈（没有逐帧动画）；
+ * - 乘车 / 司机 HUD 贴在顶部 HUD 下方的正中，左右让开四角分区导航，不占中央画面；
+ *   按钮沿用公共 candyBtn，跟车视角的选中态 = pink + aria-pressed（不用 disabled 表示选中）；
+ * - 触控热区沿用 --touch（48px）；动效同时受系统「减少动效」和家长的 settings.motion 控制。
+ */
+
+/* ── 公交车节点 ── */
+.town-bus {
+  pointer-events: none;
+}
+/* 只有停稳开门的车（可以上车 / 接司机班）才接收点击：行驶中的车不吞地面点击 */
+.town-bus[data-tappable="true"] {
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+}
+.town-bus[data-tappable="true"]:focus-visible {
+  filter: drop-shadow(0 0 6px rgba(244, 114, 182, 0.85));
+}
+.town-bus .town-bus-hit {
+  fill: transparent;
+}
+/* 可点提示：车底一圈很淡的暖光（复用的 radialGradient），静止不变色、不闪烁 */
+.town-bus .town-bus-halo {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.town-bus[data-tappable="true"] .town-bus-halo {
+  opacity: 0.85;
+}
+
+/* 车库门（小镇一侧）：命中面盖着场地里画好的「BUS DEPOT · 公交车库」字样，自己透明；键盘聚焦时描一圈 */
+.town-bus-depot-door {
+  cursor: pointer;
+  outline: none;
+}
+.town-bus-depot-door .town-bus-depot-door-hit {
+  fill: transparent;
+}
+.town-bus-depot-door:focus-visible .town-bus-depot-door-hit {
+  fill: rgba(244, 114, 182, 0.16);
+  stroke: #ec4899;
+  stroke-width: 2;
+}
+
+/* ── 乘车 / 司机 HUD 的外壳：顶部 HUD 下方居中 ── */
+.bus-hud {
+  position: absolute;
+  left: 50%;
+  top: var(--bus-hud-top, 64px);
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  /* 左右上角的分区导航按钮各占 126 + 8：中间放不下就收窄，最窄 240 */
+  max-width: clamp(240px, calc(100% - 288px), 560px);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.bus-hud[hidden] {
+  display: none;
+}
+.bus-hud-card,
+.bus-chip {
+  pointer-events: auto;
+  touch-action: manipulation;
+  box-sizing: border-box;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2.5px solid #f9a8d4;
+  box-shadow: 0 12px 28px rgba(131, 24, 67, 0.22), 0 2px 6px rgba(244, 114, 182, 0.14);
+  color: #831843;
+}
+.bus-hud-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px 8px;
+  max-width: 100%;
+}
+.bus-hud-card[hidden] {
+  display: none;
+}
+.bus-hud-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /* 窄屏（冻结设备）兜底：放不下时裁掉多余的那一截，不把字挤出卡片 */
+  overflow: hidden;
+}
+.bus-hud-badge {
+  display: inline-flex;
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.bus-hud-badge svg {
+  display: block;
+}
+.bus-hud-route {
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 司机卡的状态句：一行放不下就换行 */
+.bus-hud-status-wrap {
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+}
+.bus-hud-status {
+  font-size: 12px;
+  text-align: right;
+}
+.bus-hud-next {
+  min-width: 0;
+  margin-left: auto;
+  font-size: 12.5px;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 线路名和右边那一句（下一站 / 行车状态）之间画一道竖线：卡片按内容收紧，「靠右」的那一句没有多余空间可以推过去，
+   不画线时两句话挨在一起，读起来连成一句（浏览器实测：「Town Loop → Supermarket Next: Supermarket」） */
+.bus-hud-next,
+.bus-hud-status-wrap {
+  padding-left: 9px;
+  border-left: 2px solid rgba(244, 114, 182, 0.45);
+}
+.bus-hud-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bus-hud-actions,
+.bus-driver-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+.bus-driver-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 292px;
+}
+/* HUD 里的按钮：保持 48 热区，收紧左右留白 */
+.bus-hud .candy-btn {
+  padding: 5px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.bus-hud .candy-btn .bilingual-label {
+  align-items: center;
+  gap: 0;
+}
+.bus-hud .candy-btn .bilingual-label [lang="zh-CN"] {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* ── 车内小视图：一张静态插画 + 两个人物节点 ── */
+.bus-cabin {
+  position: relative;
+  flex: none;
+  width: 216px;
+  height: 90px;
+}
+.bus-cabin-art,
+.bus-cabin-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bus-cabin-actor {
+  position: absolute;
+}
+.bus-cabin-actor svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* 乘车：主角坐在左边长椅上，宠物挨着 */
+.bus-cabin-player {
+  left: 8px;
+  top: 22px;
+  width: 38px;
+  height: 56px;
+}
+.bus-cabin-pet {
+  left: 50px;
+  top: 55px;
+  width: 23px;
+  height: 23px;
+}
+/* 司机：主角坐到驾驶座（最右，方向盘前），宠物挪到第一个客座 */
+.bus-cabin[data-driving="driver"] .bus-cabin-player {
+  left: 165px;
+  top: 12px;
+  width: 38px;
+  height: 62px;
+}
+.bus-cabin[data-driving="driver"] .bus-cabin-pet {
+  left: 91px;
+  top: 48px;
+}
+/* 司机卡要放五个按钮：车内小视图缩一点 */
+.bus-driver-card .bus-cabin {
+  transform: scale(0.84);
+  transform-origin: 0 50%;
+  margin-right: -34px;
+}
+
+/* ── 公交状态条（等车 / 留下的乘车 / 去哪儿等车）── */
+.bus-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.bus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 6px 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+.bus-chip-ico {
+  flex: none;
+  font-size: 16px;
+  line-height: 1;
+}
+.bus-chip-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+.bus-chip-actions {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .town-bus .town-bus-halo {
+    transition: none;
+  }
+}
+:root[data-motion="off"] .town-bus .town-bus-halo {
+  transition: none;
+}

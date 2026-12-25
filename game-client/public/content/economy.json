@@ -1,0 +1,27 @@
+{
+  "version": "1.0.0",
+  "note": "全部为初始参考值，试玩后调整。金额均为整数星星币。tierRewards 是三档难度星级的奖励（1 轻松单 / 2 进阶单 / 3 派对大单）：散客订单按接单时选的档位发，心愿模板的 reward 必须和它所在档位一致（单元测试核对）。",
+  "startCoins": 60,
+  "maxProfiles": 4,
+  "maxActiveWishes": 3,
+  "maxPresets": 20,
+  "maxPhotos": 60,
+  "restDefaultMinutes": 15,
+  "discovery": { "coins": 2, "stars": 1 },
+  "petFirstAction": { "coins": 2, "stars": 0 },
+  "shopHelp": { "coins": [2, 4], "stars": 0 },
+  "tierRewards": {
+    "1": { "coins": [5, 8], "stars": 1 },
+    "2": { "coins": [10, 14], "stars": 2 },
+    "3": { "coins": [16, 22], "stars": 3 }
+  },
+  "listenBonus": { "coins": [3, 5], "stars": 0 },
+  "englishRound": {
+    "word": { "coins": [6, 6], "stars": 1 },
+    "sentence": { "coins": [10, 10], "stars": 2 }
+  },
+  "gardenBouquet": {
+    "tier1": { "coins": [6, 9], "stars": 1 },
+    "tier2": { "coins": [12, 16], "stars": 2 }
+  }
+}

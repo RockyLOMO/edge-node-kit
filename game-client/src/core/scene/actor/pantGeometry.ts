@@ -1,0 +1,157 @@
+/**
+ * 公共裤装几何：所有长裤/短裤在站立 rig 里画成「一条连续折线描边」而不是「大腿矩形 + 小腿矩形」两节拼接。
+ * 纯函数、零 DOM：character.ts 用它生成静止 SVG，ActorGaitRig 每帧用同一组关节在 .rig-shin 局部坐标里重写 d，
+ * 因此静止画面与步态第 0 帧完全一致，膝盖永远是折线的同一个顶点（round join 圆角过渡，不再有两节裤筒的接缝/错位）。
+ */
+
+export interface PantPt {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface PantGeomSpec {
+  readonly kind: 'pants' | 'shorts';
+  /** 裤筒起点沿大腿方向越过髋部向上延伸的距离（藏进腰臀片底下） */
+  readonly topExtend: number;
+  /** 短裤：路径终点在「髋 → 膝」上的比例（<1，裤脚在膝上） */
+  readonly thighCoverT: number;
+  /** 长裤：路径终点在「膝 → 脚底」上的比例（已扣除圆头半径） */
+  readonly hemPathT: number;
+  /** 裤筒宽度（fill 描边宽度） */
+  readonly width: number;
+}
+
+export interface LegLocalRest {
+  readonly hipX: number;
+  readonly hipY: number;
+  readonly kneeX: number;
+  readonly kneeY: number;
+  readonly soleX: number;
+  readonly soleY: number;
+}
+
+export interface PantComputed {
+  /** 主折线（.rig-shin 局部坐标）：长裤 [start, knee, hem]，短裤 [start, hem] */
+  readonly spine: readonly PantPt[];
+  /** 圆头描边外缘的真实裤脚位置（spine 末端沿末段方向再伸 width/2） */
+  readonly hemTip: PantPt;
+  /** 末段单位方向 */
+  readonly hemDir: PantPt;
+  /** 大腿段起止（用于口袋等只在大腿上的装饰，远离膝盖） */
+  readonly thighA: PantPt;
+  readonly thighB: PantPt;
+  /** 末段长度 */
+  readonly shinSpan: number;
+}
+
+const fmt = (v: number): string => String(Math.round(v * 20) / 20);
+const len = (dx: number, dy: number): number => Math.hypot(dx, dy) || 1;
+
+export function computePantPoints(hip: PantPt, rest: LegLocalRest, spec: PantGeomSpec): PantComputed {
+  const knee = { x: rest.kneeX, y: rest.kneeY };
+  const tdx = knee.x - hip.x;
+  const tdy = knee.y - hip.y;
+  const tl = len(tdx, tdy);
+  const tux = tdx / tl;
+  const tuy = tdy / tl;
+  const start = { x: hip.x - tux * spec.topExtend, y: hip.y - tuy * spec.topExtend };
+
+  if (spec.kind === 'shorts') {
+    const hem = { x: hip.x + tdx * spec.thighCoverT, y: hip.y + tdy * spec.thighCoverT };
+    const sdx = hem.x - start.x;
+    const sdy = hem.y - start.y;
+    const sl = len(sdx, sdy);
+    const dir = { x: sdx / sl, y: sdy / sl };
+    const hemTip = { x: hem.x + dir.x * spec.width * 0.5, y: hem.y + dir.y * spec.width * 0.5 };
+    return { spine: [start, hem], hemTip, hemDir: dir, thighA: start, thighB: hem, shinSpan: sl };
+  }
+
+  const sdx = rest.soleX - knee.x;
+  const sdy = rest.soleY - knee.y;
+  const sl = len(sdx, sdy);
+  const dir = { x: sdx / sl, y: sdy / sl };
+  const hem = { x: knee.x + sdx * spec.hemPathT, y: knee.y + sdy * spec.hemPathT };
+  const hemTip = { x: hem.x + dir.x * spec.width * 0.5, y: hem.y + dir.y * spec.width * 0.5 };
+  return { spine: [start, knee, hem], hemTip, hemDir: dir, thighA: start, thighB: knee, shinSpan: sl };
+}
+
+export function pantSpineD(points: readonly PantPt[]): string {
+  return points.map((p, i) => `${i === 0 ? 'M' : 'L'}${fmt(p.x)} ${fmt(p.y)}`).join('');
+}
+
+/** 平行偏移折线（斜接按角平分线收敛并限幅，急转弯也不会爆点）；offset > 0 表示沿法向 (-dy, dx) 方向 */
+export function offsetPantSpine(points: readonly PantPt[], offset: number): PantPt[] {
+  if (points.length < 2 || offset === 0) return [...points];
+  const normals: PantPt[] = [];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const dx = points[i + 1]!.x - points[i]!.x;
+    const dy = points[i + 1]!.y - points[i]!.y;
+    const l = len(dx, dy);
+    normals.push({ x: -dy / l, y: dx / l });
+  }
+  const out: PantPt[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i]!;
+    if (i === 0) {
+      out.push({ x: p.x + normals[0]!.x * offset, y: p.y + normals[0]!.y * offset });
+    } else if (i === points.length - 1) {
+      const n = normals[normals.length - 1]!;
+      out.push({ x: p.x + n.x * offset, y: p.y + n.y * offset });
+    } else {
+      const n1 = normals[i - 1]!;
+      const n2 = normals[i]!;
+      const sx = n1.x + n2.x;
+      const sy = n1.y + n2.y;
+      const sl = Math.hypot(sx, sy);
+      if (sl < 1e-4) {
+        out.push({ x: p.x + n1.x * offset, y: p.y + n1.y * offset });
+      } else {
+        const nx = sx / sl;
+        const ny = sy / sl;
+        const cosHalf = Math.max(0.35, nx * n2.x + ny * n2.y);
+        const m = Math.max(-Math.abs(offset) * 2.8, Math.min(Math.abs(offset) * 2.8, offset / cosHalf));
+        out.push({ x: p.x + nx * m, y: p.y + ny * m });
+      }
+    }
+  }
+  return out;
+}
+
+/** 沿折线按弧长比例 t∈[0,1] 取点与单位切向 */
+export function pointAlongPant(points: readonly PantPt[], t: number): { point: PantPt; dir: PantPt } {
+  const segs: number[] = [];
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const l = Math.hypot(points[i + 1]!.x - points[i]!.x, points[i + 1]!.y - points[i]!.y);
+    segs.push(l);
+    total += l;
+  }
+  let target = Math.max(0, Math.min(1, t)) * total;
+  for (let i = 0; i < segs.length; i += 1) {
+    if (target <= segs[i]! || i === segs.length - 1) {
+      const a = points[i]!;
+      const b = points[i + 1]!;
+      const l = len(b.x - a.x, b.y - a.y);
+      const k = segs[i]! > 0 ? Math.max(0, Math.min(1, target / segs[i]!)) : 0;
+      return { point: { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }, dir: { x: (b.x - a.x) / l, y: (b.y - a.y) / l } };
+    }
+    target -= segs[i]!;
+  }
+  return { point: points[points.length - 1]!, dir: { x: 0, y: 1 } };
+}
+
+/** 截取折线弧长比例 [t0, t1] 的子折线（一条 M...L... 路径，供中缝折痕/格纹横线使用） */
+export function pantSliceD(points: readonly PantPt[], t0: number, t1: number): string {
+  const a = pointAlongPant(points, t0);
+  const b = pointAlongPant(points, t1);
+  return `M${fmt(a.point.x)} ${fmt(a.point.y)}L${fmt(b.point.x)} ${fmt(b.point.y)}`;
+}
+
+/** 让局部矩形/图案的「下方 (0,1)」对齐单位方向 u 所需的 SVG rotate 角度（度） */
+export function pantDirAngleDeg(u: PantPt): number {
+  return Math.round((Math.atan2(-u.x, u.y) * 180) / Math.PI * 10) / 10;
+}
+
+export function pantTranslateRotate(p: PantPt, deg: number): string {
+  return deg === 0 ? `translate(${fmt(p.x)} ${fmt(p.y)})` : `translate(${fmt(p.x)} ${fmt(p.y)}) rotate(${deg})`;
+}

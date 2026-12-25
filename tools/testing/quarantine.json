@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "since": "2026-12-09",
+  "evidence": "main 全量 E2E 与 iPad 全量的逐条对比；见 docs/42 的「本地基线与实施记录」",
+  "policy": "默认门禁不执行这些用例，按 deferred 记录，不算通过。修复后从本清单删除；诊断时用 npm run verify -- --include-quarantined。2026-12-10（43 号）：整份过时的 20 个文件已移到 game-client/tests/e2e-archive/ 归档、不再被收集，这里只留混在现行文件里的过时用例。",
+  "tests": [
+    {
+      "file": "game-client/tests/e2e/14-n0.spec.ts",
+      "title": "iPad 小镇、英语屋、雨夜、小屋家具试摆购买和宠物朗读",
+      "reason": "开局家具数量、旧小镇画布和「照顾小伙伴」选择器",
+      "onMain": "failed",
+      "tag": "@q-legacy-ipad-tour"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "单个 MP3 下载失败：仍能开始游戏，可展开进度并重试",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-mp3-retry"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "单个分包下载失败：离线外壳装不上（不假装能离线重开）；进这个场景时提示并回到小镇，网络恢复后可以正常进入",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-bundle-retry"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "下载超时：超过 15 秒的请求会被中止并自动重试，最终正常进入",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-download-timeout"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "弱网（每个声音片段慢 30 毫秒）：进度照常前进，最终正常进入",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-slow-audio"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "Cache Storage 配额不足：预加载退化成普通下载，游戏照常进入；重新打开时不会假装已经缓存",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-cache-quota"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "Service Worker 版本更新：新版本装好后出现不能操作的遮罩层，倒计时 3 秒自动刷新到新版本；另一个开着的页签也跟着更新，旧缓存保留一份",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-service-worker-update"
+    },
+    {
+      "file": "game-client/tests/e2e/platform/34-resilience.spec.ts",
+      "title": "声音包切换：先下载好新声音再切换；断网时切不了（保留原来的声音），已下载的声音断网也能读",
+      "reason": "弱网、SW 更新、声音包切换等断言是改造前的页面元素",
+      "onMain": "failed",
+      "tag": "@q-voice-pack-switch"
+    }
+  ],
+  "archivedAt": "2026-12-10"
+}

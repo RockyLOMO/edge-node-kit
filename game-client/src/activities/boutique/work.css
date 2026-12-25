@@ -1,0 +1,38 @@
+.work-posts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 14px;
+  align-content:center;
+  height:100%;
+}
+.work-posts .candy-btn { display:grid; gap:8px; align-items:center; justify-items:center; padding:15px 4px; }
+.work-apron {
+  display:grid; place-items:center; background:#fa96b5; font-size:40px;
+  width:100px; height:102px;
+  clip-path:polygon(28% 0,72% 0,77% 26%,91% 31%,100% 96%,0 96%,9% 31%,23% 26%);
+}
+.work-posts :nth-child(even) .work-apron { background:#8bd3be; }
+.work-ticket {
+  display:grid; justify-items:center; align-content:center; gap:12px;
+  height:100%; text-align:center; background:#fffef1; border:3px dashed #bb7956; border-radius:28px;
+  padding:16px; font-size:22px;
+}
+.work-ticket svg { width:214px; }
+.work-contact-zone {
+  display:flex; align-items:center; justify-content:center; gap:20px;
+  height:100%; border-radius:80px 80px 24px 24px; background:linear-gradient(#fbe0e4,#f6b4ae);
+  border:5px solid #fffdf2; box-shadow:0 7px 0 #ce786e;
+}
+.work-contact {
+  display:grid; justify-items:center; align-content:center; gap:8px;
+  border:3px solid #daa273; border-radius:18px; background:#fff9df;
+  min-height:57px; min-width:70px;
+}
+.work-contact[aria-pressed="true"] { background:#ffccdb; border-color:#b9346b; }
+.work-contact:disabled { opacity:.35; }
+.work-contact-zone .work-contact { min-height:248px; width:168px; padding:12px; }
+.work-contact-zone .work-contact:only-child { width:400px; }
+.work-contact-zone .work-contact:only-child svg { width:100%; max-height:393px; }
+.work-contact-zone .work-scanner { font-size:38px; background:#f7f7ff; color:#543859; padding:16px 30px; border-bottom:4px solid #ed506d; }
+.work-contact-zone .work-hanger, .fold-arrow { font-size:50px; color:#945339; }
+.btq-job .btq-controls { font-size:18px; }

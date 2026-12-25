@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- 和游戏一样的视口设定：端到端用 iPad 横屏 1180×820（dpr 2）打开，截图就是设备像素 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <!-- 内联图标：不向服务端要 /favicon.ico（端到端的零错误断言不接受 404） -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23f472b6'/%3E%3C/svg%3E" />
+    <title>Motion Lab · 动作实验室（测试宿主）</title>
+    <style>
+      /* 只放宿主自己的状态行；角色 / 宠物四向视图的显示规则来自游戏的 base.css / scenes.css（entry.ts 引入） */
+      html, body { margin: 0; background: #fff8ed; }
+      #lab-status { position: fixed; left: 8px; bottom: 8px; z-index: 100000; margin: 0; padding: 6px 10px; border-radius: 10px; background: #7f1d1d; color: #fff; font: 14px system-ui; max-width: 60vw; }
+      #lab-status:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <!-- mountMotionLab 会把它整个换成实验室面板（和 main.ts 里一样挂在 #app 上） -->
+    <div id="app"></div>
+    <pre id="lab-status" role="alert"></pre>
+    <script type="module" src="./entry.ts"></script>
+  </body>
+</html>

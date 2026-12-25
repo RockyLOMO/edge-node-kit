@@ -1,0 +1,959 @@
+#!/usr/bin/env node
+/**
+ * TestHub 前端 CLI（面向主模型）：只提交、查节点/批次、按批号查询与等待，私库模式通过本机 Git 核对 origin。
+ *
+ * 用法：
+ *   node cli.mjs submit --repo xiaowang --branch main [--branch ...] --test path [--test ...] [--id uuid] [--full]
+ *   node cli.mjs nodes [--full]
+ *   node cli.mjs list [--full]
+ *   node cli.mjs status <id> [--full]
+ *   node cli.mjs result <id> [--full]
+ *   node cli.mjs wait <id> [--after cursor] [--timeout 600] [--full]
+ *
+ * 配置：process.env.TESTHUB_CONFIG 或默认 ~/.testhub/cli.json，JSON {url, adminToken}。
+ *   url 仅允许回环 http（127.0.0.0/8、localhost、::1）或 https；不跟随重定向；永不打印 adminToken。
+ *
+ * 退出码：
+ *   0   submit/nodes/list 成功；status/result 返回摘要且未处于未通过终态；wait 等到 passed 或游标变化事件（reason=event）
+ *   1   作业未通过（failed/blocked/cancelled）或首次订阅时补发已出现的失败
+ *   2   CLI 自身错误（参数/用法、配置、网络、HTTP 非 2xx 或重定向、响应格式错误），错误 JSON 写 stderr
+ *   124 wait 到达 --timeout 仍未终态且无告警（作业仍在健康排队/运行，可用 --after <cursor> 续等，未取消作业）
+ */
+import { readFile } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { withLoopbackNoProxy } from '../tools/playwright/no-proxy.mjs';
+import { validateDomains, validateRequireLabels, validateVisualCases, validateVisualShards } from './scope.mjs';
+import { currentTraceId, newTraceId, runWithTrace } from './trace-context.mjs';
+
+export const EXIT_OK = 0;
+export const EXIT_FAILED = 1;
+export const EXIT_CLI_ERROR = 2;
+export const EXIT_WAIT_TIMEOUT = 124;
+
+export const TERMINAL_STATUSES = Object.freeze(['passed', 'failed', 'blocked', 'cancelled']);
+const TERMINAL_SET = new Set(TERMINAL_STATUSES);
+const FAILED_UNIT_STATES = new Set(['failed', 'fail', 'error', 'failed-alone']);
+const PASSED_UNIT_STATES = new Set(['passed', 'pass', 'ok', 'passed-alone']);
+const RUNNING_UNIT_STATES = new Set(['running', 'started', 'committing']);
+
+const MAX_WAIT_SECONDS = 600;
+const DEFAULT_WAIT_SECONDS = 600;
+const HTTP_TIMEOUT_MS = 30_000;
+const SUBMIT_TIMEOUT_MS = 60_000;
+const RESULT_TIMEOUT_MS = 180_000;
+const LONG_POLL_GRACE_MS = 15_000;
+const MAX_CONFIG_BYTES = 1024 * 1024;
+const MAX_TESTS = 512;
+const MAX_TEST_LENGTH = 512;
+const FIXED_TEST_TOKENS = new Set(['@docs', '@browser-check', '@server-typecheck', '@voice', '@game-build']);
+const MAX_FAILURES_SHOWN = 20;
+const MAX_ALERTS_SHOWN = 10;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOB_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const TOKEN_RE = /^[\x21-\x7e]+$/;
+const CURSOR_RE = /^[\x21-\x7e]+$/;
+
+const COMMAND_SPECS = new Map([
+  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', id: 'one', 'after-job':'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'require-label': 'many', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
+  ['sync', { positionals: 0, flags: { repo:'one', branch:'one', base:'one' } }],
+  ['nodes', { positionals: 0, flags: { full: 'bool' } }],
+  ['list', { positionals: 0, flags: { full: 'bool' } }],
+  ['status', { positionals: 1, flags: { full: 'bool' } }],
+  ['result', { positionals: 1, flags: { full: 'bool', 'dry-run': 'bool', domains: 'many' } }],
+  ['report',{positionals:1,flags:{}}],
+  ['watch', { positionals: 1, flags: { after:'one', full:'bool' } }],
+  ['wait', { positionals: 1, flags: { after: 'one', timeout: 'one', full: 'bool' } }],
+  ['logs', { positionals: 1, flags: { unit: 'many', out: 'one', all: 'bool', full: 'bool' } }],
+  ['evidence', { positionals: 1, flags: { unit: 'many', out: 'one', all: 'bool' } }],
+  ['cpu-budget', { positionals: 0, flags: { enabled: 'one', 'target-percent': 'one', 'hard-cap-percent': 'one', 'max-instances': 'one', 'deadband-percent': 'one', 'min-expand-interval-ms': 'one', 'min-free-mem-mb': 'one' } }],
+  ['labels', { positionals: 1, flags: { add: 'many', remove: 'many', set: 'many' } }],
+  ['cancel', { positionals: 1, flags: {} }],
+  ['gh-status', { positionals: 0, flags: {} }],
+  ['ga-config', { positionals: 0, flags: { enabled: 'one', 'max-concurrent-runs': 'one', 'max-concurrent-jobs': 'one', 'window-minutes': 'one', 'runner-concurrency': 'one', 'idle-seconds': 'one', 'max-minutes': 'one', 'min-dispatch-interval-ms': 'one', slots: 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
+  ['gh-trigger', { positionals: 0, flags: { suite: 'one', files: 'one', shards: 'one', ref: 'one' } }],
+]);
+
+const USAGE = `TestHub CLI
+  submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--id <uuid>] [--after-job <uuid>]
+         [--domains home,supermarket,boutique,...] [--visual-shard <spec.ts>=0,3,...] [--visual-cases <spec.ts>=<64位hash>,...]
+         [--retry-failed-from <失败批uuid>] [--require-label <机器标签> ...]
+  sync --repo <repo> --branch test/<branch> [--base <SHA>]
+  nodes
+  list
+  status <id>
+  result <id> [--full] [--dry-run] [--domains home,supermarket,...]
+  report <id>
+  watch <id> [--after <cursor>] [--full]
+  wait <id> [--after <cursor>] [--timeout 1..600]
+  logs <批号> [--unit <id前缀或文件名子串> ...] [--all] [--out <目录>] [--full]
+  evidence <批号> [--unit <id前缀或文件名子串> ...] [--all] --out <目录>
+  cpu-budget [--enabled true|false] [--target-percent 65] [--hard-cap-percent 70] [--max-instances 3]
+             [--deadband-percent 10] [--min-expand-interval-ms 15000] [--min-free-mem-mb 2048]
+  labels <machineId> [--add <标签> ...] [--remove <标签> ...] | [--set <标签> ...]（不带标签参数时查询该机标签）
+  cancel <批号>（撤销该批未完结单元；在跑单元被撤销租约后由所属 TestAgent 在下次续约时自停子进程树）
+  gh-status（查看 GA 原生 CI 与 Hub 状态） / gh-trigger [--suite unit|playwright|game-unit|server-unit|test-hub|all] [--files ...] [--shards N] [--ref main]（通过 GitHub workflow_dispatch 触发公开仓原生 CI，GA 不连 Hub）
+  ga-config [--enabled true|false] [--max-concurrent-runs N] [--max-concurrent-jobs N] [--window-minutes N] [--runner-concurrency N] [--idle-seconds N] [--max-minutes N] [--min-dispatch-interval-ms N] [--slots gh-01,gh-02,...] [--owner O] [--repo R] [--workflow-id build.yml] [--ref build]（查看或修改 GA 池运行参数；管理页 GA 设置弹框也可修改）
+  submit 的 game-e2e 默认走测试机 server 池（<work>/testhub/svr1..svr4 常驻复用、进程自动回收，仅池满时才本地起服兜底）；加 --no-warm-server 可强制每单元本地自起 server
+诊断与预算说明：
+  logs / evidence：默认选失败/阻塞/取消单元（--all 全部；--unit 按单元 id 前缀或文件路径子串筛选）。logs 打印 error、完整 outputTail 与证据文件清单（--out 同时落盘 .log）；evidence 把证据下载到 --out/<unitId>/ 下。两者成功取数退出码均为 0。
+  cpu-budget：不带参数查询 Hub 当前 CPU 预算配置；带任一参数则合并修改并持久化（立即对后续调度生效，无需重启）。多实例仍需机器有 multi-instance 标签（labels <machineId> --add multi-instance）。
+submit 增量选项：
+  --domains：按测试文件归属域过滤（kitchen 目录同属 home；boutique 按路径命中，避开 legacy 分类漏选；保留 @game-build/@docs，@server-typecheck 仅 server 域保留）。--retry-failed-from 不带 --test 时只挑该批 failed/blocked/cancelled 单元，动态视觉自动只带失败分片。
+  --visual-shard / --visual-cases：显式指定分片或用例子集；请求的 index 或 hash 不存在时服务端报 400，不静默少跑。
+result：默认对比最新 SHA 按 SHA 幂等追加最小增量提交（body 支持 {"dryRun":true} 只预览不建单、{"domains":[...]} 限定域；--dry-run 同样不会触发 mirror 同步写操作），返回 increments[{branch,base,head,changed,jobId,review}]；网络超时时用同一 id 重试即可（幂等不重复追加）。
+通用：--full 输出服务端完整 JSON（默认输出精简摘要，result 精简输出同样保留 increments）。配置：TESTHUB_CONFIG 或 ~/.testhub/cli.json {url, adminToken}。`;
+
+export class CliError extends Error {
+  constructor(message, details = {}) {
+    super(message);
+    this.name = 'CliError';
+    this.exitCode = EXIT_CLI_ERROR;
+    this.transient = details.transient === true;
+    if (Number.isInteger(details.status)) this.status = details.status;
+    if (typeof details.code === 'string' || typeof details.code === 'number') this.code = String(details.code).slice(0, 80);
+  }
+}
+
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function short(text, max = 240) {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return clean.length > max ? clean.slice(0, Math.max(1, max - 1)) + '…' : clean;
+}
+
+function safeStringify(value) {
+  try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
+}
+
+function redactText(text, token) {
+  return token ? String(text).split(token).join('[redacted]') : String(text);
+}
+
+function redactError(text, token) {
+  return redactText(text, token).replace(/Bearer\s+[^\s"']+/gi, 'Bearer [redacted]');
+}
+
+function isLoopbackHostname(hostname) {
+  if (hostname === 'localhost' || hostname === '::1' || hostname === '[::1]') return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  return Boolean(m) && m.slice(1).every((part) => Number(part) >= 0 && Number(part) <= 255) && Number(m[1]) === 127;
+}
+
+export function defaultConfigPath(env = process.env, homedir = os.homedir) {
+  const fromEnv = typeof env.TESTHUB_CONFIG === 'string' ? env.TESTHUB_CONFIG.trim() : '';
+  return fromEnv || path.join(homedir(), '.testhub', 'cli.json');
+}
+
+export async function loadConfig({ env = process.env, homedir = os.homedir } = {}) {
+  const file = defaultConfigPath(env, homedir);
+  let raw;
+  try {
+    raw = await readFile(file, 'utf8');
+  } catch (error) {
+    throw new CliError(`无法读取 TestHub 配置 ${file}（${error?.code ?? 'read error'}）`);
+  }
+  if (Buffer.byteLength(raw, 'utf8') > MAX_CONFIG_BYTES) throw new CliError('TestHub 配置文件过大');
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // 不带出 JSON.parse 原文片段，防止把配置文件里邻近的 token 片段写进错误信息
+    throw new CliError(`TestHub 配置不是合法 JSON：${file}`);
+  }
+  if (!isPlainObject(parsed) || typeof parsed.url !== 'string' || typeof parsed.adminToken !== 'string') {
+    throw new CliError('TestHub 配置必须包含字符串 url 与 adminToken');
+  }
+  const token = parsed.adminToken;
+  if (!TOKEN_RE.test(token) || token.length > 4096) throw new CliError('TestHub adminToken 格式非法');
+
+  let url;
+  try { url = new URL(parsed.url); } catch { throw new CliError('TestHub 配置 url 不是合法 URL'); }
+  if (url.username || url.password) throw new CliError('TestHub url 不得包含内嵌用户名或密码');
+  if (url.search || url.hash) throw new CliError('TestHub url 不得包含 query 或 hash');
+  if (url.protocol === 'http:') {
+    if (!isLoopbackHostname(url.hostname)) throw new CliError('TestHub url 使用 http 时只允许回环地址（127.0.0.1/localhost/[::1]）');
+  } else if (url.protocol !== 'https:') {
+    throw new CliError('TestHub url 仅支持 http 或 https');
+  }
+  const prefix = url.pathname.replace(/\/+$/, '');
+  const config = { base: url.origin + prefix, origin: url.origin, token };
+  if (parsed.mirrorRoots !== undefined) {
+    if (!isPlainObject(parsed.mirrorRoots) || Object.entries(parsed.mirrorRoots).some(([k,v]) =>
+      !validRepo(k) || typeof v !== 'string' || !path.isAbsolute(v))) throw new CliError('mirrorRoots 应为仓库到本机绝对路径的映射');
+    config.mirrorRoots = parsed.mirrorRoots;
+  }
+  return config;
+}
+
+function parseCommand(argv) {
+  if (argv.length === 0) throw new CliError('缺少子命令（submit/nodes/list/status/result/wait）');
+  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help')) return { help: true };
+  const command = argv[0];
+  if (!COMMAND_SPECS.has(command)) throw new CliError(`未知子命令：${short(command, 40)}`);
+  const spec = COMMAND_SPECS.get(command);
+  const opts = Object.create(null);
+  const positionals = [];
+
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (typeof arg !== 'string' || arg.includes('\0')) throw new CliError('参数包含非法字符');
+    if (!arg.startsWith('-') || arg === '-') {
+      positionals.push(arg);
+      continue;
+    }
+    if (!arg.startsWith('--')) throw new CliError(`不支持短选项：${short(arg, 40)}`);
+    const eq = arg.indexOf('=');
+    const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+    const inlineValue = eq === -1 ? undefined : arg.slice(eq + 1);
+    if (!name || !Object.hasOwn(spec.flags, name)) throw new CliError(`命令 ${command} 不支持参数 --${short(name, 40)}`);
+    const kind = spec.flags[name];
+    if (kind === 'bool') {
+      if (inlineValue !== undefined) throw new CliError(`--${name} 是开关，不接受值`);
+      if (opts[name] !== undefined) throw new CliError(`--${name} 重复`);
+      opts[name] = true;
+      continue;
+    }
+    const value = inlineValue !== undefined ? inlineValue : argv[++i];
+    if (value === undefined || value === '' || (inlineValue === undefined && value.startsWith('--'))) {
+      throw new CliError(`--${name} 缺少有效参数值`);
+    }
+    if (value.includes('\0')) throw new CliError(`--${name} 包含非法字符`);
+    if (kind === 'one') {
+      if (opts[name] !== undefined) throw new CliError(`--${name} 重复`);
+      opts[name] = value;
+    } else {
+      (opts[name] ??= []).push(value);
+    }
+  }
+  if (positionals.length !== spec.positionals) {
+    throw new CliError(`命令 ${command} 需要 ${spec.positionals} 个位置参数，实收 ${positionals.length} 个`);
+  }
+  return { command, opts, positionals };
+}
+
+function validRepo(repo) {
+  return typeof repo === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(repo) && !repo.includes('..');
+}
+
+function validBranch(branch) {
+  if (typeof branch !== 'string' || branch.length < 1 || branch.length > 200) return false;
+  if (!/^[A-Za-z0-9][A-Za-z0-9/._-]*$/.test(branch)) return false;
+  if (branch.includes('..') || branch.includes('@{') || branch.endsWith('/') || branch.endsWith('.')) return false;
+  const parts = branch.split('/');
+  return parts.every((part) => part && !part.startsWith('.') && !part.toLowerCase().endsWith('.lock'));
+}
+
+function normalizeTestPath(value) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > MAX_TEST_LENGTH) throw new CliError(`--test 非法：${short(value, 80)}`);
+  if (/[\x00-\x1f\x7f]/.test(value)) throw new CliError('--test 不得包含控制字符');
+  if (FIXED_TEST_TOKENS.has(value)) return value;
+  if (value.startsWith('@')) throw new CliError(`--test 不支持的 @ 目标：${short(value, 80)}`);
+  const normalized = value.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+  if (!normalized || normalized.startsWith('/') || normalized.startsWith('-') || /^[A-Za-z]:/.test(normalized)) {
+    throw new CliError(`--test 必须是仓库相对路径：${short(value, 80)}`);
+  }
+  const segments = normalized.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..') || normalized.length > MAX_TEST_LENGTH) {
+    throw new CliError(`--test 路径包含非法片段：${short(value, 80)}`);
+  }
+  return normalized;
+}
+
+function validJobId(id) {
+  return typeof id === 'string' && JOB_ID_RE.test(id) && id !== '.' && id !== '..';
+}
+
+function scopeChecked(fn) {
+  try { return fn(); } catch (error) { throw new CliError(error.message); }
+}
+
+function csvValues(values) {
+  if (!values) return [];
+  const out = [];
+  for (const value of values) for (const part of value.split(',')) {
+    const trimmed = part.trim();
+    if (trimmed) out.push(trimmed);
+  }
+  return [...new Set(out)];
+}
+
+function specMapping(values, label) {
+  if (!values) return undefined;
+  const out = Object.create(null);
+  for (const raw of values) {
+    const eq = raw.indexOf('=');
+    if (eq < 1) throw new CliError(`${label} 需要 <spec.ts>=<值,值> 格式`);
+    const file = normalizeTestPath(raw.slice(0, eq));
+    if (!file.endsWith('.spec.ts')) throw new CliError(`${label} 左侧必须是 .spec.ts 文件`);
+    const items = raw.slice(eq + 1).split(',').map((s) => s.trim()).filter(Boolean);
+    if (!items.length) throw new CliError(`${label} 右侧不能为空`);
+    (out[file] ??= []).push(...items);
+  }
+  return out;
+}
+
+export function buildRequest(parsed) {
+  const { command, opts, positionals } = parsed;
+  const full = opts.full === true;
+  if (command === 'sync') {
+    if (!validRepo(opts.repo)||!validBranch(opts.branch)|| (opts.base!==undefined&&!/^[0-9a-f]{40}$/.test(opts.base))) throw new CliError('sync 参数无效');
+    return {kind:'sync', ...opts};
+  }
+  if (command === 'nodes') return { method: 'GET', route: '/v1/nodes', kind: 'nodes', full };
+  if (command === 'list') return { method: 'GET', route: '/v1/jobs', kind: 'list', full };
+  if (command === 'submit') {
+    if (!validRepo(opts.repo)) throw new CliError(`--repo 非法：${short(opts.repo ?? '', 40)}`);
+    if (!Array.isArray(opts.branch) || opts.branch.length < 1 || opts.branch.length > 32) {
+      throw new CliError('--branch 至少 1 个、最多 32 个');
+    }
+    for (const branch of opts.branch) {
+      if (!validBranch(branch)) throw new CliError(`--branch 非法：${short(branch, 80)}`);
+    }
+    if (opts.test !== undefined && (!Array.isArray(opts.test) || opts.test.length > MAX_TESTS)) {
+      throw new CliError(`--test 最多 ${MAX_TESTS} 个`);
+    }
+    if (opts.test === undefined && opts['retry-failed-from'] === undefined) {
+      throw new CliError('submit 至少给一个 --test，或用 --retry-failed-from 指定失败批');
+    }
+    const tests = opts.test ? [...new Set(opts.test.map(normalizeTestPath))] : [];
+    if (opts.id !== undefined && !UUID_RE.test(opts.id)) throw new CliError('--id 必须是合法 UUID');
+    const body = { repo: opts.repo, branches: [...opts.branch], tests };
+    if (opts.id !== undefined) body.id = opts.id;
+    if(opts['after-job']!==undefined){
+      if(!UUID_RE.test(opts['after-job']))throw new CliError('前序批号必须为 UUID');
+      body.afterJob=opts['after-job'];
+    }
+    if (opts.domains !== undefined) body.domains = scopeChecked(() => validateDomains(csvValues(opts.domains)));
+    const shardMap = specMapping(opts['visual-shard'], '--visual-shard');
+    if (shardMap) {
+      const converted = {};
+      for (const [file, list] of Object.entries(shardMap)) {
+        converted[file] = list.map((v) => {
+          if (!/^\d{1,2}$/.test(v)) throw new CliError(`--visual-shard index 非法：${v}`);
+          return Number(v);
+        });
+      }
+      body.visualShards = scopeChecked(() => validateVisualShards(converted));
+    }
+    const caseMap = specMapping(opts['visual-cases'], '--visual-cases');
+    if (caseMap) {
+      const converted = {};
+      for (const [file, list] of Object.entries(caseMap)) {
+        converted[file] = list.map((v) => v.toLowerCase());
+      }
+      body.visualCases = scopeChecked(() => validateVisualCases(converted));
+    }
+    if (opts['retry-failed-from'] !== undefined) {
+      if (!UUID_RE.test(opts['retry-failed-from'])) throw new CliError('--retry-failed-from 必须是 UUID');
+      body.retryFailedFrom = opts['retry-failed-from'];
+    }
+    if (opts['require-label'] !== undefined) {
+      body.requireLabels = scopeChecked(() => validateRequireLabels(csvValues(opts['require-label'])));
+    }
+    if (opts['no-balance'] === true) body.balanceVisual = false;
+    if (opts['no-warm-server'] === true && opts['warm-server'] === true) throw new CliError('--warm-server 与 --no-warm-server 不能同时指定');
+    if (opts['no-warm-server'] === true) body.warmServer = false;
+    else if (opts['warm-server'] === true) body.warmServer = true;
+    return { method: 'POST', route: '/v1/jobs', body, kind: 'submit', full, timeoutMs: SUBMIT_TIMEOUT_MS };
+  }
+  if (command === 'gh-status') return { kind: 'gh-cmd', method: 'GET', route: '/v1/gh-dispatch/status' };
+  if (command === 'ga-config') {
+    const body = {};
+    if (opts.enabled !== undefined) {
+      if (opts.enabled !== 'true' && opts.enabled !== 'false') throw new CliError('--enabled 只能是 true 或 false');
+      body.enabled = opts.enabled === 'true';
+    }
+    const numMap = {
+      'max-concurrent-runs': ['maxConcurrentRuns', 1, 32],
+      'max-concurrent-jobs': ['maxConcurrentJobs', 1, 256],
+      'window-minutes': ['windowMinutes', 15, 360],
+      'runner-concurrency': ['runnerConcurrency', 1, 8],
+      'idle-seconds': ['idleExitSeconds', 10, 600],
+      'max-minutes': ['maxRunMinutes', 5, 360],
+      'min-dispatch-interval-ms': ['minDispatchIntervalMs', 0, 300000],
+    };
+    for (const [flag, [key, min, max]] of Object.entries(numMap)) {
+      if (opts[flag] === undefined) continue;
+      if (!/^\d+$/.test(opts[flag]) || Number(opts[flag]) < min || Number(opts[flag]) > max) throw new CliError(`--${flag} 必须是 ${min}..${max} 的整数`);
+      body[key] = Number(opts[flag]);
+    }
+    if (opts.slots !== undefined) {
+      const list = [...new Set(String(opts.slots).split(',').map((s) => s.trim()).filter(Boolean))];
+      if (!list.length || list.length > 32 || list.some((s) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(s))) throw new CliError('--slots 必须是逗号分隔的 1..32 个槽位名');
+      body.slots = list;
+    }
+    if (opts.owner !== undefined) {
+      if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(opts.owner)) throw new CliError('--owner 非法');
+      body.owner = opts.owner;
+    }
+    if (opts.repo !== undefined) {
+      if (!/^[A-Za-z0-9._-]{1,100}$/.test(opts.repo) || opts.repo.includes('..')) throw new CliError('--repo 非法');
+      body.repo = opts.repo;
+    }
+    if (opts['workflow-id'] !== undefined) {
+      if (!/^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/.test(opts['workflow-id'])) throw new CliError('--workflow-id 非法');
+      body.workflowId = opts['workflow-id'];
+    }
+    if (opts.ref !== undefined) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/.test(opts.ref) || opts.ref.includes('..')) throw new CliError('--ref 非法');
+      body.ref = opts.ref;
+    }
+    const hasBody = Object.keys(body).length > 0;
+    return { kind: 'gh-cmd', method: hasBody ? 'POST' : 'GET', route: '/v1/ga-config', ...(hasBody ? { body } : {}) };
+  }
+  if (command === 'gh-trigger') {
+    const body = { suite: opts.suite === undefined ? 'unit' : String(opts.suite), ref: opts.ref === undefined ? 'main' : String(opts.ref) };
+    if (opts.files !== undefined) body.files = String(opts.files);
+    if (opts.shards !== undefined) body.shards = String(opts.shards);
+    return { kind: 'gh-cmd', method: 'POST', route: '/v1/gh-ci/runs', body };
+  }
+  if (command === 'cpu-budget') {    const body = {};
+    if (opts.enabled !== undefined) {
+      if (opts.enabled !== 'true' && opts.enabled !== 'false') throw new CliError('--enabled 只能是 true 或 false');
+      body.enabled = opts.enabled === 'true';
+    }
+    const numericMap = { 'target-percent': 'targetPercent', 'hard-cap-percent': 'hardCapPercent', 'max-instances': 'maxInstances', 'deadband-percent': 'deadbandPercent', 'min-expand-interval-ms': 'minExpandIntervalMs', 'min-free-mem-mb': 'minFreeMemMbPerInstance' };
+    for (const [flag, key] of Object.entries(numericMap)) {
+      if (opts[flag] === undefined) continue;
+      if (!/^\d+(\.\d+)?$/.test(opts[flag])) throw new CliError(`--${flag} 必须是非负数字`);
+      body[key] = Number(opts[flag]);
+    }
+    const hasBody = Object.keys(body).length > 0;
+    return { kind: 'cpu-budget', method: hasBody ? 'POST' : 'GET', route: '/v1/cpu-budget', ...(hasBody ? { body } : {}) };
+  }
+  if (command === 'labels') {
+    const machineId = positionals[0];
+    if (typeof machineId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(machineId)) throw new CliError('--machineId 非法');
+    if (opts.set !== undefined && (opts.add !== undefined || opts.remove !== undefined)) throw new CliError('--set 不能与 --add/--remove 同时使用');
+    const labelCheck = (arr) => {
+      for (const l of arr) if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/.test(l)) throw new CliError(`非法标签：${short(l, 40)}`);
+      return arr;
+    };
+    if (opts.set !== undefined) {
+      return { kind: 'labels', method: 'POST', route: `/v1/nodes/${encodeURIComponent(machineId)}/labels`, body: { labels: labelCheck(csvValues(opts.set)) }, machineId };
+    }
+    const add = labelCheck(csvValues(opts.add)), remove = labelCheck(csvValues(opts.remove));
+    if (add.length || remove.length) {
+      const body = {};
+      if (add.length) body.add = add;
+      if (remove.length) body.remove = remove;
+      return { kind: 'labels', method: 'POST', route: `/v1/nodes/${encodeURIComponent(machineId)}/labels`, body, machineId };
+    }
+    return { kind: 'labels', method: 'GET', route: '/v1/nodes', machineId };
+  }
+  if (command === 'logs' || command === 'evidence') {
+    const batchId = positionals[0];
+    if (!validJobId(batchId)) throw new CliError(`非法作业 id：${short(batchId ?? '', 40)}`);
+    if (command === 'evidence' && !opts.out) throw new CliError('evidence 需要 --out <目录>');
+    return {
+      kind: command, batchId, unitFilters: opts.unit ?? [], all: opts.all === true, full: opts.full === true,
+      out: opts.out ?? null,
+    };
+  }
+  const id = positionals[0];
+  if (!validJobId(id)) throw new CliError(`非法作业 id：${short(id ?? '', 40)}`);
+  const jobRoute = `/v1/jobs/${encodeURIComponent(id)}`;
+  if (command === 'report') return {method:'GET',route:jobRoute+'/report',kind:'report',full:true};
+  if (command === 'status') return { method: 'GET', route: jobRoute, kind: 'status', full };
+  if (command === 'cancel') return { method: 'POST', route: `${jobRoute}/cancel`, body: {}, kind: 'cancel' };
+  if (command === 'result') {
+    const body = {};
+    if (opts['dry-run'] === true) body.dryRun = true;
+    if (opts.domains !== undefined) body.domains = scopeChecked(() => validateDomains(csvValues(opts.domains)));
+    return { method: 'POST', route: `${jobRoute}/result`, body, kind: 'result', full, timeoutMs: RESULT_TIMEOUT_MS };
+  }
+  const after = opts.after;
+  if (after !== undefined && (after.length < 1 || after.length > 256 || !CURSOR_RE.test(after))) {
+    throw new CliError('--after cursor 格式非法');
+  }
+  let timeoutSeconds = DEFAULT_WAIT_SECONDS;
+  if (opts.timeout !== undefined) {
+    if (!/^\d{1,3}$/.test(opts.timeout)) throw new CliError('--timeout 必须是 1..600 的整数秒');
+    timeoutSeconds = Number(opts.timeout);
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > MAX_WAIT_SECONDS) {
+      throw new CliError('--timeout 必须在 1..600 秒之间');
+    }
+  }
+  return { kind: command, id, jobRoute, after, timeoutSeconds, full };
+}
+
+async function apiRequest(config, { method = 'GET', route, body, timeoutMs = HTTP_TIMEOUT_MS }, fetchImpl) {
+  const url = config.base + route;
+  if (new URL(url).origin !== config.origin) throw new CliError('请求地址越出配置的 TestHub origin');
+  const headers = { accept: 'application/json', authorization: `Bearer ${config.token}`, 'x-b3-traceid': currentTraceId() || newTraceId() };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const code = error?.cause?.code ?? error?.code ?? error?.name ?? 'NETWORK_ERROR';
+    throw new CliError(`TestHub 请求失败（${method} ${route.split('?')[0]}）：${redactError(error?.message ?? String(error), config.token)}`, { code, transient:true });
+  }
+  if (response.status >= 300 && response.status < 400) {
+    await response.arrayBuffer().catch(() => {});
+    throw new CliError(`拒绝跟随服务端重定向（HTTP ${response.status}）`, { status: response.status });
+  }
+  if (response.url && new URL(response.url).origin !== config.origin) {
+    throw new CliError('响应 origin 与配置不一致（已拒绝）');
+  }
+  let text;
+  try {
+    text = await response.text();
+  } catch (error) {
+    throw new CliError(`读取 TestHub 响应失败：${redactError(error?.message ?? String(error), config.token)}`,{transient:true});
+  }
+  if (!response.ok) {
+    let detail = '';
+    let code;
+    try {
+      const bodyJson = JSON.parse(text);
+      if (isPlainObject(bodyJson)) {
+        const rawDetail = typeof bodyJson.error === 'string' ? bodyJson.error : (bodyJson.error?.message ?? bodyJson.message);
+        if (rawDetail !== undefined && rawDetail !== null) detail = short(rawDetail, 240);
+        if (typeof bodyJson.code === 'string' || typeof bodyJson.code === 'number') code = String(bodyJson.code).slice(0, 80);
+      }
+    } catch { /* 非 JSON 错误体走下方纯文本摘要 */ }
+    if (!detail && text) detail = short(text, 200);
+    detail = redactError(detail, config.token);
+    throw new CliError(`TestHub HTTP ${response.status}${detail ? '：' + detail : ''}`, { status: response.status, ...(code ? { code } : {}) });
+  }
+  let data;
+  try {
+    data = text.trim() ? JSON.parse(text) : null;
+  } catch {
+    throw new CliError(`TestHub 响应不是合法 JSON（HTTP ${response.status}）`, { status: response.status });
+  }
+  return data;
+}
+
+const isTerminalStatus = (status) => TERMINAL_SET.has(String(status ?? '').toLowerCase());
+const hasAlerts = (summary) => Array.isArray(summary?.alerts) && summary.alerts.length > 0;
+const isFailedUnit = (unit) => isPlainObject(unit) && FAILED_UNIT_STATES.has(String(unit.state ?? '').toLowerCase());
+
+function stopReason(summary) {
+  const status = String(summary?.status ?? '').toLowerCase();
+  if (TERMINAL_SET.has(status)) return status;
+  return null;
+}
+
+function formatErrorDetail(error) {
+  if (error === undefined || error === null || error === '') return null;
+  if (typeof error === 'string') return short(error, 240);
+  if (isPlainObject(error) && typeof error.message === 'string') return short(error.message, 240);
+  return short(safeStringify(error), 240);
+}
+
+function compactAlert(alert) {
+  if (typeof alert === 'string') return short(alert, 240);
+  if (isPlainObject(alert)) {
+    const msg = alert.message ?? alert.text ?? alert.error ?? alert.reason;
+    if (typeof msg === 'string') {
+      const prefix = [alert.code, alert.machineId ?? alert.machine]
+        .filter((v) => (typeof v === 'string' || typeof v === 'number') && String(v))
+        .join(' ');
+      return short(prefix ? `${prefix}: ${msg}` : msg, 240);
+    }
+  }
+  return short(safeStringify(alert), 240);
+}
+
+function summarizeMachines(units) {
+  if (!Array.isArray(units)) return [];
+  const byMachine = new Map();
+  for (const unit of units) {
+    if (!isPlainObject(unit) || typeof unit.machineId !== 'string' || !unit.machineId) continue;
+    let entry = byMachine.get(unit.machineId);
+    if (!entry) {
+      entry = { machineId: unit.machineId, total: 0, passed: 0, running: 0, failed: 0, pending: 0, current: [] };
+      byMachine.set(unit.machineId, entry);
+    }
+    entry.total++;
+    const state = String(unit.state ?? '').toLowerCase();
+    if (FAILED_UNIT_STATES.has(state)) entry.failed++;
+    else if (PASSED_UNIT_STATES.has(state)) entry.passed++;
+    else if (RUNNING_UNIT_STATES.has(state)) {
+      entry.running++;
+      if (entry.current.length < 3 && typeof unit.file === 'string' && unit.file) entry.current.push(short(unit.file, 80));
+    } else entry.pending++;
+  }
+  return [...byMachine.values()].map((entry) => {
+    if (entry.current.length === 0) delete entry.current;
+    return entry;
+  });
+}
+
+function compactCounts(summary) {
+  if (isPlainObject(summary.counts)) {
+    const out = {};
+    for (const [key, value] of Object.entries(summary.counts).slice(0, 16)) {
+      if (typeof value === 'number' || typeof value === 'string') out[key] = value;
+    }
+    if (Object.keys(out).length) return out;
+  }
+  if (!Array.isArray(summary.units)) return null;
+  const counts = {};
+  for (const unit of summary.units) {
+    const state = String(isPlainObject(unit) ? (unit.state ?? 'unknown') : 'unknown');
+    counts[state] = (counts[state] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function compactSummary(summary) {
+  if (!isPlainObject(summary)) throw new CliError('服务端作业摘要不是 JSON 对象');
+  const out = {};
+  if (summary.id !== undefined) out.id = summary.id;
+  if (summary.repo !== undefined) out.repo = summary.repo;
+  if(summary.afterJob)Object.assign(out,{afterJob:summary.afterJob,waitingFor:summary.waitingFor});
+  if (summary.paused === true) out.paused = true;
+  out.status = summary.status ?? null;
+  out.done = isTerminalStatus(summary.status);
+  out.safeToWait = typeof summary.safeToWait === 'boolean' ? summary.safeToWait : !hasAlerts(summary);
+  if (summary.cursor !== undefined && summary.cursor !== null) out.cursor = summary.cursor;
+  if (typeof summary.total === 'number') out.total = summary.total;
+  else if (Array.isArray(summary.units)) out.total = summary.units.length;
+  const counts = compactCounts(summary);
+  if (counts) out.counts = counts;
+  if (summary.etaSeconds !== undefined && summary.etaSeconds !== null) out.etaSeconds = summary.etaSeconds;
+
+  const machines = summarizeMachines(summary.units);
+  if (machines.length) out.machines = machines;
+
+  if (Array.isArray(summary.units)) {
+    const failed = summary.units.filter(isFailedUnit);
+    if (failed.length) {
+      out.failures = failed.slice(0, MAX_FAILURES_SHOWN).map((unit) => {
+        const item = { file: typeof unit.file === 'string' && unit.file ? unit.file : (unit.unitId ?? null), error: formatErrorDetail(unit.error) };
+        if (typeof unit.branch === 'string' && unit.branch) item.branch = unit.branch;
+        return item;
+      });
+      if (failed.length > MAX_FAILURES_SHOWN) out.failuresTotal = failed.length;
+    }
+  }
+  if (hasAlerts(summary)) {
+    out.alerts = summary.alerts.slice(0, MAX_ALERTS_SHOWN).map(compactAlert);
+    if (summary.alerts.length > MAX_ALERTS_SHOWN) out.alertsTotal = summary.alerts.length;
+  }
+  return out;
+}
+
+function shapeSummary(summary, full, extra = {}) {
+  if (!isPlainObject(summary)) throw new CliError('服务端作业摘要不是 JSON 对象');
+  return full ? { ...summary, ...extra } : { ...compactSummary(summary), ...extra };
+}
+
+function cursorParam(cursor) {
+  if (typeof cursor === 'string' && cursor.length > 0 && cursor.length <= 512) return cursor;
+  if (typeof cursor === 'number' && Number.isFinite(cursor)) return String(cursor);
+  return null;
+}
+
+function statusExitCode(summary) {
+  const status = String(summary?.status ?? '').toLowerCase();
+  return status === 'failed' || status === 'blocked' || status === 'cancelled' ? EXIT_FAILED : EXIT_OK;
+}
+
+async function runWait(request, config, deps) {
+  const { jobRoute, full, timeoutSeconds } = request;
+  const fetchImpl = deps.fetchImpl;
+  const sleep = deps.sleep;
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutSeconds * 1000;
+  const explicitAfter = request.after !== undefined;
+  let cursor = explicitAfter ? request.after : null;
+  let baselineCursor = cursor;
+
+  let last = null;
+  if (!explicitAfter) {
+    // 首次订阅补发当前已知的失败，之后只关注新失败和终态
+    last = await apiRequest(config, { method: 'GET', route: jobRoute }, fetchImpl);
+    const initialStop = stopReason(last) ?? (last.units?.some(isFailedUnit) ? 'failure' : null);
+    if (initialStop) {
+      return {
+        code: initialStop === 'passed' ? EXIT_OK : EXIT_FAILED,
+        payload: shapeSummary(last, full, { reason: initialStop, timedOut: false }),
+      };
+    }
+    cursor = last?.cursor ?? null;
+    baselineCursor = cursor;
+  }
+
+  for (;;) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      const summary = last ?? { id: request.id, status: null, safeToWait: true, alerts: [] };
+      return {
+        code: EXIT_WAIT_TIMEOUT,
+        payload: shapeSummary(summary, full, { reason: 'timeout', timedOut: true }),
+      };
+    }
+    // 让服务端持有时间略短于本轮客户端剩余预算，避免客户端先于服务端超时断开
+    const pollSeconds = Math.max(1, Math.min(MAX_WAIT_SECONDS, Math.floor(remainingMs / 1000)));
+    const afterValue = cursorParam(cursor);
+    const query = new URLSearchParams();
+    if (afterValue !== null) query.set('after', afterValue);
+    query.set('timeout', String(pollSeconds));
+    const requestStart = Date.now();
+    last = await apiRequest(
+      config,
+      { method: 'GET', route: `${jobRoute}/wait?${query.toString()}`, timeoutMs: remainingMs + LONG_POLL_GRACE_MS },
+      fetchImpl,
+    );
+    const reason = stopReason(last);
+    if (reason) {
+      return {
+        code: reason === 'passed' ? EXIT_OK : EXIT_FAILED,
+        payload: shapeSummary(last, full, { reason, timedOut: false }),
+      };
+    }
+    const nextCursor = last?.cursor ?? null;
+    if (nextCursor !== null && baselineCursor !== null && String(nextCursor) !== String(baselineCursor)) {
+      // 游标相对基线变化（新增失败项或终态）：立即回主模型，不继续长等吞掉事件
+      return {
+        code: EXIT_OK,
+        payload: shapeSummary(last, full, { reason: 'event', timedOut: false }),
+      };
+    }
+    if (nextCursor !== null) {
+      cursor = nextCursor;
+      baselineCursor = nextCursor;
+    }
+    // 服务端未持有长轮询（立即空返回）时做短暂退避，避免空转打满 CPU/服务端；正常长轮询不 sleep
+    const elapsed = Date.now() - requestStart;
+    if (elapsed < 200) {
+      const pauseMs = Math.min(500, Math.max(0, deadline - Date.now()));
+      if (pauseMs > 0) await sleep(pauseMs);
+    }
+  }
+}
+
+async function binaryRequest(config, route, fetchImpl) {
+  const url = config.base + route;
+  if (new URL(url).origin !== config.origin) throw new CliError('请求地址越出配置的 TestHub origin');
+  const response = await fetchImpl(url, {
+    method: 'GET',
+    headers: { accept: '*/*', authorization: `Bearer ${config.token}`, 'x-b3-traceid': currentTraceId() || newTraceId() },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+  });
+  if (response.status >= 300 && response.status < 400) throw new CliError(`拒绝跟随服务端重定向（HTTP ${response.status}）`);
+  if (!response.ok) throw new CliError(`下载证据失败（HTTP ${response.status}）`, { status: response.status });
+  return Buffer.from(await response.arrayBuffer());
+}
+
+function selectToolUnits(summary, unitFilters, all) {
+  const list = Array.isArray(summary?.units) ? summary.units : [];
+  let picked;
+  if (unitFilters.length) {
+    picked = list.filter((u) => unitFilters.some((f) => String(u.unitId ?? '').startsWith(f) || String(u.file ?? '').includes(f)));
+  } else if (all) {
+    picked = list;
+  } else {
+    picked = list.filter((u) => ['failed', 'blocked', 'cancelled'].includes(String(u.state)));
+  }
+  return picked.slice(0, 64);
+}
+
+async function runAdminTool(request, config, fetchImpl) {
+  if (request.kind === 'gh-cmd') {
+    const data = await apiRequest(config, { method: request.method, route: request.route, ...(request.body ? { body: request.body } : {}) }, fetchImpl);
+    return { code: EXIT_OK, payload: data };
+  }
+  if (request.kind === 'cpu-budget') {
+    const data = await apiRequest(config, { method: request.method, route: request.route, ...(request.body ? { body: request.body } : {}) }, fetchImpl);
+    return { code: EXIT_OK, payload: data?.budget ?? data };
+  }
+  if (request.kind === 'labels') {
+    if (request.method === 'POST') {
+      const data = await apiRequest(config, { method: 'POST', route: request.route, body: request.body }, fetchImpl);
+      return { code: EXIT_OK, payload: data };
+    }
+    const nodes = await apiRequest(config, { method: 'GET', route: '/v1/nodes' }, fetchImpl);
+    const node = (Array.isArray(nodes) ? nodes : []).find((n) => n?.machineId === request.machineId);
+    if (!node) throw new CliError(`未找到节点 ${request.machineId}`);
+    return { code: EXIT_OK, payload: { machineId: node.machineId, labels: node.labels ?? [], online: node.online, freeSlots: node.freeSlots, targetSlots: node.targetSlots ?? null, multiInstance: node.multiInstance === true } };
+  }
+  const summary = await apiRequest(config, { method: 'GET', route: `/v1/jobs/${encodeURIComponent(request.batchId)}` }, fetchImpl);
+  const units = selectToolUnits(summary, request.unitFilters, request.all);
+  if (request.kind === 'logs') {
+    const items = [];
+    for (const u of units) {
+      const base = `/v1/units/${encodeURIComponent(u.unitId)}`;
+      const info = await apiRequest(config, { method: 'GET', route: `${base}/result` }, fetchImpl).catch(() => null);
+      const ev = await apiRequest(config, { method: 'GET', route: `${base}/evidence` }, fetchImpl).catch(() => ({ files: [] }));
+      items.push({
+        unitId: u.unitId,
+        file: u.file ?? null,
+        visual: u.visual ?? null,
+        state: u.state,
+        machineId: u.machineId ?? null,
+        durationMs: u.durationMs ?? null,
+        error: info?.full?.error ?? info?.result?.error ?? u.error ?? null,
+        outputTail: info?.full?.outputTail ?? null,
+        progress: u.progress ?? info?.full?.progress ?? null,
+        evidenceFiles: (ev?.files ?? []).map((f) => ({ name: f.name, size: f.size })),
+        ...(request.full && info?.result ? { result: info.result } : {}),
+      });
+    }
+    let savedTo = null;
+    if (request.out) {
+      savedTo = path.resolve(request.out);
+      mkdirSync(savedTo, { recursive: true });
+      for (const item of items) {
+        const text = [`state=${item.state} machine=${item.machineId ?? '-'} unit=${item.unitId}`, `error: ${item.error ?? ''}`, '', '--- outputTail ---', item.outputTail ?? ''].join('\n');
+        writeFileSync(path.join(savedTo, `${item.unitId}.log`), text, 'utf8');
+      }
+      writeFileSync(path.join(savedTo, 'summary.json'), JSON.stringify(items, null, 2) + '\n', 'utf8');
+    }
+    return { code: EXIT_OK, payload: { batchId: request.batchId, status: summary.status ?? null, count: items.length, ...(savedTo ? { savedTo } : {}), units: items } };
+  }
+  // evidence download
+  const outRoot = path.resolve(request.out);
+  mkdirSync(outRoot, { recursive: true });
+  let unitCount = 0, fileCount = 0, totalBytes = 0;
+  for (const u of units) {
+    const base = `/v1/units/${encodeURIComponent(u.unitId)}`;
+    const ev = await apiRequest(config, { method: 'GET', route: `${base}/evidence` }, fetchImpl).catch(() => ({ files: [] }));
+    const files = ev?.files ?? [];
+    if (!files.length) continue;
+    const unitRoot = path.resolve(outRoot, String(u.unitId));
+    if (!unitRoot.startsWith(outRoot + path.sep)) continue;
+    let unitWritten = 0;
+    for (const f of files) {
+      const dest = path.resolve(unitRoot, ...String(f.name).split('/'));
+      if (!dest.startsWith(unitRoot + path.sep)) continue;
+      const route = `${base}/evidence/${String(f.name).split('/').map(encodeURIComponent).join('/')}`;
+      const buf = await binaryRequest(config, route, fetchImpl);
+      mkdirSync(path.dirname(dest), { recursive: true });
+      writeFileSync(dest, buf);
+      unitWritten++;
+      fileCount++;
+      totalBytes += buf.length;
+    }
+    if (unitWritten) unitCount++;
+  }
+  return { code: EXIT_OK, payload: { batchId: request.batchId, out: outRoot, units: unitCount, files: fileCount, bytes: totalBytes } };
+}
+
+export function runCli(argv = process.argv.slice(2), io = {}) {
+  return runWithTrace(newTraceId(), () => runCliInScope(argv, io));
+}
+
+async function runCliInScope(argv, io) {
+  const env = io.env ?? process.env;
+  const fetchImpl = io.fetch ?? globalThis.fetch;
+  const writeOut = io.stdout ?? ((text) => process.stdout.write(text));
+  const writeErr = io.stderr ?? ((text) => process.stderr.write(text));
+  const homedir = io.homedir ?? os.homedir;
+  const sleep = io.sleep ?? ((ms) => delay(ms));
+
+  let token = '';
+  try {
+    const parsed = parseCommand(argv);
+    if (parsed.help) {
+      writeOut(USAGE + '\n');
+      return EXIT_OK;
+    }
+    const request = buildRequest(parsed);
+    withLoopbackNoProxy(env);
+    const config = await loadConfig({ env, homedir });
+    token = config.token;
+
+    const roots=config.mirrorRoots??{};
+    const sync=async(repo,branch,base)=>{
+      if(!Object.hasOwn(roots,repo)) throw new CliError('仓库未设置 mirrorRoots');
+      try { const {syncMirror}=await import('./mirror.mjs'); return await syncMirror({config,repo,branch,base,root:roots[repo]}); }
+      catch { throw new CliError('无法核实 origin 或同步测试分支，请检查分支、快进基线及连接。已有批次可用 status 查询'); }
+    };
+    if(request.kind==='sync'){
+      writeOut(JSON.stringify(await sync(request.repo,request.branch,request.base))+'\n');
+      return EXIT_OK;
+    }
+    if(request.kind==='submit' && Object.hasOwn(roots,request.body.repo)){
+      for(const branch of request.body.branches) await sync(request.body.repo,branch);
+    }
+    if(request.kind==='result' && !request.body?.dryRun && Object.keys(roots).length){
+      const job=await apiRequest(config,{method:'GET',route:request.route.slice(0,-7),timeoutMs:HTTP_TIMEOUT_MS},fetchImpl);
+      if(TERMINAL_STATUSES.includes(job.status)&&Object.hasOwn(roots,job.repo)){
+        if(!job.inputs?.length)throw new CliError('未取得批次输入，使用 status 查询原始结果');
+        for(const input of job.inputs)await sync(job.repo,input.branch);
+      }
+    }
+    let result;
+    if (request.kind === 'cpu-budget' || request.kind === 'labels' || request.kind === 'logs' || request.kind === 'evidence' || request.kind === 'gh-cmd') {
+      const toolResult = await runAdminTool(request, config, fetchImpl);
+      writeOut(redactText(JSON.stringify(toolResult.payload), token) + '\n');
+      return toolResult.code;
+    }
+    if (request.kind === 'watch') {
+      // One held request per subscription. Empty long-poll responses are never model notifications.
+      let retry=500;
+      for(;;){
+        try{
+          result=await runWait({...request, timeoutSeconds:480},config,{fetchImpl,sleep});
+          if(result.code!==EXIT_WAIT_TIMEOUT)break;
+          request.after=result.payload.cursor??request.after;
+          retry=500;
+        }catch(error){
+          if(!error.transient && ![408,429,502,503,504].includes(error.status))throw error;
+          await sleep(retry);
+          retry=Math.min(30000,retry*2);
+        }
+      }
+    } else if (request.kind === 'wait') {
+      result = await runWait(request, config, { fetchImpl, sleep });
+    } else {
+      const data = await apiRequest(
+        config,
+        { method: request.method, route: request.route, body: request.body, timeoutMs: request.timeoutMs ?? HTTP_TIMEOUT_MS },
+        fetchImpl,
+      );
+      if (request.kind === 'nodes' || request.kind === 'list') {
+        if (!Array.isArray(data)) throw new CliError(`GET ${request.route} 响应应为 JSON 数组`);
+        result = {
+          code: EXIT_OK,
+          payload: request.kind === 'list' && !request.full ? data.map(compactSummary) : data,
+        };
+      } else if (request.kind === 'cancel') {
+        result = { code: EXIT_OK, payload: data };
+      } else if (request.kind === 'submit') {
+        result = { code: EXIT_OK, payload: shapeSummary(data, request.full, request.full ? {} : { submitted: true }) };
+      } else {
+        const extra = request.kind === 'result' && !request.full && data.increments !== undefined
+          ? { increments: data.increments }
+          : {};
+        result = { code: statusExitCode(data), payload: shapeSummary(data, request.full, extra) };
+      }
+    }
+    writeOut(redactText(JSON.stringify(result.payload), token) + '\n');
+    return result.code;
+  } catch (error) {
+    const message = redactError(short(error?.message ?? String(error), 400), token);
+    const body = { ok: false, error: message };
+    if (Number.isInteger(error?.status)) body.status = error.status;
+    if (typeof error?.code === 'string' || typeof error?.code === 'number') body.code = redactError(String(error.code).slice(0, 80), token);
+    writeErr(redactText(JSON.stringify(body), token) + '\n');
+    return EXIT_CLI_ERROR;
+  }
+}
+
+const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (invokedDirectly) {
+  runCli(process.argv.slice(2)).then(
+    (code) => { process.exitCode = code; },
+    (error) => {
+      process.stderr.write(JSON.stringify({ ok: false, error: short(error?.message ?? String(error), 300) }) + '\n');
+      process.exitCode = EXIT_CLI_ERROR;
+    },
+  );
+}

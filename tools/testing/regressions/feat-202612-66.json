@@ -1,0 +1,231 @@
+{
+  "schemaVersion": 1,
+  "taskId": "feat-202612-66",
+  "bugs": [
+    {
+      "id": "garden-door-aligned-to-path",
+      "domain": "home",
+      "trigger": "从厨房经院门进出院子时观察门洞、门柱、门扇与石路的对齐",
+      "expected": "院门门洞中心落在石路首点（x=1244、y=200，门洞 y=140..260），垂直门柱接厨房后墙，门扇与薄玻璃沿斜轨滑动，门洞上方 y=120..140 后墙有实心碰撞且开门后可通行",
+      "rootCause": "院门原先以旧门线中心 y=180 为基准，门洞和等待点与 y=200 的石路路口错位，门洞上方 y=120..140 的后墙也缺少实心碰撞",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc50Garden.test.ts",
+          "case": "院门居中对准石路，垂直门柱接厨房墙，两片薄玻璃沿斜轨让开",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/weather/doc50Outdoor.test.ts",
+          "case": "门线配置：door (1244,140..260,slant 0.2) 中点 y200，等待点和 path 首点对齐；开门 520 / 关门 590 / 0.6 可过，超市默认不变",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/weather/doc50Outdoor.test.ts",
+          "case": "实体：门洞上方 y120..140 后墙垂直接厨房有实心碰撞，门叶 y140..260，下墙斜线 y260..360 轨线与旧禁摆不变；厨房经门洞到院子可走",
+          "kind": "strengthened"
+        }
+      ]
+    },
+    {
+      "id": "home-pets-distance-follow",
+      "domain": "home",
+      "trigger": "带宠物在小屋室内或庭院活动，主人走动、站定或庭院探索窗口结束",
+      "expected": "小屋室内与庭院不写 companion/companionRoute、不按主角距离自动切 follow_player 或返屋，宠物保持物种自主（含行为与漫游）与鸭子自主泡澡；显式 Call Pet / commandPetFollow 照常跟随",
+      "rootCause": "65 号的随行距离跟随逻辑覆盖到小屋室内与庭院，按主角距离或探索窗口写入 companion 状态并抢占物种自主，探索窗口结束后也会按距离被叫回或跟随",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/home/doc65PetCompanion.test.ts",
+          "case": "66 号：小屋室内与庭院不再使用随行 / 距离跟随，物种自主（含行为与漫游）照常运行",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/doc49Species.test.ts",
+          "case": "室内：主角走远 / 走动时不再自动切 follow_player，也不写随行状态；显式 commandPetFollow 仍照常跟随",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/doc49Species.test.ts",
+          "case": "鸭泡澡（浴缸水面）由物种自主直接发起，不需要任何随行状态，且洗澡途中不会被主角距离叫走",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/weather/doc50Outdoor.test.ts",
+          "case": "66 号：探索窗口里主人在屋里不动 → 不召唤；窗口过了也不按距离自动跟随或返屋（留在院子里自主）",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/weather/doc50Outdoor.test.ts",
+          "case": "66 号：探索窗口里主人主动走开 → 不自动跟随；Call Pet 显式召唤照常跨区跟随（超时按路长）",
+          "kind": "strengthened"
+        }
+      ]
+    },
+    {
+      "id": "relaxed-outer-pants",
+      "domain": "home",
+      "trigger": "给男女孩穿宽松外穿裤装或旧紧身裤装，查看四向外观与步态渲染",
+      "expected": "4 款宽松外穿裤装以独立商品和 geometryId 上架并保留旧紧身版型 ID 与存档；男女四向裤筒比贴身款宽且有独立裤脚边，并随大腿 / 小腿骨骼通过 768 相位几何门禁",
+      "rootCause": "原有裤装只有贴身版型，缺少带宽裤筒与独立裤脚边的宽松外穿款，裤装渲染管线没有宽松裤脚边，几何门禁也未覆盖这 4 组",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_denim_shorts 以独立商品上架，保留旧版型 ID 和存档",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_cargo_shorts 以独立商品上架，保留旧版型 ID 和存档",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_chinos 以独立商品上架，保留旧版型 ID 和存档",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_cargo_pants 以独立商品上架，保留旧版型 ID 和存档",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_denim_shorts 男女四向均有宽裤筒和独立裤脚边",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_cargo_shorts 男女四向均有宽裤筒和独立裤脚边",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_chinos 男女四向均有宽裤筒和独立裤脚边",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/inventory/doc66Clothing.test.ts",
+          "case": "bottom_relaxed_cargo_pants 男女四向均有宽裤筒和独立裤脚边",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/doc55BaseGeometryGate.test.ts",
+          "case": "全部 118 组 × 768 相位通过真实 rig / 渲染，全部 960 配色 SKU 几何同构、着色互异且报告一致",
+          "kind": "strengthened"
+        }
+      ]
+    },
+    {
+      "id": "directional-stride-gait",
+      "domain": "core",
+      "trigger": "默认人物向水平、垂直或斜向行走与小跑，并对比真实 actorMovement 位移、脚印与 IK",
+      "expected": "步行有效步距水平 26 / 垂直 24、跑步水平 48 / 垂直 40 且斜向连续插值；相位、落脚、脚印与 IK 的 state.spec 共用同一有效步距，步行按 2.5D 地面路程、跑步按屏幕路程推进；自定义 profile、宠物与 skip 不被覆盖",
+      "rootCause": "ActorMotionController 原先始终按 GAIT_SPECS 基准步距（走 25 / 跑 44）推进相位与落脚，没有按移动方向取有效步距，也未区分步行 2.5D 地面路程与跑步屏幕路程，导致脚印与 IK 和真实位移不同步",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/movement/doc66Motion.test.ts",
+          "case": "用真实 actorMovement 位移对比基线 walk 25 / run 44：水平略降、上下略升、跑步调整更大，脚印与 IK 共用方向有效步距",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "piper-cpu-fallback-blocked",
+      "domain": "tooling",
+      "trigger": "不设或写错 PIPER_ONNX_PROVIDER 运行语音生成，GPU 用尽或失败，显式或继承 cpu，带或不带一次性授权标识与 --dry-run",
+      "expected": "auto 与显式 dml/cuda 只走显卡、GPU 用尽即终止并提示询问且不生成 CPU 分片；显式 cpu 必须同时带一次性授权标识 PIPER_ONNX_ALLOW_CPU_ONCE=1，缺标识或值非法退出 2 且不写文件；--dry-run 只读预演不合成、不建缓存、不写文件；piper-batch.py 直调同样拦截并校验实际 GPU provider",
+      "rootCause": "Piper 推理原先允许自动回落到 CPU，显式 cpu 可只凭继承的环境变量放行且缺少一次性授权校验，piper-batch.py 未校验实际加载的 GPU provider 且可能静默回落 CPU，预演路径也没有在合成前拦截配置错误",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/voice/voiceRun.test.ts",
+          "case": "显式 cpu 必须有额外的一次性授权标识；--dry-run 即使带授权也不合成、不写任何文件",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/voice/voiceRun.test.ts",
+          "case": "显式 cpu 必须同时有 PIPER_ONNX_ALLOW_CPU_ONCE=1；授权标识不会把 auto 或显卡改成 CPU",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/voice/voiceRun.test.ts",
+          "case": "auto：CUDA 失败后只用 DirectML；GPU 全部用尽就终止并提示询问，绝不调用 CPU，已完成的显卡片段照常交付",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/voice/voiceRun.test.ts",
+          "case": "auto：CUDA 失败后只由 DirectML 做完就成功，推理汇总只列显卡；显式显卡失败不换后端也不走 CPU",
+          "kind": "strengthened"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/voice/voiceRun.test.ts",
+          "case": "piper-batch.py 直调同样拦截：未设后端不默认 CPU，显式 CPU 需要一次性授权标识，并校验实际 GPU provider",
+          "kind": "strengthened"
+        }
+      ]
+    },
+    {
+      "id": "staff-summon-bumped-off-post",
+      "domain": "supermarket",
+      "trigger": "收银员在岗、顾客已经走到收银台时点收银台找老板阿阳：主角绕过柜台左端走向排队位，经过阿阳的岗位把他挤开",
+      "expected": "召回仍要求阿阳留在岗位上时，他被挤开后自己走回岗位；回到岗位后老板菜单补开，可以选「给排队顾客扫码找零」把这一单做完",
+      "rootCause": "marketSimulation 的职员召回在到岗那一刻就算完成；留岗期间被路人挤开后没有人把他送回岗位（租约到位以后不再自己走回那一站），场景里「等他回岗位再开菜单」的等待一直等不到，老板菜单再也不开",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/supermarket/marketStaffSummonReturn.test.ts",
+          "case": "召回仍要她留在岗位上：续一段同一条租约走回岗位，回到岗位再发一次 onStaffAtPost",
+          "kind": "added"
+        },
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/supermarket/marketStaffSummonReturn.test.ts",
+          "case": "不要求留岗的召回：到岗后照旧 1.5 秒结束，中途被挤开也不会被叫回去",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "assistant-repeat-order-keeps-bonus",
+      "domain": "supermarket",
+      "trigger": "超市采购帮手接单后点「重听订单」，把货单拿齐再交付",
+      "expected": "重听算一次提示：交回时如实报给服务端，工资不再带独立完成的 2 币加奖；没听过提示的照旧算独立完成",
+      "rootCause": "打工会话只给收银台传 independent / hintsUsed，采购帮手直接交付时固定按「独立完成、0 次提示」交回，重听订单没有被记下来（主干上已有，65 号的实景用例一直停在这一步）",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/supermarket/doc59MarketScene.test.ts",
+          "case": "采购帮手：重听订单算用了一次提示，交回时如实带上（用过提示就没有独立完成的加奖）；手上没有工单时不记",
+          "kind": "added"
+        },
+        {
+          "runner": "playwright",
+          "file": "game/tests/e2e/supermarket/supermarket.doc65-life.spec.ts",
+          "case": "65 号采购帮手错取、重听、少取和补齐，只结算一次工资",
+          "kind": "strengthened"
+        }
+      ]
+    }
+  ]
+}

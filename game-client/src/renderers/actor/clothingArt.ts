@@ -1,0 +1,1576 @@
+/**
+ * 55 号 §5：146 款基础设计里「衣装」部分的款式特征表和共用的服饰美术原语。
+ *
+ * 每个基础设计（geometryId = 首配色物品 ID）在这里声明自己的款式特征：袖型、领口、门襟、下摆、
+ * 织纹 / 拼色、胸前图案、口袋、识别特征、裤装部分、裙型与裙长。渲染器只按这些特征出图，
+ * 不再按 ID 子串猜款式；同一组里任意两款至少有两处「不是换颜色」的设计区别。
+ * 颜色来自目录（color / accent / shade），所有款式男女通用。
+ *
+ * 画布 320×400：肩线 y≈196、腰 y≈272–282、髋 y=300、膝 y=339、脚底 y=378；正 / 背面躯干 x 127–193，
+ * 侧面躯干 x 130–191（面朝右，x 大的一侧是身体前面）。袖子和裤管不在这里：它们是绑在骨骼上的描边 / 裤筒。
+ */
+import { FASHION_CUTS, fashionButtonLayout, type FashionDesign } from '../../../../shared/actor/fashionDesign';
+import type { ClothingSlot, GarmentKind, ShoeCut, SockHeight } from '../../../../shared/actor/clothing';
+
+export type GarmentView = 'front' | 'back' | 'left' | 'right';
+export const isSideView = (view: GarmentView): boolean => view === 'left' || view === 'right';
+
+export const WHITE = '#FFFFFF';
+/** 金属色纽扣 / 拉链 / 徽章，不随配色变 */
+export const GOLD = '#FDE047';
+export const GOLD_DARK = '#B45309';
+
+export type SleeveStyle =
+  | 'none' // 无袖（背心、斗篷、背带裙的内搭另算）
+  | 'short'
+  | 'short_cuffed'
+  | 'cap'
+  | 'puff'
+  | 'puff_long'
+  | 'petal'
+  | 'raglan_short'
+  | 'raglan_long'
+  | 'long'
+  | 'long_cuffed'
+  | 'long_ribbed'
+  | 'outer'
+  | 'outer_cuffed'
+  | 'outer_ribbed'
+  | 'outer_puff';
+
+export type NeckStyle =
+  | 'round'
+  | 'crew'
+  | 'v'
+  | 'square'
+  | 'polo'
+  | 'collar'
+  | 'sailor'
+  | 'bow'
+  | 'turtle'
+  | 'hood'
+  | 'stand'
+  | 'rib_collar'
+  | 'lapel'
+  | 'clasp'
+  | 'scallop'
+  | 'bunny_hood'
+  | 'dino_hood';
+
+export type ClosureStyle = 'none' | 'buttons' | 'buttons2' | 'zip' | 'snap' | 'double_breasted' | 'open_buttons';
+
+export type HemStyle = 'flat' | 'ribbed' | 'band' | 'peplum' | 'piping';
+
+export type PatternStyle =
+  | 'none'
+  | 'stripes'
+  | 'check'
+  | 'argyle'
+  | 'cable'
+  | 'rib'
+  | 'hearts'
+  | 'quilt'
+  | 'denim'
+  | 'yoke'
+  | 'colorblock'
+  | 'jersey'
+  | 'vest'
+  | 'apron'
+  | 'gradient'
+  | 'snowflake';
+
+export type PrintStyle = 'none' | 'star' | 'dino' | 'rocket' | 'flower' | 'cloud' | 'moon' | 'strawberry';
+
+export type PocketStyle = 'none' | 'kangaroo' | 'chest' | 'bear' | 'double_flap' | 'vest' | 'hip';
+
+export type GarmentExtra =
+  | 'constellation'
+  | 'waist_ribbon'
+  | 'flower_belt'
+  | 'waist_bow_back'
+  | 'straps'
+  | 'heart_pocket'
+  | 'lace'
+  | 'sash'
+  | 'bow_side'
+  | 'sunflower_belt'
+  | 'ribbon'
+  | 'star_trail'
+  | 'kilt_pin'
+  | 'sport_lines'
+  | 'spikes'
+  | 'chest_badge'
+  | 'raindrops'
+  | 'belt'
+  | 'flower_badge'
+  | 'train_badge'
+  | 'tail'
+  | 'joint_rings'
+  | 'number23'
+  | 'number10';
+
+export type LegStyle = 'none' | 'skirt' | 'shorts' | 'long_shorts' | 'briefs' | 'pants';
+export type PantsFit = 'straight' | 'slim' | 'wide' | 'bubble' | 'cuffed' | 'jogger' | 'relaxed';
+export type LegPattern = 'none' | 'check' | 'star' | 'patch' | 'stripe' | 'crease' | 'denim' | 'cargo';
+export type SkirtStyle = 'none' | 'a' | 'circle' | 'pleat' | 'kilt' | 'tier' | 'ruffle' | 'ball' | 'petal' | 'pouf' | 'tulle' | 'train' | 'pinafore';
+export type SkirtLength = 'mini' | 'knee' | 'long' | 'floor';
+export type OutfitTag = 'princess' | 'rainbow' | 'school' | 'street' | 'sport' | 'explorer' | 'rainy' | 'pajama' | 'party' | 'everyday';
+
+export type GarmentFamily =
+  | 'dress'
+  | 'skirt'
+  | 'tee'
+  | 'shirt'
+  | 'blouse'
+  | 'hoodie'
+  | 'sweater'
+  | 'jacket'
+  | 'coat'
+  | 'cape'
+  | 'shorts'
+  | 'pants'
+  | 'overalls'
+  | 'pajamas'
+  | 'onesie'
+  | 'astronaut'
+  | 'explorer'
+  | 'chef'
+  | 'swim'
+  | 'sport';
+
+export interface GarmentDesign {
+  readonly fashion?: FashionDesign;
+  readonly geometryId: string;
+  /** 55 号 §5 的英文名 / 中文名：目录、语音、界面都用这一份，配色变体共用同一个名字 */
+  readonly en: string;
+  readonly zh: string;
+  readonly slot: ClothingSlot;
+  readonly garmentKind: GarmentKind;
+  readonly family: GarmentFamily;
+  readonly sleeve: SleeveStyle;
+  readonly neck: NeckStyle;
+  readonly closure: ClosureStyle;
+  readonly hem: HemStyle;
+  readonly pattern: PatternStyle;
+  readonly print: PrintStyle;
+  readonly pocket: PocketStyle;
+  readonly extras: readonly GarmentExtra[];
+  /** 连体（dress 槽）的裤装部分；上下装各自声明 shorts / pants / skirt */
+  readonly legs: LegStyle;
+  readonly fit: PantsFit;
+  readonly legPattern: LegPattern;
+  /** 短裤的长短 */
+  readonly length: 'short' | 'mid' | 'long';
+  /** 腰头样式：口袋、抽绳、搭襻；none = 打底裤那样没有腰头 */
+  readonly hip: 'plain' | 'five_pocket' | 'slant' | 'drawstring' | 'tab' | 'patch' | 'none';
+  readonly skirt: SkirtStyle;
+  readonly skirtLen: SkirtLength;
+  /** 袖子用哪种颜色（拼色袖） */
+  readonly sleeveColor: 'primary' | 'accent' | 'shade';
+  /** 衣身下摆 y（正面 / 背面视角） */
+  readonly hemY: number;
+  readonly tuckInBoot: boolean;
+  /** 穿它时是否隐藏内层上衣的袖片（长袖外套） */
+  readonly hidesInnerSleeves: boolean;
+  readonly recommendedFor: readonly ('boy' | 'girl')[];
+  readonly outfitTags: readonly OutfitTag[];
+}
+
+type DesignInput = Partial<Omit<GarmentDesign, 'geometryId' | 'en' | 'zh' | 'slot' | 'garmentKind' | 'sleeveLength'>> &
+  Pick<GarmentDesign, 'geometryId' | 'slot' | 'garmentKind'>;
+
+const BASE: Omit<GarmentDesign, 'geometryId' | 'en' | 'zh' | 'slot' | 'garmentKind'> = {
+  family: 'tee',
+  sleeve: 'short',
+  neck: 'round',
+  closure: 'none',
+  hem: 'flat',
+  pattern: 'none',
+  print: 'none',
+  pocket: 'none',
+  extras: [],
+  legs: 'none',
+  fit: 'straight',
+  legPattern: 'none',
+  length: 'mid',
+  hip: 'plain',
+  skirt: 'none',
+  skirtLen: 'mini',
+  sleeveColor: 'primary',
+  hemY: 282,
+  tuckInBoot: true,
+  hidesInnerSleeves: false,
+  recommendedFor: ['boy', 'girl'],
+  outfitTags: ['everyday'],
+};
+
+export interface GarmentDesignEntry extends GarmentDesign {
+  /** 服装有效覆盖（互斥与遮挡判定用） */
+  readonly sleeveLength: 'none' | 'short' | 'mid' | 'long';
+}
+
+const SLEEVE_LENGTH_OF: Record<SleeveStyle, 'none' | 'short' | 'mid' | 'long'> = {
+  none: 'none',
+  short: 'short',
+  short_cuffed: 'short',
+  cap: 'short',
+  puff: 'short',
+  puff_long: 'long',
+  petal: 'short',
+  raglan_short: 'mid',
+  raglan_long: 'long',
+  long: 'long',
+  long_cuffed: 'long',
+  long_ribbed: 'long',
+  outer: 'long',
+  outer_cuffed: 'long',
+  outer_ribbed: 'long',
+  outer_puff: 'long',
+};
+
+/**
+ * 55 号 §5.1–5.11 每个基础款的英文名 / 中文名（和方案表格逐字一致）。
+ * 款式表只在这里写一次：目录生成器（scripts/gen-clothing-catalog.mjs）读它生成 items.json 的 en / zh，
+ * 同一个基础款的所有配色共用这一句英文名，也就共用同一段语音。
+ */
+const NAMES: Readonly<Record<string, readonly [en: string, zh: string]>> = {
+  // 5.1 连衣裙 13
+  dress_galaxy_ball: ['Galaxy ball gown', '星河舞会裙'],
+  dress_rainbow_ribbons: ['Rainbow ribbon dress', '彩虹丝带裙'],
+  dress_petal_sprite: ['Petal sprite dress', '花瓣精灵裙'],
+  dress_bow_gala: ['Bow gala dress', '大蝴蝶结礼裙'],
+  dress_denim_heart: ['Denim heart pinafore', '爱心牛仔背带裙'],
+  dress_strawberry_ruffles: ['Strawberry ruffle dress', '草莓荷叶边裙'],
+  dress_crystal_snow: ['Crystal snow gown', '水晶冰雪裙'],
+  dress_lace_tea: ['Lace tea dress', '蕾丝茶会裙'],
+  dress_cloud_tulle: ['Cloud tulle dress', '云朵薄纱裙'],
+  dress_sailor_bow: ['Sailor bow dress', '水手蝴蝶结裙'],
+  dress_sunflower_twirl: ['Sunflower twirl dress', '向日葵旋转裙'],
+  dress_puff_ribbon: ['Puff sleeve dress', '缎带泡泡袖裙'],
+  dress_midnight_comet: ['Comet evening gown', '彗星晚礼裙'],
+  // 5.1 半身裙 3
+  bottom_academy_pleats: ['Pleated school skirt', '学院百褶裙'],
+  bottom_plaid_kilt: ['Plaid skirt', '彩格短裙'],
+  bottom_tennis_pleats: ['Tennis skirt', '网球运动裙'],
+  // 5.2 短袖衬衫 12
+  top_plain_star: ['Star T-shirt', '星星短袖'],
+  top_rainbow_stripe: ['Rainbow T-shirt', '彩虹条纹短袖'],
+  top_dino_print: ['Dinosaur T-shirt', '恐龙短袖'],
+  top_rocket_print: ['Rocket T-shirt', '火箭短袖'],
+  top_bear_pocket: ['Bear pocket tee', '小熊口袋短袖'],
+  top_sailor_tee: ['Sailor shirt', '海军短袖'],
+  top_polo: ['Polo shirt', '翻领Polo'],
+  top_check_shirt: ['Checked shirt', '格子衬衫'],
+  top_bow_blouse: ['Bow blouse', '蝴蝶结衬衣'],
+  top_denim_shirt: ['Denim shirt', '牛仔衬衫'],
+  top_flower_tee: ['Flower T-shirt', '花朵短袖'],
+  top_raglan: ['Raglan shirt', '拼色插肩袖'],
+  // 5.3 卫衣 / 毛衣 8
+  top_hoodie_star: ['Star hoodie', '星星连帽卫衣'],
+  top_hoodie_dino: ['Dinosaur hoodie', '恐龙卫衣'],
+  top_hoodie_rainbow: ['Rainbow hoodie', '彩虹卫衣'],
+  top_sweatshirt_cloud: ['Cloud sweatshirt', '云朵圆领卫衣'],
+  top_sweater_cable: ['Cable sweater', '麻花毛衣'],
+  top_sweater_argyle: ['Argyle sweater', '菱格毛衣'],
+  top_sweater_turtle: ['Turtleneck', '高领毛衣'],
+  top_sweater_heart: ['Heart sweater', '爱心毛衣'],
+  // 5.4 外套 8
+  outerwear_varsity: ['Varsity jacket', '棒球外套'],
+  outerwear_denim: ['Denim jacket', '牛仔夹克'],
+  outerwear_windbreaker: ['Windbreaker', '防风外套'],
+  outerwear_raincoat: ['Raincoat', '雨衣'],
+  outerwear_cardigan: ['Cardigan', '针织开衫'],
+  outerwear_puffer: ['Puffer jacket', '羽绒外套'],
+  outerwear_trench: ['Trench coat', '风衣'],
+  outerwear_cape_star: ['Star cape', '星星斗篷'],
+  // 5.5 短裤 8
+  bottom_denim_shorts: ['Fitted denim shorts', '紧身牛仔短裤'],
+  bottom_cargo_shorts: ['Fitted cargo shorts', '紧身工装短裤'],
+  bottom_sport_shorts: ['Fitted sports shorts', '紧身运动短裤'],
+  bottom_chino_shorts: ['Fitted chino shorts', '紧身休闲短裤'],
+  bottom_plaid_shorts: ['Fitted plaid shorts', '紧身格纹短裤'],
+  bottom_sailor_shorts: ['Fitted sailor shorts', '紧身水手短裤'],
+  bottom_bubble_shorts: ['Fitted bubble shorts', '紧身泡泡短裤'],
+  bottom_patch_shorts: ['Fitted patchwork shorts', '紧身拼布短裤'],
+  bottom_relaxed_denim_shorts: ['Relaxed denim shorts', '宽松牛仔短裤'],
+  bottom_relaxed_cargo_shorts: ['Relaxed cargo shorts', '宽松工装短裤'],
+  // 5.6 长裤 8
+  bottom_jeans_straight: ['Fitted straight jeans', '紧身直筒牛仔长裤'],
+  bottom_jeans_cuffed: ['Fitted cuffed jeans', '紧身卷边牛仔长裤'],
+  bottom_joggers: ['Fitted joggers', '紧身束脚运动长裤'],
+  bottom_cargo_pants: ['Fitted cargo pants', '紧身工装长裤'],
+  bottom_chinos: ['Fitted chinos', '紧身休闲长裤'],
+  bottom_wide_leg: ['Fitted flared pants', '紧身微喇长裤'],
+  bottom_leggings_star: ['Fitted star leggings', '紧身星星打底长裤'],
+  bottom_check_pants: ['Fitted checked trousers', '紧身格纹长裤'],
+  bottom_relaxed_chinos: ['Relaxed chinos', '宽松休闲长裤'],
+  bottom_relaxed_cargo_pants: ['Relaxed cargo pants', '宽松工装长裤'],
+  // 5.7 背带裤 4
+  dress_overalls_denim: ['Denim overalls', '牛仔长背带裤'],
+  dress_overalls_short: ['Short overalls', '短背带裤'],
+  dress_overalls_garden: ['Garden overalls', '园艺背带裤'],
+  dress_overalls_train: ['Train overalls', '小火车背带裤'],
+  // 5.8 睡衣及特色套装 8
+  dress_pajama_moon: ['Moon pajamas', '月亮睡衣'],
+  dress_pajama_bunny: ['Bunny pajamas', '兔兔睡衣'],
+  dress_pajama_cloud: ['Cloud pajamas', '云朵睡衣'],
+  dress_dino_onesie: ['Dinosaur onesie', '恐龙连体服'],
+  dress_astronaut: ['Astronaut suit', '小宇航员服'],
+  dress_explorer: ['Explorer outfit', '探险家套装'],
+  dress_chef_play: ['Little chef outfit', '小厨师套装'],
+  dress_swim_star: ['Star swim outfit', '星星泳装'],
+  // 5.9 运动套装 6
+  dress_basketball_set: ['Basketball kit', '篮球套装'],
+  dress_football_set: ['Football kit', '足球套装'],
+  dress_running_set: ['Running kit', '跑步套装'],
+  dress_tennis_set: ['Tennis kit', '网球套装'],
+  dress_track_set: ['Tracksuit', '田径套装'],
+  dress_dance_set: ['Dance outfit', '舞蹈套装'],
+  // 5.10 鞋 14
+  shoes_high_canvas: ['High-top canvas shoes', '高帮帆布鞋'],
+  shoes_high_basket: ['Basketball shoes', '高帮篮球鞋'],
+  shoes_high_star: ['Star high-tops', '星星高帮鞋'],
+  shoes_low_runner: ['Running shoes', '跑步鞋'],
+  shoes_low_skate: ['Skate shoes', '滑板鞋'],
+  shoes_low_velcro: ['Velcro shoes', '魔术贴鞋'],
+  shoes_mary_jane: ['Mary Janes', '玛丽珍鞋'],
+  shoes_bow_flat: ['Bow flats', '蝴蝶结平底鞋'],
+  shoes_sparkle_flat: ['Sparkle flats', '闪光公主鞋'],
+  shoes_ankle_boot: ['Ankle boots', '短靴'],
+  shoes_rainbow_boot: ['Rainbow boots', '彩虹雨靴'],
+  shoes_sport_sandal: ['Sports sandals', '运动凉鞋'],
+  shoes_bear_slipper: ['Bear slippers', '小熊拖鞋'],
+  shoes_bunny_slipper: ['Bunny slippers', '兔兔拖鞋'],
+  // 5.11 袜 6
+  socks_invisible: ['No-show socks', '船袜'],
+  socks_ankle_confetti: ['Confetti ankle socks', '彩点低筒袜'],
+  socks_crew_stripes: ['Striped crew socks', '条纹中筒袜'],
+  socks_knee_ribbon: ['Ribbon knee socks', '缎带高筒袜'],
+  socks_over_knee_star: ['Over-the-knee socks', '星星过膝袜'],
+  socks_tights_cloud: ['Cloud tights', '云朵连裤袜'],
+};
+
+/** 给一条款式补上英文名和中文名；款式表里新增了设计却忘了写名字时在这里直接报错 */
+const named = <T extends { readonly geometryId: string }>(design: T): T & { readonly en: string; readonly zh: string } => {
+  const name = NAMES[design.geometryId];
+  if (!name) throw new Error(`Plan 55 design ${design.geometryId} has no English / Chinese name`);
+  return { ...design, en: name[0], zh: name[1] };
+};
+
+const D = (input: DesignInput): GarmentDesignEntry => {
+  const sleeve = input.sleeve ?? BASE.sleeve;
+  const hidesInnerSleeves = input.slot === 'outerwear' && sleeve !== 'none';
+  return named({ ...BASE, ...input, sleeve, hidesInnerSleeves, sleeveLength: SLEEVE_LENGTH_OF[sleeve] } as GarmentDesignEntry);
+};
+
+const top = (geometryId: string, input: Partial<DesignInput>): GarmentDesignEntry =>
+  D({ geometryId, slot: 'top', garmentKind: 'top', ...input });
+const outer = (geometryId: string, input: Partial<DesignInput>): GarmentDesignEntry =>
+  D({ geometryId, slot: 'outerwear', garmentKind: 'outerwear', sleeve: 'outer', ...input });
+const bottom = (geometryId: string, input: Partial<DesignInput>): GarmentDesignEntry =>
+  D({ geometryId, slot: 'bottom', garmentKind: 'bottom', ...input });
+const dress = (geometryId: string, input: Partial<DesignInput>): GarmentDesignEntry =>
+  D({ geometryId, slot: 'dress', garmentKind: 'dress', skirt: 'none', skirtLen: 'mini', ...input });
+
+/** 5.1 连衣裙 13（半身裙 3 见 SKIRT 下装组） */
+const DRESS_DESIGNS: readonly GarmentDesignEntry[] = [
+  dress('dress_galaxy_ball', { family: 'dress', sleeve: 'puff', skirt: 'ball', skirtLen: 'long', pattern: 'gradient', extras: ['constellation'], outfitTags: ['princess', 'party'] }),
+  dress('dress_rainbow_ribbons', { family: 'dress', sleeve: 'cap', skirt: 'tier', skirtLen: 'knee', extras: ['waist_ribbon'], outfitTags: ['rainbow', 'party'] }),
+  dress('dress_petal_sprite', { family: 'dress', sleeve: 'petal', skirt: 'petal', skirtLen: 'knee', extras: ['flower_belt'], outfitTags: ['party', 'everyday'] }),
+  dress('dress_bow_gala', { family: 'dress', sleeve: 'puff_long', skirt: 'pouf', skirtLen: 'long', extras: ['waist_bow_back'], outfitTags: ['princess', 'party'] }),
+  dress('dress_denim_heart', { family: 'dress', sleeve: 'short', sleeveColor: 'accent', skirt: 'pinafore', skirtLen: 'knee', pattern: 'denim', extras: ['straps', 'heart_pocket'], outfitTags: ['everyday', 'street'] }),
+  dress('dress_strawberry_ruffles', { family: 'dress', sleeve: 'short', skirt: 'ruffle', skirtLen: 'knee', print: 'strawberry', outfitTags: ['party', 'everyday'] }),
+  dress('dress_crystal_snow', { family: 'dress', sleeve: 'puff_long', skirt: 'tulle', skirtLen: 'long', pattern: 'snowflake', extras: ['lace'], outfitTags: ['princess', 'party'] }),
+  dress('dress_lace_tea', { family: 'dress', sleeve: 'puff', neck: 'square', skirt: 'pouf', skirtLen: 'mini', extras: ['lace'], outfitTags: ['party', 'everyday'] }),
+  dress('dress_cloud_tulle', { family: 'dress', sleeve: 'short', skirt: 'tulle', skirtLen: 'knee', print: 'cloud', extras: ['lace'], outfitTags: ['everyday', 'rainbow'] }),
+  dress('dress_sailor_bow', { family: 'dress', sleeve: 'short_cuffed', neck: 'sailor', skirt: 'a', extras: ['sash', 'bow_side'], outfitTags: ['school', 'everyday'] }),
+  dress('dress_sunflower_twirl', { family: 'dress', sleeve: 'cap', skirt: 'circle', skirtLen: 'knee', extras: ['sunflower_belt'], outfitTags: ['everyday', 'party'] }),
+  dress('dress_puff_ribbon', { family: 'dress', sleeve: 'puff', neck: 'round', skirt: 'a', hem: 'band', extras: ['ribbon'], outfitTags: ['party', 'everyday'] }),
+  dress('dress_midnight_comet', { family: 'dress', sleeve: 'puff_long', skirt: 'train', skirtLen: 'floor', pattern: 'gradient', extras: ['star_trail'], outfitTags: ['princess', 'party'] }),
+];
+
+/** 5.1 半身裙 3（bottom 槽） */
+const SKIRT_DESIGNS: readonly GarmentDesignEntry[] = [
+  bottom('bottom_academy_pleats', { family: 'skirt', legs: 'skirt', skirt: 'pleat', skirtLen: 'knee', hem: 'band', outfitTags: ['school'] }),
+  bottom('bottom_plaid_kilt', { family: 'skirt', legs: 'skirt', skirt: 'kilt', skirtLen: 'mini', pattern: 'check', extras: ['kilt_pin'], outfitTags: ['school'] }),
+  bottom('bottom_tennis_pleats', { family: 'skirt', legs: 'skirt', skirt: 'pleat', skirtLen: 'mini', extras: ['sport_lines'], outfitTags: ['sport'] }),
+];
+
+/** 5.2 上衣 12 */
+const TOP_DESIGNS: readonly GarmentDesignEntry[] = [
+  top('top_plain_star', { family: 'tee', print: 'star', outfitTags: ['everyday', 'sport'] }),
+  top('top_rainbow_stripe', { family: 'tee', pattern: 'stripes', outfitTags: ['rainbow', 'everyday'] }),
+  top('top_dino_print', { family: 'tee', neck: 'crew', print: 'dino', outfitTags: ['everyday'] }),
+  top('top_rocket_print', { family: 'tee', sleeve: 'short_cuffed', print: 'rocket', outfitTags: ['everyday'] }),
+  top('top_bear_pocket', { family: 'tee', pocket: 'bear', outfitTags: ['everyday'] }),
+  top('top_sailor_tee', { family: 'tee', neck: 'sailor', sleeve: 'short_cuffed', outfitTags: ['school', 'everyday'] }),
+  top('top_polo', { family: 'shirt', neck: 'polo', closure: 'buttons2', sleeve: 'short_cuffed', outfitTags: ['school', 'sport'] }),
+  top('top_check_shirt', { family: 'shirt', neck: 'collar', closure: 'buttons', pattern: 'check', pocket: 'chest', sleeve: 'long_cuffed', outfitTags: ['school', 'everyday'] }),
+  top('top_bow_blouse', { family: 'blouse', neck: 'bow', sleeve: 'puff', hem: 'peplum', outfitTags: ['party', 'school'] }),
+  top('top_denim_shirt', { family: 'shirt', neck: 'collar', closure: 'buttons', pocket: 'double_flap', pattern: 'denim', sleeve: 'long_cuffed', outfitTags: ['street', 'everyday'] }),
+  top('top_flower_tee', { family: 'tee', neck: 'scallop', print: 'flower', outfitTags: ['everyday'] }),
+  top('top_raglan', { family: 'tee', sleeve: 'raglan_short', sleeveColor: 'accent', pattern: 'yoke', outfitTags: ['sport', 'everyday'] }),
+];
+
+/** 5.3 卫衣 / 毛衣 8 */
+const SWEATER_DESIGNS: readonly GarmentDesignEntry[] = [
+  top('top_hoodie_star', { family: 'hoodie', sleeve: 'long_ribbed', neck: 'hood', pocket: 'kangaroo', print: 'star', hem: 'ribbed', hemY: 288, outfitTags: ['street', 'sport'] }),
+  top('top_hoodie_dino', { family: 'hoodie', sleeve: 'long_ribbed', neck: 'hood', pocket: 'kangaroo', print: 'dino', hem: 'ribbed', hemY: 288, extras: ['spikes'], outfitTags: ['street', 'everyday'] }),
+  top('top_hoodie_rainbow', { family: 'hoodie', sleeve: 'long_ribbed', neck: 'hood', pocket: 'kangaroo', pattern: 'stripes', sleeveColor: 'accent', hem: 'ribbed', hemY: 288, outfitTags: ['rainbow', 'street'] }),
+  top('top_sweatshirt_cloud', { family: 'hoodie', sleeve: 'raglan_long', neck: 'crew', print: 'cloud', hem: 'ribbed', hemY: 288, outfitTags: ['everyday', 'sport'] }),
+  top('top_sweater_cable', { family: 'sweater', sleeve: 'long_ribbed', neck: 'crew', pattern: 'cable', hem: 'ribbed', hemY: 288, outfitTags: ['everyday', 'school'] }),
+  top('top_sweater_argyle', { family: 'sweater', sleeve: 'long_ribbed', neck: 'v', pattern: 'argyle', hem: 'ribbed', hemY: 288, outfitTags: ['school'] }),
+  top('top_sweater_turtle', { family: 'sweater', sleeve: 'long_ribbed', neck: 'turtle', pattern: 'rib', hem: 'ribbed', hemY: 288, outfitTags: ['everyday', 'rainy'] }),
+  top('top_sweater_heart', { family: 'sweater', sleeve: 'long', neck: 'crew', pattern: 'hearts', hem: 'ribbed', hemY: 288, outfitTags: ['everyday', 'party'] }),
+];
+
+/** 5.4 外套 8 */
+const OUTERWEAR_DESIGNS: readonly GarmentDesignEntry[] = [
+  outer('outerwear_varsity', { family: 'jacket', sleeve: 'outer_ribbed', neck: 'rib_collar', closure: 'snap', hem: 'ribbed', sleeveColor: 'accent', extras: ['chest_badge'], outfitTags: ['street', 'sport'] }),
+  outer('outerwear_denim', { family: 'jacket', sleeve: 'outer_cuffed', neck: 'collar', closure: 'buttons', pocket: 'double_flap', pattern: 'denim', hem: 'band', outfitTags: ['street', 'everyday'] }),
+  outer('outerwear_windbreaker', { family: 'jacket', sleeve: 'outer', neck: 'stand', closure: 'zip', pattern: 'colorblock', hem: 'band', outfitTags: ['sport', 'rainy'] }),
+  outer('outerwear_raincoat', { family: 'coat', sleeve: 'outer', neck: 'hood', closure: 'snap', hem: 'piping', hemY: 300, extras: ['raindrops'], outfitTags: ['rainy'] }),
+  outer('outerwear_cardigan', { family: 'jacket', sleeve: 'outer_ribbed', neck: 'v', closure: 'open_buttons', hem: 'ribbed', outfitTags: ['school', 'everyday'] }),
+  outer('outerwear_puffer', { family: 'coat', sleeve: 'outer_puff', neck: 'stand', closure: 'zip', pattern: 'quilt', hem: 'band', hemY: 310, outfitTags: ['rainy', 'everyday'] }),
+  outer('outerwear_trench', { family: 'coat', sleeve: 'outer_cuffed', neck: 'lapel', closure: 'double_breasted', hemY: 308, extras: ['belt'], outfitTags: ['rainy', 'street'] }),
+  outer('outerwear_cape_star', { family: 'cape', sleeve: 'none', neck: 'clasp', hemY: 304, extras: [], pattern: 'none', outfitTags: ['party', 'princess'] }),
+];
+
+/** 短裤（55 号八款与宽松外穿款） */
+const SHORTS_DESIGNS: readonly GarmentDesignEntry[] = [
+  bottom('bottom_denim_shorts', { family: 'shorts', legs: 'shorts', legPattern: 'denim', fit: 'cuffed', length: 'mid', hip: 'five_pocket', outfitTags: ['street', 'everyday'] }),
+  bottom('bottom_cargo_shorts', { family: 'shorts', legs: 'shorts', legPattern: 'cargo', length: 'long', outfitTags: ['explorer', 'everyday'] }),
+  bottom('bottom_sport_shorts', { family: 'shorts', legs: 'shorts', legPattern: 'stripe', length: 'short', outfitTags: ['sport'] }),
+  bottom('bottom_chino_shorts', { family: 'shorts', legs: 'shorts', legPattern: 'crease', length: 'long', hip: 'slant', outfitTags: ['everyday', 'school'] }),
+  bottom('bottom_plaid_shorts', { family: 'shorts', legs: 'shorts', fit: 'wide', legPattern: 'check', length: 'mid', outfitTags: ['school'] }),
+  bottom('bottom_sailor_shorts', { family: 'shorts', legs: 'long_shorts', fit: 'wide', length: 'long', hip: 'tab', outfitTags: ['school', 'everyday'] }),
+  bottom('bottom_bubble_shorts', { family: 'shorts', legs: 'shorts', fit: 'bubble', length: 'short', outfitTags: ['everyday'] }),
+  bottom('bottom_patch_shorts', { family: 'shorts', legs: 'shorts', legPattern: 'patch', length: 'mid', outfitTags: ['street', 'rainbow'] }),
+  bottom('bottom_relaxed_denim_shorts', { family: 'shorts', legs: 'shorts', legPattern: 'denim', fit: 'relaxed', length: 'long', hip: 'five_pocket', outfitTags: ['street', 'everyday'] }),
+  bottom('bottom_relaxed_cargo_shorts', { family: 'shorts', legs: 'long_shorts', legPattern: 'cargo', fit: 'relaxed', length: 'long', hip: 'patch', outfitTags: ['explorer', 'everyday'] }),
+];
+
+/** 长裤（55 号八款与宽松外穿款） */
+const PANTS_DESIGNS: readonly GarmentDesignEntry[] = [
+  bottom('bottom_jeans_straight', { family: 'pants', legs: 'pants', legPattern: 'denim', hip: 'five_pocket', outfitTags: ['street', 'everyday'] }),
+  bottom('bottom_jeans_cuffed', { family: 'pants', legs: 'pants', legPattern: 'denim', fit: 'cuffed', hip: 'patch', outfitTags: ['street', 'everyday'] }),
+  bottom('bottom_joggers', { family: 'pants', legs: 'pants', fit: 'jogger', hip: 'drawstring', outfitTags: ['sport'] }),
+  bottom('bottom_cargo_pants', { family: 'pants', legs: 'pants', fit: 'wide', legPattern: 'cargo', hip: 'patch', outfitTags: ['explorer', 'street'] }),
+  bottom('bottom_chinos', { family: 'pants', legs: 'pants', legPattern: 'crease', hip: 'slant', outfitTags: ['school', 'everyday'] }),
+  bottom('bottom_wide_leg', { family: 'pants', legs: 'pants', fit: 'wide', tuckInBoot: false, outfitTags: ['street', 'party'] }),
+  bottom('bottom_leggings_star', { family: 'pants', legs: 'pants', fit: 'slim', legPattern: 'star', hip: 'none', outfitTags: ['sport', 'party'] }),
+  bottom('bottom_check_pants', { family: 'pants', legs: 'pants', fit: 'slim', legPattern: 'check', outfitTags: ['school'] }),
+  bottom('bottom_relaxed_chinos', { family: 'pants', legs: 'pants', fit: 'relaxed', legPattern: 'crease', hip: 'slant', tuckInBoot: false, outfitTags: ['school', 'everyday'] }),
+  bottom('bottom_relaxed_cargo_pants', { family: 'pants', legs: 'pants', fit: 'relaxed', legPattern: 'cargo', hip: 'drawstring', tuckInBoot: false, outfitTags: ['explorer', 'street'] }),
+];
+
+/** 5.7 背带裤 4（dress 槽，自带内搭） */
+const OVERALLS_DESIGNS: readonly GarmentDesignEntry[] = [
+  dress('dress_overalls_denim', { family: 'overalls', garmentKind: 'overalls', sleeve: 'short', sleeveColor: 'accent', legs: 'pants', legPattern: 'denim', extras: ['straps'], outfitTags: ['street', 'everyday'] }),
+  dress('dress_overalls_short', { family: 'overalls', garmentKind: 'overalls', sleeve: 'short', sleeveColor: 'accent', legs: 'shorts', extras: ['straps'], outfitTags: ['everyday', 'explorer'] }),
+  dress('dress_overalls_garden', { family: 'overalls', garmentKind: 'overalls', sleeve: 'short', sleeveColor: 'accent', legs: 'pants', legPattern: 'cargo', extras: ['straps', 'flower_badge'], outfitTags: ['explorer'] }),
+  dress('dress_overalls_train', { family: 'overalls', garmentKind: 'overalls', sleeve: 'short', sleeveColor: 'accent', legs: 'pants', pattern: 'stripes', extras: ['straps', 'train_badge'], outfitTags: ['everyday'] }),
+];
+
+/** 5.8 睡衣及特色套装 8（dress 槽） */
+const ONEPIECE_DESIGNS: readonly GarmentDesignEntry[] = [
+  dress('dress_pajama_moon', { family: 'pajamas', garmentKind: 'onepiece', sleeve: 'long_cuffed', neck: 'collar', print: 'moon', legs: 'pants', outfitTags: ['pajama'] }),
+  dress('dress_pajama_bunny', { family: 'pajamas', garmentKind: 'onepiece', sleeve: 'short', neck: 'bunny_hood', legs: 'shorts', outfitTags: ['pajama'] }),
+  dress('dress_pajama_cloud', { family: 'pajamas', garmentKind: 'onepiece', sleeve: 'long_cuffed', neck: 'collar', print: 'cloud', legs: 'shorts', outfitTags: ['pajama'] }),
+  dress('dress_dino_onesie', { family: 'onesie', garmentKind: 'onepiece', sleeve: 'long', neck: 'dino_hood', legs: 'pants', extras: ['tail', 'spikes'], outfitTags: ['pajama'] }),
+  dress('dress_astronaut', { family: 'astronaut', garmentKind: 'onepiece', sleeve: 'long', neck: 'stand', legs: 'pants', extras: ['chest_badge', 'joint_rings', 'belt'], outfitTags: ['explorer', 'party'] }),
+  dress('dress_explorer', { family: 'explorer', garmentKind: 'onepiece', sleeve: 'short', sleeveColor: 'accent', neck: 'collar', pattern: 'vest', pocket: 'vest', legs: 'shorts', extras: ['belt'], outfitTags: ['explorer'] }),
+  dress('dress_chef_play', { family: 'chef', garmentKind: 'onepiece', sleeve: 'long_cuffed', neck: 'collar', pattern: 'apron', legs: 'pants', outfitTags: ['everyday'] }),
+  dress('dress_swim_star', { family: 'swim', garmentKind: 'onepiece', sleeve: 'short', print: 'star', legs: 'briefs', outfitTags: ['sport'] }),
+];
+
+/** 5.9 运动套装 6（dress 槽） */
+const SPORT_SET_DESIGNS: readonly GarmentDesignEntry[] = [
+  dress('dress_basketball_set', { family: 'sport', garmentKind: 'sport_set', sleeve: 'none', pattern: 'jersey', extras: ['number23'], legs: 'long_shorts', legPattern: 'stripe', outfitTags: ['sport'] }),
+  dress('dress_football_set', { family: 'sport', garmentKind: 'sport_set', sleeve: 'short', extras: ['number10'], legs: 'long_shorts', outfitTags: ['sport'] }),
+  dress('dress_running_set', { family: 'sport', garmentKind: 'sport_set', sleeve: 'raglan_short', sleeveColor: 'accent', pattern: 'yoke', legs: 'shorts', legPattern: 'stripe', outfitTags: ['sport'] }),
+  dress('dress_tennis_set', { family: 'sport', garmentKind: 'sport_set', neck: 'polo', closure: 'buttons2', sleeve: 'short_cuffed', legs: 'long_shorts', legPattern: 'crease', outfitTags: ['sport', 'school'] }),
+  dress('dress_track_set', { family: 'sport', garmentKind: 'sport_set', sleeve: 'outer', neck: 'stand', closure: 'zip', legs: 'pants', legPattern: 'stripe', outfitTags: ['sport'] }),
+  dress('dress_dance_set', { family: 'sport', garmentKind: 'sport_set', sleeve: 'short', legs: 'pants', fit: 'slim', outfitTags: ['sport', 'party'] }),
+];
+
+export const GARMENT_DESIGNS: readonly GarmentDesignEntry[] = [
+  ...DRESS_DESIGNS,
+  ...SKIRT_DESIGNS,
+  ...TOP_DESIGNS,
+  ...SWEATER_DESIGNS,
+  ...OUTERWEAR_DESIGNS,
+  ...SHORTS_DESIGNS,
+  ...PANTS_DESIGNS,
+  ...OVERALLS_DESIGNS,
+  ...ONEPIECE_DESIGNS,
+  ...SPORT_SET_DESIGNS,
+];
+
+const DESIGN_BY_ID: ReadonlyMap<string, GarmentDesignEntry> = new Map(GARMENT_DESIGNS.map((d) => [d.geometryId, d]));
+
+/** Cut geometry is shared with the existing wardrobe rig. Only the selected parameters are materialized. */
+export function cutGeometry(fashion: FashionDesign): GarmentDesignEntry {
+  const cut = FASHION_CUTS[fashion.cutId];
+  const original = DESIGN_BY_ID.get(cut.baseGeometryId)!;
+  const sleeve = cut.slot==='outerwear' ? original.sleeve : cut.sleeve;
+  return { ...original, fashion, geometryId:cut.geometryId, en:cut.en, zh:cut.zh, sleeve, sleeveLength:SLEEVE_LENGTH_OF[sleeve],
+    skirt:cut.skirt ?? original.skirt, skirtLen:cut.skirtLength ?? original.skirtLen, neck:cut.neckline ?? original.neck,
+    legs:cut.legCut ?? original.legs, fit:cut.fit ?? original.fit,
+    closure:cut.closure==='open' ? 'open_buttons' : cut.closure ?? original.closure,
+    pattern: 'none', print: 'none', extras: [], legPattern: 'none', sleeveColor: 'primary',
+    hem: fashion.edge === 5 ? 'ribbed' : fashion.edge === 1 ? 'piping' : 'flat' };
+}
+
+export function garmentDesignOf(geometryId: string | null | undefined): GarmentDesignEntry | undefined {
+  return geometryId ? DESIGN_BY_ID.get(geometryId) : undefined;
+}
+
+/** 一件衣服用到的颜色 */
+export interface GarmentColors {
+  readonly primary: string;
+  readonly accent: string;
+  readonly shade: string;
+  /** 亮色点缀（滚边、纽扣旁的撞色），默认金黄 */
+  readonly trim: string;
+}
+
+const f1 = (v: number): string => (Math.round(v * 10) / 10).toString();
+const at = (x: number, y: number, s: number, inner: string): string => `<g transform="translate(${f1(x)} ${f1(y)}) scale(${f1(s)})">${inner}</g>`;
+
+// ───────────────────── 图案原语（以原点为中心） ─────────────────────
+
+export function starPath(r: number): string {
+  const s = r * 0.42;
+  return `M0 ${f1(-r)}L${f1(s)} ${f1(-s)}L${f1(r)} 0L${f1(s)} ${f1(s)}L0 ${f1(r)}L${f1(-s)} ${f1(s)}L${f1(-r)} 0L${f1(-s)} ${f1(-s)}Z`;
+}
+export const starMark = (cx: number, cy: number, r: number, fill: string, stroke = 'none'): string =>
+  `<path d="${starPath(r)}" transform="translate(${f1(cx)} ${f1(cy)})" fill="${fill}" stroke="${stroke}" stroke-width="${stroke === 'none' ? 0 : 1}" stroke-linejoin="round"/>`;
+
+export function heartPath(r: number): string {
+  const k = r / 10;
+  return `M0 ${f1(9 * k)} C${f1(-15 * k)} ${f1(1 * k)}, ${f1(-12 * k)} ${f1(-10 * k)}, ${f1(-4.5 * k)} ${f1(-6 * k)} C${f1(-2 * k)} ${f1(-8.5 * k)}, 0 ${f1(-7 * k)}, 0 ${f1(-5 * k)} C0 ${f1(-7 * k)}, ${f1(2 * k)} ${f1(-8.5 * k)}, ${f1(4.5 * k)} ${f1(-6 * k)} C${f1(12 * k)} ${f1(-10 * k)}, ${f1(15 * k)} ${f1(1 * k)}, 0 ${f1(9 * k)} Z`;
+}
+export const heartMark = (cx: number, cy: number, r: number, fill: string, stroke = 'none'): string =>
+  `<path d="${heartPath(r)}" transform="translate(${f1(cx)} ${f1(cy)})" fill="${fill}" stroke="${stroke}" stroke-width="${stroke === 'none' ? 0 : 1.2}" stroke-linejoin="round"/>`;
+
+/** 五瓣花：petal 花瓣色、core 花心 */
+export const flowerMark = (cx: number, cy: number, r: number, petal: string, core: string): string => {
+  const pr = r * 0.52;
+  const petals = [0, 1, 2, 3, 4].map((i) => {
+    const a = (i * 72 - 90) * (Math.PI / 180);
+    return `<circle cx="${f1(Math.cos(a) * r * 0.62)}" cy="${f1(Math.sin(a) * r * 0.62)}" r="${f1(pr)}" fill="${petal}"/>`;
+  }).join('');
+  return `<g transform="translate(${f1(cx)} ${f1(cy)})">${petals}<circle r="${f1(r * 0.34)}" fill="${core}"/></g>`;
+};
+
+/** 云朵：w 总宽 */
+export function cloudPath(w: number): string {
+  const h = w * 0.5;
+  return `M${f1(-w * 0.42)} ${f1(h * 0.5)} C${f1(-w * 0.56)} ${f1(h * 0.5)}, ${f1(-w * 0.56)} ${f1(-h * 0.1)}, ${f1(-w * 0.3)} ${f1(-h * 0.05)} C${f1(-w * 0.24)} ${f1(-h * 0.75)}, ${f1(-w * 0.02)} ${f1(-h * 0.8)}, ${f1(w * 0.04)} ${f1(-h * 0.3)} C${f1(w * 0.28)} ${f1(-h * 0.5)}, ${f1(w * 0.5)} ${f1(h * 0.1)}, ${f1(w * 0.36)} ${f1(h * 0.5)} Z`;
+}
+export const cloudMark = (cx: number, cy: number, w: number, fill: string, stroke = 'none'): string =>
+  `<path d="${cloudPath(w)}" transform="translate(${f1(cx)} ${f1(cy)})" fill="${fill}" stroke="${stroke}" stroke-width="${stroke === 'none' ? 0 : 1.3}" stroke-linejoin="round"/>`;
+
+/** 月牙 */
+export const moonMark = (cx: number, cy: number, r: number, fill: string): string =>
+  `<path d="M0 ${f1(-r)} A${f1(r)} ${f1(r)} 0 1 0 0 ${f1(r)} A${f1(r * 0.74)} ${f1(r * 0.74)} 0 1 1 0 ${f1(-r)} Z" transform="translate(${f1(cx)} ${f1(cy)})" fill="${fill}"/>`;
+
+/** 六角雪花 */
+export function snowflakeMark(cx: number, cy: number, r: number, color: string, width = 1.6): string {
+  const arms = [0, 60, 120].map((deg) => {
+    const a = (deg * Math.PI) / 180;
+    const x = f1(Math.cos(a) * r);
+    const y = f1(Math.sin(a) * r);
+    return `M${f1(-Math.cos(a) * r)} ${f1(-Math.sin(a) * r)}L${x} ${y}`;
+  }).join('');
+  return `<path d="${arms}" transform="translate(${f1(cx)} ${f1(cy)})" stroke="${color}" stroke-width="${width}" stroke-linecap="round" fill="none"/>`;
+}
+
+export function dinoPath(): string {
+  return 'M-18 6 C-14 -8, 2 -10, 8 -2 C16 -8, 24 -4, 20 4 C26 6, 24 12, 18 12 L-10 12 C-16 12, -20 10, -18 6 Z';
+}
+export function rocketPath(): string {
+  return 'M0 -18 C8 -10, 10 4, 6 14 L-6 14 C-10 4, -8 -10, 0 -18 Z';
+}
+
+/** 小熊头（耳朵 + 脸 + 口鼻） */
+export const bearFace = (r: number, fill: string, stroke: string, nose: string): string =>
+  `<circle cx="${f1(-r * 0.72)}" cy="${f1(-r * 0.72)}" r="${f1(r * 0.42)}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><circle cx="${f1(r * 0.72)}" cy="${f1(-r * 0.72)}" r="${f1(r * 0.42)}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><circle r="${f1(r)}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><circle cx="${f1(-r * 0.36)}" cy="${f1(-r * 0.15)}" r="${f1(r * 0.12)}" fill="${nose}"/><circle cx="${f1(r * 0.36)}" cy="${f1(-r * 0.15)}" r="${f1(r * 0.12)}" fill="${nose}"/><ellipse cx="0" cy="${f1(r * 0.36)}" rx="${f1(r * 0.34)}" ry="${f1(r * 0.26)}" fill="${WHITE}"/><ellipse cx="0" cy="${f1(r * 0.26)}" rx="${f1(r * 0.14)}" ry="${f1(r * 0.1)}" fill="${nose}"/>`;
+
+/** 蝴蝶结：w 整宽 */
+export function bowMark(cx: number, cy: number, w: number, fill: string, stroke: string, knot: string): string {
+  const k = w / 2;
+  return `<g transform="translate(${f1(cx)} ${f1(cy)})"><path d="M0 0 C${f1(-k * 0.5)} ${f1(-k * 0.9)}, ${f1(-k * 1.2)} ${f1(-k * 0.7)}, ${f1(-k * 1.05)} ${f1(k * 0.05)} C${f1(-k)} ${f1(k * 0.7)}, ${f1(-k * 0.4)} ${f1(k * 0.7)}, 0 0 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.4" stroke-linejoin="round"/><path d="M0 0 C${f1(k * 0.5)} ${f1(-k * 0.9)}, ${f1(k * 1.2)} ${f1(-k * 0.7)}, ${f1(k * 1.05)} ${f1(k * 0.05)} C${f1(k)} ${f1(k * 0.7)}, ${f1(k * 0.4)} ${f1(k * 0.7)}, 0 0 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.4" stroke-linejoin="round"/><ellipse rx="${f1(k * 0.3)}" ry="${f1(k * 0.36)}" fill="${knot}" stroke="${stroke}" stroke-width="1.2"/></g>`;
+}
+
+/** 向日葵 */
+export const sunflowerMark = (cx: number, cy: number, r: number): string => {
+  const petals = Array.from({ length: 10 }, (_, i) => {
+    const a = (i * 36) * (Math.PI / 180);
+    return `<ellipse cx="${f1(Math.cos(a) * r * 0.68)}" cy="${f1(Math.sin(a) * r * 0.68)}" rx="${f1(r * 0.4)}" ry="${f1(r * 0.2)}" transform="rotate(${i * 36} ${f1(Math.cos(a) * r * 0.68)} ${f1(Math.sin(a) * r * 0.68)})" fill="${GOLD}"/>`;
+  }).join('');
+  return `<g transform="translate(${f1(cx)} ${f1(cy)})">${petals}<circle r="${f1(r * 0.42)}" fill="#92400E"/><circle r="${f1(r * 0.2)}" fill="#78350F"/></g>`;
+};
+
+/** 草莓（红果 + 籽 + 绿叶） */
+export const strawberryMark = (cx: number, cy: number, r: number): string =>
+  at(cx, cy, r / 10, `<path d="M-7 -3 C-8 -9, 8 -9, 7 -3 C8 3, 2 9, 0 10 C-2 9, -8 3, -7 -3 Z" fill="#EF4444"/><path d="M-5 -6 L0 -2 L5 -6 L3 -9 L0 -7 L-3 -9 Z" fill="#22C55E"/><circle cx="-3" cy="-1" r="0.8" fill="#FEF08A"/><circle cx="3" cy="-1" r="0.8" fill="#FEF08A"/><circle cx="0" cy="3" r="0.8" fill="#FEF08A"/><circle cx="-2.4" cy="5.4" r="0.7" fill="#FEF08A"/><circle cx="2.4" cy="5.4" r="0.7" fill="#FEF08A"/>`);
+
+type Dressmaking = NonNullable<GarmentDesign['fashion']>;
+const pawMark = () => '<path d="M-6 3Q-3-5 0-3Q3-5 6 3Q8 9 0 6Q-8 9-6 3" fill="#714559"/><g fill="#714559"><circle cx="-6" cy="-3" r="1.9"/><circle cx="-2" cy="-7" r="2.1"/><circle cx="2" cy="-7" r="2.1"/><circle cx="6" cy="-3" r="1.9"/></g>';
+
+export function fabricMark(index: number): string {
+  switch (index) {
+    case 1: return '<path d="M-12 0H12" stroke="#fff" stroke-width="6" opacity=".62"/>';
+    case 2: return '<path d="M0-12V12" stroke="#fff" stroke-width="6" opacity=".62"/>';
+    case 3: return '<path d="M-12 0H12 M0-12V12" stroke="#fff" stroke-width="6" opacity=".57"/><path d="M-12-6H12M-6-12V12" stroke="#592c58" opacity=".28"/>';
+    case 4: return '<path d="M0-10L8 0L0 10L-8 0Z" fill="#fff" opacity=".72"/>';
+    case 5: return '<circle r="4" fill="#fffcf1"/>';
+    case 6: return heartMark(0, 0, 7, '#DF3760', WHITE);
+    case 7: return starMark(0, 0, 8, GOLD, WHITE);
+    case 8: return flowerMark(0, 0, 6, WHITE, '#F8B244');
+    case 9: return strawberryMark(0, 0, 8);
+    case 10: return cloudMark(0, 0, 18, WHITE, '#90bbdc');
+    case 11: return moonMark(2, 0, 7, '#FFF697') + starMark(5,-4,2, WHITE);
+    case 12: return snowflakeMark(0, 0, 7, WHITE);
+    case 13: return ['#ee4e6c','#ffd355','#5bbfa4','#9789df'].map((color,i) =>
+      `<path d="M${-9+2*i} 4a${9-2*i} ${9-2*i} 0 0 1 ${18-4*i} 0" stroke="${color}" stroke-width="2.2" fill="none"/>`).join('');
+    case 14: return pawMark();
+    default: return '';
+  }
+}
+
+/** Use the fabric as the actual part fill, including moving sleeves and trousers. No blanket overlay. */
+export function fabricPaint(d: Dressmaking, color: string, uid: string): { defs: string; fill: string } {
+  const id = 'weave_' + uid;
+  const texture = d.fabric === 'cotton'
+    ? '<circle cx="1" cy="1" r=".72" opacity=".25" fill="#fff"/><circle cx="4" cy="4" r=".6" fill="#724769" opacity=".16"/>'
+    : d.fabric === 'denim' ? '<path d="M-1 5L5-1M1 7L7 1" stroke="#fff" stroke-width="1.4" opacity=".35"/>'
+    : '<path d="M-12 24L12 0M12 24L36 0" stroke="#fff" stroke-width="8" opacity=".27"/><path d="M-6 24L18 0M18 24L42 0" stroke="#fff" stroke-width="2" opacity=".24"/>';
+  const pitch = d.fabric === 'satin' ? 24 : 6;
+  const mark = fabricMark(d.pattern);
+  const tile = `<pattern id="${id}_thread" width="${pitch}" height="${pitch}" patternUnits="userSpaceOnUse">${texture}</pattern>`;
+  const canvas = `<rect width="24" height="48" fill="url(#${id}_thread)"/>`;
+  const split = d.pattern === 15;
+  const splitColor = d.colorIndex === 18 ? '#87cdd3' : '#fff2df';
+  const emblem = d.pattern >= 4 && d.pattern <= 14
+    ? `<g transform="translate(6 12)">${mark}</g><g transform="translate(30 12)">${mark}</g><g transform="translate(18 36)">${mark}</g><g transform="translate(-6 36)">${mark}</g>`
+    : `<g transform="translate(12 12)">${mark}</g><g transform="translate(12 36)">${mark}</g>`;
+  const surface = split
+    ? `<pattern id="${id}" width="1" height="1" patternContentUnits="objectBoundingBox" data-fabric="${d.fabric}" data-pattern="${d.pattern}"><rect width="1" height=".4" fill="${color}"/><rect y=".4" width="1" height=".6" fill="${splitColor}"/><g transform="scale(.01)"><rect width="100" height="100" fill="url(#${id}_thread)"/></g></pattern>`
+    : `<pattern id="${id}" width="24" height="48" patternUnits="userSpaceOnUse" data-fabric="${d.fabric}" data-pattern="${d.pattern}"><rect width="24" height="48" fill="${color}"/>${canvas}${emblem}</pattern>`;
+  return { defs: tile + surface, fill: `url(#${id})` };
+}
+
+/** Ornaments are mounted inside the torso, skirt pivot or pelvis, never in world coordinates. */
+export function fashionOrnament(d: Dressmaking, x = 0, y = 0) {
+  const buttons = fashionButtonLayout(FASHION_CUTS[d.cutId].slot).count === 1 ? [0] : [-9, 0, 9];
+  const mark = (): string => {
+    switch (d.ornament) {
+      case 1: return bowMark(0,0,22,'#fff2d0','#b6535c', GOLD);
+      case 2: return buttons.map(cy => `<circle cy="${cy}" r="3" fill="${GOLD}" stroke="#9E5547"/><path d="M-1 ${cy}H1" stroke="#AF725C"/>`).join('');
+      case 3: return '<path d="M-7-6H7V4L0 8L-7 4Z" fill="#fff0e7" stroke="#b45663"/><path d="M-6-3H6" stroke="#B26F69" stroke-dasharray="2 1"/>';
+      case 4: return [-6,0,6].map(cx => `<circle cx="${cx}" r="3" fill="#fffdfa" stroke="#c48e84"/>`).join('');
+      case 5: return '<path d="M-7-6L2-8L6 9L1 6L-3 11Z" fill="#FF618A" stroke="#fff"/>' + flowerMark(-3,-5,4,WHITE,GOLD);
+      case 6: return fabricMark(7);
+      case 7: return fabricMark(8);
+      case 8: return fabricMark(9);
+      case 9: return fabricMark(11);
+      case 10: return pawMark();
+      case 11: return fabricMark(6);
+      default: return '';
+    }
+  };
+  return d.ornament ? `<g data-ornament="${d.ornament}" transform="translate(${x} ${y})">${mark()}</g>` : '';
+}
+
+export function fashionEdge(edge: number, x: number, y: number, width: number, curve = 0) {
+  if (!edge) return '';
+  const span = Math.max(2, Math.round(width / 7));
+  const p = (i: number) => `${f1(x+width*i/span)} ${f1(y+4*curve*i/span*(1-i/span))}`;
+  const seam = edge === 3 || edge === 4
+    ? Array.from({ length:span }, (_, i) => `Q${f1(x+width*(i+.5)/span)} ${f1(y+4*curve*(i+.5)/span*(1-(i+.5)/span)+(edge===3 && i%2?-4:4))} ${p(i+1)}`).join('')
+    : `Q${f1(x+width/2)} ${f1(y+2*curve)} ${p(span)}`;
+  const dash = edge===2 ? ' stroke-dasharray=".1 4"' : edge===5 ? ' stroke-dasharray="1 2"' : '';
+  return `<path data-fashion-edge="${edge}" d="M${p(0)}${seam}" fill="none" stroke="#fff5de" stroke-width="${edge===2 || edge===4 ? 3.6 : 2.6}" stroke-linecap="round"${dash}/>`;
+}
+
+// ───────────────────── 躯干 ─────────────────────
+
+/** 躯干轮廓路径（不含填充属性）。widen 向左右加宽（蓬松外套），flare 只把下摆放宽（荷叶摆） */
+export function torsoPath(view: GarmentView, hemY: number, widen = 0, flare = 0): string {
+  const h = f1(hemY);
+  if (isSideView(view)) {
+    return `M${f1(144 - widen)} 197 Q160 192 ${f1(177 + widen)} 197 Q${f1(188 + widen)} 201 ${f1(188.5 + widen)} 212 L${f1(190 + widen + flare)} ${f1(hemY - 8)} Q${f1(191 + widen + flare)} ${h} ${f1(183 + widen + flare)} ${f1(hemY + 1)} Q160 ${f1(hemY + 6)} ${f1(137 - widen - flare)} ${f1(hemY + 1)} Q${f1(129 - widen - flare)} ${h} ${f1(130 - widen - flare)} ${f1(hemY - 8)} L${f1(131.5 - widen)} 212 Q${f1(132 - widen)} 201 ${f1(144 - widen)} 197 Z`;
+  }
+  return `M${f1(138 - widen)} 196 Q160 190 ${f1(182 + widen)} 196 Q${f1(192.5 + widen)} 201 ${f1(193 + widen)} 212 L${f1(194.5 + widen + flare)} ${f1(hemY - 8)} Q${f1(195 + widen + flare)} ${h} ${f1(188 + widen + flare)} ${f1(hemY + 1)} Q160 ${f1(hemY + 6)} ${f1(132 - widen - flare)} ${f1(hemY + 1)} Q${f1(125 - widen - flare)} ${h} ${f1(125.5 - widen - flare)} ${f1(hemY - 8)} L${f1(127 - widen)} 212 Q${f1(127.5 - widen)} 201 ${f1(138 - widen)} 196 Z`;
+}
+
+const bodyFill = (d: string, fill: string, stroke = WHITE, width = 2.2): string =>
+  `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round"/>`;
+
+/** 当前视角躯干的左右边界和「正面」位置 */
+function torsoBounds(view: GarmentView): { x0: number; x1: number; front: number; center: number } {
+  return isSideView(view) ? { x0: 131, x1: 190, front: 186, center: 168 } : { x0: 126, x1: 194, front: 160, center: 160 };
+}
+
+const clipIdOf = (uid: string, geometryId: string, view: GarmentView): string => `tc_${uid}_${geometryId}_${view}`;
+
+const clipWrap = (id: string, d: string, inner: string): string =>
+  `<clipPath id="${id}"><path d="${d}"/></clipPath><g clip-path="url(#${id})">${inner}</g>`;
+
+/** 衣身织纹 / 拼色（裁在躯干轮廓里） */
+function torsoPattern(d: GarmentDesign, c: GarmentColors, view: GarmentView, hemY: number): string {
+  const { x0, x1 } = torsoBounds(view);
+  const wide = d.family === 'coat' && d.pattern === 'quilt' ? 3 : 0;
+  const L = x0 - wide;
+  const R = x1 + wide;
+  switch (d.pattern) {
+    case 'stripes': {
+      const cols = [c.primary, c.accent, c.trim, c.shade];
+      let out = '';
+      for (let y = 200, i = 0; y < hemY + 2; y += 14, i += 1) out += `<rect x="${L}" y="${y}" width="${R - L}" height="14" fill="${cols[i % cols.length]}"/>`;
+      return out;
+    }
+    case 'check': {
+      let out = '';
+      for (let x = L + 6; x < R; x += 14) out += `<rect x="${x}" y="196" width="6" height="${hemY}" fill="${c.accent}" opacity=".55"/>`;
+      for (let y = 204; y < hemY; y += 14) out += `<rect x="${L}" y="${y}" width="${R - L}" height="6" fill="${c.accent}" opacity=".45"/>`;
+      return out;
+    }
+    case 'argyle': {
+      let diamonds = '';
+      for (let row = 0; row < 4; row += 1) {
+        for (let col = 0; col < 4; col += 1) {
+          const cx = 132 + col * 18 + (row % 2 ? 9 : 0);
+          const cy = 222 + row * 18;
+          diamonds += `<path d="M${cx} ${cy - 11} L${cx + 10} ${cy} L${cx} ${cy + 11} L${cx - 10} ${cy} Z" fill="${(row + col) % 2 ? c.accent : c.shade}" opacity="${(row + col) % 2 ? 0.7 : 0.35}"/>`;
+        }
+      }
+      return diamonds;
+    }
+    case 'cable': {
+      let out = '';
+      for (const x of [140, 160, 180]) {
+        out += `<path d="M${x} 204 C${x + 6} 214, ${x - 6} 224, ${x} 234 C${x + 6} 244, ${x - 6} 254, ${x} 264 C${x + 6} 274, ${x - 6} 284, ${x} ${f1(hemY - 2)}" fill="none" stroke="${c.accent}" stroke-width="2.4" opacity=".8"/>`;
+      }
+      return out;
+    }
+    case 'rib': {
+      let out = '';
+      for (let x = L + 8; x < R; x += 7) out += `M${x} 204 V${f1(hemY - 2)} `;
+      return `<path d="${out}" stroke="${c.shade}" stroke-width="1.2" opacity=".45" fill="none"/>`;
+    }
+    case 'hearts':
+      return [146, 174].map((x) => [226, 252].map((y) => heartMark(x, y, 5.5, c.accent)).join('')).join('');
+    case 'quilt': {
+      let out = '';
+      for (let y = 214; y < hemY - 2; y += 16) out += `<path d="M${L} ${y} Q160 ${y + 5} ${R} ${y}" fill="none" stroke="${c.shade}" stroke-width="1.6" opacity=".6"/><path d="M${L} ${y + 8} Q160 ${y + 14} ${R} ${y + 8}" fill="none" stroke="${WHITE}" stroke-width="1" opacity=".35"/>`;
+      return out;
+    }
+    case 'denim': {
+      const seam = `<path d="M${x0 + 7} 214 V${f1(hemY - 6)} M${x1 - 7} 214 V${f1(hemY - 6)}" stroke="${c.accent}" stroke-width="1.4" stroke-dasharray="3 2.4" fill="none" opacity=".9"/>`;
+      return seam;
+    }
+    case 'yoke': {
+      const split = view === 'back' ? 232 : 214;
+      return `<path d="M${L} 196 H${R} V${split} L160 ${split + 8} L${L} ${split} Z" fill="${c.accent}"/><path d="M${L} ${split} L160 ${split + 8} L${R} ${split}" fill="none" stroke="${WHITE}" stroke-width="1.2" opacity=".7"/>`;
+    }
+    case 'colorblock':
+      return `<path d="M${L} 196 H${R} V212 H${L} Z" fill="${c.accent}"/><path d="M${L} 244 H${R} V262 H${L} Z" fill="${c.accent}" opacity=".9"/><path d="M${L} 212 H${R} M${L} 244 H${R} M${L} 262 H${R}" stroke="${WHITE}" stroke-width="1.2" opacity=".7" fill="none"/>`;
+    case 'jersey':
+      return `<path d="M${L} 196 H${x0 + 14} V${hemY} H${L} Z M${x1 - 14} 196 H${R} V${hemY} H${x1 - 14} Z" fill="${c.accent}"/><path d="M${x0 + 14} 198 V${f1(hemY - 2)} M${x1 - 14} 198 V${f1(hemY - 2)}" stroke="${WHITE}" stroke-width="1.2" fill="none"/>`;
+    case 'snowflake':
+      return snowflakeMark(148, 236, 6, WHITE, 1.2) + snowflakeMark(174, 262, 5, WHITE, 1.1) + snowflakeMark(138, 266, 4, WHITE, 1) + snowflakeMark(184, 228, 4, WHITE, 1);
+    case 'vest':
+    case 'apron':
+    case 'gradient':
+      // 背心 / 围裙 / 渐变在躯干层之后单独画（需要盖住底色）
+      return '';
+    default:
+      return '';
+  }
+}
+
+/** 领口 / 领子 / 帽兜（按视角出图） */
+function neckArt(d: GarmentDesign, c: GarmentColors, view: GarmentView): string {
+  const side = isSideView(view);
+  const nx = side ? 162 : 160;
+  const shoulder = side ? [146, 178] : [140, 180];
+  switch (d.neck) {
+    case 'round':
+      return view === 'back' ? '' : `<path d="M${shoulder[0] + 4} 198 Q${nx} 210 ${shoulder[1] - 4} 198" fill="none" stroke="${c.shade}" stroke-width="2.6" stroke-linecap="round"/>`;
+    case 'scallop':
+      // 花瓣领口：一排小圆弧
+      return view === 'back'
+        ? ''
+        : `<path d="M${shoulder[0] + 4} 198 Q${shoulder[0] + 10} 207 ${side ? 158 : 148} 201 Q${side ? 162 : 154} 209 ${side ? 166 : 160} 202 Q${side ? 170 : 166} 209 ${side ? 170 : 172} 201 Q${shoulder[1] - 10} 207 ${shoulder[1] - 4} 198" fill="none" stroke="${c.shade}" stroke-width="2.4" stroke-linecap="round"/>`;
+    case 'crew':
+      return view === 'back' ? '' : `<path d="M${shoulder[0] + 3} 198 Q${nx} 211 ${shoulder[1] - 3} 198" fill="none" stroke="${c.shade}" stroke-width="3.4" stroke-linecap="round"/><path d="M${shoulder[0] + 6} 200 Q${nx} 210 ${shoulder[1] - 6} 200" fill="none" stroke="${c.accent}" stroke-width="1.2" opacity=".6"/>`;
+    case 'v':
+      return view === 'back' ? '' : `<path d="M${shoulder[0] + 4} 198 L${nx} ${side ? 212 : 216} ${shoulder[1] - 4} 198" fill="none" stroke="${c.shade}" stroke-width="2.8" stroke-linejoin="round"/>`;
+    case 'square':
+      return view === 'back' ? '' : `<path d="M${shoulder[0] + 6} 198 V210 Q${nx} 214 ${shoulder[1] - 6} 210 V198" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.6" stroke-linejoin="round"/>`;
+    case 'polo':
+      return view === 'back'
+        ? ''
+        : `<path d="M${shoulder[0] + 8} 197 L${nx} 209 L${shoulder[1] - 8} 197 L${shoulder[1] - 2} 201 L${nx + 2} 214 L${nx} 214 L${nx - 2} 214 L${shoulder[0] + 2} 201 Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.4" stroke-linejoin="round"/><path d="M${nx} 214 V236" stroke="${c.shade}" stroke-width="2.2"/><circle cx="${nx + 4}" cy="219" r="1.7" fill="${GOLD}"/><circle cx="${nx + 4}" cy="227" r="1.7" fill="${GOLD}"/>`;
+    case 'collar':
+      return view === 'back'
+        ? `<path d="M${shoulder[0] + 6} 198 Q${nx} 204 ${shoulder[1] - 6} 198" fill="none" stroke="${c.accent}" stroke-width="3"/>`
+        : `<path d="M${shoulder[0] + 8} 197 L${nx} 210 L${shoulder[1] - 8} 197 L${shoulder[1] - 1} 202 L${nx + 3} 216 L${nx} 213 L${nx - 3} 216 L${shoulder[0] + 1} 202 Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.4" stroke-linejoin="round"/>`;
+    case 'sailor':
+      return view === 'back'
+        ? `<path d="M134 198 L186 198 L180 240 Q160 246 140 240 Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.8" stroke-linejoin="round"/><path d="M140 226 Q160 232 180 226" fill="none" stroke="${c.shade}" stroke-width="2.2"/><path d="M141 232 Q160 238 179 232" fill="none" stroke="${c.shade}" stroke-width="2.2"/>`
+        : `<path d="M${shoulder[0] + 2} 198 L${nx} 224 ${side ? 'L' : ''}${shoulder[1] - 2} 198" fill="${c.accent}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/><path d="M${nx - 4} 220 L${nx} 234 L${nx + 4} 220" fill="none" stroke="${c.shade}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    case 'bow':
+      return view === 'back' ? '' : `${bowMark(nx, 206, 22, c.trim, WHITE, c.accent)}<path d="M${shoulder[0] + 5} 198 Q${nx} 207 ${shoulder[1] - 5} 198" fill="none" stroke="${c.shade}" stroke-width="2"/>`;
+    case 'turtle':
+      return view === 'back'
+        ? `<rect x="${side ? 148 : 142}" y="189" width="${side ? 30 : 36}" height="11" rx="4" fill="${c.primary}" stroke="${c.shade}" stroke-width="1.6"/>`
+        : `<rect x="${side ? 148 : 140}" y="188" width="${side ? 32 : 40}" height="13" rx="5" fill="${c.primary}" stroke="${c.shade}" stroke-width="1.6"/><path d="M${side ? 152 : 145} 194 H${side ? 176 : 175}" stroke="${c.shade}" stroke-width="1.2" opacity=".55"/>`;
+    case 'stand':
+    case 'rib_collar':
+      return `<path d="M${shoulder[0] + 4} 196 Q${nx} 203 ${shoulder[1] - 4} 196 L${shoulder[1] - 6} 205 Q${nx} 211 ${shoulder[0] + 6} 205 Z" fill="${d.neck === 'rib_collar' ? c.trim : c.shade}" stroke="${WHITE}" stroke-width="1.4" stroke-linejoin="round"/>`;
+    case 'lapel':
+      return view === 'back'
+        ? `<path d="M${shoulder[0] + 6} 198 Q${nx} 204 ${shoulder[1] - 6} 198" fill="none" stroke="${c.shade}" stroke-width="3"/>`
+        : `<path d="M${shoulder[0] + 6} 197 L${nx - 2} 222 L${nx - 14} 216 L${shoulder[0] + 2} 203 Z M${shoulder[1] - 6} 197 L${nx + 2} 222 L${nx + 14} 216 L${shoulder[1] - 2} 203 Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.4" stroke-linejoin="round"/>`;
+    case 'clasp':
+      return view === 'back' ? '' : `<circle cx="${shoulder[0] + 10}" cy="203" r="3.2" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="1"/><circle cx="${shoulder[1] - 10}" cy="203" r="3.2" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="1"/><path d="M${shoulder[0] + 13} 203 H${shoulder[1] - 13}" stroke="${GOLD}" stroke-width="2"/>`;
+    case 'hood':
+      return hoodArt(d, c, view);
+    case 'bunny_hood':
+    case 'dino_hood':
+      return hoodArt(d, c, view);
+    default:
+      return '';
+  }
+}
+
+/** 帽兜：正面是颈后堆起的帽身和抽绳，背面是垂在背后的帽子，侧面是后颈的鼓包。帽身用主色，帽口和折边用深色 */
+function hoodArt(d: GarmentDesign, c: GarmentColors, view: GarmentView): string {
+  const side = isSideView(view);
+  const rib = `<path d="M${side ? 146 : 142} 199 Q160 207 ${side ? 176 : 178} 199" fill="none" stroke="${c.accent}" stroke-width="1.6" opacity=".7"/>`;
+  if (view === 'back') {
+    const spikes = d.extras.includes('spikes') || d.neck === 'dino_hood'
+      ? [142, 152, 162, 172].map((x) => `<path d="M${x} 206 L${x + 4} 196 L${x + 8} 206 Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.2"/>`).join('')
+      : '';
+    // 从背后看到垂下来的帽子里侧（帽口）
+    return `<path d="M134 198 C136 236, 184 236, 186 198 L190 212 Q160 226 130 212 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/><path d="M140 203 C142 230, 178 230, 180 203 Q160 213 140 203 Z" fill="${c.shade}"/>${spikes}${rib}`;
+  }
+  const drawstrings = d.neck === 'hood'
+    ? `<path d="M150 204 L148 228 M170 204 L172 228" stroke="${WHITE}" stroke-width="2" stroke-linecap="round"/><circle cx="148" cy="229" r="1.8" fill="${c.trim}"/><circle cx="172" cy="229" r="1.8" fill="${c.trim}"/>`
+    : '';
+  if (side) {
+    // 后颈的鼓包：帽身 + 一道深色折边
+    return `<path d="M144 195 C122 202, 118 228, 146 226 L152 206 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="1.8" stroke-linejoin="round"/><path d="M141 201 C127 206, 125 221, 142 221" fill="none" stroke="${c.shade}" stroke-width="2.2" stroke-linecap="round"/>${rib}`;
+  }
+  return `<path d="M136 196 Q160 206 184 196 L186 204 Q160 218 134 204 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="1.6" stroke-linejoin="round"/><path d="M137 197 Q160 207 183 197" fill="none" stroke="${c.shade}" stroke-width="1.8" stroke-linecap="round"/>${rib}${drawstrings}`;
+}
+
+/** 门襟 / 开合 */
+function closureArt(d: GarmentDesign, c: GarmentColors, view: GarmentView, hemY: number): string {
+  if (view === 'back' || d.closure === 'none') return '';
+  const side = isSideView(view);
+  const x = side ? 184 : 160;
+  const top = 214;
+  const bottom = hemY - 6;
+  const line = (color: string, width: number): string => `<path d="M${x} ${top} V${bottom}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+  const buttons = (ys: number[], color = GOLD): string => ys.map((y) => `<circle cx="${x + 6}" cy="${y}" r="2.4" fill="${color}" stroke="${GOLD_DARK}" stroke-width="0.8"/>`).join('');
+  switch (d.closure) {
+    case 'buttons':
+      return `${line(c.shade, 1.8)}<path d="M${x - 3} ${top} H${x + 3} V${bottom} H${x - 3} Z" fill="${c.accent}" opacity=".55" stroke="${c.shade}" stroke-width="0.8"/>${[226, 242, 258, 274].filter((y) => y < bottom).map((y) => `<circle cx="${x}" cy="${y}" r="1.9" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="0.7"/>`).join('')}`;
+    case 'buttons2':
+      return '';
+    case 'zip':
+      return `${line(c.shade, 3)}${line(WHITE, 1)}<rect x="${x - 2.4}" y="${top + 6}" width="4.8" height="7" rx="1.4" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="0.8"/>`;
+    case 'snap':
+      return `${line(c.trim, 2.2)}${[226, 244, 262, 280].filter((y) => y < bottom).map((y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="0.9"/>`).join('')}`;
+    case 'double_breasted':
+      return side
+        ? buttons([228, 250, 272])
+        : `${[228, 250, 272].map((y) => `<circle cx="150" cy="${y}" r="2.6" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="0.9"/><circle cx="170" cy="${y}" r="2.6" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="0.9"/>`).join('')}`;
+    case 'open_buttons':
+      return buttons([226, 244, 262, 280].filter((y) => y < bottom - 2), WHITE);
+    default:
+      return '';
+  }
+}
+
+/** 口袋 */
+function pocketArt(d: GarmentDesign, c: GarmentColors, view: GarmentView): string {
+  const side = isSideView(view);
+  switch (d.pocket) {
+    case 'kangaroo':
+      return view === 'back'
+        ? ''
+        : side
+          ? `<path d="M150 256 L182 256 L178 278 L154 278 Z" fill="${c.shade}" opacity=".38" stroke="${c.shade}" stroke-width="1.4" stroke-linejoin="round"/>`
+          : `<path d="M134 256 L186 256 L181 280 L139 280 Z" fill="${c.shade}" opacity=".38" stroke="${c.shade}" stroke-width="1.4" stroke-linejoin="round"/>`;
+    case 'chest': {
+      const x = side ? 160 : 136;
+      return view === 'back' ? '' : `<rect x="${x}" y="222" width="${side ? 18 : 20}" height="19" rx="2.5" fill="${c.primary}" stroke="${c.shade}" stroke-width="1.4"/><path d="M${x} 228 H${x + (side ? 18 : 20)}" stroke="${c.shade}" stroke-width="1.2"/>`;
+    }
+    case 'bear': {
+      const x = side ? 166 : 140;
+      return view === 'back'
+        ? ''
+        : `<rect x="${x}" y="236" width="26" height="14" rx="3" fill="${c.shade}" opacity=".32" stroke="${c.shade}" stroke-width="1.4"/>${at(x + 13, 231, 0.82, bearFace(8, c.accent, c.shade, GOLD_DARK))}`;
+    }
+    case 'double_flap': {
+      const xs = side ? [156] : [132, 166];
+      return xs.map((x) => `<rect x="${x}" y="220" width="22" height="20" rx="2.5" fill="${c.primary}" stroke="${c.shade}" stroke-width="1.4"/><path d="M${x} 226 H${x + 22} V234 Q${x + 11} 238 ${x} 234 Z" fill="${c.accent}" opacity=".55" stroke="${c.shade}" stroke-width="1.2"/><circle cx="${x + 11}" cy="233" r="1.4" fill="${GOLD}"/>`).join('')
+        + `<path d="M${side ? 156 : 132} 218 H${side ? 178 : 188}" stroke="${c.accent}" stroke-width="1.3" stroke-dasharray="2.6 2" fill="none"/>`;
+    }
+    case 'vest':
+      return view === 'back'
+        ? ''
+        : side
+          ? `<rect x="152" y="250" width="26" height="20" rx="2.5" fill="${c.shade}" opacity=".5" stroke="${c.shade}" stroke-width="1.3"/>`
+          : `<rect x="132" y="250" width="24" height="20" rx="2.5" fill="${c.shade}" opacity=".5" stroke="${c.shade}" stroke-width="1.3"/><rect x="164" y="250" width="24" height="20" rx="2.5" fill="${c.shade}" opacity=".5" stroke="${c.shade}" stroke-width="1.3"/>`;
+    default:
+      return '';
+  }
+}
+
+/** 胸前主图案（只在正面；侧面是身体前侧的小一号图案） */
+function printArt(d: GarmentDesign, c: GarmentColors, view: GarmentView): string {
+  if (d.print === 'none' || view === 'back') return '';
+  const side = isSideView(view);
+  const s = side ? 0.7 : 1;
+  const x = side ? 170 : 160;
+  const y = 240;
+  switch (d.print) {
+    case 'star':
+      return starMark(x, y - 2, 10 * s, c.trim, WHITE);
+    case 'dino':
+      return at(x, y + 4, s, `<path d="${dinoPath()}" fill="${c.accent}" stroke="${c.shade}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="16" cy="-1" r="1.5" fill="${c.shade}"/><path d="M-6 -6 L-4 -12 M2 -8 L4 -14 M10 -5 L14 -10" stroke="${c.accent}" stroke-width="3" stroke-linecap="round"/>`);
+    case 'rocket':
+      return at(x, y, s, `<path d="M0 -18 C8 -10, 10 4, 6 14 L-6 14 C-10 4, -8 -10, 0 -18 Z" fill="${c.accent}" stroke="${c.trim}" stroke-width="1.4"/><circle cy="-2" r="3.4" fill="${WHITE}" stroke="${c.trim}" stroke-width="1.2"/><path d="M-6 14 L-10 22 L-2 16 M6 14 L10 22 L2 16" fill="${c.trim}"/><path d="M-2 15 Q0 22 2 15" fill="${GOLD}"/>`);
+    case 'flower':
+      return flowerMark(x, y, 9 * s, c.trim, c.accent);
+    case 'cloud':
+      return `${cloudMark(x, y, 34 * s, c.trim, c.shade)}${at(x, y, s, `<circle cx="-6" cy="2" r="1.2" fill="${c.shade}"/><circle cx="6" cy="2" r="1.2" fill="${c.shade}"/>`)}`;
+    case 'moon':
+      return `${moonMark(x - 4, y - 2, 10 * s, c.trim)}${starMark(x + 12, y - 12, 3.4 * s, WHITE)}${starMark(x + 15, y + 8, 2.6 * s, WHITE)}`;
+    case 'strawberry':
+      return strawberryMark(x, y, 10 * s) + strawberryMark(x - 14, y + 18, 6 * s) + strawberryMark(x + 15, y + 20, 5 * s);
+    default:
+      return '';
+  }
+}
+
+/** 识别特征（腰带、背带、胸兜、徽章、号码、蕾丝等） */
+function extraArt(d: GarmentDesign, c: GarmentColors, view: GarmentView, hemY: number): string {
+  const side = isSideView(view);
+  const out: string[] = [];
+  const has = (e: GarmentExtra): boolean => d.extras.includes(e);
+  const x0 = side ? 132 : 128;
+  const x1 = side ? 192 : 188;
+  if (d.hem === 'ribbed' && view !== 'back') {
+    // 罗纹下摆：一排竖向细线，越靠中间越长一点，跟着下摆的弧度
+    const ribs = Array.from({ length: 11 }, (_, i) => {
+      const x = x0 + ((x1 - x0) * i) / 10;
+      const drop = 1 + 2 * Math.sin((Math.PI * i) / 10);
+      return `M${f1(x)} ${f1(hemY - 10)} V${f1(hemY + drop)}`;
+    }).join('');
+    out.push(`<path d="${ribs}" stroke="${c.shade}" stroke-width="1.3" opacity=".55" fill="none"/>`);
+  }
+  if (d.hem === 'band' && view !== 'back') {
+    out.push(`<path d="M${side ? 131 : 126} ${f1(hemY - 7)} Q160 ${f1(hemY - 2)} ${side ? 190 : 194} ${f1(hemY - 7)} L${side ? 190 : 194} ${f1(hemY)} Q160 ${f1(hemY + 4)} ${side ? 131 : 126} ${f1(hemY)} Z" fill="${c.accent}" opacity=".9" stroke="${WHITE}" stroke-width="1.2"/>`);
+  }
+  if (d.hem === 'piping' && view !== 'back') {
+    out.push(`<path d="M${side ? 130 : 125} ${f1(hemY - 2)} Q160 ${f1(hemY + 4)} ${side ? 191 : 195} ${f1(hemY - 2)}" fill="none" stroke="${c.trim}" stroke-width="2.6"/>`);
+  }
+  if (d.hem === 'peplum' && view !== 'back') {
+    out.push(`<path d="M${side ? 128 : 124} ${f1(hemY - 8)} Q160 ${f1(hemY - 2)} ${side ? 192 : 196} ${f1(hemY - 8)} L${side ? 196 : 200} ${f1(hemY + 14)} Q186 ${f1(hemY + 22)} ${side ? 176 : 172} ${f1(hemY + 14)} Q160 ${f1(hemY + 24)} ${side ? 144 : 148} ${f1(hemY + 14)} Q${side ? 134 : 134} ${f1(hemY + 22)} ${side ? 124 : 120} ${f1(hemY + 14)} Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/>`);
+  }
+  if (has('belt')) {
+    out.push(`<path d="M${side ? 130 : 125} 268 Q160 274 ${side ? 191 : 195} 268 L${side ? 191 : 195} 277 Q160 283 ${side ? 130 : 125} 277 Z" fill="${c.shade}" stroke="${WHITE}" stroke-width="1.2"/>${view === 'back' ? '' : `<rect x="${side ? 172 : 154}" y="268" width="12" height="9" rx="2" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="1"/>`}`);
+  }
+  if (has('chest_badge') && view !== 'back') {
+    out.push(`<circle cx="${side ? 172 : 146}" cy="226" r="7" fill="${WHITE}" stroke="${GOLD}" stroke-width="2"/>${starMark(side ? 172 : 146, 226, 4, GOLD)}`);
+  }
+  if (has('raindrops') && view !== 'back') {
+    out.push([146, 176, 160].map((x, i) => `<path d="M${side ? x - 6 : x} ${244 + i * 14} q-4 6 0 9 q4 -3 0 -9 Z" fill="${c.accent}" opacity=".9"/>`).join(''));
+  }
+  if (has('number23') || has('number10')) {
+    const n = has('number23') ? '23' : '10';
+    out.push(`<text x="160" y="254" text-anchor="middle" font-size="22" font-weight="700" fill="${view === 'back' ? c.trim : WHITE}" font-family="'Comic Sans MS','Microsoft YaHei',sans-serif" stroke="${c.shade}" stroke-width="0.6" paint-order="stroke" data-artwork-text="true">${n}</text>`);
+  }
+  if (has('joint_rings')) {
+    out.push(`<path d="M${side ? 131 : 126} 266 Q160 271 ${side ? 190 : 194} 266" fill="none" stroke="${c.trim}" stroke-width="2" opacity=".9"/>`);
+  }
+  if (has('flower_badge') && view !== 'back') out.push(flowerMark(160, 246, 6, c.trim, GOLD));
+  if (has('train_badge') && view !== 'back') out.push(`<rect x="149" y="240" width="22" height="13" rx="3" fill="${c.trim}" stroke="${c.shade}" stroke-width="1.2"/><circle cx="154" cy="253" r="2.4" fill="${c.shade}"/><circle cx="166" cy="253" r="2.4" fill="${c.shade}"/>`);
+  if (has('tail') && view === 'back') out.push(`<path d="M150 300 Q146 322 160 326 Q172 322 170 304 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="1.8"/>${[152, 158, 164].map((x) => `<path d="M${x} 312 L${x + 2} 306 L${x + 4} 312 Z" fill="${c.accent}"/>`).join('')}`);
+  return out.join('');
+}
+
+/**
+ * 躯干 + 衣身的全部静态装饰（不含袖子、裤管、裙摆）。
+ * 用于上衣、外套、连体（睡衣 / 连体服 / 宇航员 / 探险 / 厨师 / 泳装 / 运动套装）和连衣裙上身。
+ * 开衫用蒙版在中间留出缝，露出下面一层上衣；背心 / 围裙先把底色画成衬衫色再压外面那一层。
+ */
+export function torsoArt(
+  d: GarmentDesign,
+  c: GarmentColors,
+  view: GarmentView,
+  uid: string,
+  opts: { hemY?: number } = {},
+): string {
+  const hemY = opts.hemY ?? d.hemY;
+  const { x0, x1 } = torsoBounds(view);
+  const puffy = d.pattern === 'quilt' ? 3 : 0;
+  const dPath = torsoPath(view, hemY, puffy);
+  const clip = clipIdOf(uid, d.geometryId, view);
+  const head: string[] = [];
+  const layers: string[] = [];
+  const openFront = d.closure === 'open_buttons';
+  const isVest = d.pattern === 'vest';
+  const isApron = d.pattern === 'apron';
+  const side = isSideView(view);
+
+  // 1. 底色
+  if (openFront && view !== 'back') {
+    const gap = side
+      ? `M181 200 L192 200 L192 ${f1(hemY + 6)} L179 ${f1(hemY + 6)} Z`
+      : `M154 200 L166 200 L168 ${f1(hemY + 6)} L152 ${f1(hemY + 6)} Z`;
+    head.push(`<mask id="m_${clip}"><path d="${dPath}" fill="${WHITE}"/><path d="${gap}" fill="#000000"/></mask>`);
+    layers.push(`<path d="${dPath}" fill="${c.primary}" stroke="${WHITE}" stroke-width="2.2" stroke-linejoin="round" mask="url(#m_${clip})"/>`);
+  } else {
+    layers.push(bodyFill(dPath, isVest || isApron ? c.accent : c.primary));
+  }
+
+  // 2. 织纹 / 拼色（裁在轮廓里）
+  const pat = torsoPattern(d, c, view, hemY);
+  if (pat) layers.push(clipWrap(clip, dPath, pat));
+
+  if (isVest && view !== 'back') {
+    // 探险背心：两片前襟，中间和领口露出衬衫；侧面盖住身体、只在前面留一条衬衫
+    const height = f1(hemY - 205);
+    const pockets = side
+      ? `<rect x="150" y="248" width="26" height="20" rx="2.5" fill="${c.shade}" opacity=".55" stroke="${c.shade}" stroke-width="1.3"/>`
+      : `<path d="M158 210 V${f1(hemY - 2)} M162 210 V${f1(hemY - 2)}" stroke="${WHITE}" stroke-width="1.4" fill="none"/><rect x="132" y="250" width="24" height="20" rx="2.5" fill="${c.shade}" opacity=".55" stroke="${c.shade}" stroke-width="1.3"/><rect x="166" y="250" width="24" height="20" rx="2.5" fill="${c.shade}" opacity=".55" stroke="${c.shade}" stroke-width="1.3"/>`;
+    const panels = side
+      ? `<rect x="${x0 - 2}" y="207" width="${f1(184 - x0)}" height="${height}" fill="${c.primary}"/>${pockets}`
+      : `<rect x="${x0 - 2}" y="207" width="${f1(160 - x0)}" height="${height}" fill="${c.primary}"/><rect x="160" y="207" width="${f1(x1 - 158)}" height="${height}" fill="${c.primary}"/>${pockets}`;
+    layers.push(clipWrap(clip, dPath, panels));
+  }
+  if (isApron && view !== 'back') {
+    const apron = side
+      ? `<rect x="150" y="214" width="40" height="${f1(hemY - 212)}" fill="${WHITE}"/><path d="M154 246 H188 M150 214 L146 200 M188 214 L184 200" stroke="${c.shade}" stroke-width="1.4" fill="none"/>`
+      : `<path d="M140 214 L180 214 L184 ${f1(hemY + 2)} L136 ${f1(hemY + 2)} Z" fill="${WHITE}"/><path d="M142 246 H178 M141 214 L138 199 M179 214 L182 199" stroke="${c.shade}" stroke-width="1.4" fill="none"/>`;
+    layers.push(clipWrap(clip, dPath, apron));
+  }
+  if (d.pattern === 'gradient') {
+    const gid = `gg_${clip}`;
+    head.push(`<linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c.shade}"/><stop offset="50%" stop-color="${c.primary}"/><stop offset="100%" stop-color="${c.accent}"/></linearGradient>`);
+    layers.push(clipWrap(clip, dPath, `<rect x="${x0 - 6}" y="190" width="${x1 - x0 + 12}" height="${f1(hemY - 188)}" fill="url(#${gid})"/>`));
+  }
+
+  layers.push(neckArt(d, c, view));
+  layers.push(closureArt(d, c, view, hemY));
+  layers.push(pocketArt(d, c, view));
+  layers.push(printArt(d, c, view));
+  layers.push(extraArt(d, c, view, hemY));
+  if (d.fashion && d.slot !== 'dress') {
+    const gap = openFront && view !== 'back';
+    layers.push(gap ? fashionEdge(d.fashion.edge, x0, hemY-3, 20) + fashionEdge(d.fashion.edge, x1-20, hemY-3, 20)
+      : fashionEdge(d.fashion.edge, x0+4, hemY-3, x1-x0-8));
+    if (view === 'front') layers.push(fashionOrnament(d.fashion, d.fashion.ornament===2 && !gap ? 160 : 175, 234));
+  }
+  return head.join('') + layers.join('');
+}
+
+// ───────────────────── 背带 / 胸兜（背带裤、背带裙） ─────────────────────
+
+/**
+ * 内搭衬衫 + 背带 + 胸兜。正面是胸兜和两条背带，背面是交叉背带和后口袋，侧面是包住身体的侧片。
+ * pocket：胸兜上的口袋（爱心 / 方袋 / 小火车徽章 / 花朵徽章）。
+ */
+export function strapsBibArt(
+  inner: GarmentDesign,
+  innerColors: GarmentColors,
+  c: GarmentColors,
+  view: GarmentView,
+  uid: string,
+  opts: { heart?: boolean; badge?: 'flower' | 'train' | 'none'; waistY?: number; innerHemY?: number } = {},
+): string {
+  const side = isSideView(view);
+  const waistY = opts.waistY ?? 272;
+  const out: string[] = [torsoArt({ ...inner, pattern: 'none', print: 'none', pocket: 'none', closure: 'none', hem: 'flat', extras: [] }, innerColors, view, uid, { hemY: opts.innerHemY ?? waistY + 8 })];
+  const strap = (x1: number, y1: number, x2: number, y2: number): string => `<path d="M${f1(x1)} ${f1(y1)} L${f1(x2)} ${f1(y2)}" stroke="${c.primary}" stroke-width="6" stroke-linecap="round"/>`;
+  const button = (x: number, y: number): string => `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.1" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="1"/>`;
+  const band = side
+    ? `<path d="M130 ${f1(waistY)} L186 ${f1(waistY)} L188 ${f1(waistY + 13)} Q158 ${f1(waistY + 19)} 128 ${f1(waistY + 13)} Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2"/>`
+    : `<path d="M126 ${f1(waistY)} L194 ${f1(waistY)} L196 ${f1(waistY + 13)} Q160 ${f1(waistY + 20)} 124 ${f1(waistY + 13)} Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2"/>`;
+
+  if (view === 'back') {
+    out.push(band, strap(146, 198, 174, waistY + 2), strap(174, 198, 146, waistY + 2));
+    out.push(`<rect x="146" y="234" width="28" height="18" rx="4" fill="${c.shade}" opacity=".4" stroke="${c.shade}" stroke-width="1.2"/>`);
+    return out.join('');
+  }
+  if (side) {
+    out.push(
+      `<path d="M134 224 Q160 217 186 224 L189 286 Q158 292 131 286 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/>`,
+      strap(151, 198, 151, 228),
+      button(151, 230),
+      `<rect x="166" y="250" width="16" height="14" rx="3" fill="${c.shade}" opacity=".45" stroke="${c.shade}" stroke-width="1.1"/>`,
+    );
+    return out.join('');
+  }
+  const pocket = opts.heart
+    ? `${heartMark(160, 245, 8, c.shade, WHITE)}`
+    : `<rect x="147" y="236" width="26" height="17" rx="4" fill="${c.shade}" opacity=".4" stroke="${c.shade}" stroke-width="1.2"/>`;
+  const badge = opts.badge === 'flower' ? flowerMark(160, 262, 5.5, c.trim, GOLD) : opts.badge === 'train' ? `<rect x="149" y="257" width="22" height="12" rx="3" fill="${c.trim}" stroke="${c.shade}" stroke-width="1.1"/><circle cx="154" cy="269" r="2.2" fill="${c.shade}"/><circle cx="166" cy="269" r="2.2" fill="${c.shade}"/>` : '';
+  out.push(
+    band,
+    strap(146, 198, 146, 226),
+    strap(174, 198, 174, 226),
+    `<path d="M139 224 Q160 218 181 224 L182 276 L138 276 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/>`,
+    button(146, 228),
+    button(174, 228),
+    pocket,
+    badge,
+  );
+  return out.join('');
+}
+
+// ───────────────────── 斗篷 ─────────────────────
+
+/** 星星斗篷：正面两个领扣，背面一颗大星星；不占手臂（袖子留给内搭上衣） */
+export function capeArt(c: GarmentColors, view: GarmentView): string {
+  const side = isSideView(view);
+  if (view === 'back') {
+    return `<path d="M128 197 L192 197 L222 304 Q160 318 98 304 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2.2" stroke-linejoin="round"/><path d="M130 230 L190 230 M124 266 L196 266" stroke="${c.accent}" stroke-width="2" opacity=".75" fill="none"/>${starMark(160, 254, 15, c.trim, WHITE)}`;
+  }
+  const body = side
+    ? `<path d="M134 197 L184 197 L206 300 Q158 314 112 300 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2.2" stroke-linejoin="round"/><path d="M136 228 L180 228 M132 260 L178 260" stroke="${c.accent}" stroke-width="2" opacity=".75" fill="none"/>`
+    : `<path d="M130 197 L190 197 L216 302 Q160 316 104 302 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2.2" stroke-linejoin="round"/><path d="M128 232 L192 232 M122 268 L198 268" stroke="${c.accent}" stroke-width="2" opacity=".75" fill="none"/>`;
+  return `${body}<path d="M146 203 L174 203" stroke="${GOLD}" stroke-width="2"/><circle cx="146" cy="203" r="3.4" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="1"/><circle cx="174" cy="203" r="3.4" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="1"/>`;
+}
+
+// ───────────────────── 裙摆 ─────────────────────
+
+/** 裙摆顶端 y：连衣裙 236（接上衣身），半身裙 272（腰） */
+const SKIRT_TOP_OF = { dress: 236, bottom: 272 } as const;
+
+/** 裙长 → 站姿下摆 y */
+export function skirtHemYOf(skirt: SkirtStyle, len: SkirtLength): number {
+  if (skirt === 'ball' || skirt === 'train') return len === 'floor' ? 362 : 354;
+  if (len === 'floor') return 360;
+  if (len === 'long') return 352;
+  if (len === 'knee') return 336;
+  return skirt === 'circle' ? 338 : 334;
+}
+
+/** 裙型 → 顶部 / 下摆半宽（正 / 背面视角；侧面在路径里再收窄） */
+export function skirtWidthsOf(skirt: SkirtStyle, len: SkirtLength): { top: number; hem: number } {
+  switch (skirt) {
+    case 'circle':
+      return { top: 28, hem: 62 };
+    case 'ball':
+      return { top: 28, hem: 78 };
+    case 'train':
+      return { top: 28, hem: 80 };
+    case 'petal':
+      return { top: 28, hem: 50 };
+    case 'pouf':
+      return { top: 30, hem: 50 };
+    case 'tulle':
+      return { top: 28, hem: len === 'long' ? 66 : 54 };
+    case 'tier':
+    case 'ruffle':
+      return { top: 30, hem: 54 };
+    case 'kilt':
+      return { top: 34, hem: 48 };
+    case 'pleat':
+      return { top: 34, hem: len === 'mini' ? 44 : 52 };
+    case 'pinafore':
+      return { top: 30, hem: 50 };
+    default:
+      return { top: 30, hem: len === 'mini' ? 50 : 66 };
+  }
+}
+
+/** 一个视角里的裙摆几何：顶 / 下摆 y，顶 / 下摆半宽 */
+export interface SkirtGeo {
+  readonly topY: number;
+  readonly hemY: number;
+  readonly top: number;
+  readonly hem: number;
+  readonly belly: number;
+}
+
+function skirtGeo(skirt: SkirtStyle, len: SkirtLength, view: GarmentView, topY: number, seated: boolean, belly = 10): SkirtGeo {
+  const w = skirtWidthsOf(skirt, len);
+  const side = isSideView(view);
+  return {
+    topY,
+    hemY: seated ? Math.min(skirtHemYOf(skirt, len), topY + 84) : skirtHemYOf(skirt, len),
+    top: side ? w.top * 0.82 : w.top,
+    hem: (side ? w.hem * 0.78 : w.hem) * (seated ? 1.14 : 1),
+    belly: seated ? belly * 0.6 : belly,
+  };
+}
+
+/** 梯形裙片：顶边平、两侧外扩、下沿一条弧 */
+function skirtPath(g: SkirtGeo, cx = 160): string {
+  return `M${f1(cx - g.top)} ${f1(g.topY)} L${f1(cx + g.top)} ${f1(g.topY)} L${f1(cx + g.hem)} ${f1(g.hemY)} Q${f1(cx)} ${f1(g.hemY + g.belly)} ${f1(cx - g.hem)} ${f1(g.hemY)} Z`;
+}
+
+/** 一层裙片，下沿是 waves 个朝下的圆弧（荷叶边） */
+function rufflePath(g: SkirtGeo, waves: number, cx = 160): string {
+  const step = (g.hem * 2) / waves;
+  let bottom = '';
+  for (let i = 0; i < waves; i += 1) {
+    const x0 = cx + g.hem - i * step;
+    bottom += ` A${f1(step / 2)} ${f1(Math.min(6, step * 0.3))} 0 0 1 ${f1(x0 - step)} ${f1(g.hemY)}`;
+  }
+  return `M${f1(cx - g.top)} ${f1(g.topY)} L${f1(cx + g.top)} ${f1(g.topY)} L${f1(cx + g.hem)} ${f1(g.hemY)}${bottom} Z`;
+}
+
+/** 一层裙片，下沿上下起伏（波浪层） */
+function wavePath(g: SkirtGeo, waves: number, cx = 160): string {
+  const step = (g.hem * 2) / waves;
+  let bottom = '';
+  for (let i = 0; i < waves; i += 1) {
+    const x0 = cx + g.hem - i * step;
+    const lift = i % 2 === 0 ? 7 : -3;
+    bottom += ` Q${f1(x0 - step / 2)} ${f1(g.hemY + lift)} ${f1(x0 - step)} ${f1(g.hemY)}`;
+  }
+  return `M${f1(cx - g.top)} ${f1(g.topY)} L${f1(cx + g.top)} ${f1(g.topY)} L${f1(cx + g.hem)} ${f1(g.hemY)}${bottom} Z`;
+}
+
+const fill = (d: string, color: string, width = 2.2, extra = ''): string =>
+  `<path d="${d}" fill="${color}" stroke="${WHITE}" stroke-width="${width}" stroke-linejoin="round"${extra}/>`;
+
+/** 裙摆上的细褶 */
+function pleatLines(g: SkirtGeo, view: GarmentView): string {
+  const xs = isSideView(view) ? [[146, 140], [160, 160], [173, 180]] : [[142, 132], [154, 148], [166, 172], [178, 188]];
+  return xs.map(([a, b]) => `M${a} ${f1(g.topY + 8)} L${b} ${f1(g.hemY - 1)}`).join('');
+}
+
+export interface SkirtArt {
+  readonly defs: string;
+  readonly skirt: string;
+  readonly bodice: string;
+}
+
+/**
+ * 裙摆（半裙或连衣裙）：带 rig-skirt 枢轴，随步态轻摆；坐姿换成摊在腿上的轮廓。
+ * 返回 bodice（连衣裙上身；半身裙为空）供调用方放到躯干层。
+ */
+export function skirtArt(
+  d: GarmentDesign,
+  c: GarmentColors,
+  view: GarmentView,
+  uid: string,
+  opts: { withBodice?: boolean; seated?: boolean } = {},
+): SkirtArt {
+  const withBodice = opts.withBodice ?? d.slot === 'dress';
+  const seated = Boolean(opts.seated);
+  const side = isSideView(view);
+  const topY = SKIRT_TOP_OF[withBodice ? 'dress' : 'bottom'];
+  const g = skirtGeo(d.skirt, d.skirtLen, view, topY, seated);
+  const has = (e: GarmentExtra): boolean => d.extras.includes(e);
+  const parts: string[] = [];
+  let defs = '';
+  const waistY = topY;
+
+  if (d.fashion && d.skirt === 'ball') {
+    parts.push(fill(skirtPath(g), c.primary));
+    parts.push(`<path d="${pleatLines(g, view)}" stroke="#fff" stroke-opacity=".49" fill="none" stroke-width="1.7"/>`);
+  } else switch (d.skirt) {
+    case 'pleat': {
+      parts.push(fill(skirtPath(g), c.primary));
+      const lines = pleatLines(g, view);
+      if (lines) parts.push(`<path d="${lines}" stroke="${WHITE}" stroke-width="1.6" opacity=".7" fill="none"/>`);
+      if (has('sport_lines')) {
+        parts.push(`<path d="M${f1(160 - g.hem * 0.94)} ${f1(g.hemY - 7)} Q160 ${f1(g.hemY + 1)} ${f1(160 + g.hem * 0.94)} ${f1(g.hemY - 7)} M${f1(160 - g.hem * 0.97)} ${f1(g.hemY - 3)} Q160 ${f1(g.hemY + 5)} ${f1(160 + g.hem * 0.97)} ${f1(g.hemY - 3)}" stroke="${c.accent}" stroke-width="1.6" fill="none"/>`);
+      }
+      break;
+    }
+    case 'kilt': {
+      parts.push(fill(skirtPath(g), c.primary));
+      const k = isSideView(view) ? 0.78 : 1;
+      const grid = `<path d="M${f1(160 - 22 * k)} ${f1(topY + 10)} L${f1(160 - 32 * k)} ${f1(g.hemY - 3)} M160 ${f1(topY + 10)} V${f1(g.hemY - 2)} M${f1(160 + 22 * k)} ${f1(topY + 10)} L${f1(160 + 32 * k)} ${f1(g.hemY - 3)}" stroke="${c.accent}" stroke-width="3" opacity=".75" fill="none"/><path d="M${f1(160 - 29 * k)} ${f1(topY + 18)} H${f1(160 + 29 * k)} M${f1(160 - 34 * k)} ${f1(topY + 40)} H${f1(160 + 34 * k)}" stroke="${c.trim}" stroke-width="3" opacity=".7" fill="none"/>`;
+      const pin = `<circle cx="${f1(160 + 14 * k)}" cy="${f1(topY + 7)}" r="3.4" fill="${c.trim}" stroke="${c.shade}" stroke-width="1.2"/>`;
+      parts.push(grid + pin);
+      break;
+    }
+    case 'tier':
+    case 'ruffle': {
+      const cols = d.skirt === 'tier' ? [c.primary, c.accent, c.trim, c.shade] : [c.primary, c.accent, c.primary];
+      const count = cols.length;
+      const step = (g.hemY - topY) / count;
+      parts.push(fill(skirtPath({ ...g, hemY: topY + step + 4, hem: g.top + 6 }), cols[0]));
+      cols.forEach((color, i) => {
+        const y1 = topY + step * (i + 1.6);
+        const half = g.top + ((g.hem - g.top) * (i + 1)) / count;
+        const layer: SkirtGeo = { ...g, topY: y1 - step * 0.9, hemY: Math.min(y1, g.hemY), top: Math.max(g.top, half - 8), hem: half };
+        parts.push(fill(d.skirt === 'tier' ? wavePath(layer, side ? 4 : 6) : rufflePath(layer, side ? 4 : 6), color));
+      });
+      if (has('waist_ribbon')) {
+        parts.push(bowMark(side ? 150 : 160, topY + 4, 18, c.shade, WHITE, c.trim));
+      }
+      break;
+    }
+    case 'ball': {
+      const gid = `gown_${uid}_${view}`;
+      defs = `<linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c.shade}"/><stop offset="50%" stop-color="${c.primary}"/><stop offset="100%" stop-color="${c.accent}"/></linearGradient>`;
+      parts.push(fill(skirtPath(g), `url(#${gid})`));
+      parts.push(fill(skirtPath({ ...g, topY: topY + 32, hemY: g.hemY - 4, top: g.top + 8, hem: g.hem - 4, belly: 8 }), c.accent, 0, ' opacity=".38"'));
+      const pts = side ? [[160, 70], [150, 96], [172, 100]] : [[160, 62], [134, 92], [186, 90]];
+      parts.push(pts.map(([x, y]) => starMark(x, topY + y, 5.5, c.trim, WHITE)).join(''));
+      break;
+    }
+    case 'train': {
+      const gid = `comet_${uid}_${view}`;
+      defs = `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c.shade}"/><stop offset="55%" stop-color="${c.primary}"/><stop offset="100%" stop-color="${c.accent}"/></linearGradient>`;
+      if (view === 'back') {
+        const train = `M${f1(160 - g.top)} ${f1(topY)} L${f1(160 + g.top)} ${f1(topY)} L${f1(160 + g.hem + 10)} 340 Q${f1(160 + g.hem + 26)} 366 ${f1(160 + 34)} 366 Q160 374 ${f1(160 - 34)} 366 Q${f1(160 - g.hem - 26)} 366 ${f1(160 - g.hem - 10)} 340 Z`;
+        parts.push(fill(train, `url(#${gid})`));
+      } else if (side) {
+        const trail = `M${f1(160 - g.top)} ${f1(topY)} L${f1(160 + g.top)} ${f1(topY)} L${f1(160 + g.hem)} ${f1(g.hemY)} Q160 ${f1(g.hemY + g.belly)} ${f1(160 - g.hem)} ${f1(g.hemY - 4)} Q${f1(160 - g.hem - 22)} ${f1(g.hemY + 6)} ${f1(160 - g.hem - 26)} ${f1(g.hemY + 16)} Q${f1(160 - g.hem - 4)} ${f1(g.hemY + 20)} ${f1(160 - g.top - 12)} ${f1(topY + 30)} Z`;
+        parts.push(fill(trail, `url(#${gid})`));
+      } else {
+        parts.push(fill(skirtPath(g), `url(#${gid})`));
+      }
+      parts.push(`<path d="M${side ? 150 : 146} ${f1(topY + 40)} Q${side ? 136 : 128} ${f1(topY + 62)} ${side ? 146 : 140} ${f1(topY + 86)} Q${side ? 152 : 150} ${f1(topY + 104)} ${side ? 168 : 172} ${f1(topY + 108)}" fill="none" stroke="${c.trim}" stroke-width="2.4" stroke-linecap="round" opacity=".9"/>${starMark(side ? 148 : 142, topY + 84, 5, c.trim, WHITE)}${starMark(side ? 170 : 176, topY + 112, 3.6, WHITE, c.trim)}`);
+      break;
+    }
+    case 'petal': {
+      parts.push(fill(skirtPath({ ...g, hem: g.hem - 6 }), c.shade));
+      const petal = (cx: number, cy: number, w: number, h: number, color: string, rot: number): string =>
+        `<path d="M${f1(cx)} ${f1(cy)} C${f1(cx + w)} ${f1(cy + h * 0.3)}, ${f1(cx + w * 0.9)} ${f1(cy + h * 0.8)}, ${f1(cx)} ${f1(cy + h)} C${f1(cx - w * 0.9)} ${f1(cy + h * 0.8)}, ${f1(cx - w)} ${f1(cy + h * 0.3)}, ${f1(cx)} ${f1(cy)} Z" fill="${color}" stroke="${WHITE}" stroke-width="1.8" stroke-linejoin="round"${rot ? ` transform="rotate(${rot} ${f1(cx)} ${f1(cy)})"` : ''}/>`;
+      const h = g.hemY - topY - 4;
+      if (side) {
+        parts.push(petal(146, topY + 6, 16, h * 0.82, c.accent, -10) + petal(172, topY + 6, 17, h * 0.92, c.primary, 8) + petal(158, topY + 8, 18, h, c.accent, 0));
+      } else {
+        parts.push(petal(130, topY + 8, 17, h * 0.8, c.accent, -20) + petal(190, topY + 8, 17, h * 0.72, c.accent, 20) + petal(142, topY + 8, 19, h * 0.94, c.primary, -8) + petal(178, topY + 8, 19, h * 0.86, c.primary, 8) + petal(160, topY + 10, 21, h, c.accent, 0));
+      }
+      parts.push([146, 160, 174].map((x) => flowerMark(side ? x - 4 : x, topY + 3, 5, c.trim, c.shade)).join(''));
+      break;
+    }
+    case 'pouf': {
+      const rounded: SkirtGeo = { ...g, hem: g.hem - 6, belly: 22 };
+      parts.push(fill(skirtPath(rounded), c.primary));
+      parts.push(fill(skirtPath({ ...rounded, hem: rounded.hem + 6, topY: topY + 14, belly: 20 }), c.accent, 1.6, ' opacity=".45"'));
+      if (has('lace')) parts.push(laceHem(g, view));
+      break;
+    }
+    case 'tulle': {
+      parts.push(fill(skirtPath(g), c.primary));
+      parts.push(fill(skirtPath({ ...g, hem: g.hem + 6, topY: topY + 10 }), c.accent, 1.4, ' opacity=".4"'));
+      if (has('lace')) parts.push(laceHem({ ...g, hem: g.hem + 6 }, view));
+      break;
+    }
+    case 'pinafore': {
+      parts.push(fill(skirtPath(g), c.primary));
+      const seam = side ? `M152 ${f1(topY + 8)} L146 ${f1(g.hemY - 4)} M174 ${f1(topY + 8)} L178 ${f1(g.hemY - 4)}` : `M142 ${f1(topY + 8)} L134 ${f1(g.hemY - 4)} M178 ${f1(topY + 8)} L186 ${f1(g.hemY - 4)}`;
+      parts.push(`<path d="${seam}" stroke="${c.accent}" stroke-width="1.4" stroke-dasharray="3 2.4" fill="none" opacity=".9"/>`);
+      break;
+    }
+    case 'circle': {
+      parts.push(fill(skirtPath(g), c.primary));
+      parts.push(waveHemLine(g, c.accent));
+      parts.push(side ? sunflowerMark(152, topY + 2, 7) : [146, 160, 174].map((x) => sunflowerMark(x, topY + 3, x === 160 ? 8 : 6)).join(''));
+      break;
+    }
+    default: {
+      parts.push(fill(skirtPath(g), c.primary));
+      if (has('lace')) parts.push(laceHem(g, view));
+      break;
+    }
+  }
+
+  if (has('ribbon')) {
+    const y1 = topY + (g.hemY - topY) * 0.5;
+    parts.push(`<path d="M${f1(160 - (g.top + g.hem) / 2)} ${f1(y1)} Q160 ${f1(y1 + 8)} ${f1(160 + (g.top + g.hem) / 2)} ${f1(y1)}" fill="none" stroke="${c.trim}" stroke-width="3"/>${bowMark(side ? 150 : 146, y1 + 2, 14, c.trim, WHITE, c.shade)}`);
+  }
+  if (has('constellation')) {
+    const segs = side ? [[156, 98], [150, 118], [170, 126], [160, 146]] : [[136, 112], [160, 124], [184, 108], [172, 140], [146, 146]];
+    parts.push(`<path d="${segs.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${f1(topY + y)}`).join(' ')}" fill="none" stroke="${WHITE}" stroke-width="1" opacity=".7"/>${segs.map(([x, y]) => starMark(x, topY + y, 2.6, WHITE)).join('')}`);
+  }
+  if (has('sash')) {
+    parts.push(`<path d="M${side ? 134 : 130} ${f1(topY - 3)} Q160 ${f1(topY + 3)} ${side ? 186 : 190} ${f1(topY - 3)} L${side ? 186 : 190} ${f1(topY + 8)} Q160 ${f1(topY + 14)} ${side ? 134 : 130} ${f1(topY + 8)} Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.4"/>`);
+  }
+  if (has('bow_side')) parts.push(bowMark(side ? 152 : 142, topY + 4, 20, c.shade, WHITE, c.trim));
+  if (has('waist_bow_back')) {
+    if (view === 'back') {
+      parts.push(`<path d="M152 ${f1(topY + 6)} L142 ${f1(topY + 34)} L156 ${f1(topY + 30)} Z M168 ${f1(topY + 6)} L178 ${f1(topY + 34)} L164 ${f1(topY + 30)} Z" fill="${c.trim}" stroke="${WHITE}" stroke-width="1.4" stroke-linejoin="round"/>${bowMark(160, topY + 6, 40, c.trim, WHITE, c.shade)}`);
+    } else {
+      parts.push(`<path d="M${side ? 134 : 130} ${f1(topY - 2)} Q160 ${f1(topY + 4)} ${side ? 186 : 190} ${f1(topY - 2)}" fill="none" stroke="${c.trim}" stroke-width="4" stroke-linecap="round"/>`);
+    }
+  }
+  if (has('flower_belt')) parts.push((side ? [148, 160] : [140, 160, 180]).map((x) => flowerMark(x, topY + 2, 5.5, c.trim, c.shade)).join(''));
+
+  // 半身裙的独立腰带
+  if (!withBodice) {
+    const band = `<rect x="${f1(160 - g.top - 2)}" y="${f1(topY - 6)}" width="${f1(g.top * 2 + 4)}" height="10" rx="4" fill="${c.shade}" stroke="${WHITE}" stroke-width="1.4"/>`;
+    parts.push(band);
+  }
+
+  if (d.fashion) {
+    const width = g.hem - (d.skirt === 'pouf' ? 9 : 5);
+    parts.push(fashionEdge(d.fashion.edge, 160-width, g.hemY-4, width*2, d.skirt === 'pouf' ? 8 : 4));
+    if (!withBodice && view === 'front') parts.push(fashionOrnament(d.fashion, d.fashion.ornament === 2 ? 160 : 146, topY + 14));
+  }
+  const skirt = `<g class="rig-skirt" data-pivot="160,${f1(waistY)}">${parts.join('')}</g>`;
+  if (!withBodice) return { defs, skirt, bodice: '' };
+
+  // 连衣裙上身：接在裙摆上方的衣身；背带裙是「内搭衬衫 + 背带胸兜」
+  if (d.skirt === 'pinafore') {
+    return {
+      defs,
+      skirt,
+      bodice: strapsBibArt({ ...d, sleeve: 'short', neck: 'round', pattern: 'none' }, { ...c, primary: c.accent, accent: c.primary }, c, view, uid, { heart: has('heart_pocket'), waistY: topY + 2, innerHemY: topY + 10 }),
+    };
+  }
+  // The dress overlaps its own skirt at the waist. Attach the trim above that seam but under any coat.
+  const trim = d.fashion && view === 'front'
+    ? fashionOrnament(d.fashion, 160, d.fashion.ornament === 2 ? topY - 10 : topY + 7)
+    : '';
+  return { defs, skirt, bodice: torsoArt(d, c, view, uid, { hemY: topY + 8 }) + trim };
+}
+
+/** 下沿一圈小圆珠（蕾丝边 / 云朵花边） */
+function laceHem(g: SkirtGeo, view: GarmentView): string {
+  const n: number = isSideView(view) ? 7 : 9;
+  const r = 3.4;
+  const dots: string[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const t = n === 1 ? 0.5 : i / (n - 1);
+    const x = 160 - g.hem * 0.94 + g.hem * 1.88 * t;
+    const y = g.hemY + g.belly * 0.55 * Math.sin(Math.PI * t);
+    dots.push(`<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${WHITE}"/>`);
+  }
+  return dots.join('');
+}
+
+/** 离下摆一点距离的一条波浪线（运动裙的双线、圆摆裙的花边线） */
+function waveHemLine(g: SkirtGeo, color: string): string {
+  return `<path d="M${f1(160 - g.hem * 0.9)} ${f1(g.hemY - 8)} Q160 ${f1(g.hemY)} ${f1(160 + g.hem * 0.9)} ${f1(g.hemY - 8)}" fill="none" stroke="${color}" stroke-width="2" opacity=".85"/>`;
+}
+
+// ───────────────────── 戴在头上的部分（帽兜） ─────────────────────
+
+/** 兔耳帽兜 / 恐龙帽兜：帽身盖住头顶，耳朵 / 背棘立在上面；画在头发之上、脸之上方 */
+export function headwearArt(d: GarmentDesign, c: GarmentColors, view: GarmentView): { front: string; back: string } {
+  if (d.neck !== 'bunny_hood' && d.neck !== 'dino_hood') return { front: '', back: '' };
+  const side = isSideView(view);
+  const cap = side
+    ? `<path d="M108 134 C106 68, 214 62, 217 130 Q162 122 108 134 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/>`
+    : `<path d="M102 133 C102 64, 218 64, 218 133 Q160 123 102 133 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/>`;
+  const rim = side
+    ? `<path d="M112 128 Q162 116 213 125" fill="none" stroke="${c.accent}" stroke-width="3"/>`
+    : `<path d="M106 128 Q160 116 214 128" fill="none" stroke="${c.accent}" stroke-width="3"/>`;
+  if (d.neck === 'bunny_hood') {
+    const ear = (x: number, dir: number): string =>
+      `<path d="M${x - 9 * dir} 82 C${x - 20 * dir} 44, ${x - 6 * dir} 26, ${x + 4 * dir} 36 C${x + 11 * dir} 46, ${x + 10 * dir} 66, ${x + 9 * dir} 80 Z" fill="${c.primary}" stroke="${WHITE}" stroke-width="2" stroke-linejoin="round"/><path d="M${x - 4 * dir} 76 C${x - 10 * dir} 50, ${x - 2 * dir} 38, ${x + 3 * dir} 44 C${x + 6 * dir} 52, ${x + 5 * dir} 64, ${x + 4 * dir} 75 Z" fill="${c.accent}"/>`;
+    const ears = side ? ear(134, 1) + ear(176, 1) : ear(134, -1) + ear(186, 1);
+    return { front: ears + cap + rim, back: ears + cap + rim };
+  }
+  const spikes = (side ? [128, 150, 172, 192] : [118, 146, 174, 202]).map((x) => {
+    const top = 98 - 22 * Math.sin((Math.PI * (x - 102)) / 116);
+    return `<path d="M${x - 9} ${f1(top + 18)} Q${x} ${f1(top - 12)} ${x + 9} ${f1(top + 18)} Z" fill="${c.accent}" stroke="${WHITE}" stroke-width="1.6" stroke-linejoin="round"/>`;
+  }).join('');
+  return { front: spikes + cap + rim, back: spikes + cap + rim };
+}
+
+// ───────────────────── 鞋 14 / 袜 6 的款式特征（手脚渲染器按这些出图） ─────────────────────
+
+export type ShoeStyle =
+  | 'canvas'
+  | 'basketball'
+  | 'star_high'
+  | 'runner'
+  | 'skate'
+  | 'velcro'
+  | 'mary_jane'
+  | 'bow_flat'
+  | 'sparkle_flat'
+  | 'ankle_boot'
+  | 'rainbow_boot'
+  | 'sandal'
+  | 'bear_slipper'
+  | 'bunny_slipper';
+
+export interface ShoeDesign {
+  readonly geometryId: string;
+  readonly slot: 'shoes';
+  readonly garmentKind: 'shoes';
+  /** 鞋帮高度（决定盖住小腿多少） */
+  readonly en: string;
+  readonly zh: string;
+  readonly cut: ShoeCut;
+  /** 鞋型（鞋带 / 魔术贴 / 扣带 / 厚底 …） */
+  readonly style: ShoeStyle;
+  readonly recommendedFor: readonly ('boy' | 'girl')[];
+  readonly outfitTags: readonly OutfitTag[];
+}
+
+/** 5.10 鞋 14 */
+const SHOE_ROWS: readonly Omit<ShoeDesign, 'en' | 'zh'>[] = [
+  { geometryId: 'shoes_high_canvas', slot: 'shoes', garmentKind: 'shoes', cut: 'high', style: 'canvas', recommendedFor: ['boy', 'girl'], outfitTags: ['street', 'sport'] },
+  { geometryId: 'shoes_high_basket', slot: 'shoes', garmentKind: 'shoes', cut: 'high', style: 'basketball', recommendedFor: ['boy', 'girl'], outfitTags: ['sport'] },
+  { geometryId: 'shoes_high_star', slot: 'shoes', garmentKind: 'shoes', cut: 'high', style: 'star_high', recommendedFor: ['boy', 'girl'], outfitTags: ['street', 'party'] },
+  { geometryId: 'shoes_low_runner', slot: 'shoes', garmentKind: 'shoes', cut: 'low', style: 'runner', recommendedFor: ['boy', 'girl'], outfitTags: ['sport'] },
+  { geometryId: 'shoes_low_skate', slot: 'shoes', garmentKind: 'shoes', cut: 'low', style: 'skate', recommendedFor: ['boy', 'girl'], outfitTags: ['street'] },
+  { geometryId: 'shoes_low_velcro', slot: 'shoes', garmentKind: 'shoes', cut: 'low', style: 'velcro', recommendedFor: ['boy', 'girl'], outfitTags: ['sport', 'everyday'] },
+  { geometryId: 'shoes_mary_jane', slot: 'shoes', garmentKind: 'shoes', cut: 'low', style: 'mary_jane', recommendedFor: ['boy', 'girl'], outfitTags: ['school', 'party'] },
+  { geometryId: 'shoes_bow_flat', slot: 'shoes', garmentKind: 'shoes', cut: 'low', style: 'bow_flat', recommendedFor: ['boy', 'girl'], outfitTags: ['party', 'princess'] },
+  { geometryId: 'shoes_sparkle_flat', slot: 'shoes', garmentKind: 'shoes', cut: 'low', style: 'sparkle_flat', recommendedFor: ['boy', 'girl'], outfitTags: ['party', 'princess'] },
+  { geometryId: 'shoes_ankle_boot', slot: 'shoes', garmentKind: 'shoes', cut: 'mid', style: 'ankle_boot', recommendedFor: ['boy', 'girl'], outfitTags: ['explorer', 'rainy'] },
+  { geometryId: 'shoes_rainbow_boot', slot: 'shoes', garmentKind: 'shoes', cut: 'boot', style: 'rainbow_boot', recommendedFor: ['boy', 'girl'], outfitTags: ['rainy', 'rainbow'] },
+  { geometryId: 'shoes_sport_sandal', slot: 'shoes', garmentKind: 'shoes', cut: 'open', style: 'sandal', recommendedFor: ['boy', 'girl'], outfitTags: ['sport', 'explorer'] },
+  { geometryId: 'shoes_bear_slipper', slot: 'shoes', garmentKind: 'shoes', cut: 'open', style: 'bear_slipper', recommendedFor: ['boy', 'girl'], outfitTags: ['pajama'] },
+  { geometryId: 'shoes_bunny_slipper', slot: 'shoes', garmentKind: 'shoes', cut: 'open', style: 'bunny_slipper', recommendedFor: ['boy', 'girl'], outfitTags: ['pajama'] },
+];
+
+/** 5.10 鞋 14（英文名 / 中文名见 NAMES） */
+export const SHOE_DESIGNS: readonly ShoeDesign[] = SHOE_ROWS.map(named);
+
+export type SockPattern = 'none' | 'confetti' | 'stripes' | 'ribbon' | 'star' | 'cloud';
+
+export interface SockDesign {
+  readonly geometryId: string;
+  readonly slot: 'socks';
+  readonly garmentKind: 'socks';
+  readonly en: string;
+  readonly zh: string;
+  /** 袜筒高度（按腿段比例算袜筒长度） */
+  readonly height: SockHeight;
+  /** 袜筒 / 袜口上的图案 */
+  readonly pattern: SockPattern;
+  readonly recommendedFor: readonly ('boy' | 'girl')[];
+  readonly outfitTags: readonly OutfitTag[];
+}
+
+/** 5.11 袜 6 个新增基础样式（不替换旧款） */
+const SOCK_ROWS: readonly Omit<SockDesign, 'en' | 'zh'>[] = [
+  { geometryId: 'socks_invisible', slot: 'socks', garmentKind: 'socks', height: 'no_show', pattern: 'none', recommendedFor: ['boy', 'girl'], outfitTags: ['sport', 'everyday'] },
+  { geometryId: 'socks_ankle_confetti', slot: 'socks', garmentKind: 'socks', height: 'ankle', pattern: 'confetti', recommendedFor: ['boy', 'girl'], outfitTags: ['rainbow', 'everyday'] },
+  { geometryId: 'socks_crew_stripes', slot: 'socks', garmentKind: 'socks', height: 'crew', pattern: 'stripes', recommendedFor: ['boy', 'girl'], outfitTags: ['sport', 'school'] },
+  { geometryId: 'socks_knee_ribbon', slot: 'socks', garmentKind: 'socks', height: 'knee', pattern: 'ribbon', recommendedFor: ['boy', 'girl'], outfitTags: ['school', 'party'] },
+  { geometryId: 'socks_over_knee_star', slot: 'socks', garmentKind: 'socks', height: 'over_knee', pattern: 'star', recommendedFor: ['boy', 'girl'], outfitTags: ['party', 'everyday'] },
+  { geometryId: 'socks_tights_cloud', slot: 'socks', garmentKind: 'socks', height: 'tights', pattern: 'cloud', recommendedFor: ['boy', 'girl'], outfitTags: ['school', 'everyday'] },
+];
+
+/** 5.11 袜 6 个新增基础样式（不替换旧款；英文名 / 中文名见 NAMES） */
+export const SOCK_DESIGNS: readonly SockDesign[] = SOCK_ROWS.map(named);
+
+const SHOE_DESIGN_BY_ID: ReadonlyMap<string, ShoeDesign> = new Map(SHOE_DESIGNS.map((s) => [s.geometryId, s]));
+const SOCK_DESIGN_BY_ID: ReadonlyMap<string, SockDesign> = new Map(SOCK_DESIGNS.map((s) => [s.geometryId, s]));
+
+export function shoeDesignOf(geometryId: string | null | undefined): ShoeDesign | undefined {
+  return geometryId ? SHOE_DESIGN_BY_ID.get(geometryId) : undefined;
+}
+
+export function sockDesignOf(geometryId: string | null | undefined): SockDesign | undefined {
+  return geometryId ? SOCK_DESIGN_BY_ID.get(geometryId) : undefined;
+}

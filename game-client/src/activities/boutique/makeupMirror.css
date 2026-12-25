@@ -1,0 +1,70 @@
+.makeup-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  isolation: isolate;
+  overflow: hidden;
+  color: #602e4d;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font-cute);
+}
+.makeup-mirror .makeup-world { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.makeup-mirror .makeup-board { position: absolute; left: 310px; top: 155px; width: 560px; height: 500px; }
+.makeup-mirror .makeup-board, .makeup-targets button { cursor: crosshair; touch-action: none; }
+.makeup-mirror .makeup-title { position: absolute; left: 471px; top: 100px; width: 238px; height: 58px; display: grid; place-items: center; }
+.makeup-mirror .bilingual-label { display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.16; gap: 2px; white-space: normal; }
+.makeup-mirror .bilingual-label [lang=en] { font-size: 18px; font-weight: 850; }
+.makeup-mirror .bilingual-label [lang=zh-CN] { font-size: 14px; font-weight: 650; opacity: .82; }
+.makeup-mirror .makeup-title [lang=en] { font-size: 23px; letter-spacing: .2px; }
+.makeup-mirror .candy-btn { min-height: 51px; padding: 5px 10px; min-width: 48px; border-radius: 20px; line-height: 1; }
+.makeup-mirror [hidden] { display: none; }
+.makeup-mirror button:focus-visible { outline: 4px solid #266aab; outline-offset: 2px; }
+.makeup-mirror .makeup-tools, .makeup-mirror .makeup-palette {
+  position: absolute;
+  top: 112px;
+  height: 566px;
+  width: 222px;
+  border: 3px solid #c87780;
+  border-radius: 42px 42px 28px 28px;
+  box-shadow: inset 0 0 0 5px #fff5dc, inset 0 0 0 8px #f3b7a6, 0 8px #b86969, 0 13px 10px #77444329;
+  background: linear-gradient(#fff8eb, #ffded3);
+}
+.makeup-mirror .makeup-tools { left: 37px; display: grid; grid-template-rows: repeat(8, 1fr); gap: 7px; padding: 19px 14px; }
+.makeup-mirror .makeup-tools button { width: 100%; display: grid; align-items: center; grid-template-columns: 61px 1fr; gap: 1px; padding: 2px 4px; border: 2px solid #d7988a; color: #633651; background: #fffdfa; box-shadow: 0 4px #e8b1a4; }
+.makeup-mirror .makeup-tools button[aria-pressed=true] { border-color: #ab3861; background: #ffd0dc; box-shadow: 0 4px #bc5775, inset 0 0 0 3px #fff6f3; }
+.makeup-mirror .makeup-tools button svg { width: 50px; height: 47px; }
+.makeup-mirror .makeup-palette { right: 35px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 14px; gap: 11px; }
+.makeup-mirror .makeup-shade { display: grid; place-items: center; min-height: 63px; }
+.makeup-mirror .makeup-pans { display: grid; grid-template-columns: repeat(2, 78px); grid-auto-rows: 70px; gap: 10px; padding: 10px; border-radius: 23px; background: #eeaf9d; box-shadow: inset 0 4px 5px #a95c664d, 0 3px #fff0e2; }
+.makeup-mirror .makeup-pans button { position: relative; display: grid; place-items: center; border-radius: 21px; background: #fff5e3; border: 2px solid #b97972; box-shadow: 0 3px #c37475; padding: 0; cursor: pointer; }
+.makeup-mirror .makeup-pans button[aria-pressed=true] { outline: 4px solid #a32661; outline-offset: 1px; }
+.makeup-mirror .makeup-pans button:focus-visible { outline-color: #266aab; }
+.makeup-mirror .makeup-color { display: block; width: 53px; height: 51px; border-radius: 100%; box-shadow: inset 2px 4px 4px #71234159, inset -3px -4px #ffffff4f, 0 2px #fff, 0 0 0 3px #e1ae6a; background-image: radial-gradient(ellipse at 28% 24%, #ffffff82, transparent 36%); }
+.makeup-mirror .makeup-color::after { content: ''; display: block; width: 36px; height: 34px; border: 2px solid #ffffff60; border-radius: 50%; margin: 7px auto; }
+.makeup-mirror .makeup-fleck { position: absolute; inset: 0; display: grid; place-items: center; font-size: 27px; line-height: 1; text-shadow: 1px 2px #7134504d; }
+.makeup-mirror .makeup-badge { position: absolute; right: -3px; bottom: -2px; font-size: 14px; font-weight: 900; min-width: 24px; padding: 2px 4px; line-height: 1.1; border: 2px solid #c5815a; background: #fff3bb; border-radius: 19px; color: #6b394c; }
+.makeup-mirror .makeup-pages { display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 16px; font-weight: 800; }
+.makeup-mirror .makeup-pages .candy-btn { min-height: 46px; font-size: 31px; padding: 0; }
+.makeup-mirror .makeup-owned, .makeup-mirror [data-makeup-action=bag] { min-height: 52px; width: 165px; }
+.makeup-mirror .makeup-owned { display: grid; place-items: center; border-radius: 30px; color: #226b66; background: #d2f0dc; border: 2px solid #72c4b6; }
+.makeup-mirror .makeup-no-color { display: grid; grid-template-rows: 64px 175px 91px; gap: 16px; place-items: center; width: 160px; margin-top: -80px; }
+.makeup-mirror .makeup-no-color > svg { width: 144px; height: 144px; }
+.makeup-mirror .makeup-targets button { position: absolute; display: block; border: 0; border-radius: 50%; background: transparent; box-shadow: none; padding: 0; }
+.makeup-mirror [data-makeup-action=compare] { position: absolute; left: 744px; top: 579px; min-width: 97px; }
+.makeup-mirror [data-makeup-action=find] { position: absolute; left: 341px; top: 579px; min-width: 99px; }
+.makeup-mirror .makeup-pans button[data-makeup-hint]::after {
+  content: '✦'; position: absolute; top: -9px; left: -8px;
+  display: grid; place-content: center; width: 31px; height: 31px;
+  border-radius: 50%; background: #fff4a6; color: #ac4b0c; font-size: 22px;
+  border: 2px solid #e48b33; box-shadow: 0 2px #a14742;
+}
+.makeup-mirror .makeup-foot { position: absolute; inset: 714px 88px 10px 22px; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.makeup-mirror .makeup-foot .candy-btn { flex-shrink: 0; min-width: 90px; min-height: 63px; }
+.makeup-mirror [data-makeup-action=try], .makeup-mirror [data-makeup-action=wear] { min-width: 124px; }
+.makeup-mirror .makeup-text { flex: 1; text-align: center; min-width: 0; }
+.makeup-mirror .makeup-status .bilingual-label [lang=en] { font-size: 21px; }
+.makeup-mirror .makeup-note, .makeup-mirror .makeup-note .bilingual-label { display: flex; align-items: center; justify-content: center; flex-direction: row; gap: 9px; color: #773953; }
+.makeup-mirror .makeup-note { margin-top: 5px; }
+.makeup-mirror .makeup-note [lang=en] { font-size: 16px; font-weight: 700; }

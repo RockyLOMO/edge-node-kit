@@ -1,0 +1,14 @@
+.sewing-drawer {
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0,1fr));
+  gap:8px;
+  background:#f2cd98;
+  border:3px solid #ba8053;
+  border-radius:22px;
+  padding:10px;
+}
+.sewing-pocket { position:relative; display:grid; min-width:0; }
+.sewing-pocket .candy-btn:first-child { display:grid; justify-items:center; padding:10px 4px; min-height:151px; }
+.sewing-pocket .candy-btn:first-child strong { color:#973f56; }
+.sewing-pocket .bilingual-label { display:grid; justify-items:center; font-size:15px; line-height:1.25; }
+.sewing-pocket [data-sewing-return] { position:absolute; top:3px; right:3px; min-height:44px; min-width:44px; padding:0; }

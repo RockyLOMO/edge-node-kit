@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "taskId": "bug-20261221-5a2e3c9c8851",
+  "bugs": [
+    {
+      "id": "entry-gate",
+      "domain": "supermarket",
+      "trigger": "顾客推购物车走近超市单向入口闸 gate_one_way_entry",
+      "expected": "无权限或已借车仍在远处时闸门不开，有权限靠近才感应开门并可通行，离开后闭合",
+      "rootCause": "入口闸未登记到 MarketDoors 的自动门注册表，感应与开合状态不生效",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/supermarket/marketSpatial.test.ts",
+          "case": "entry gate opens only for an eligible approaching actor",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "tests": [
+        {
+          "file": "game/tests/unit/home/slidingPartition.test.ts",
+          "case": "门叶与墙身进入世界深度层，地面踏步保留在背景层",
+          "kind": "added",
+          "runner": "vitest"
+        },
+        {
+          "kind": "added",
+          "runner": "vitest",
+          "case": "墙脚与关闭的门叶挡住玩家及鸭子的身位，打开后门洞净空",
+          "file": "game/tests/unit/home/slidingPartition.test.ts"
+        }
+      ],
+      "id": "door-depth",
+      "rootCause": "整门绘制在背景，人物永远压住门墙",
+      "expected": "实墙参与脚点遮挡，踏步位于地板",
+      "trigger": "从厨房沿墙走向院门",
+      "domain": "home"
+    },
+    {
+      "tests": [
+        {
+          "file": "game/tests/unit/supermarket/cartDepth.test.ts",
+          "case": "上推 cart 的人物脚在车前，下推时车在脚前",
+          "kind": "added",
+          "runner": "vitest"
+        },
+        {
+          "file": "game/tests/unit/supermarket/cartDepth.test.ts",
+          "case": "宠物 duck 的世界节点默认以自然睁眼待机",
+          "kind": "added",
+          "runner": "vitest"
+        }
+      ],
+      "id": "actor-depth",
+      "rootCause": "推车绘制覆盖腿，宠物创建时强制笑脸",
+      "expected": "车在人物脚后，宠物自然睁眼",
+      "trigger": "背向推车并观察跟随宠物",
+      "domain": "supermarket"
+    },
+    {
+      "id": "npc-barrier",
+      "tests": [
+        {
+          "kind": "strengthened",
+          "runner": "vitest",
+          "case": "实际到店访客绕围栏走购物动线，仅在入口门打开后穿过门洞",
+          "file": "game/tests/unit/supermarket/doc65MarketLife.test.ts"
+        }
+      ],
+      "domain": "supermarket",
+      "rootCause": "入口未纳入门扇碰撞，访客权限只判断室内员工门",
+      "expected": "经实际门洞通过并等待门完全让出身位",
+      "trigger": "访客从入口取车经过围栏"
+    }
+  ]
+}

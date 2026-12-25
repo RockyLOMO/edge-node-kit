@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "taskId": "bug-20261220-46f44ca42ca7",
+  "bugs": [
+    {
+      "id": "module",
+      "domain": "tooling",
+      "trigger": "小改动选入无关测试",
+      "expected": "模块按依赖、小改缩小、大域按影响扩展",
+      "rootCause": "旧选择器以整个领域为粒度",
+      "tests": [
+        {
+          "runner": "selftest",
+          "file": "tools/testing/tests/verification.test.mjs",
+          "case": "focused verification checks changed module dependencies, domain coverage widens locally, and Full requires explicit selection",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "full",
+      "domain": "tooling",
+      "trigger": "全量执行无需单独授权",
+      "expected": "所有执行入口拒绝未授权全量",
+      "rootCause": "入口缺少授权检查",
+      "tests": [
+        {
+          "runner": "selftest",
+          "file": "tools/testing/tests/verify-options.test.mjs",
+          "case": "all verification entrypoints reject execution of Full without explicit authorization",
+          "kind": "added"
+        }
+      ]
+    },
+    {
+      "id": "merge",
+      "domain": "tooling",
+      "trigger": "普通与强制合并无法区分验证范围",
+      "expected": "普通合并按域，强制合并至少专项通过",
+      "rootCause": "候选未传递覆盖策略",
+      "tests": [
+        {
+          "runner": "selftest",
+          "file": "tools/agent/tests/release.test.mjs",
+          "case": "skip-preview: a task authorised with --main --skip-preview can release directly to main without entering preview, while still blocking without permission or on stale acceptance",
+          "kind": "strengthened"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:,">
+  <title>TestHub · 实时状态</title>
+  <link rel="stylesheet" href="./dashboard.css">
+  <script src="./dashboard.js" defer></script>
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true" focusable="false">
+    <symbol id="i-logo" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="3.2"></circle>
+      <circle cx="5" cy="5" r="2"></circle>
+      <circle cx="19" cy="5" r="2"></circle>
+      <circle cx="5" cy="19" r="2"></circle>
+      <circle cx="19" cy="19" r="2"></circle>
+      <path d="M6.5 6.5 9.7 9.7M17.5 6.5l-3.2 3.2M6.5 17.5l3.2-3.2M17.5 17.5l-3.2-3.2"></path>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"></path>
+      <polyline points="20.5 3.5 20.5 8.5 15.5 8.5"></polyline>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="m20 20-3.8-3.8"></path>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+      <path d="M5.5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1.5"></path>
+    </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24">
+      <polyline points="9 5 16 12 9 19"></polyline>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24">
+      <path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"></path>
+      <path d="M12 9v4.5M12 17.2h.01"></path>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <path d="M9 5v14M15 5v14"></path>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="m7 4.5 12 7.5-12 7.5V4.5Z"></path>
+    </symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24">
+      <path d="M22 12h-5.5l-2 3h-5l-2-3H2"></path>
+      <path d="M5.5 4.5h13L22 12v7a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 19v-7l3.5-7.5Z"></path>
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="3.2"></circle>
+      <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.97 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15.03 1.7 1.7 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.97a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.88.34h.01A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.88v.01A1.7 1.7 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"></path>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6 6 18"></path>
+    </symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="icon icon-logo"><use href="#i-logo"></use></svg>
+        </span>
+        <div class="brand-text">
+          <h1 class="brand-name">TestHub</h1>
+          <p class="brand-sub">多机测试调度实时状态</p>
+        </div>
+      </div>
+
+      <div class="conn-bar">
+        <div id="conn-pill" class="conn-pill is-warn" role="status" aria-live="polite">
+          <span class="conn-dot" aria-hidden="true"></span>
+          <span id="conn-text">正在连接</span>
+        </div>
+        <div class="time-meta">
+          <div class="time-main">
+            <span class="muted">更新于</span>
+            <time id="data-updated-at" class="mono">—</time>
+            <span id="data-age" class="time-age"></span>
+          </div>
+          <div id="fetch-meta" class="time-sub">每 5 秒自动刷新，页签隐藏时暂停</div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-toggle-auto" class="btn btn-outline" aria-pressed="false" title="暂停或恢复每 5 秒自动刷新">
+            <svg class="icon" aria-hidden="true"><use id="icon-toggle-use" href="#i-pause"></use></svg>
+            <span id="btn-toggle-auto-label">暂停自动</span>
+          </button>
+          <button type="button" id="btn-refresh" class="btn btn-primary" title="立即请求最新状态（仅读取）">
+            <svg id="refresh-svg" class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+            <span>立即刷新</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap main">
+    <section id="offline-banner" class="banner banner-danger" hidden aria-live="polite">
+      <svg class="icon banner-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div class="banner-body">
+        <strong id="offline-title">与 TestHub 观察入口失去连接</strong>
+        <p id="offline-detail">正在保留并展示最后一次成功获取的状态，系统会自动重试。</p>
+      </div>
+      <button type="button" id="btn-retry" class="btn btn-sm btn-danger-outline">重试连接</button>
+    </section>
+
+    <section id="stale-banner" class="banner banner-warn" hidden>
+      <svg class="icon banner-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div class="banner-body"><span id="stale-text">服务端快照时间滞后较久，状态可能未及时推进。</span></div>
+    </section>
+
+    <section class="deploy-strip" aria-label="最近部署状态与 Hub 版本">
+      <div class="deploy-strip-head">
+        <h2 class="deploy-strip-title">部署状态</h2>
+        <span id="deploy-sync-note" class="deploy-sync-note">GitHub Actions 部署记录同步中…</span>
+      </div>
+      <div class="deploy-cards">
+        <article class="deploy-card" id="deploy-card-game-server">
+          <div class="deploy-card-head">
+            <span class="deploy-label">Game Server（含前端）</span>
+            <span id="deploy-game-badge" class="status-badge b-muted">—</span>
+          </div>
+          <div class="deploy-main-row">
+            <span id="deploy-game-time" class="deploy-time mono">—</span>
+            <span id="deploy-game-ago" class="deploy-ago">—</span>
+          </div>
+          <div class="deploy-foot-row">
+            <span id="deploy-game-wf" class="deploy-wf mono">deploy-game.yml</span>
+            <a id="deploy-game-link" class="ga-link" target="_blank" rel="noopener noreferrer" hidden>查看工作流 ↗</a>
+          </div>
+        </article>
+
+        <article class="deploy-card" id="deploy-card-test-hub">
+          <div class="deploy-card-head">
+            <span class="deploy-label">Test Hub</span>
+            <span id="deploy-hub-badge" class="status-badge b-muted">—</span>
+          </div>
+          <div class="deploy-main-row">
+            <span id="deploy-hub-time" class="deploy-time mono">—</span>
+            <span id="deploy-hub-ago" class="deploy-ago">—</span>
+          </div>
+          <div class="deploy-foot-row">
+            <span id="deploy-hub-wf" class="deploy-wf mono">deploy-test-hub.yml</span>
+            <a id="deploy-hub-link" class="ga-link" target="_blank" rel="noopener noreferrer" hidden>查看工作流 ↗</a>
+          </div>
+          <div id="hub-runtime-info" class="deploy-runtime-line">当前运行 Hub：—</div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="nodes-heading">
+      <div class="section-head">
+        <div class="section-title-group">
+          <h2 id="nodes-heading" class="section-title">执行节点</h2>
+          <span class="section-hint">统一机器抽象 · 按 CPU 负载分配 · 停派节点不计入容量</span>
+        </div>
+        <div id="capacity-summary" class="capacity-summary">
+          <span class="cap-chip">启用 <strong id="cap-enabled" class="mono">—</strong></span>
+          <span class="cap-chip">在线可调度 <strong id="cap-online" class="mono">—</strong></span>
+          <span class="cap-chip">执行槽 <strong id="cap-running" class="mono">—</strong></span>
+          <span class="cap-chip">预留 <strong id="cap-reserved" class="mono">—</strong></span>
+          <span class="cap-chip cap-chip-ok">空闲槽 <strong id="cap-free" class="mono">—</strong></span>
+          <span class="cap-chip">在线均载 <strong id="cap-cpu" class="mono">—</strong></span>
+          <span id="cap-disabled-chip" class="cap-chip cap-chip-muted" hidden>禁用 <strong id="cap-disabled" class="mono">0</strong>（不计容量）</span>
+        </div>
+      </div>
+      <div id="nodes-grid" class="node-groups">
+        <section id="physical-group" class="node-group node-group-physical" aria-labelledby="physical-group-title">
+          <div class="node-group-head">
+            <h3 id="physical-group-title" class="node-group-title">物理机（0 台 · 在线 0）</h3>
+            <span class="node-group-hint">本地与机房物理测试机</span>
+          </div>
+          <div id="physical-nodes-grid" class="nodes-grid"></div>
+          <div id="physical-nodes-empty" class="empty-inline node-group-empty" hidden>暂无物理机节点</div>
+        </section>
+
+        <section id="ga-group" class="node-group node-group-ga" aria-labelledby="ga-group-title">
+          <div class="node-group-head">
+            <div class="node-group-head-left">
+              <h3 id="ga-group-title" class="node-group-title">GA（GitHub Actions）（0 台 · 在线 0）</h3>
+              <span class="node-group-hint">公开仓原生 CI（含 Playwright 分片）· Hub 单向触发并从 GitHub 日志回收结果与硬件 · GA 不连接私服</span>
+            </div>
+            <div class="ga-head-actions">
+              <button type="button" id="btn-ga-run" class="btn btn-sm btn-primary">在 GA 运行</button>
+              <button type="button" id="btn-ga-pool-settings" class="btn btn-sm btn-outline">
+                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>CI 仓库设置</span>
+              </button>
+            </div>
+          </div>
+          <div id="ga-pool-summary" class="ga-pool-summary"></div>
+          <div id="ga-nodes-grid" class="nodes-grid"></div>
+          <div id="ga-nodes-empty" class="empty-inline node-group-empty" hidden>暂无 GA 节点或已配置槽位</div>
+        </section>
+      </div>
+      <div id="nodes-empty" class="empty-box" hidden>服务端未返回节点信息</div>
+    </section>
+
+    <section id="runs-search-section" class="card runs-search-card" aria-labelledby="runs-search-heading">
+      <div class="card-head runs-search-head">
+        <div class="runs-search-title-group">
+          <h2 id="runs-search-heading" class="card-title">测试执行记录搜索</h2>
+          <span class="runs-search-sub">物理机与 GA 同构入库（保留 30 天）+ 实时在跑单元统一检索</span>
+        </div>
+        <span id="runs-total-tag" class="count-tag">—</span>
+      </div>
+      <div class="runs-filters">
+        <select id="runs-machine-kind" class="select" aria-label="按机器类别筛选测试记录">
+          <option value="all">全部类别（物理机 + GA）</option>
+          <option value="physical">仅物理机</option>
+          <option value="ga">仅 GA</option>
+        </select>
+        <select id="runs-machine" class="select" aria-label="按机器筛选测试记录">
+          <option value="all">全部机器</option>
+        </select>
+        <select id="runs-status" class="select" aria-label="按状态筛选测试记录">
+          <option value="all">全部状态</option>
+          <option value="__active">正在执行</option>
+          <option value="passed">已通过</option>
+          <option value="failed">失败</option>
+          <option value="blocked">已阻塞</option>
+          <option value="cancelled">已取消</option>
+        </select>
+        <select id="runs-kind" class="select" aria-label="按测试类型筛选测试记录">
+          <option value="all">全部类型</option>
+        </select>
+        <label class="search-box runs-query-box">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input id="runs-query" type="search" placeholder="文件路径、批号、单元 ID、分支、错误关键字…" autocomplete="off" aria-label="搜索测试记录关键字">
+        </label>
+        <div class="runs-filter-actions">
+          <button type="button" id="btn-runs-search" class="btn btn-sm btn-primary">搜索</button>
+          <button type="button" id="btn-runs-reset" class="btn btn-sm btn-outline">重置</button>
+        </div>
+      </div>
+      <div class="runs-meta-row">
+        <span id="runs-meta" class="muted-xs">尚未查询</span>
+        <label class="runs-auto-label"><input id="runs-auto-refresh" type="checkbox" checked> 随状态每 5 秒刷新列表</label>
+      </div>
+      <div id="runs-error" class="runs-error" hidden></div>
+      <div class="runs-table-wrap">
+        <table class="runs-table">
+          <thead>
+            <tr>
+              <th scope="col" class="rt-state">状态</th>
+              <th scope="col" class="rt-machine">执行机器</th>
+              <th scope="col" class="rt-kind">类型</th>
+              <th scope="col" class="rt-file">测试文件</th>
+              <th scope="col" class="rt-pass">通过/总数</th>
+              <th scope="col" class="rt-dur">耗时</th>
+              <th scope="col" class="rt-time">完成/开始时间</th>
+              <th scope="col" class="rt-act">操作</th>
+            </tr>
+          </thead>
+          <tbody id="runs-tbody"></tbody>
+        </table>
+        <div id="runs-empty" class="empty-inline runs-empty" hidden>没有符合条件的测试执行记录</div>
+      </div>
+      <div class="runs-pager">
+        <span id="runs-page-label" class="muted-xs">第 1 页</span>
+        <div class="runs-pager-btns">
+          <button type="button" id="btn-runs-prev" class="btn btn-xs btn-outline" disabled>上一页</button>
+          <button type="button" id="btn-runs-next" class="btn btn-xs btn-outline" disabled>下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="ga-runs-section" class="card ga-runs-card" aria-labelledby="ga-runs-heading">
+      <div class="card-head ga-runs-head">
+        <div class="ga-runs-title-group">
+          <h2 id="ga-runs-heading" class="card-title ga-runs-title">GitHub Actions 运行记录</h2>
+          <span class="soft-tag">云端 Runner 运行</span>
+        </div>
+        <div class="ga-runs-meta">
+          <span id="ga-runs-sync" class="ga-runs-sync">最近同步：—</span>
+          <span id="ga-runs-stale" class="ga-runs-warn" hidden>数据非实时（后台刷新中/缓存）</span>
+          <span id="ga-runs-error" class="ga-runs-warn" hidden></span>
+        </div>
+      </div>
+      <div id="ga-runs-unconfigured" class="note-inline" hidden>未配置 GitHub token，暂无法查询 GitHub 运行记录</div>
+      <div class="ga-runs-body">
+        <div class="ga-runs-sub">
+          <div class="ga-runs-sub-head">
+            <h3 id="ga-active-heading" class="ga-runs-sub-title">正在运行 / 排队中（0）</h3>
+          </div>
+          <div class="ga-runs-table-wrap">
+            <table class="ga-runs-table">
+              <thead>
+                <tr>
+                  <th scope="col">槽位</th>
+                  <th scope="col">运行</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">创建时间</th>
+                  <th scope="col">已进行时长</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ga-active-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="ga-runs-sub">
+          <div class="ga-runs-sub-head">
+            <h3 id="ga-completed-heading" class="ga-runs-sub-title">已运行（最近 0 条）</h3>
+          </div>
+          <div class="ga-runs-table-wrap">
+            <table class="ga-runs-table">
+              <thead>
+                <tr>
+                  <th scope="col">槽位</th>
+                  <th scope="col">运行</th>
+                  <th scope="col">结果</th>
+                  <th scope="col">完成时间</th>
+                  <th scope="col">端到端耗时</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="ga-completed-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside id="batch-panel" class="batch-panel card" aria-label="批次浏览">
+        <div class="batch-panel-head">
+          <h2 class="panel-title">批次列表</h2>
+          <span id="batch-count-label" class="count-tag">0</span>
+          <button type="button" id="btn-toggle-batches" class="icon-btn batch-collapse-btn" aria-expanded="true" title="展开或收起批次列表">
+            <svg id="batch-toggle-icon" class="icon icon-rot-90" aria-hidden="true"><use href="#i-chevron"></use></svg>
+          </button>
+        </div>
+        <div id="batch-panel-body" class="batch-panel-body">
+          <div id="batch-filters" class="batch-filters">
+            <label class="search-box">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <input id="job-search" type="search" placeholder="搜索批号、分支、SHA…" autocomplete="off" aria-label="搜索批号、分支或提交 SHA">
+            </label>
+            <select id="job-status-filter" class="select" aria-label="按状态筛选批次">
+              <option value="all">全部状态</option>
+              <option value="running">运行中</option>
+              <option value="queued">排队中</option>
+              <option value="passed">已通过</option>
+              <option value="failed">失败</option>
+              <option value="blocked">已阻塞</option>
+              <option value="cancelled">已取消</option>
+            </select>
+            <div class="batch-filter-actions">
+              <button type="button" id="btn-follow-latest" class="link-btn" aria-pressed="true">跟随最新中</button>
+              <span id="batch-filter-note" class="muted-xs"></span>
+            </div>
+          </div>
+          <div id="batch-list" class="batch-list"></div>
+          <div id="batch-list-footer" class="batch-list-footer" hidden></div>
+        </div>
+      </aside>
+
+      <div class="job-detail-col">
+        <section id="initial-loading" class="card state-card" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <h2 class="state-title">正在连接 TestHub</h2>
+          <p class="state-desc">正在读取节点与批次实时状态，每 5 秒自动同步。</p>
+        </section>
+
+        <section id="initial-error" class="card state-card" hidden aria-live="assertive">
+          <svg class="icon icon-xl danger-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <h2 class="state-title">暂时无法获取 TestHub 状态</h2>
+          <p id="initial-error-msg" class="state-desc">请确认观察入口可达，系统将持续每 5 秒自动重试。</p>
+          <button type="button" id="btn-initial-retry" class="btn btn-primary">立即重试</button>
+        </section>
+
+        <section id="jobs-empty" class="card state-card" hidden>
+          <svg class="icon icon-xl muted-icon" aria-hidden="true"><use href="#i-inbox"></use></svg>
+          <h2 id="jobs-empty-title" class="state-title">暂无测试批次</h2>
+          <p id="jobs-empty-desc" class="state-desc">TestHub 当前没有可展示的批次记录，新提交后会自动出现在这里。</p>
+          <button type="button" id="btn-clear-job-filter" class="btn btn-outline" hidden>切回最新批次</button>
+        </section>
+
+        <div id="job-content" hidden>
+          <section class="card job-card" aria-label="当前批次概览">
+            <div class="job-head-top">
+              <div class="job-title-left">
+                <span id="job-status-badge" class="status-badge b-muted">—</span>
+                <div class="job-id-wrap">
+                  <span class="job-id-label">批号</span>
+                  <code id="job-id" class="job-id mono">—</code>
+                </div>
+                <button type="button" id="btn-copy-job" class="btn btn-xs btn-outline" title="复制完整批号">
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制批号</span>
+                </button>
+                <span id="follow-badge" class="soft-tag">自动跟随</span>
+              </div>
+              <div class="job-head-right">
+                <span id="job-parent-wrap" class="parent-wrap" hidden>
+                  <span class="muted-xs">父批次</span>
+                  <button type="button" id="btn-parent-job" class="link-btn mono">—</button>
+                </span>
+                <span id="job-waiting-wrap" class="parent-wrap waiting-wrap" hidden>
+                  <span class="muted-xs">等待前序批号</span>
+                  <button type="button" id="btn-waiting-job" class="link-btn mono">—</button>
+                </span>
+                <span id="job-safewait" class="safe-badge is-muted">—</span>
+              </div>
+            </div>
+
+            <div class="job-repo-row">
+              <span class="repo-chip">仓库 <strong id="job-repo" class="mono">—</strong></span>
+              <div id="job-inputs" class="inputs-list"></div>
+            </div>
+
+            <div id="job-alerts" class="job-alerts" hidden></div>
+
+            <div class="kpi-grid">
+              <div class="kpi">
+                <div class="kpi-label">已完成 / 总数</div>
+                <div class="kpi-value mono"><span id="kpi-done">0</span><span class="kpi-sep">/</span><span id="kpi-total">0</span></div>
+                <div id="kpi-done-sub" class="kpi-sub">—</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">剩余估算</div>
+                <div id="kpi-eta" class="kpi-value">—</div>
+                <div id="kpi-eta-sub" class="kpi-sub">—</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">执行中单元</div>
+                <div id="kpi-active" class="kpi-value mono">0</div>
+                <div id="kpi-active-sub" class="kpi-sub">—</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">提交时间</div>
+                <div id="kpi-submitted" class="kpi-value mono kpi-time">—</div>
+                <div id="kpi-submitted-sub" class="kpi-sub">—</div>
+              </div>
+            </div>
+
+            <div class="progress-block">
+              <div id="job-progress" class="stacked-bar" role="progressbar" aria-label="批次完成进度" aria-valuemin="0" aria-valuenow="0" aria-valuemax="0"></div>
+              <div id="job-legend" class="legend-row"></div>
+            </div>
+
+            <div id="job-case-progress" class="case-progress" hidden>
+              <div class="case-progress-head">
+                <span class="case-progress-title">用例进度</span>
+                <span class="case-progress-tag">局部数据</span>
+                <span id="job-case-scope" class="case-progress-scope">仅统计已上报进度的单元</span>
+              </div>
+              <div class="case-progress-body">
+                <div class="case-progress-frac mono">已完成 <span id="job-case-done">0</span><span class="case-sep">/</span><span id="job-case-total">0</span> 用例</div>
+                <div class="case-progress-stats">
+                  <span id="job-case-pct" class="case-pct mono">—</span>
+                  <span id="job-case-passed" class="up-pass">通过 0</span>
+                  <span id="job-case-failed" class="up-fail">失败 0</span>
+                  <span id="job-case-skipped" class="up-skip">跳过 0</span>
+                </div>
+              </div>
+              <div id="job-case-bar" class="case-bar" role="progressbar" aria-label="用例进度（局部数据）" aria-valuemin="0" aria-valuenow="0" aria-valuemax="0"></div>
+            </div>
+          </section>
+
+          <div class="duo-grid">
+            <section class="card sub-card" aria-labelledby="active-heading">
+              <div class="card-head">
+                <h3 id="active-heading" class="card-title">正在执行的测试 <span id="active-count-tag" class="count-tag">0</span></h3>
+                <button type="button" id="btn-filter-active" class="link-btn">在明细中查看</button>
+              </div>
+              <div id="active-list" class="compact-list"></div>
+              <div id="active-empty" class="empty-inline" hidden>当前没有正在执行的测试单元</div>
+              <div id="active-foot" class="card-foot" hidden><button type="button" id="btn-toggle-active-more" class="link-btn"></button></div>
+            </section>
+
+            <section class="card sub-card" aria-labelledby="fail-heading">
+              <div class="card-head">
+                <h3 id="fail-heading" class="card-title">失败与异常摘要 <span id="fail-count-tag" class="count-tag">0</span></h3>
+                <button type="button" id="btn-filter-failures" class="link-btn">仅看失败/阻塞</button>
+              </div>
+              <div id="fail-list" class="fail-list"></div>
+              <div id="fail-empty" class="empty-inline" hidden>暂无失败或阻塞的单元</div>
+              <div id="fail-foot" class="card-foot" hidden><button type="button" id="btn-toggle-fail-more" class="link-btn"></button></div>
+            </section>
+          </div>
+
+          <section id="units-card" class="card units-card" aria-labelledby="units-heading">
+            <div class="card-head units-head">
+              <h3 id="units-heading" class="card-title">测试单元明细 <span id="units-count-label" class="count-tag">0</span></h3>
+              <div class="units-head-actions">
+                <button type="button" id="btn-expand-units" class="btn btn-xs btn-outline">展开当前筛选结果</button>
+                <button type="button" id="btn-collapse-units" class="btn btn-xs btn-outline">全部收起</button>
+              </div>
+            </div>
+            <div class="unit-filters">
+              <select id="unit-machine-filter" class="select" aria-label="按机器筛选单元">
+                <option value="all">全部机器</option>
+              </select>
+              <select id="unit-status-filter" class="select" aria-label="按状态筛选单元">
+                <option value="all">全部状态</option>
+                <option value="__active">执行中（含启动/结算）</option>
+                <option value="__problem">失败 / 阻塞</option>
+                <option value="__unfinished">未完结（含排队）</option>
+                <option value="pending">待派发</option>
+                <option value="reserved">已预留</option>
+                <option value="running">执行中</option>
+                <option value="committing">结算中</option>
+                <option value="passed">已通过</option>
+                <option value="failed">失败</option>
+                <option value="blocked">阻塞</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <select id="unit-kind-filter" class="select" aria-label="按类型筛选单元">
+                <option value="all">全部类型</option>
+              </select>
+              <select id="unit-sort" class="select" aria-label="单元排序方式">
+                <option value="default">默认顺序</option>
+                <option value="state">问题与执行优先</option>
+                <option value="duration">耗时从长到短</option>
+                <option value="file">按文件路径排序</option>
+              </select>
+              <label class="search-box unit-search-box">
+                <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                <input id="unit-query" type="search" placeholder="筛选文件路径、单元 ID 或错误…" autocomplete="off" aria-label="筛选单元文件、ID 或错误信息">
+              </label>
+              <button type="button" id="btn-reset-unit-filters" class="btn btn-sm btn-outline">重置筛选</button>
+            </div>
+            <div id="units-missing-note" class="note-inline" hidden>服务端未返回该批次的单元明细数组，当前仅展示汇总计数。</div>
+            <div id="units-table-head" class="units-table-head" aria-hidden="true">
+              <span class="h-state">状态</span>
+              <span class="h-kind">类型</span>
+              <span class="h-file">分组文件（点击详情查看完整清单）</span>
+              <span class="h-machine">执行机器</span>
+              <span class="h-attempt">尝试</span>
+              <span class="h-dur">执行耗时</span>
+              <span class="h-action">详情</span>
+            </div>
+            <div id="units-list" class="units-list"></div>
+            <div id="units-filtered-empty" class="empty-box empty-in-card" hidden>没有符合当前筛选条件的测试单元</div>
+            <div id="units-footer" class="units-footer" hidden></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="footer wrap">
+    <span>TestHub 多机测试调度台 · 状态每 5 秒自动同步 · 修改设置需管理令牌</span>
+    <span id="footer-node-count" class="mono"></span>
+  </footer>
+
+  <div id="settings-modal" class="modal-backdrop" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title" class="modal-title">设置</h2>
+        <button type="button" id="settings-close" class="icon-btn" aria-label="关闭设置弹框">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div id="settings-body" class="modal-body"></div>
+      <div class="modal-token-block">
+        <label class="modal-field modal-token-field">
+          <span class="modal-label">Hub 管理令牌（adminToken）</span>
+          <input id="settings-token" type="password" class="text-input mono" autocomplete="off" spellcheck="false" placeholder="粘贴 adminToken；只保存在当前页面内存，刷新即清">
+        </label>
+        <p class="modal-hint">保存时以 Bearer 方式直连 Hub 管理接口并做服务端校验；只读 viewer 凭据无法写入，令牌绝不写入浏览器本地存储或 Cookie。</p>
+      </div>
+      <p id="settings-error" class="modal-error" role="alert" hidden></p>
+      <div class="modal-foot">
+        <button type="button" id="settings-cancel" class="btn btn-outline">取消</button>
+        <button type="button" id="settings-save" class="btn btn-primary">保存设置</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "taskId": "bug-20261223-28db799964a5",
+  "bugs": [
+    {
+      "id": "pants-seamless-timeout",
+      "domain": "clothing",
+      "trigger": "CI 全量 Vitest 双 worker 并行执行裤线逐帧几何矩阵",
+      "expected": "2 身形 × 12 裤装 × 3 步态 × 4 方向 × 32 相位矩阵在显式超时内跑完且几何断言全过",
+      "rootCause": "纯同步重型相位遍历未设 testTimeout，吃 Vitest 默认 5000ms，CI 并行负载下约 5.8s 超时",
+      "tests": [
+        {
+          "runner": "vitest",
+          "file": "game/tests/unit/rendering/pantsSeamless.test.ts",
+          "case": "逐帧 3 步态 × 4 方向 × 32 相位：整条裤线连续经过真实膝点、贴合膝-踝轴线且无断档（短裤不跨膝）",
+          "kind": "strengthened"
+        }
+      ]
+    }
+  ]
+}

@@ -28,6 +28,7 @@ const TEST_BASELINE_FIXTURES = Object.freeze([
   'docs/game/reports/plan57-entity-audit.json',
   'docs/game/reports/assets/plan55-base-geometry-gate.json',
   'docs/game/reports/PLAN-55-BASE-GEOMETRY-GATE.md',
+  'docs/game/reports/PLAN-57-ENTITY-AUDIT.md',
 ]);
 
 const EXCLUDED_DIR_NAMES = new Set([

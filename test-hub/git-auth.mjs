@@ -180,6 +180,7 @@ export function runGitAuth(args, { cwd, token = '', askpassDir, timeoutMs = 120_
   const cleanToken = typeof token === 'string' ? token : '';
   const fullArgs = [
     '-c', 'credential.helper=',
+    '-c', 'http.schannelCheckRevoke=false',
     '-c', 'http.extraHeader=',
     ...(cwd ? ['-C', cwd] : []),
     ...args,

@@ -1040,14 +1040,42 @@
       return;
     }
     const w = github.weight !== undefined && github.weight !== null ? github.weight : 100;
-    const line1 = el('div', 'ga-pool-line ga-pool-trigger',
-      `权重 ${w}（默认 100，0 为不按权重派 GA） · 最大并发 ${Number.isInteger(github.maxParallel) ? github.maxParallel : 5} · 目标：${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)} · ref ${dashVal(github.ref)} · Token ${github.hasToken === true ? '已配置' : '未配置'}`);
+    const mp = Number.isInteger(github.maxParallel) ? github.maxParallel : 5;
+    const chips = el('div', 'ga-pool-chips');
+    chips.append(
+      el('span', 'ga-pill', `权重 ${w}`),
+      el('span', 'ga-pill', `并发 ≤ ${mp}`),
+      el('span', 'ga-pill ga-pill-mono', `${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)}`),
+      el('span', 'ga-pill ga-pill-mono', `ref ${dashVal(github.ref)}`),
+      el('span', `ga-pill ${github.hasToken === true ? 'ga-pill-ok' : 'ga-pill-warn'}`, github.hasToken === true ? 'Token 已配置' : 'Token 未配置'),
+    );
+    const hwBlock = el('div', 'ga-pool-hw');
     const ci = state.data && state.data.githubCi && typeof state.data.githubCi === 'object' ? state.data.githubCi : null;
-    const hs = ci && ci.hostSummary && typeof ci.hostSummary === 'object' ? ci.hostSummary : null;
-    const hostLine = (hs && (hs.cpuModel || (hs.gpu && hs.gpu.model)))
-      ? el('div', 'ga-pool-line ga-pool-host', `实测硬件：${ciHostText(hs)}`)
-      : el('div', 'ga-pool-line ga-pool-host ga-pool-muted', '实测硬件：分配 GA 任务后自动回收显示 CPU 与显卡');
-    if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(line1, hostLine);
+    const list = ci && Array.isArray(ci.hostSummaries) && ci.hostSummaries.length
+      ? ci.hostSummaries.slice(0, 10)
+      : (ci && ci.hostSummary && typeof ci.hostSummary === 'object' ? [ci.hostSummary] : []);
+    hwBlock.appendChild(el('div', 'ga-pool-hw-head', list.length
+      ? `实测硬件（最近 ${list.length} 组不同配置）`
+      : '实测硬件（近 10 组不同配置，分配 GA 任务后自动回收显示）'));
+    if (list.length) {
+      const grid = el('div', 'ga-pool-hw-grid');
+      list.forEach((h, idx) => {
+        if (!h || typeof h !== 'object') return;
+        const card = el('div', 'ga-pool-hw-item');
+        card.title = `${str(h.cpuModel || '')} · ${str(h.gpu && h.gpu.model || '')}${num(h.sampleJobs) ? ` · 样本 Job ${num(h.sampleJobs)}` : ''}（#${idx + 1}）`;
+        const subParts = [];
+        if (num(h.cpus) !== null) subParts.push(`${num(h.cpus)} 线程`);
+        if (num(h.memTotalMb) !== null) subParts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
+        card.append(
+          el('div', 'ga-pool-hw-cpu', shortCpuModel(h.cpuModel)),
+          el('div', 'ga-pool-hw-sub', subParts.join(' · ') || '规格待同步'),
+          el('div', 'ga-pool-hw-gpu', shortGpuLabel(h.gpu && h.gpu.model, h.gpu && h.gpu.kind)),
+        );
+        grid.appendChild(card);
+      });
+      if (grid.childNodes.length) hwBlock.appendChild(grid);
+    }
+    if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(chips, hwBlock);
   }
 
   function renderNodes(data) {
@@ -1116,23 +1144,29 @@
     setText(els.nodesEmpty, '服务端未返回节点信息');
   }
 
-  function ciHostText(h) {
-    if (!h || typeof h !== 'object') return '';
-    const parts = [];
-    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(`CPU ${str(h.cpuModel).trim()}`);
-    if (num(h.cpus) !== null) parts.push(`${num(h.cpus)} 线程`);
-    if (num(h.memTotalMb) !== null) parts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
-    if (h.gpu && h.gpu.model) parts.push(`GPU ${str(h.gpu.model)}`);
-    return parts.join(' · ');
+  // CPU 型号短标签（去 (R)/(TM) 与 @ 频率尾缀，完整原文放 title）
+  function shortCpuModel(model) {
+    const raw = str(model || '').trim();
+    if (!raw) return 'CPU 未知';
+    return raw.replace(/\(R\)|\(TM\)/g, '').replace(/\s*CPU\s*@\s*[\d.]+\s*GHz/i, '').replace(/\s{2,}/g, ' ').trim() || raw;
+  }
+
+  // GPU 短标签（把冗长的「未检测到独立显卡（CPU/虚拟环境）」收敛成简洁标签，完整原文放 title）
+  function shortGpuLabel(gpuModel, gpuKind) {
+    const model = str(gpuModel || '').trim();
+    const kind = str(gpuKind || '');
+    if (!model) return 'GPU 待回收';
+    if (kind === 'virtual' || /未检测到独立显卡|虚拟|^none$|unknown/i.test(model)) return '无独显（虚拟环境）';
+    return `GPU ${shortCpuModel(model)}`;
   }
 
   function ciHostText(h) {
     if (!h || typeof h !== 'object') return '';
     const parts = [];
-    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(`CPU ${str(h.cpuModel).trim()}`);
+    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(shortCpuModel(h.cpuModel));
     if (num(h.cpus) !== null) parts.push(`${num(h.cpus)} 线程`);
-    if (num(h.memTotalMb) !== null) parts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
-    if (h.gpu && h.gpu.model) parts.push(`GPU ${str(h.gpu.model)}`);
+    if (num(h.memTotalMb) !== null) parts.push(`${(num(h.memTotalMb) / 1024).toFixed(1)}G 内存`);
+    parts.push(shortGpuLabel(h.gpu && h.gpu.model, h.gpu && h.gpu.kind));
     return parts.join(' · ');
   }
 
@@ -2388,7 +2422,7 @@
     const ciJobs = Array.isArray(job.ciJobs) ? job.ciJobs : [];
     const jDone = ciJobs.filter((j) => j.status === 'completed').length;
     const progressText = isGa
-      ? (ciJobs.length ? `Job 完成 ${jDone}/${ciJobs.length}` : 'Job 待同步') + (nc.total > 0 ? ` · 已入库文件通过 ${nc.passed} · 失败 ${nc.failed} · 共 ${nc.total}` : '')
+      ? (ciJobs.length ? `Job ${jDone}/${ciJobs.length}` : 'Job 待同步') + (nc.total > 0 ? ` · 通过 ${nc.passed} · 失败 ${nc.failed}${nc.passed + nc.failed !== nc.total ? ` · 共 ${nc.total}` : ''}` : '')
       : `完成 ${nc.done}/${nc.total}（通过 ${nc.passed} · 失败 ${nc.failed} · 取消 ${nc.cancelled}）`;
 
     const metaGrid = el('div', 'ub-meta-grid');
@@ -2410,15 +2444,17 @@
     const nodeWrap = el('div', 'ub-nodes');
     const nodes = Array.isArray(job.nodes) ? job.nodes : [];
     if (nodes.length) {
-      for (const n of nodes.slice(0, 12)) {
+      nodes.slice(0, 12).forEach((n, idx) => {
         const chip = el('div', 'ub-node-chip');
+        const title = isGa ? `GA 节点 #${idx + 1}` : str(n.machineId);
+        chip.title = isGa ? str(n.runnerName || n.machineId || '') : str(n.machineId);
         chip.append(
-          el('div', 'ub-node-top', isGa ? str(n.runnerName || n.machineId || 'GitHub Runner') : str(n.machineId)),
-          el('div', 'ub-node-sub', `CPU：${ubNodeCpuText(n)}`),
-          el('div', 'ub-node-sub', `内存：${ubFmtMem(n.memTotalMb)}${n.gpuModel ? ` · GPU：${n.gpuModel}` : ''}`),
+          el('div', 'ub-node-top', title),
+          el('div', 'ub-node-sub', shortCpuModel(n.cpuModel) + (num(n.cpus) !== null ? ` · ${num(n.cpus)} 线程` : '')),
+          el('div', 'ub-node-sub', `${ubFmtMem(n.memTotalMb)} 内存 · ${shortGpuLabel(n.gpuModel)}`),
         );
         nodeWrap.appendChild(chip);
-      }
+      });
     } else {
       nodeWrap.appendChild(el('div', 'ub-node-sub', isGa ? 'Runner 启动并输出环境信息后自动显示 CPU / 内存（也可看下方各 Job 明细）' : '暂无节点硬件信息'));
     }

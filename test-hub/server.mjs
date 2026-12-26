@@ -1442,7 +1442,15 @@ export async function start(inputConfig, deps = {}) {
         const mk = machineKindOf(u.machineId);
         mMap.set(`${mk}:${u.machineId}`, machineNodeOf(u.machineId, mk));
       }
-      const linkedRuns = (state.jobs[s.id]?.ga?.dispatches ?? []).map((d) => d.runId ? ghRunById.get(Number(d.runId)) : null).filter(Boolean);
+      // 优先从 ghCiReader.getRun（含 pinnedRunIds 缓存）取，避免批次多、run 掉出最近 MAX_RUNS 快照后详情丢 ciJobs/硬件
+      const linkedRuns = (state.jobs[s.id]?.ga?.dispatches ?? []).map((d) => {
+        if (!d.runId) return null;
+        try {
+          const entry = ghCiReader && typeof ghCiReader.getRun === 'function' ? ghCiReader.getRun(d.runId) : null;
+          if (entry && entry.run) return { ...entry.run, jobs: Array.isArray(entry.jobs) ? entry.jobs : [] };
+        } catch { /* fallback snapshot map */ }
+        return ghRunById.get(Number(d.runId)) ?? null;
+      }).filter(Boolean);
       for (const n of jobHostNodes(linkedRuns)) mMap.set(`ga:${n.machineId}`, n);
       const ciJobs = [];
       for (const run of linkedRuns) {

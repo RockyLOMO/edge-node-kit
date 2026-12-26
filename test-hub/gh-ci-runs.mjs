@@ -371,6 +371,27 @@ export function createGhCiReader({
         }
       }
     }
+    // 保留最近最多 10 组不同的硬件配置（按 CPU+线程+内存+GPU 去重，按最近观测时间倒序），供看板 GA 概览展示
+    const hostByKey = new Map();
+    for (const r of runs) {
+      for (const j of r.jobs) {
+        const h = j.host;
+        if (!h || (!h.gpu && !h.cpuModel)) continue;
+        const atMs = Date.parse(j.completedAt || j.startedAt || r.createdAt || '') || 0;
+        const key = `${h.cpuModel || ''}|${h.cpus ?? ''}|${h.memTotalMb ?? ''}|${h.gpu?.model || ''}`;
+        const prev = hostByKey.get(key);
+        if (!prev) {
+          hostByKey.set(key, { ...h, at: j.completedAt || j.startedAt || r.createdAt, atMs, jobName: j.name, sampleJobs: 1 });
+        } else {
+          prev.sampleJobs += 1;
+          if (atMs >= prev.atMs) { prev.atMs = atMs; prev.at = j.completedAt || j.startedAt || r.createdAt; prev.jobName = j.name; }
+        }
+      }
+    }
+    const hostSummaries = [...hostByKey.values()]
+      .sort((a, b) => b.atMs - a.atMs)
+      .slice(0, 10)
+      .map(({ atMs, ...rest }) => rest);
     return {
       ok: cfg.configured ? ok : false,
       configured: cfg.configured,
@@ -380,6 +401,7 @@ export function createGhCiReader({
       workflowId: cfg.workflowId,
       repo: cfg.repo ? `${cfg.owner}/${cfg.repo}` : null,
       hostSummary,
+      hostSummaries,
       runs,
     };
   }

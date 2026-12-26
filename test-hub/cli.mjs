@@ -20,7 +20,7 @@
  *   124 wait 到达 --timeout 仍未终态且无告警（作业仍在健康排队/运行，可用 --after <cursor> 续等，未取消作业）
  */
 import { readFile } from 'node:fs/promises';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,8 +58,8 @@ const TOKEN_RE = /^[\x21-\x7e]+$/;
 const CURSOR_RE = /^[\x21-\x7e]+$/;
 
 const COMMAND_SPECS = new Map([
-  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
-  ['estimate', { positionals: 0, flags: { repo: 'one', test: 'many', prefer: 'one' } }],
+  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', 'tests-file': 'one', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
+  ['estimate', { positionals: 0, flags: { repo: 'one', test: 'many', 'tests-file': 'one', prefer: 'one' } }],
   ['sync', { positionals: 0, flags: { repo:'one', branch:'one', base:'one' } }],
   ['nodes', { positionals: 0, flags: { full: 'bool' } }],
   ['list', { positionals: 0, flags: { full: 'bool' } }],
@@ -77,8 +77,9 @@ const COMMAND_SPECS = new Map([
 ]);
 
 const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 TestHub server，本地不做选机/估时）
-  estimate --repo <repo=xiaowang> --test <path|@docs> ... [--prefer ga|physical]（调用 Hub 历史数据预估接口；只算不跑）
-  submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--id <uuid>] [--after-job <uuid>]
+  estimate --repo <repo=xiaowang> --test <path|@docs> ... [--tests-file <列表文件>] [--prefer ga|physical]（调用 Hub 历史数据预估接口；只算不跑）
+  submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--tests-file <列表文件>] [--id <uuid>] [--after-job <uuid>]
+  --tests-file 支持每行一个选择器的文本文件（空行与 # 注释行忽略）或 JSON 字符串数组文件，与 --test 合并去重；分支只需先 git push 到远端即可，无需配置 mirrorRoots
          [--prefer ga|physical]（优先非必须，最终由服务端按权重决定；唯一提交入口，不传机器/GA 指定参数）
          [--domains home,supermarket,boutique,...] [--visual-shard <spec.ts>=0,3,...] [--visual-cases <spec.ts>=<64位hash>,...]
          [--retry-failed-from <原批uuid>]（重跑：只重跑原批 failed/blocked/cancelled 单元，不填 --test 也可）
@@ -250,6 +251,27 @@ function validBranch(branch) {
   return parts.every((part) => part && !part.startsWith('.') && !part.toLowerCase().endsWith('.lock'));
 }
 
+function readTestsFileList(filePath) {
+  if (typeof filePath !== 'string' || !filePath.trim()) throw new CliError('--tests-file 路径不能为空');
+  let text;
+  try {
+    text = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+  } catch {
+    throw new CliError(`--tests-file 文件无法读取：${short(filePath, 120)}`);
+  }
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('[')) {
+    let parsed;
+    try { parsed = JSON.parse(trimmed); } catch { throw new CliError('--tests-file JSON 数组格式非法'); }
+    if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string')) {
+      throw new CliError('--tests-file JSON 文件必须是字符串数组');
+    }
+    return parsed.map((s) => s.trim()).filter(Boolean);
+  }
+  return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+}
+
 function normalizeTestPath(value) {
   if (typeof value !== 'string' || value.length < 1 || value.length > MAX_TEST_LENGTH) throw new CliError(`--test 非法：${short(value, 80)}`);
   if (/[\x00-\x1f\x7f]/.test(value)) throw new CliError('--test 不得包含控制字符');
@@ -310,19 +332,23 @@ export function buildRequest(parsed) {
   if (command === 'list') return { method: 'GET', route: '/v1/jobs', kind: 'list', full };
   if (command === 'submit') {
     if (!validRepo(opts.repo)) throw new CliError(`--repo 非法：${short(opts.repo ?? '', 40)}`);
-    if (!Array.isArray(opts.branch) || opts.branch.length < 1 || opts.branch.length > 32) {
-      throw new CliError('--branch 至少 1 个、最多 32 个');
+    if (!Array.isArray(opts.branch) || opts.branch.length < 1 || opts.branch.length > 8) {
+      throw new CliError('--branch 至少 1 个、最多 8 个（单次提交上限，更多分支请分批或用 --after-job 串接）');
     }
     for (const branch of opts.branch) {
       if (!validBranch(branch)) throw new CliError(`--branch 非法：${short(branch, 80)}`);
     }
+    const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
     if (opts.test !== undefined && (!Array.isArray(opts.test) || opts.test.length > MAX_TESTS)) {
       throw new CliError(`--test 最多 ${MAX_TESTS} 个`);
     }
-    if (opts.test === undefined && opts['retry-failed-from'] === undefined) {
-      throw new CliError('submit 至少给一个 --test，或用 --retry-failed-from 指定失败批');
+    if (opts.test === undefined && !fileTests.length && opts['retry-failed-from'] === undefined) {
+      throw new CliError('submit 至少给一个 --test 或 --tests-file，或用 --retry-failed-from 指定失败批');
     }
-    const tests = opts.test ? [...new Set(opts.test.map(normalizeTestPath))] : [];
+    const mergedTests = [...(opts.test ?? []), ...fileTests];
+    if (mergedTests.length > 10_000) throw new CliError('输入测试选择器数量异常（原始超过 10000 项）');
+    const tests = [...new Set(mergedTests.map(normalizeTestPath))];
+    if (tests.length > MAX_TESTS) throw new CliError(`测试选择器去重后超过 ${MAX_TESTS} 个`);
     if (opts.id !== undefined && !UUID_RE.test(opts.id)) throw new CliError('--id 必须是合法 UUID');
     const body = { repo: opts.repo, branches: [...opts.branch], tests };
     if (opts.id !== undefined) body.id = opts.id;
@@ -366,8 +392,9 @@ export function buildRequest(parsed) {
   }
   if (command === 'estimate') {
     if (opts.test !== undefined && !Array.isArray(opts.test)) throw new CliError('--test 参数格式错误');
-    const tests = [...new Set((opts.test ?? []).map(normalizeTestPath))];
-    if (!tests.length) throw new CliError('estimate 至少给一个 --test');
+    const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
+    const tests = [...new Set([...(opts.test ?? []), ...fileTests].map(normalizeTestPath))];
+    if (!tests.length) throw new CliError('estimate 至少给一个 --test 或 --tests-file');
     if (tests.length > MAX_TESTS) throw new CliError(`estimate --test 最多 ${MAX_TESTS} 个`);
     const body = { repo: opts.repo !== undefined ? String(opts.repo) : 'xiaowang', tests };
     if (opts.prefer !== undefined) {
@@ -874,14 +901,17 @@ async function runCliInScope(argv, io) {
       writeOut(JSON.stringify(await sync(request.repo,request.branch,request.base))+'\n');
       return EXIT_OK;
     }
+    // 自动镜像上传只针对旧 test/* 本地镜像分支；feat/* 等任意分支直接由 Hub 服务端 branchRemotes/remote 拉取，
+    // 不再因调用方本机配了 mirrorRoots 而在客户端误报「无法核实 origin」。
+    const needLocalMirrorSync=(b)=>typeof b==='string' && /^test\/[\w-]{1,160}$/.test(b);
     if(request.kind==='submit' && Object.hasOwn(roots,request.body.repo)){
-      for(const branch of request.body.branches) await sync(request.body.repo,branch);
+      for(const branch of request.body.branches) if(needLocalMirrorSync(branch)) await sync(request.body.repo,branch);
     }
     if(request.kind==='result' && !request.body?.dryRun && Object.keys(roots).length){
       const job=await apiRequest(config,{method:'GET',route:request.route.slice(0,-7),timeoutMs:HTTP_TIMEOUT_MS},fetchImpl);
       if(TERMINAL_STATUSES.includes(job.status)&&Object.hasOwn(roots,job.repo)){
         if(!job.inputs?.length)throw new CliError('未取得批次输入，使用 status 查询原始结果');
-        for(const input of job.inputs)await sync(job.repo,input.branch);
+        for(const input of job.inputs) if(needLocalMirrorSync(input.branch)) await sync(job.repo,input.branch);
       }
     }
     let result;

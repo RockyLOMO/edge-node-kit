@@ -211,3 +211,131 @@ test('看板两处交互约束：默认选中左侧列表最新第一条 + 详�
   assert.equal((testYml.match(/runs-on: ubuntu-24\.04/g) || []).length, 3, 'GA 三个 job 固定 ubuntu-24.04 镜像基线');
   assert.ok(!testYml.includes('ubuntu-latest'), 'GA 不使用浮动 ubuntu-latest');
 });
+
+test('CLI 提效与收口：--tests-file（文本/JSON 数组）合并去重，配了 mirrorRoots 也不再拦截 feat/* 分支', async (t) => {
+  const { runCli, EXIT_OK, EXIT_CLI_ERROR } = await import('../cli.mjs');
+  const baseDir = makeScope(t, 'cli-tf-');
+  const cfgPath = join(baseDir, 'cli.json');
+  // 本机故意配置了 mirrorRoots：旧逻辑会对 feat/* 调 syncMirror 本地失败
+  writeFileSync(cfgPath, JSON.stringify({ url: 'http://127.0.0.1:17999/testhub', adminToken: key(), mirrorRoots: { xiaowang: baseDir } }), 'utf8');
+
+  const txtFile = join(baseDir, 'tests.txt');
+  writeFileSync(txtFile, '# 测试列表注释\n\ngame-client/tests/unit/home/b.test.ts\ngame-client/tests/unit/home/c.test.ts\n', 'utf8');
+  const jsonFile = join(baseDir, 'tests.json');
+  writeFileSync(jsonFile, JSON.stringify(['game-client/tests/unit/home/c.test.ts', 'game-client/tests/e2e/home/a.spec.ts']), 'utf8');
+
+  const seenBodies = [];
+  const fakeFetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.endsWith('/v1/jobs') && opts.method === 'POST') {
+      const body = JSON.parse(String(opts.body));
+      seenBodies.push({ route: '/v1/jobs', body });
+      return new Response(JSON.stringify({
+        id: body.id || 'job-cli-1', status: 'queued', total: body.tests.length,
+        counts: { pending: body.tests.length }, units: body.tests.map((f) => ({ file: f, state: 'pending' })),
+        cursor: '1-0123456789abcdef01234567', safeToWait: true,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.endsWith('/v1/estimates') && opts.method === 'POST') {
+      const body = JSON.parse(String(opts.body));
+      seenBodies.push({ route: '/v1/estimates', body });
+      return new Response(JSON.stringify({ ok: true, estimatedLocalSeconds: 100, estimatedHubSeconds: 50, requiresTestHub: false, requiresUserConfirmation: false }), { status: 200 });
+    }
+    throw new Error(`unexpected fetch ${opts.method} ${u}（不应触碰其它接口或本地 mirror）`);
+  };
+
+  const env = { ...process.env, TESTHUB_CONFIG: cfgPath };
+  let out = '';
+  const codeOk = await runCli([
+    'submit', '--repo', 'xiaowang', '--branch', 'feat/202612-74',
+    '--test', 'game-client/tests/unit/home/a.test.ts', '--test', 'game-client/tests/unit/home/b.test.ts',
+    '--tests-file', txtFile,
+  ], {
+    env, fetch: fakeFetch, stdout: (s) => { out += s; }, stderr: (s) => { out += s; },
+  });
+  assert.equal(codeOk, EXIT_OK, out);
+  assert.equal(seenBodies.length, 1);
+  assert.deepEqual(seenBodies[0].body.branches, ['feat/202612-74']);
+  assert.deepEqual(seenBodies[0].body.tests, [
+    'game-client/tests/unit/home/a.test.ts',
+    'game-client/tests/unit/home/b.test.ts',
+    'game-client/tests/unit/home/c.test.ts',
+  ], '--test 与文本 tests-file 合并去重且非 test/* 分支不触发本地 mirror 同步');
+
+  const codeEst = await runCli(['estimate', '--repo', 'xiaowang', '--tests-file', jsonFile], {
+    env, fetch: fakeFetch, stdout: () => {}, stderr: (s) => { out += s; },
+  });
+  assert.equal(codeEst, EXIT_OK);
+  assert.deepEqual(seenBodies[1].body.tests, ['game-client/tests/unit/home/c.test.ts', 'game-client/tests/e2e/home/a.spec.ts']);
+
+  const codeBad = await runCli(['estimate', '--tests-file', join(baseDir, 'missing.txt')], {
+    env, fetch: fakeFetch, stdout: () => {}, stderr: () => {},
+  });
+  assert.equal(codeBad, EXIT_CLI_ERROR);
+  let calledHttp = 0;
+  const codeTooManyBranches = await runCli([
+    'submit', '--repo', 'xiaowang',
+    ...Array.from({ length: 9 }, (_, i) => ['--branch', 'b' + i]).flat(),
+    '--test', 'game-client/tests/unit/home/a.test.ts',
+  ], { env, fetch: async () => { calledHttp += 1; throw new Error('no http'); }, stdout: () => {}, stderr: () => {} });
+  assert.equal(codeTooManyBranches, EXIT_CLI_ERROR, '超过 8 个分支在本地直接报错，不发网络请求');
+  assert.equal(calledHttp, 0);
+});
+
+test('GA hostSummaries 保留最近 ≤10 组不同硬件配置且去重按时间倒序；git 子进程禁用离线 CRL 吊销检查但保留 SSL 验证', async (t) => {
+  const { createGhCiReader } = await import('../gh-ci-runs.mjs');
+  const { formatMarkerLines } = await import('../ci-summary.mjs');
+  const ghToken = 'ghp_' + key(20);
+  const jobCount = 13;
+  const jobs = Array.from({ length: jobCount }, (_, i) => ({
+    id: 8000 + i, run_attempt: 1, name: `j-${i}`, status: 'completed', conclusion: 'success',
+    started_at: new Date(1700000000000 + i * 60000).toISOString(),
+    completed_at: new Date(1700000060000 + i * 60000).toISOString(),
+    html_url: `https://github.com/O/R/actions/runs/777/job/${8000 + i}`, runner_name: `r-${i}`,
+    _cpu: `CPU-Model-${i % 10}`, // i 和 i+10 硬件重复，验证去重；最新完成的是 i=12
+  }));
+  jobs[12]._cpu = 'CPU-MostRecent';
+  jobs[2]._cpu = 'CPU-MostRecent'; // 与 i=2 同硬件但时间更早 → 去重为一条且取最新时间
+
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes('/dispatches')) return new Response(null, { status: 204 });
+    if (u.includes('/actions/jobs/') && u.endsWith('/logs')) {
+      const id = Number(/\/actions\/jobs\/(\d+)\/logs/.exec(u)[1]);
+      const j = jobs.find((x) => x.id === id);
+      const host = { cpuModel: j._cpu, cpus: 4, memTotalMb: 16384, gpu: { model: 'Virtual GPU', kind: 'virtual' } };
+      const summary = { v: 1, suite: 'unit', kind: 'game-unit', durationMs: 1000, host, items: [{ file: `f${id}.test.ts`, kind: 'game-unit', status: 'passed', totalCount: 1, passedCount: 1, failedCount: 0, durationMs: 1000 }] };
+      return new Response(formatMarkerLines('HOST', host) + '\n' + formatMarkerLines('RESULT', summary) + '\n', { status: 200 });
+    }
+    if (u.includes('/actions/runs/777/jobs')) return new Response(JSON.stringify({ jobs }), { status: 200 });
+    if (u.includes('/actions/workflows/')) {
+      return new Response(JSON.stringify({
+        workflow_runs: [{ id: 777, run_number: 1, run_attempt: 1, status: 'completed', conclusion: 'success', event: 'workflow_dispatch', display_title: 'T', head_branch: 'main', head_sha: 'a'.repeat(40), created_at: new Date(1700000000000).toISOString(), updated_at: new Date(1700001000000).toISOString(), html_url: 'https://github.com/O/R/actions/runs/777' }],
+      }), { status: 200, headers: { etag: '"etag1"' } });
+    }
+    throw new Error('unexpected fetch ' + u);
+  };
+
+  const reader = createGhCiReader({
+    config: () => ({ token: ghToken, owner: 'O', repo: 'R', workflowId: 'test.yml', apiBase: 'https://api.github.test' }),
+    fetchImpl,
+    history: () => ({ recordUnitRuns() {} }),
+    runsTtlMs: 0,
+  });
+  for (let k = 0; k < 5; k += 1) await reader.refresh();
+  const snap = reader.getSnapshot();
+  assert.equal(snap.hostSummary.cpuModel, 'CPU-MostRecent', '旧 hostSummary 字段保留最新一条兼容');
+  assert.ok(snap.hostSummaries.length <= 10, 'hostSummaries 最多 10 组');
+  assert.equal(snap.hostSummaries.length, 10, '13 个 job 去重后恰为 10 种不同硬件');
+  const models = snap.hostSummaries.map((h) => h.cpuModel);
+  assert.equal(new Set(models).size, models.length, '硬件配置无重复');
+  assert.equal(models[0], 'CPU-MostRecent', '最新观测到的硬件排第一');
+  for (let i = 1; i < snap.hostSummaries.length; i += 1) {
+    assert.ok(Date.parse(snap.hostSummaries[i - 1].at) >= Date.parse(snap.hostSummaries[i].at), '按最近观测时间倒序');
+  }
+
+  const gitAuthSrc = readFileSync(new URL('../git-auth.mjs', import.meta.url), 'utf8');
+  const checkoutSrc = readFileSync(new URL('../checkout.mjs', import.meta.url), 'utf8');
+  assert.ok(gitAuthSrc.includes('http.schannelCheckRevoke=false') && checkoutSrc.includes('http.schannelCheckRevoke=false'));
+  assert.ok(!gitAuthSrc.includes('sslVerify=false') && !checkoutSrc.includes('sslVerify=false'), '绝不禁用 SSL 证书验证');
+});

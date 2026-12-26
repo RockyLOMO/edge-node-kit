@@ -29,10 +29,14 @@
 1. **先调预估接口（本地不做估时）**：`POST /v1/estimates` 或 `node test-hub/cli.mjs estimate --repo xiaowang --test <文件1> --test <文件2> ...`。
    - 返回 `requiresTestHub: true`（即 `estimatedLocalSeconds > 300`，本地串行预估超过 5 分钟）→ **必须提交 TestHub 执行，本地不再跑这批测试**。
    - 返回 `requiresUserConfirmation: true`（即 `estimatedHubSeconds > 1800`，TestHub 执行预估超过 30 分钟）→ **必须先询问用户是否执行**，得到用户同意后再提交；用户未确认不得直接提交。
-2. **统一提交**：`POST /v1/jobs`（或 `cli.mjs submit`）拿到批次 `id` 与初始 `cursor`。提交接口立即返回（GA 触发、物理排队都在服务端后台进行），带相同 `id` 与相同内容的重试幂等返回同一批次。
+2. **统一提交**：`POST /v1/jobs`（或 `cli.mjs submit`）拿到批次 `id` 与初始 `cursor`。提交接口立即返回（分支拉取、GA 代码/音频准备与触发、物理排队都在服务端后台进行），带相同 `id` 与相同内容的重试幂等返回同一批次。
+   - **分支只需 push 到远端**：`--branch` 支持 `feat/...`、`fix/...`、`test/...` 等任意分支（单次最多 **8 个**）；Hub 配置 `branchRemotes` 时由服务端直接拉取，调用方不用配 `mirrorRoots`（本机 `cli.json` 即使有 `mirrorRoots`，`submit`/`result` 的自动增量包上传也只针对旧 `test/*` 分支，不会拦截 `feat/*`）。
+   - **大批测试列表可用 `--tests-file`**：`--tests-file <文件>` 支持「每行一个选择器的文本（忽略空行和 `#` 注释行）」或「JSON 字符串数组」，与 `--test` 合并去重（去重后 ≤512 个），免去拼超长命令行与转义烦恼；`submit` 与 `estimate` 都支持。
+   - 参数错误返回 `400`（如 `--branch` 超 8 个）；分支规划失败返回 `400 PLAN_FAILED`，`error` 字段含具体可读原因（如 `分支在远端不存在（请先 git push 到远端）：<branch>`、`test file not found in <branch>: <file>`、`head changed during planning`），不含 token 或本机绝对路径，agent 可直接据此修正输入后重试。
 3. **实时结果通知（HTTP 长轮询，由服务端挂起）**：把 `watch` 挂为后台任务，或直接调用 `GET /v1/jobs/<id>/wait?after=<cursor>&timeout=...`。
    - Hub 服务端持有该长轮询连接不返回，直到**出现新的失败/阻塞/取消单元**或**整批到达终态**时立即响应——agent 无需定时来问。
    - `cli.mjs watch <id> [--after <cursor>]` 内部用 `timeout=480` 长轮询：480 秒空等超时后由 CLI 静默携带最新 `cursor` 续等，**不退出、不输出、不打扰模型**；只有新增失败/阻塞/取消或批次终态时才退出进程，从而唤醒作为后台任务宿主的主模型。瞬时网络错误自动退避重连。
+   - **`watch` / `status` / `result` 默认精简输出**（省主模型上下文）：非 `--full` 时只输出 `{ id, repo, traceId, status, done, safeToWait, cursor, total, counts, machines, failures, alerts, etaSeconds, ...extra }`，其中 `failures` 为 `[{ file, error, branch }]`（最多前若干条，超出带 `failuresTotal`）；`submit` 默认返回同样精简摘要并附 `submitted: true`；需要全部 `units` 明细时加 `--full` 或直接调 HTTP 接口。
    - 收到唤醒（`watch` 退出或 `wait` 返回非空增量）后：失败可先 `report` / `logs` / `evidence` 定位并重跑，整批结束调用 `result` 领取报告与增量核对。
 4. **重跑失败**：`POST /v1/jobs` 传 `retryFailedFrom: "<原批id>"`（或 `cli.mjs submit --repo ... --branch ... --retry-failed-from <原批id>`），只重跑原批 `failed` / `blocked` / `cancelled` 单元。
 
@@ -93,7 +97,7 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `repo` | string | 是 | Hub 登记的仓库别名（`xiaowang` 走项目受管入口） |
-| `branches` | string[] | 是 | 分支名列表（如 `["feat/202612-74"]`）。已 `git push` 到仓库远端即可；Hub 配置了 `branchRemotes` 时由服务端自动拉取该分支并锁定精确 SHA（也兼容旧的 `test/*` `/v1/mirror` 模式） |
+| `branches` | string[] | 是 | **1..8** 个分支名（如 `["feat/202612-74"]`；`plan` 单次执行上限 8，更多请分批提交）。已 `git push` 到仓库远端即可；Hub 配置了 `branchRemotes` 时由服务端自动拉取并锁定精确 SHA（也兼容旧的 `test/*` `/v1/mirror` 模式） |
 | `tests` | string[] | 条件必填 | 1..512 个测试选择器；当传了非空 `retryFailedFrom` 时可省略（服务端自动取原批未通过项） |
 | `id` | string | 否 | 调用方自带 UUID（请求幂等键）。相同 `id` + 相同指纹返回原批次；相同 `id` + 不同内容返回 409 `ID_CONFLICT` |
 | `prefer` | string | 否 | `'ga'` 或 `'physical'`。**只是优先倾向、不是必须**，最终由服务端按权重与固有规则决定 |
@@ -219,8 +223,8 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 
 | CLI 命令 | 对应接口 / 说明 |
 | --- | --- |
-| `estimate --repo xiaowang --test <f> [--test <f>...] [--prefer ga\|physical]` | `POST /v1/estimates`（只预估不执行） |
-| `submit --repo xiaowang --branch <b> --test <f> ... [--prefer ga\|physical] [--after-job <id>] [--id <uuid>]` | `POST /v1/jobs`（统一提交入口） |
+| `estimate --repo xiaowang --test <f> [--test <f>...] [--tests-file <文件>] [--prefer ga\|physical]` | `POST /v1/estimates`（只预估不执行；`--tests-file` 支持换行文本或 JSON 字符串数组，与 `--test` 合并去重） |
+| `submit --repo xiaowang --branch <b> --test <f> ... [--tests-file <文件>] [--prefer ga\|physical] [--after-job <id>] [--id <uuid>]` | `POST /v1/jobs`（统一提交入口；`--branch` 单次 1..8 个任意已推送分支，非 `test/*` 分支自动交服务端拉取） |
 | `submit --repo xiaowang --branch <b> --retry-failed-from <原批id> [--prefer ga\|physical]` | `POST /v1/jobs`（重跑失败） |
 | `status <id> [--full]` | `GET /v1/jobs/<id>`（默认精简摘要含 `traceId`；`--full` 输出完整 JSON） |
 | `list [--full]` | `GET /v1/jobs` |
@@ -271,6 +275,9 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 
 - **工具链分发接口**（内部运维通道，不对测试任务调用方暴露 GA 控制）：`GET /v1/toolchain/manifest` 与 `GET|HEAD /v1/toolchain/windows-git` 接受 agent Bearer 或 admin Bearer。前者返回钉死版本 `tag`/`gitVersion`/`assetName`/`sha256`/`sizeBytes`；后者流式下发官方 `PortableGit 2.56.1.2` 包（Hub 首次从官方 Release 下载并校验 SHA256 后缓存在 `<dir>/toolchain-archives/`，多 TestAgent 拉取共享单飞与缓存）。TestAgent 生产 `main()` 启动自动拉取并验哈希安装到 `<agent.dir 同级>/toolchain/`，随后本进程及测试子进程 `git`/`bash`/`tar` 全部走该统一工具链。
 - **GA 镜像基线**：`test.yml` 固定 `runs-on: ubuntu-24.04`，避免 `ubuntu-latest` 滚动换版造成 git/coreutils 漂移。
+- **GA 实测硬件多配置摘要**：`/v1/viewer-status`、`/api/status` 中的 `githubCi` 除原有 `hostSummary`（最近单条硬件，保留兼容）外，新增 `hostSummaries` 数组：按 `cpuModel | cpus | memTotalMb | gpu.model` 去重保留**最近最多 10 组不同硬件配置**，按最近观测时间倒序，每项含 `{ cpuModel, cpus, memTotalMb, gpu, at, jobName, sampleJobs }`。看板 GA 概览用药丸标签展示权重 / `maxParallel` / 目标 / `ref` / Token 状态，并渲染最多 10 张紧凑硬件卡（CPU 去 `(R)/(TM)` 与频率尾缀、GPU 显示短标签，完整原文在鼠标悬停 `title` 中）。
+- **看板批次详情与 GA run 关联展示**：详情元信息网格包含 `批次 ID`、`分支 / 提交`、`创建时间`、`执行耗时`、`批次进度`（精简单行）；GA 执行机器卡标题显示 `GA 节点 #1..N`（悬停可见原始 runner 名），下方为短 CPU 型号、线程、内存和 GPU 短标签。已关联到统一批次的 GA run 的 `ciJobs` 与节点硬件优先从 Hub 的 pinned run 缓存（`ghCiReader.getRun(runId)`）读取，即使该 run 已掉出最近 20 条 GitHub 列表快照，批次详情也不会丢 Job 明细。
+- **服务端 git HTTPS 离线吊销容错**：Hub 与 TestAgent 的 git 子进程统一带 `-c http.schannelCheckRevoke=false`（只跳过 Windows schannel 在线 CRL/OCSP 吊销查询，避免内网环境下 `CRYPT_E_REVOCATION_OFFLINE` 导致 fetch 失败；证书链 SSL 校验保持开启，绝不设 `sslVerify=false`）。
 - **看板默认选中与耗时**：页面加载/刷新选中左侧列表可见第一条（最新一条）；详情头部展示「执行耗时」（GA 取各 Job `startedAt` 最小值到 `completedAt` 最大值，运行中按当前时间计并标注「进行中」）。
 
 ---

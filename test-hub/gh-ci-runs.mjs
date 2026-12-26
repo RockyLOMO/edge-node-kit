@@ -17,6 +17,8 @@ const SAFE_SUITE = new Set(['unit', 'playwright', 'game-unit', 'server-unit', 't
 
 export const DEFAULT_GA_WEIGHT = 100;
 export const GA_WEIGHT_MAX = 100_000;
+export const DEFAULT_GA_MAX_PARALLEL = 5;
+export const GA_MAX_PARALLEL_LIMIT = 5;
 
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -37,10 +39,12 @@ export function normalizeGaCiConfig(raw = {}, env = process.env) {
   const workflowId = typeof r.workflowId === 'string' && WORKFLOW_ID_RE.test(r.workflowId) ? r.workflowId : 'test.yml';
   const ref = typeof r.ref === 'string' && refValid(r.ref) ? r.ref : 'main';
   const weight = Number.isInteger(r.weight) && r.weight >= 0 && r.weight <= GA_WEIGHT_MAX ? r.weight : DEFAULT_GA_WEIGHT;
+  const maxParallel = Number.isInteger(r.maxParallel) && r.maxParallel >= 1 && r.maxParallel <= GA_MAX_PARALLEL_LIMIT
+    ? r.maxParallel : DEFAULT_GA_MAX_PARALLEL;
   const apiBase = typeof r.apiBase === 'string' && (r.apiBase.startsWith('https://') || r.apiBase.startsWith('http://127.0.0.1'))
     ? r.apiBase.replace(/\/+$/, '') : DEFAULT_API_BASE;
   const token = tokR || tokE;
-  return { token, owner, repo, workflowId, ref, weight, apiBase, configured: Boolean(token && owner && repo && workflowId) };
+  return { token, owner, repo, workflowId, ref, weight, maxParallel, apiBase, configured: Boolean(token && owner && repo && workflowId) };
 }
 
 function refValid(value) {
@@ -390,12 +394,23 @@ export function createGhCiReader({
       throw Object.assign(new Error('shards 必须是 1..32 的整数'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
     const files = input?.files === undefined || input.files === null ? '' : String(input.files).trim();
-    if (files.length > 12_000 || !/^[\w.,\s/-]*$/.test(files) || files.includes('..')) {
+    // GitHub workflow_dispatch 全部 inputs 合计上限约 64K 字符；files 上限 60K 留出其余字段余量
+    if (files.length > 60_000 || !/^[\w.,\s/-]*$/.test(files) || files.includes('..')) {
       throw Object.assign(new Error('files 只能是空格或逗号分隔的测试文件路径'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
     const ref = input?.ref === undefined || input.ref === '' ? 'main' : String(input.ref);
     if (!refValid(ref)) {
       throw Object.assign(new Error('ref 分支名格式非法'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
+    }
+    const checkoutRef = input?.checkoutRef === undefined || input.checkoutRef === null || input.checkoutRef === ''
+      ? '' : String(input.checkoutRef);
+    // 只允许本 Hub 服务端生成的不变量快照分支 dispatch/<40hex sha>，杜绝任意 ref 注入
+    if (checkoutRef && !/^dispatch\/[a-f0-9]{40}$/.test(checkoutRef)) {
+      throw Object.assign(new Error('checkoutRef 必须是 dispatch/<sha> 快照分支'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
+    }
+    const tag = input?.tag === undefined || input.tag === null || input.tag === '' ? '' : String(input.tag);
+    if (tag && !/^[A-Za-z0-9-]{1,40}$/.test(tag)) {
+      throw Object.assign(new Error('tag 格式非法'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
 
     const url = `${cfg.apiBase}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(cfg.workflowId)}/dispatches`;
@@ -407,7 +422,7 @@ export function createGhCiReader({
         'x-github-api-version': GITHUB_API_VERSION,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ ref, inputs: { suite, files, shards: shardsRaw } }),
+      body: JSON.stringify({ ref, inputs: { suite, files, shards: shardsRaw, checkout_ref: checkoutRef, tag } }),
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     });
@@ -447,6 +462,7 @@ export function createGhCiReader({
       headBranch: raw?.head_branch ? String(raw.head_branch) : null,
       headSha: raw?.head_sha ? String(raw.head_sha) : null,
       status: String(raw?.status || ''),
+      title: typeof raw?.display_title === 'string' ? raw.display_title : (typeof raw?.name === 'string' ? raw.name : ''),
       createdAt: raw?.created_at || null,
       createdAtMs: raw?.created_at ? Date.parse(raw.created_at) : null,
     })).filter((r) => r.id > 0);

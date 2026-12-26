@@ -118,7 +118,7 @@ function validateProfile(value) {
   return value;
 }
 
-function isValidBranch(value) {
+export function isValidBranch(value) {
   if (typeof value !== 'string' || value.length < 1 || value.length > 256) return false;
   if (/[\x00-\x20\x7f~^:?*[\\]/.test(value)) return false;
   if (value.startsWith('-') || value.startsWith('/') || value.endsWith('/') || value.endsWith('.')) return false;
@@ -141,7 +141,7 @@ function normalizeRefPrefix(value) {
   return text;
 }
 
-function validateRemote(value) {
+export function validateRemote(value) {
   if (typeof value !== 'string' || !value || value.length > 2048 || hasControl(value)) throw new Error('invalid trusted remote');
   if (value.startsWith('-')) throw new Error('invalid trusted remote');
   if (/^[A-Za-z][A-Za-z0-9+.-]*::/.test(value)) throw new Error('invalid trusted remote');

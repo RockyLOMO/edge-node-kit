@@ -30,6 +30,12 @@ test('offline app.tgz unpacks into isolated dir with zero shared node_modules: H
   assert.ok(listOut.includes('test-hub/agent-protocol.mjs'));
   assert.ok(listOut.includes('test-hub/trace-context.mjs'));
   assert.ok(listOut.includes('test-hub/build-info.json'));
+  for (const rel of [
+    'test-hub/git-auth.mjs', 'test-hub/branch-sync.mjs', 'test-hub/ga-workspace-sync.mjs',
+    'test-hub/scripts/sync-public-mirror.mjs', 'shared/gm/client-error-core.mjs',
+  ]) {
+    assert.ok(listOut.split(/\r?\n/).includes(rel), '部署包必须包含 ' + rel);
+  }
   const legacyBundleName = 'utils' + 'Bundle';
   assert.ok(!listOut.includes(legacyBundleName));
 
@@ -58,6 +64,10 @@ test('offline app.tgz unpacks into isolated dir with zero shared node_modules: H
     import assert from 'node:assert/strict';
     const serverMod = await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'server.mjs')).href)});
     await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'testagent', 'agent.mjs')).href)});
+    const wsMod = await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'ga-workspace-sync.mjs')).href)});
+    const bsMod = await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'branch-sync.mjs')).href)});
+    assert.equal(typeof wsMod.createGaWorkspaceSync, 'function');
+    assert.equal(typeof bsMod.createBranchSync, 'function');
     const { createSocket } = await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'socket.mjs')).href)});
     const { randomUUID, randomBytes } = await import('node:crypto');
     const { mkdirSync } = await import('node:fs');

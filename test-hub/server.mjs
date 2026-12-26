@@ -12,6 +12,8 @@ import { cpus as osCpus, totalmem as osTotalmem, freemem as osFreemem } from 'no
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acquireCoordinator } from '../tools/testing/scheduler-ledger.mjs';
 import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, branchHead, makeBundle, plan } from './checkout.mjs';
+import { createBranchSync } from './branch-sync.mjs';
+import { createGaWorkspaceSync } from './ga-workspace-sync.mjs';
 import { splitVisualItems } from './visual.mjs';
 import { isDynamicVisualSpec } from '../game-client/tests/dynamic-visual/selection.mjs';
 import { groupPlan, domainCommand } from './domain.mjs';
@@ -33,7 +35,7 @@ import {
 import { normalizeCpuBudget, readCpuBudgetFile, writeJsonAtomic } from './cpu-budget.mjs';
 import { isFpsGpuUnit, mergeMachineCpuBudget, validateMachineCpuBudgetPatch } from './gpu-perf.mjs';
 import { createDeployStatusReader, createGameReleaseReader } from './deploy-status.mjs';
-import { createGhCiReader, normalizeGaCiConfig, GA_WEIGHT_MAX } from './gh-ci-runs.mjs';
+import { createGhCiReader, normalizeGaCiConfig, GA_WEIGHT_MAX, GA_MAX_PARALLEL_LIMIT } from './gh-ci-runs.mjs';
 import {
   allocateExecutionTargets,
   planGaDispatches,
@@ -73,7 +75,7 @@ const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
 const MACHINE_LABELS_FILE = 'machine-labels.json';
 const CPU_BUDGET_FILE = 'cpu-budget.json';
 const CPU_BUDGET_FIELDS = new Set(['enabled', 'targetPercent', 'hardCapPercent', 'maxInstances', 'deadbandPercent', 'minExpandIntervalMs', 'minFreeMemMbPerInstance']);
-const GA_OVERRIDE_FIELDS = new Set(['weight', 'owner', 'repo', 'workflowId', 'ref']);
+const GA_OVERRIDE_FIELDS = new Set(['weight', 'maxParallel', 'owner', 'repo', 'workflowId', 'ref']);
 const GA_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const GA_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const GA_WF_RE = /^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/;
@@ -756,6 +758,9 @@ export async function start(inputConfig, deps = {}) {
     } catch { return { version: null, deployedAt: null }; }
   })();
   let ghCiReader = null;
+  let branchSync = null;
+  let gaWorkspaceSync = null;
+  const gaPrepareTasks = new Map();
   const recordedRunStates = new Map();
   let gaTickRunning = false;
   let gaKickTimer = null;
@@ -1059,7 +1064,7 @@ export async function start(inputConfig, deps = {}) {
   function githubSummary() {
     const c = ghConfig();
     return {
-      owner: c.owner, repo: c.repo, workflowId: c.workflowId, ref: c.ref, weight: c.weight,
+      owner: c.owner, repo: c.repo, workflowId: c.workflowId, ref: c.ref, weight: c.weight, maxParallel: c.maxParallel,
       hasToken: Boolean(c.token), configured: Boolean(c.configured),
     };
   }
@@ -1731,7 +1736,13 @@ export async function start(inputConfig, deps = {}) {
       profile = cfg.checkoutConfig.repos[request.repo].profile;
       const tests = [...new Set(request.tests)];
       const branches = [...new Set(request.branches)];
-      const resolvedAll = await plan(cfg.checkoutConfig, {repo: request.repo, branches, tests});
+      let checkoutCfg = cfg.checkoutConfig;
+      // 服务端收口分支同步：配置了 branchRemotes 时由 Hub 主动从私有远端拉取分支到 seed 的 fetched 命名空间
+      if (branchSync && branchSync.enabledFor(request.repo)) {
+        await branchSync.ensureBranches(request.repo, branches);
+        checkoutCfg = branchSync.scopedCheckoutConfig(cfg.checkoutConfig, request.repo);
+      }
+      const resolvedAll = await plan(checkoutCfg, {repo: request.repo, branches, tests});
       inputs = branches.map(branch => ({branch, sha:resolvedAll.find(item => item.branch === branch)?.sha}));
       if (inputs.some(item => !item.sha || (request.expected && request.expected !== item.sha))) throw new Error('head changed during planning');
       const resolved = request.domains?.length
@@ -1769,8 +1780,9 @@ export async function start(inputConfig, deps = {}) {
       if (request.warmServer !== false) {
         items = items.map((item) => item.kind === 'game-e2e' ? { ...item, warmServer: true } : item);
       }
-    } catch {
-      throw new HttpError(400, 'PLAN_FAILED', 'unable to plan requested job');
+    } catch (error) {
+      const safeMsg = String(error?.message || '').replace(/https?:\/\/[^\s/@]+@/g, 'https://').replace(/[A-Za-z]:\\[^\s"']+/g, '<path>').slice(0, 220);
+      throw new HttpError(400, 'PLAN_FAILED', safeMsg ? `unable to plan requested job: ${safeMsg}` : 'unable to plan requested job');
     }
     if (!Array.isArray(items)) throw new HttpError(500, 'PLAN_FAILED', 'unable to plan requested job');
     const existing = hasOwn(state.jobs, id) && isPlainObject(state.jobs[id]) ? state.jobs[id] : null;
@@ -1787,7 +1799,7 @@ export async function start(inputConfig, deps = {}) {
       items, profile, prefer: request.prefer, gaWeight: gaCfg.weight, physicalWeight: physWeight, gaAvailable,
     });
     const physicalItems = alloc.physical;
-    const gaPlans = planGaDispatches(alloc.ga, profile);
+    const gaPlans = planGaDispatches(alloc.ga, profile, { maxParallel: gaCfg.maxParallel });
 
     const predInLedger = request.afterJob && Boolean(engine.ledger.state.requests[request.afterJob]);
     const next = { ...(existing ?? {}), repo: request.repo, fingerprint, inputs, parentId: request.parentId, branches: [...new Set(request.branches)] };
@@ -1801,7 +1813,8 @@ export async function start(inputConfig, deps = {}) {
           id: randomBytes(12).toString('hex'),
           suite: p.suite, kind: p.kind, branch: p.branch, sha: p.sha,
           files: [...p.files], filesInput: p.filesInput, shards: p.shards, ref: gaCfg.ref || 'main',
-          state: 'planned', attempts: 0, nextAttemptAtMs: 0, requestedAtMs: null, runId: null, lastError: null,
+          checkoutRef: null, state: gaWorkspaceSync ? 'preparing' : 'planned',
+          attempts: 0, prepareAttempts: 0, nextAttemptAtMs: 0, requestedAtMs: null, runId: null, lastError: null,
         })),
       };
     } else {
@@ -1883,6 +1896,49 @@ export async function start(inputConfig, deps = {}) {
         const dispatches = Array.isArray(job.ga?.dispatches) ? job.ga.dispatches : [];
         for (const d of dispatches) {
           if (d.cancelled === true || d.runId) continue;
+          // preparing：后台非阻塞准备公开仓 dispatch/<sha> 代码快照与匹配音频 asset（不阻塞 HTTP 与其它 dispatch 触发）
+          if (d.state === 'preparing' && !job.paused && predDone && now >= (d.nextAttemptAtMs || 0) && !gaPrepareTasks.has(d.id)) {
+            if (!gaWorkspaceSync) {
+              d.state = 'failed';
+              d.lastError = 'GA 工作区准备服务未就绪';
+              stateDirty = true;
+            } else if (gaPrepareTasks.size < 3) {
+              const dispatchId = d.id;
+              const jobId = id;
+              const task = (async () => {
+                try {
+                  const ready = await gaWorkspaceSync.ensureReady({ repo: job.repo, sha: d.sha, baseRef: d.ref || ghConfig().ref || 'main' });
+                  const curJob = state.jobs[jobId];
+                  const cur = curJob?.ga?.dispatches?.find((x) => x.id === dispatchId);
+                  if (!cur || cur.cancelled || curJob.cancelled || cur.state !== 'preparing') return;
+                  cur.checkoutRef = ready.checkoutRef;
+                  cur.state = 'planned';
+                  cur.prepareAttempts = 0;
+                  cur.nextAttemptAtMs = 0;
+                  cur.lastError = null;
+                  saveState();
+                  scheduleGaTick(50);
+                } catch (err) {
+                  const curJob = state.jobs[jobId];
+                  const cur = curJob?.ga?.dispatches?.find((x) => x.id === dispatchId);
+                  if (!cur || cur.state !== 'preparing') return;
+                  cur.prepareAttempts = (Number(cur.prepareAttempts) || 0) + 1;
+                  cur.lastError = `GA 分支/音频准备失败：${String(err?.message || err).slice(0, 240)}`;
+                  if (err?.permanent === true || cur.prepareAttempts >= 4) {
+                    cur.state = 'failed';
+                  } else {
+                    cur.nextAttemptAtMs = Date.now() + Math.min(120_000, 15_000 * Math.pow(2, cur.prepareAttempts - 1));
+                  }
+                  saveState();
+                }
+              })().finally(() => {
+                gaPrepareTasks.delete(dispatchId);
+                scheduleGaTick(100);
+                try { safeNotify(); } catch { /* ignore */ }
+              });
+              gaPrepareTasks.set(dispatchId, task);
+            }
+          }
           if (d.state === 'planned' && !job.paused && predDone && now >= (d.nextAttemptAtMs || 0)) {
             if (!ghCiReader) {
               d.state = 'failed';
@@ -1896,7 +1952,7 @@ export async function start(inputConfig, deps = {}) {
             d.lastError = null;
             saveState(); // 先持久化触发时间与状态，避免进程崩溃后重复 workflow_dispatch
             try {
-              await ghCiReader.trigger({ suite: d.suite, files: d.filesInput, shards: d.shards, ref: d.ref || ghConfig().ref || 'main' });
+              await ghCiReader.trigger({ suite: d.suite, files: d.filesInput, shards: d.shards, ref: d.ref || ghConfig().ref || 'main', checkoutRef: d.checkoutRef || undefined, tag: d.id });
             } catch (err) {
               d.lastError = String(err?.message ?? 'GA workflow_dispatch failed').slice(0, 300);
               if (err?.permanent === true || err?.code === 'NO_GH_TOKEN' || d.attempts >= 5) {
@@ -1928,8 +1984,15 @@ export async function start(inputConfig, deps = {}) {
             if (d.state !== 'dispatched' || d.runId || d.cancelled) continue;
             const ref = d.ref || 'main';
             const t0 = Number(d.requestedAtMs) || 0;
-            const cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && c.headBranch === ref
-              && Number.isFinite(c.createdAtMs) && c.createdAtMs >= t0 - 20_000 && c.createdAtMs <= t0 + 15 * 60_000);
+            // 优先按 run-name 中的 [dispatchId] tag 精确关联，彻底避免时间窗口误配
+            let cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && c.headBranch === ref
+              && String(c.title || '').includes(`[${d.id}]`));
+            if (!cand) {
+              // 兼容升级窗口内未带 tag 的旧触发：绝不抢占带其它 dispatch tag 的运行
+              cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && c.headBranch === ref
+                && !/\[[0-9a-f]{24}\]/.test(String(c.title || ''))
+                && Number.isFinite(c.createdAtMs) && c.createdAtMs >= t0 - 20_000 && c.createdAtMs <= t0 + 15 * 60_000);
+            }
             if (cand) {
               d.runId = Number(cand.id);
               d.state = 'linked';
@@ -2024,7 +2087,12 @@ export async function start(inputConfig, deps = {}) {
         const row = {branch,base,head:null,changed:0,jobId:null,review:null};
         increments.push(row);
         try {
-          row.head = await branchHead(cfg.checkoutConfig,repo,branch);
+          let headCfg = cfg.checkoutConfig;
+          if (branchSync && branchSync.enabledFor(repo)) {
+            await branchSync.ensureBranches(repo, [branch]);
+            headCfg = branchSync.scopedCheckoutConfig(cfg.checkoutConfig, repo);
+          }
+          row.head = await branchHead(headCfg, repo, branch);
           if (base === row.head) continue;
           const hash = sha256Hex(canonicalJson([id,branch,base,row.head,...(domains?[domains]:[])]));
           const childId = [hash.slice(0,8),hash.slice(8,12),hash.slice(12,16),hash.slice(16,20),hash.slice(20,32)].join('-');
@@ -2422,6 +2490,7 @@ export async function start(inputConfig, deps = {}) {
         items: rawItems, profile, prefer: body.prefer,
         gaWeight: gaCfg.weight, physicalWeight, gaAvailable,
         physicalParallelSlots: physSlots, fileMedians, kindMedians,
+        gaMaxParallel: gaCfg.maxParallel,
       });
       return sendJson(res, 200, {
         ok: true, repo: body.repo, selectorCount: tests.length, filesCount: allFiles.length,
@@ -2448,6 +2517,10 @@ export async function start(inputConfig, deps = {}) {
           if (typeof body.repo !== 'string' || !GA_REPO_RE.test(body.repo) || body.repo.includes('..')) throw new HttpError(400, 'INVALID_REQUEST', 'invalid repo');
         } else if (key === 'workflowId') {
           if (typeof body.workflowId !== 'string' || !GA_WF_RE.test(body.workflowId)) throw new HttpError(400, 'INVALID_REQUEST', 'invalid workflowId');
+        } else if (key === 'maxParallel') {
+          if (!Number.isInteger(body.maxParallel) || body.maxParallel < 1 || body.maxParallel > GA_MAX_PARALLEL_LIMIT) {
+            throw new HttpError(400, 'INVALID_REQUEST', `maxParallel must be an integer in 1..${GA_MAX_PARALLEL_LIMIT}`);
+          }
         } else if (key === 'ref') {
           if (typeof body.ref !== 'string' || body.ref.length > 200 || body.ref.includes('..') || !/^[A-Za-z0-9][A-Za-z0-9/._-]*$/.test(body.ref)) {
             throw new HttpError(400, 'INVALID_REQUEST', 'invalid ref');
@@ -2834,6 +2907,33 @@ export async function start(inputConfig, deps = {}) {
           scheduleGaTick(100);
         },
       });
+      branchSync = deps.branchSync !== undefined ? deps.branchSync : createBranchSync({
+        repoPathFor: (r) => cfg.checkoutConfig.repos?.[r]?.path || null,
+        remoteUrlFor: (r) => {
+          const remotes = isPlainObject(inputConfig?.branchRemotes) ? inputConfig.branchRemotes : {};
+          return typeof remotes[r] === 'string' ? remotes[r] : null;
+        },
+        token: () => ghConfig().token,
+        askpassDir: join(cfg.dir, 'git-askpass'),
+      });
+      gaWorkspaceSync = deps.gaWorkspaceSync !== undefined ? deps.gaWorkspaceSync : createGaWorkspaceSync({
+        repoPathFor: (r) => cfg.checkoutConfig.repos?.[r]?.path || null,
+        config: () => {
+          const c = ghConfig();
+          return { token: c.token, owner: c.owner, repo: c.repo, apiBase: c.apiBase, ref: c.ref };
+        },
+        ...(typeof deps.fetchImpl === 'function' ? { fetchImpl: deps.fetchImpl } : {}),
+        workDir: join(cfg.dir, 'ga-workspace'),
+        activeShas: () => {
+          const out = [];
+          for (const jb of Object.values(state.jobs)) {
+            if (!isPlainObject(jb)) continue;
+            for (const d of jb.ga?.dispatches ?? []) if (d.sha) out.push(d.sha);
+          }
+          return out;
+        },
+      });
+      try { gaWorkspaceSync?.maybeScheduleCleanup?.(); } catch { /* ignore */ }
       deployReader = createDeployStatusReader({
         config: () => ({
           token: ghConfig().token,

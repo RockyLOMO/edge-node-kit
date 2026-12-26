@@ -73,7 +73,7 @@ const COMMAND_SPECS = new Map([
   ['cpu-budget', { positionals: 0, flags: { enabled: 'one', 'target-percent': 'one', 'hard-cap-percent': 'one', 'max-instances': 'one', 'deadband-percent': 'one', 'min-expand-interval-ms': 'one', 'min-free-mem-mb': 'one' } }],
   ['labels', { positionals: 1, flags: { add: 'many', remove: 'many', set: 'many' } }],
   ['cancel', { positionals: 1, flags: {} }],
-  ['ga-config', { positionals: 0, flags: { weight: 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
+  ['ga-config', { positionals: 0, flags: { weight: 'one', 'max-parallel': 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
 ]);
 
 const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 TestHub server，本地不做选机/估时）
@@ -96,7 +96,7 @@ const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 Te
              [--deadband-percent 10] [--min-expand-interval-ms 15000] [--min-free-mem-mb 2048]
   labels <machineId> [--add <标签> ...] [--remove <标签> ...] | [--set <标签> ...]（不带标签参数时查询该机标签）
   cancel <批号>
-  ga-config [--weight 100] [--owner O] [--repo R] [--workflow-id test.yml] [--ref main]（管理端 GA 设置：weight 默认 100，0 表示不按权重派 GA；管理页 GA 设置弹框也可改）
+  ga-config [--weight 100] [--max-parallel 5] [--owner O] [--repo R] [--workflow-id test.yml] [--ref main]（管理端 GA 设置：weight 默认 100，0 表示不按权重派 GA；maxParallel 默认 5（1..5），为 GA 全局并发预算上限；管理页 GA 设置弹框也可改）
 纪律与推荐姿势：
   1) 预估：本地 Agent 不做测试估时，先调 estimate；estimatedLocalSeconds>300（requiresTestHub=true）必须走 submit 到 TestHub，本地不跑；estimatedHubSeconds>1800（requiresUserConfirmation=true）必须先询问用户确认后再提交。
   2) 执行与实时通知：submit 拿批号 id → watch <id> 挂为后台任务（HTTP 长轮询由服务端挂起，新增失败或批次终态一出立即返回唤醒，超时内部静默续等、不轮询打扰模型）→ result <id> 取报告；重跑 submit --retry-failed-from <id>。
@@ -381,6 +381,10 @@ export function buildRequest(parsed) {
     if (opts.weight !== undefined) {
       if (!/^\d+$/.test(String(opts.weight)) || Number(opts.weight) > 100000) throw new CliError('--weight 必须是 0..100000 的整数');
       body.weight = Number(opts.weight);
+    }
+    if (opts['max-parallel'] !== undefined) {
+      if (!/^[1-5]$/.test(String(opts['max-parallel']))) throw new CliError('--max-parallel 必须是 1..5 的整数');
+      body.maxParallel = Number(opts['max-parallel']);
     }
     if (opts.owner !== undefined) {
       if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(opts.owner)) throw new CliError('--owner 非法');

@@ -2,6 +2,7 @@
 
 > **核心原则（强制）**：**TestHub server 负责全部调度逻辑与测试时间预估，调用方都是轻量 HTTP API 客户端。**
 > 本地主模型 / AI Agent 只调用本文接口（或等价轻量封装 `test-hub/cli.mjs`），不在本地做测试时间预估、不选机、不判断 GA 是否可用、不决定分片或重试策略。
+> **分支与执行环境也完全收口**：agent 只需把代码 `git push` 到自己的分支后传 `branches` 分支名；从远端拉取分支、锁定 SHA、GA 代码快照、音频资源准备与并发控制全部由 Hub 服务端完成。调用方不需要配置 `mirrorRoots`、不需要 `test/*` 分支前缀，也不需要关心公开镜像仓 `main`、音频包或 GA 配额。
 
 本文面向调用方（AI Agent / 本地主模型 / 运维脚本）。物理机与 GA（GitHub Actions 原生公开 CI）在对外接口中是**完全同构的统一数据结构**：
 - 入参最多只能传可选的优先倾向 `prefer`（`'ga' | 'physical'`，**优先非必须**），最终由服务端按权重与固有规则决定；
@@ -92,7 +93,7 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `repo` | string | 是 | Hub 登记的仓库别名（`xiaowang` 走项目受管入口） |
-| `branches` | string[] | 是 | 1..32 个分支名（已推送/同步到 Hub 的分支，如 `["test/home-fix"]`） |
+| `branches` | string[] | 是 | 分支名列表（如 `["feat/202612-74"]`）。已 `git push` 到仓库远端即可；Hub 配置了 `branchRemotes` 时由服务端自动拉取该分支并锁定精确 SHA（也兼容旧的 `test/*` `/v1/mirror` 模式） |
 | `tests` | string[] | 条件必填 | 1..512 个测试选择器；当传了非空 `retryFailedFrom` 时可省略（服务端自动取原批未通过项） |
 | `id` | string | 否 | 调用方自带 UUID（请求幂等键）。相同 `id` + 相同指纹返回原批次；相同 `id` + 不同内容返回 409 `ID_CONFLICT` |
 | `prefer` | string | 否 | `'ga'` 或 `'physical'`。**只是优先倾向、不是必须**，最终由服务端按权重与固有规则决定 |
@@ -229,7 +230,7 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 | `report <id>` | `GET /v1/jobs/<id>/report` |
 | `cancel <id>` | `POST /v1/jobs/<id>/cancel` |
 | `logs <id>` / `evidence <id> --out <dir>` | 拉取失败日志 / 下载证据文件 |
-| `ga-config [--weight N] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重与目标设置，默认 `weight: 100`） |
+| `ga-config [--weight N] [--max-parallel 1..5] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重、并发预算与目标设置，默认 `weight: 100`、`maxParallel: 5`） |
 
 已删除、不再提供（调用一律失败）的旧入口：
 - `POST /v1/gh-ci/runs`、`GET /v1/gh-ci/status`、`GET /v1/gh-dispatch/status` → **404**。
@@ -252,9 +253,16 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
    - 固定检查 token（`@docs`、`@browser-check`、`@voice`、`@server-typecheck`、`@game-build`）；
    - 非 `xiaowang` profile（`node` / `maven` / `gradle`）或不属于 GA 白名单路径模式的单元。
    - 其余（`game-unit`、`server-unit`、`tooling` → GA `test-hub` 套件，非视觉非 FPS `game-e2e` → GA `playwright` 套件）按权重在两个池之间平滑加权轮询分配。
-3. **GA 执行对调用方透明**：
-   - Hub 把分到 GA 的单元按 `(suite, branch, sha)` 分组切块，内部单向调用 GitHub `workflow_dispatch`（`max-parallel: 5`、同 `ref` `concurrency.group` 排队不互相取消），`ref` 为 GA 设置里的公开仓分支（默认 `main`）。
-   - Hub 后台关联 run 并把 GA 执行结果与物理账本并入同一个批次 `id`：GA 运行中已产出的失败文件**立即**标为 `failed`（不必等整个 workflow 跑完），回收完成后其余文件标 `passed`；`prepare` 失败导致未执行的文件标 `blocked`；状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
+3. **分支、GA 代码快照与音频全部由服务端准备（agent 只传分支名）**：
+   - **服务端拉分支**（`test-hub/branch-sync.mjs`）：Hub `server.json` 可配置 `"branchRemotes": { "xiaowang": "https://github.com/<owner>/<private-repo>.git" }`（生产已配）。提交 `POST /v1/jobs` 时 Hub 服务端在 `plan` 前用 Hub 自身 GitHub token 把请求分支 fetch 到 seed 的 `refs/xw-testhub/fetched/<repo>/<branch>`（不改 `refs/heads/*`、不碰 worktree），据此锁定精确 SHA，物理 bundle、音频与 GA 都从这个 SHA 取。分支未 push 到远端时立即返回 `400 PLAN_FAILED` 并在 `error` 指明分支名提示先 push。未配置 `branchRemotes` 的仓库保持旧 `/v1/mirror`（`test/*` + 调用方 `mirrorRoots`）行为不变。
+   - **GA 代码快照**（`test-hub/ga-workspace-sync.mjs`）：分到 GA 的 dispatch 先在服务端进入 `preparing`（对外单元投影为统一 `pending`，`safeToWait` 正常可等）。Hub 从 seed 按精确 `<sha>` 导出代码，走与手动同步完全相同的 `buildPublicMirror`（白名单 + 域名/路径脱敏 + 秘密扫描门禁）生成公开仓不可变快照分支 `dispatch/<40hex sha>`（非强推、绝不改公开 `main`、按 SHA 单飞 + 磁盘缓存 + 远端存在性核验）。含私钥/token 的分支会被扫描直接拦下并标记失败，绝不推上公开仓。
+   - **音频自动准备**：Hub 直接按 git 对象树流式计算音频 `packHash`（按音频 tree OID 缓存，与 `computeAudioPackInfo` 逐字节一致）：若与公开 `baseRef` 的 `packHash` 相同，直接复用 `baseRef` 的 `asset`（通常 `audio-pack.tar.gz`，零上传）；不同则检查公开仓 Release `assets-audio` 是否已有 `audio-pack-<packHash>.tar.gz`，没有则从该 `<sha>` 异步打包上传，并把 `asset` 字段写进该快照分支的 `.ci-audio-pack.json`。GA workflow 按 `asset` 下载并以 `.ci-audio-pack.json` 哈希做缓存（找不到 hash 资产时兜底 `audio-pack.tar.gz`）。
+   - **凭据安全**：git 推送/fetch 的 token 只通过子进程 env `TESTHUB_GIT_TOKEN` + 临时 `GIT_ASKPASS` 脚本传递，清空 `credential.helper`，绝不写进命令行参数、remote URL 或 `.git/config`，错误消息脱敏。GA 侧依然 `permissions: contents: read`、`persist-credentials: false`、不接触任何私服域名与 token。
+4. **GA 并发预算（`maxParallel`，默认 5，1..5）与执行透明**：
+   - **单 run + matrix 吃满预算并发**：Hub 把分到 GA 的单元按 `(suite, sha)` 分组（同一 sha 的不同分支别名合并，不重复跑；不跨 suite 混装，避免单测等 `game-build`），单块上限 `maxFilesPerRun=512` / `maxFilesChars=48000`（单次提交 ≤512 选择器时同 suite 通常就 1 个 run），matrix 分片数 `shards = min(maxParallel, 文件数)`，配合 `strategy.max-parallel: 5` 立即并发跑满预算。
+   - **全局并发绝不超预算上限**：所有 Hub 发起的 `workflow_dispatch` 的 `ref` 固定为公开仓 baseRef（GA 设置 `ref`，默认 `main`），共享同一 `concurrency.group`（`tests-${{ github.ref }}`，无 `cancel-in-progress`），因此不同批次/不同 suite 的多个 workflow run 在 GitHub 侧串行排队——跨批次叠加的总并发也被锁在 `maxParallel`（≤5）以内。**评估结论**：拆成多个 GA run 若放在不同 ref 虽能同时跑，但 N 个 run × 5 matrix 会把并发放大到 5N 超预算；若放在同一 ref 则受 `concurrency.group` 串行化，并发并不会增加，反而多付多份 `prepare`/`npm ci`/构建开销。所以由 Hub 把测试 list 合并成每 suite 单 run、用 matrix 分片吃满 `maxParallel` 是更优解（这也是 `max-parallel` 设计本意）。
+   - **workflow ref 与代码 checkout 分离**：`workflow_dispatch` 用固定 `ref`（取编排 workflow 与 concurrency 组），Job 内三处 `actions/checkout` 统一 `ref` 为 `inputs.checkout_ref || github.ref`（Hub 传入 `checkout_ref = dispatch/<sha>`），因此 GA 真正 checkout 执行的是调用方分支的代码、测试与脚本。触发带 `tag`（dispatch id）并体现在 `run-name` 的 `[tag]` 中，Hub 按 `headBranch + [tag]` 精确关联 runId（未带 tag 的旧升级窗口运行才走保守时间窗兜底且不抢占带其它 tag 的 run）。
+   - Hub 后台把 GA 执行结果与物理账本并入同一个批次 `id`：GA 运行中已产出的失败文件**立即**标为 `failed`（不必等整个 workflow 跑完），回收完成后其余文件标 `passed`；`prepare`/`game-build` 失败导致未执行的文件标 `blocked`；`preparing` 最终失败时对应 dispatch 全部单元转 `blocked` 并在 `error` 说明原因，立即唤醒长轮询。状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
    - 看板统一批次列表把已关联的 GA run 折叠进对应统一批次卡（硬件并入 `nodes`），不重复出现独立的 `ghci:` 卡片。
 
 ---

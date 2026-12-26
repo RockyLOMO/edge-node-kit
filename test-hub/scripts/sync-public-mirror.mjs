@@ -268,7 +268,7 @@ function scanSecrets(outDir, files) {
   return findings;
 }
 
-export function buildPublicMirror({ sourceRoot = DEFAULT_SOURCE_ROOT, outDir, intoExistingGitDir = false }) {
+export function buildPublicMirror({ sourceRoot = DEFAULT_SOURCE_ROOT, outDir, intoExistingGitDir = false, audioInfo = null }) {
   if (!outDir || !isAbsolute(resolve(outDir))) throw new Error('outDir must be an absolute path');
   outDir = resolve(outDir);
   if (outDir === resolve(sourceRoot) || outDir.startsWith(resolve(sourceRoot) + sep)) {
@@ -300,8 +300,10 @@ export function buildPublicMirror({ sourceRoot = DEFAULT_SOURCE_ROOT, outDir, in
   writeFileSync(join(outDir, '.gitignore'), giBody, 'utf8');
   stats.files.push('.gitignore');
 
-  // 音频包内容摘要（不含二进制本身）
-  const { info } = computeAudioPackInfo(sourceRoot);
+  // 音频包内容摘要（不含二进制本身）；服务端按 git 对象树预算 packHash 时可传入 audioInfo 复用
+  const info = audioInfo && typeof audioInfo === 'object' && typeof audioInfo.packHash === 'string'
+    ? { version: audioInfo.version ?? 1, packHash: audioInfo.packHash, fileCount: Number(audioInfo.fileCount) || 0, totalBytes: Number(audioInfo.totalBytes) || 0 }
+    : computeAudioPackInfo(sourceRoot).info;
   writeFileSync(join(outDir, '.ci-audio-pack.json'), JSON.stringify(info, null, 2) + '\n', 'utf8');
   stats.files.push('.ci-audio-pack.json');
 

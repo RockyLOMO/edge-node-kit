@@ -1041,7 +1041,7 @@
     }
     const w = github.weight !== undefined && github.weight !== null ? github.weight : 100;
     const line1 = el('div', 'ga-pool-line ga-pool-trigger',
-      `权重 ${w}（默认 100，0 为不按权重派 GA） · 目标：${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)} · ref ${dashVal(github.ref)} · Token ${github.hasToken === true ? '已配置' : '未配置'}`);
+      `权重 ${w}（默认 100，0 为不按权重派 GA） · 最大并发 ${Number.isInteger(github.maxParallel) ? github.maxParallel : 5} · 目标：${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)} · ref ${dashVal(github.ref)} · Token ${github.hasToken === true ? '已配置' : '未配置'}`);
     const ci = state.data && state.data.githubCi && typeof state.data.githubCi === 'object' ? state.data.githubCi : null;
     const hs = ci && ci.hostSummary && typeof ci.hostSummary === 'object' ? ci.hostSummary : null;
     const hostLine = (hs && (hs.cpuModel || (hs.gpu && hs.gpu.model)))
@@ -3017,6 +3017,7 @@
   function openGaPoolSettings() {
     const gh = state.data && state.data.github && typeof state.data.github === 'object' ? state.data.github : {};
     const weightInput = makeTextInput(String(Number.isInteger(gh.weight) ? gh.weight : 100), { maxLength: 6, inputMode: 'numeric' });
+    const maxParallelInput = makeTextInput(String(Number.isInteger(gh.maxParallel) ? gh.maxParallel : 5), { maxLength: 2, inputMode: 'numeric' });
     const ownerInput = makeTextInput(gh.owner || 'RockyLOMO', { maxLength: 39 });
     const repoInput = makeTextInput(gh.repo || 'edge-node-kit', { maxLength: 100 });
     const wfInput = makeTextInput(gh.workflowId || 'test.yml', { maxLength: 100 });
@@ -3025,6 +3026,7 @@
     const grid = el('div', 'modal-grid-2');
     grid.append(
       makeModalField('GA 调度权重 weight（0..100000，默认 100）', weightInput, '物理机权重默认 5、GA 权重默认 100；服务端按权重分配可上 GA 的任务（FPS 固有走物理机，优先非必须）。设为 0 表示权重分配不派 GA。'),
+      makeModalField('GA 最大并发 maxParallel（1..5，默认 5）', maxParallelInput, 'GA 全局并发预算上限：单次 GA 运行的 matrix 分片数取 min(maxParallel, 文件数)；所有 Hub 触发的 GA 运行固定在同一 ref 的 concurrency 组串行排队，跨批次总并发也不会超过该预算。'),
       makeModalField('运行分支 ref', refInput, '公开仓上运行原生 CI 的分支，默认 main'),
       makeModalField('GitHub Owner', ownerInput),
       makeModalField('公开测试仓库名', repoInput),
@@ -3038,6 +3040,9 @@
       const rawW = str(weightInput.value).trim();
       if (!/^\d+$/.test(rawW) || Number(rawW) > 100000) throw new Error('GA 权重必须是 0..100000 的整数');
       const weight = Number(rawW);
+      const rawMp = str(maxParallelInput.value).trim();
+      if (!/^[1-5]$/.test(rawMp)) throw new Error('GA 最大并发 maxParallel 必须是 1..5 的整数');
+      const maxParallel = Number(rawMp);
       const owner = str(ownerInput.value).trim();
       const repo = str(repoInput.value).trim();
       const workflowId = str(wfInput.value).trim();
@@ -3047,9 +3052,10 @@
       if (!/^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/.test(workflowId)) throw new Error('Workflow 文件名格式非法（如 test.yml）');
       if (!/^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/.test(ref) || ref.includes('..')) throw new Error('运行分支 ref 格式非法');
 
-      const full = { weight, owner, repo, workflowId, ref };
+      const full = { weight, maxParallel, owner, repo, workflowId, ref };
       const current = {
         weight: Number.isInteger(gh.weight) ? gh.weight : 100,
+        maxParallel: Number.isInteger(gh.maxParallel) ? gh.maxParallel : 5,
         owner: str(gh.owner || 'RockyLOMO'),
         repo: str(gh.repo || 'edge-node-kit'),
         workflowId: str(gh.workflowId || 'test.yml'),

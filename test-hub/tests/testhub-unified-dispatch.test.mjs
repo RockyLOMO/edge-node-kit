@@ -688,7 +688,9 @@ test('submit-plan 合并计划透传可选 prefer，默认行为不变', async (
 });
 
 test('GA workflow test.yml 模板防串池与防扩范围守卫（显式 files 不匹配不回退全量、E2E 不混进 Vitest、显式 files 按 shards 切片）', () => {
-  const yml = readFileSync(new URL('../runner/test.yml', import.meta.url), 'utf8');
+  const localTemplate = new URL('../runner/test.yml', import.meta.url);
+  // 私仓源模板在 test-hub/runner/test.yml；公开镜像将其原样写入 .github/workflows/test.yml
+  const yml = readFileSync(existsSync(localTemplate) ? localTemplate : new URL('../../.github/workflows/test.yml', import.meta.url), 'utf8');
   assert.ok(yml.includes('game-client/tests/unit/') && yml.includes('game-server/tests/'));
   assert.ok(yml.includes('if (hasExplicitFiles) continue;'), '显式 files 无匹配时跳过而非全量兜底');
   assert.ok(yml.includes('Math.min(pwShardCount, mapped.length)'), '显式 files 支持按 shards 分片');

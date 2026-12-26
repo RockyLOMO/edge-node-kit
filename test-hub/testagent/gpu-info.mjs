@@ -11,7 +11,7 @@ const cleanText = (value, max = 160) => String(value ?? '').replace(/[\x00-\x1f\
 
 export function classifyGpuKind(model, vendorHint = '') {
   const text = `${vendorHint} ${model}`.toLowerCase();
-  if (/basic display|basic render|remote display|remote desktop|citrix|vmware|virtio|qxl|bochs|hyper-v|parallels display|virtualbox|orayidd|oray.*display|iddcx|indirect display|virtual display|sunlogin|todesk|parsec/.test(text)) return 'virtual';
+  if (/basic display|basic render|remote display|remote desktop|citrix|vmware|virtio|qxl|bochs|hyper-v|parallels display|virtualbox|orayidd|oray.*display|iddcx|indirect display|virtual display|sunlogin|todesk|parsec|amazon\.com.*device|cirrus|red hat.*display/i.test(text)) return 'virtual';
   if (/nvidia|geforce|\brtx\b|\bgtx\b|quadro|tesla/.test(text)) return 'discrete';
   if (/intel/.test(text)) {
     if (/\barc\b/.test(text)) return 'discrete';
@@ -61,6 +61,19 @@ function detectWindowsGpu(timeoutMs) {
   return preferred;
 }
 
+export function parseLspciGpuLine(line) {
+  const raw = String(line ?? '');
+  if (!/VGA compatible controller|3D controller|Display controller/i.test(raw)) return null;
+  // lspci 默认格式「00:03.0 VGA compatible controller: 型号」（可能带 [0300] 类码与尾部 [8086:1234] ID）：
+  // 必须先吃掉槽位 token（含内部冒号），不能 /^[^:]+:/ 只切到槽位里的第一个冒号
+  const stripped = raw
+    .replace(/^\S+\s+(?:VGA compatible controller|3D controller|Display controller)(?:\s+\[[0-9a-f]{4}\])?:\s*/i, '')
+    .replace(/\s*\[[0-9a-f]{4}:[0-9a-f]{4}\].*$/i, '');
+  const model = cleanText(stripped, 160);
+  if (!model) return null;
+  return { model, kind: classifyGpuKind(model, raw) };
+}
+
 function detectLinuxGpu(timeoutMs) {
   // 1) NVIDIA 专有驱动目录最准
   try {
@@ -79,9 +92,8 @@ function detectLinuxGpu(timeoutMs) {
     const out = execFileSync('lspci', [], { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
     const gpus = [];
     for (const line of String(out).split(/\r?\n/)) {
-      if (!/VGA compatible controller|3D controller|Display controller/i.test(line)) continue;
-      const model = cleanText(line.replace(/^[^:]+:\s*/, '').replace(/\s*\[[0-9a-f]{4}:[0-9a-f]{4}\].*$/i, ''), 160);
-      if (model) gpus.push({ model, kind: classifyGpuKind(model, line) });
+      const g = parseLspciGpuLine(line);
+      if (g) gpus.push(g);
     }
     if (gpus.length) {
       const preferred = pickPreferredGpu(gpus);

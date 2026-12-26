@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { classifyGpuKind, normalizeGpuInfo } from '../testagent/gpu-info.mjs';
+import { classifyGpuKind, normalizeGpuInfo, parseLspciGpuLine } from '../testagent/gpu-info.mjs';
 import { HubEngine } from '../engine.mjs';
 import { SchedulerLedger } from '../../tools/testing/scheduler-ledger.mjs';
 import { runAgent } from '../testagent/agent.mjs';
@@ -48,6 +48,10 @@ test('GPU 型号分类（独显/集显/虚拟/未知）与清洗、Hub health �
   assert.equal(classifyGpuKind('Red Hat Virtio 1.0 GPU'), 'virtual');
   assert.equal(classifyGpuKind('Unknown Vendor Display'), 'unknown');
   assert.equal(classifyGpuKind('OrayIddDriver Device'), 'virtual');
+  assert.deepEqual(parseLspciGpuLine('00:03.0 VGA compatible controller: Amazon.com, Inc. Device 1111'), { model: 'Amazon.com, Inc. Device 1111', kind: 'virtual' });
+  assert.deepEqual(parseLspciGpuLine('00:02.0 VGA compatible controller [0300]: Intel Corporation Alder Lake-P GT2 [UHD Graphics] [8086:46a6] (rev 0c)'), { model: 'Intel Corporation Alder Lake-P GT2 [UHD Graphics]', kind: 'integrated' });
+  assert.deepEqual(parseLspciGpuLine('01:00.0 3D controller: NVIDIA Corporation GA102 [GeForce RTX 3090] [10de:2204] (rev a1)'), { model: 'NVIDIA Corporation GA102 [GeForce RTX 3090]', kind: 'discrete' });
+  assert.equal(parseLspciGpuLine('00:00.0 Host bridge: Intel Corporation Device [8086:1234]'), null);
 
   const norm = normalizeGpuInfo({ model: '  NVIDIA\nGeForce\tRTX 4060  ', kind: 'bogus-kind' });
   assert.deepEqual(norm, { model: 'NVIDIA GeForce RTX 4060', kind: 'discrete' });

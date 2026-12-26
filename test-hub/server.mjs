@@ -5,7 +5,7 @@ import { serveMirror } from './mirror.mjs';
  */
 import { assets } from './viewer.mjs';
 import { timingSafeEqual, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createReadStream, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { isAbsolute, join, resolve } from 'node:path';
 import { cpus as osCpus, totalmem as osTotalmem, freemem as osFreemem } from 'node:os';
@@ -14,6 +14,7 @@ import { acquireCoordinator } from '../tools/testing/scheduler-ledger.mjs';
 import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, branchHead, makeBundle, plan } from './checkout.mjs';
 import { createBranchSync } from './branch-sync.mjs';
 import { createGaWorkspaceSync } from './ga-workspace-sync.mjs';
+import { GIT_TOOLCHAIN, ensureWindowsGitToolchain, activateInstalledToolchain, getActiveToolchain } from './toolchain.mjs';
 import { splitVisualItems } from './visual.mjs';
 import { isDynamicVisualSpec } from '../game-client/tests/dynamic-visual/selection.mjs';
 import { groupPlan, domainCommand } from './domain.mjs';
@@ -1473,7 +1474,7 @@ export async function start(inputConfig, deps = {}) {
       byId.set(String(r.jobId), {
         id: String(r.jobId), source: 'testhub', historyOnly: true,
         status: r.active > 0 ? 'running' : (r.failed > 0 ? 'failed' : (r.passed > 0 ? 'passed' : 'cancelled')), paused: false,
-        submittedAt: r.startedAt ?? r.finishedAt ?? 0, total: r.total,
+        submittedAt: r.startedAt ?? r.finishedAt ?? 0, finishedAt: r.finishedAt ?? null, total: r.total,
         counts: { pending: 0, reserved: 0, running: r.active || 0, committing: 0, passed: r.passed || 0, failed: r.failed || 0, blocked: 0, cancelled: r.cancelled || 0 },
         branch: r.branch ?? null, sha: r.sha ?? null,
         inputs: (r.branch || r.sha) ? [{ branch: r.branch || '', sha: r.sha || '' }] : [],
@@ -1535,6 +1536,11 @@ export async function start(inputConfig, deps = {}) {
         id: batchId, source: 'ga-ci', historyOnly: !run,
         status: run ? gaRunBatchStatus(run) : sqlStatus, paused: false,
         submittedAt: (run && toMs(run.createdAt, null)) || sqlRow?.startedAt || sqlRow?.finishedAt || 0,
+        finishedAt: (() => {
+          const ts = ciJobs.map((j) => (j.completedAt ? Date.parse(j.completedAt) : NaN)).filter((n) => Number.isFinite(n) && n > 0);
+          if (ts.length) return Math.max(...ts);
+          return run && run.status === 'completed' && run.updatedAt ? (Date.parse(run.updatedAt) || null) : (sqlRow?.finishedAt ?? null);
+        })(),
         total, counts,
         branch: run?.headBranch ?? sqlRow?.branch ?? null, sha: run?.headSha ?? sqlRow?.sha ?? null,
         inputs: (run?.headBranch || run?.headSha) ? [{ branch: run?.headBranch || '', sha: run?.headSha || '' }] : [],
@@ -1680,6 +1686,51 @@ export async function start(inputConfig, deps = {}) {
       return;
     }
     safeNotify();
+  }
+
+  let hubToolchainCachePromise = null;
+  const hubToolchainVerified = { path: null, size: 0, mtimeMs: 0 };
+  function ensureHubToolchainArchive(tcSpec) {
+    if (hubToolchainCachePromise) return hubToolchainCachePromise;
+    hubToolchainCachePromise = (async () => {
+      const cacheDir = join(cfg.dir, 'toolchain-archives');
+      mkdirSync(cacheDir, { recursive: true });
+      const cachePath = join(cacheDir, tcSpec.assetName);
+      const checkFileHash = (file, size) => {
+        if (statSync(file).size !== size) return false;
+        return createHash('sha256').update(readFileSync(file)).digest('hex') === tcSpec.sha256;
+      };
+      try {
+        const st = statSync(cachePath);
+        if (st.size === tcSpec.sizeBytes && hubToolchainVerified.path === cachePath && hubToolchainVerified.mtimeMs === st.mtimeMs) return cachePath;
+        if (checkFileHash(cachePath, tcSpec.sizeBytes)) {
+          hubToolchainVerified.path = cachePath; hubToolchainVerified.size = st.size; hubToolchainVerified.mtimeMs = st.mtimeMs;
+          return cachePath;
+        }
+      } catch { /* cache miss */ }
+
+      const doFetch = typeof deps.toolchainFetchImpl === 'function' ? deps.toolchainFetchImpl
+        : (typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch);
+      const res = await doFetch(tcSpec.url, {
+        method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(600_000),
+      });
+      if (!res || res.status !== 200) throw new HttpError(502, 'TOOLCHAIN_FETCH_FAILED', `下载工具链失败（HTTP ${res ? res.status : 'none'}）`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const tmpPath = `${cachePath}.tmp-${process.pid}-${Date.now()}`;
+      try {
+        writeFileSync(tmpPath, buf);
+        if (buf.length !== tcSpec.sizeBytes || createHash('sha256').update(buf).digest('hex') !== tcSpec.sha256) {
+          throw new Error('工具链下载校验失败（大小或 SHA256 不符）');
+        }
+        renameSync(tmpPath, cachePath);
+      } finally {
+        try { if (statSync(tmpPath).isFile()) unlinkSync(tmpPath); } catch { /* ignore */ }
+      }
+      const st2 = statSync(cachePath);
+      hubToolchainVerified.path = cachePath; hubToolchainVerified.size = st2.size; hubToolchainVerified.mtimeMs = st2.mtimeMs;
+      return cachePath;
+    })().finally(() => { hubToolchainCachePromise = null; });
+    return hubToolchainCachePromise;
   }
 
   const ghConfig = () => normalizeGaCiConfig({ ...(githubRaw ?? {}), ...loadGaOverrides() }, process.env);
@@ -2756,6 +2807,43 @@ export async function start(inputConfig, deps = {}) {
       return sendJson(res, 200, { ok: true, accepted, traceId: currentTraceId() ?? null });
     }
 
+    // 统一 Git/Bash/GNU tar 工具链分发（agent Bearer 或 admin Bearer 均可；sha256 在 Hub 侧核验后才下发）
+    if (pathname === '/v1/toolchain/manifest' || pathname === '/v1/toolchain/windows-git') {
+      if (method !== 'GET' && method !== 'HEAD') return methodNotAllowed('GET, HEAD');
+      try { requireAgent(req, cfg.credentials); } catch { requireAdmin(req, cfg.credentials); }
+      const tcOverrides = isPlainObject(inputConfig?.toolchain) ? inputConfig.toolchain : {};
+      const rawName = typeof tcOverrides.assetName === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(tcOverrides.assetName) && !tcOverrides.assetName.includes('..')
+        ? tcOverrides.assetName : GIT_TOOLCHAIN.assetName;
+      const tcSpec = {
+        tag: typeof tcOverrides.tag === 'string' ? tcOverrides.tag : GIT_TOOLCHAIN.tag,
+        gitVersion: typeof tcOverrides.gitVersion === 'string' ? tcOverrides.gitVersion : GIT_TOOLCHAIN.gitVersion,
+        assetName: rawName,
+        sha256: typeof tcOverrides.sha256 === 'string' && /^[a-f0-9]{64}$/.test(tcOverrides.sha256) ? tcOverrides.sha256 : GIT_TOOLCHAIN.sha256,
+        sizeBytes: Number.isSafeInteger(tcOverrides.sizeBytes) && tcOverrides.sizeBytes > 0 ? tcOverrides.sizeBytes : GIT_TOOLCHAIN.sizeBytes,
+        url: typeof tcOverrides.url === 'string' ? tcOverrides.url : GIT_TOOLCHAIN.url,
+      };
+      if (pathname === '/v1/toolchain/manifest') {
+        return sendJson(res, 200, {
+          ok: true, tag: tcSpec.tag, gitVersion: tcSpec.gitVersion, assetName: tcSpec.assetName,
+          sha256: tcSpec.sha256, sizeBytes: tcSpec.sizeBytes, activeOnHub: Boolean(getActiveToolchain()),
+        });
+      }
+      const archiveFile = await ensureHubToolchainArchive(tcSpec);
+      const st = statSync(archiveFile);
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': String(st.size),
+        'x-toolchain-sha256': tcSpec.sha256,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      if (method === 'HEAD') { res.end(); return; }
+      const stream = createReadStream(archiveFile);
+      stream.on('error', () => { try { if (!res.writableEnded) res.destroy(); } catch { /* ignore */ } });
+      stream.pipe(res);
+      return;
+    }
+
     // 看板页面报错自动上报（与 game 匿名启动错误上报同理：无需 admin token，服务端限流 + 白名单清洗，仅存 24h）
     if (pathname === '/v1/error-logs') {
       if (method !== 'POST') return methodNotAllowed('POST');
@@ -2934,6 +3022,16 @@ export async function start(inputConfig, deps = {}) {
         },
       });
       try { gaWorkspaceSync?.maybeScheduleCleanup?.(); } catch { /* ignore */ }
+      if (process.platform === 'win32') {
+        try {
+          const tcDir = (typeof inputConfig?.toolchainDir === 'string' && inputConfig.toolchainDir) || process.env.TESTHUB_TOOLCHAIN_DIR || join(cfg.dir, 'toolchain');
+          activateInstalledToolchain(tcDir);
+          const autoTc = deps.autoProvisionToolchain === true || (isPlainObject(inputConfig?.toolchain) && inputConfig.toolchain.autoProvision === true);
+          if (autoTc) {
+            void ensureWindowsGitToolchain({ dir: tcDir, fetchImpl: typeof deps.toolchainFetchImpl === 'function' ? deps.toolchainFetchImpl : undefined }).catch(() => {});
+          }
+        } catch { /* 工具链准备失败不阻塞 Hub 启动 */ }
+      }
       deployReader = createDeployStatusReader({
         config: () => ({
           token: ghConfig().token,
@@ -3077,7 +3175,7 @@ if (isMain) {
       error.code = 'CONFIG_PARSE';
       throw error;
     }
-    const { server, close } = await start(config);
+    const { server, close } = await start(config, { autoProvisionToolchain: true });
     const address = server.address();
     const port = address && typeof address === 'object' ? address.port : null;
     process.stdout.write(`TestHub listening on http://127.0.0.1:${port}\n`);

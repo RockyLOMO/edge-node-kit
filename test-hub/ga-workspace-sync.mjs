@@ -396,10 +396,11 @@ export function createGaWorkspaceSync({
       await runGitAuth(['archive', '--format=tar', `--output=${toGitPath(tarFile)}`, sha, '--', AUDIO_REL], {
         cwd: seedPath, askpassDir, timeoutMs: 600_000,
       });
-      await runCommand('tar', ['--force-local', '-xf', toGitPath(tarFile), '-C', toGitPath(tmpDir)], { timeoutMs: 600_000 });
+      // 用 cwd + 纯相对路径调用 tar：同时兼容 Windows System32 bsdtar（无 --force-local）与 GNU tar（不把盘符冒号当远端主机）
+      await runCommand('tar', ['-xf', 'audio-raw.tar', '-C', '.'], { cwd: tmpDir, timeoutMs: 600_000 });
       const audioDir = join(tmpDir, 'game-client', 'public', 'assets', 'audio');
       if (!existsSync(audioDir)) throw new Error('音频归档导出后缺少音频目录');
-      await runCommand('tar', ['--force-local', '-czf', toGitPath(tarGz), '-C', toGitPath(audioDir), '.'], { timeoutMs: 600_000 });
+      await runCommand('tar', ['-czf', assetName, '-C', 'game-client/public/assets/audio', '.'], { cwd: tmpDir, timeoutMs: 600_000 });
       const sizeBytes = statSync(tarGz).size;
       await uploadAudioAsset(cfg, release, assetName, tarGz, sizeBytes);
       if (!(await releaseHasAsset(cfg, release.id, assetName))) {
@@ -454,7 +455,7 @@ export function createGaWorkspaceSync({
         });
         const srcDir = join(tmpSrc, 'tree');
         mkdirSync(srcDir, { recursive: true });
-        await runCommand('tar', ['--force-local', '-xf', toGitPath(srcTar), '-C', toGitPath(srcDir)], { timeoutMs: 300_000 });
+        await runCommand('tar', ['-xf', 'source.tar', '-C', 'tree'], { cwd: tmpSrc, timeoutMs: 300_000 });
 
         buildPublicMirror({
           sourceRoot: srcDir,

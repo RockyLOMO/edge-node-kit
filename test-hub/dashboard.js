@@ -1285,6 +1285,32 @@
     setAttr(els.btnFollowLatest, 'aria-pressed', state.followLatest ? 'true' : 'false');
   }
 
+  // 批次执行耗时：优先按实际 Job / 测试单元最早开始到最晚结束计算；运行中显示截至当前的已执行时长
+  function batchExecDurationText(job, nowMs = Date.now()) {
+    const ciJobs = Array.isArray(job && job.ciJobs) ? job.ciJobs : [];
+    const units = Array.isArray(job && job.units) ? job.units : [];
+    const starts = [];
+    const ends = [];
+    for (const j of ciJobs) {
+      const s = Date.parse(str(j && j.startedAt || ''));
+      const e = Date.parse(str(j && j.completedAt || ''));
+      if (Number.isFinite(s) && s > 0) starts.push(s);
+      if (Number.isFinite(e) && e > 0) ends.push(e);
+    }
+    for (const u of units) {
+      const s = num(u && u.startedAt);
+      const e = num(u && u.finishedAt);
+      if (s !== null && s > 0) starts.push(s);
+      if (e !== null && e > 0) ends.push(e);
+    }
+    const t0 = starts.length ? Math.min(...starts) : num(job && job.submittedAt);
+    if (t0 === null || t0 === undefined || !Number.isFinite(t0) || t0 <= 0) return '—';
+    const terminal = ['passed', 'failed', 'blocked', 'cancelled'].includes(str(job && job.status));
+    const end = terminal ? (num(job && job.finishedAt) || (ends.length ? Math.max(...ends) : nowMs)) : nowMs;
+    const text = fmtDurMs(Math.max(0, end - t0));
+    return terminal ? text : `${text}（进行中）`;
+  }
+
   function selectJob(id, notify) {
     state.followLatest = false;
     state.selectedJobId = str(id);
@@ -2151,9 +2177,11 @@
     setHidden(els.initialError, true);
 
     const sortedJobs = sortedJobsDesc();
+    const listTop = filteredJobsList(sortedJobs)[0] || null;
     let chosen = null;
     if (state.followLatest) {
-      chosen = sortedJobs.find((j) => j.status === 'running' || j.status === 'queued') || sortedJobs[0] || null;
+      // 跟随最新 = 左侧批次列表当前筛选下可见的第一条（最新一条），不再跳到下方某个 running/queued 批次
+      chosen = listTop;
       state.selectedJobId = chosen ? str(chosen.id) : null;
     } else {
       chosen = sortedJobs.find((j) => str(j.id) === str(state.selectedJobId)) || null;
@@ -2368,6 +2396,7 @@
       el('div', '', `批次 ID：${job.id}`),
       el('div', '', `分支 / 提交：${first.branch || '—'}${first.sha ? ` @${shortSha(first.sha)}` : ''}`),
       el('div', '', `创建时间：${num(job.submittedAt) ? fmtFullTime(num(job.submittedAt)) : '—'}`),
+      el('div', 'ub-duration-meta', `执行耗时：${batchExecDurationText(job)}`),
       el('div', '', `批次进度：${progressText}`),
     );
 

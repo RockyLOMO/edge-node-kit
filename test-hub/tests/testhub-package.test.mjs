@@ -31,7 +31,7 @@ test('offline app.tgz unpacks into isolated dir with zero shared node_modules: H
   assert.ok(listOut.includes('test-hub/trace-context.mjs'));
   assert.ok(listOut.includes('test-hub/build-info.json'));
   for (const rel of [
-    'test-hub/git-auth.mjs', 'test-hub/branch-sync.mjs', 'test-hub/ga-workspace-sync.mjs',
+    'test-hub/git-auth.mjs', 'test-hub/branch-sync.mjs', 'test-hub/ga-workspace-sync.mjs', 'test-hub/toolchain.mjs',
     'test-hub/scripts/sync-public-mirror.mjs', 'shared/gm/client-error-core.mjs',
   ]) {
     assert.ok(listOut.split(/\r?\n/).includes(rel), '部署包必须包含 ' + rel);

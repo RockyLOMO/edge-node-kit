@@ -50,7 +50,7 @@ concurrency:
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
@@ -150,7 +150,7 @@ jobs:
   game-build:
     needs: prepare
     if: ${{ needs.prepare.outputs.needs_e2e == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       XW_CI_SHARED_AUDIO: '1'
@@ -262,7 +262,7 @@ jobs:
     needs: [prepare, game-build]
     # 纯单测套件 game-build 为 skipped：不触发隐式 success()，仅在上游失败或取消时跳过本 job
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false

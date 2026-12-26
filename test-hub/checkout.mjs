@@ -9,6 +9,7 @@
  * 任何来自 API 的字符串都不能成为任意命令、选项、路径、git URL 或 shell 文本。
  */
 import { execFile, spawn } from 'node:child_process';
+import { gitBinary, toolchainEnv } from './toolchain.mjs';
 import { randomBytes } from 'node:crypto';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync,
@@ -333,7 +334,7 @@ function gitEnv({ isolated = false } = {}) {
     env.GIT_CONFIG_GLOBAL = NULL_DEVICE;
     env.GIT_ATTR_NOSYSTEM = '1';
   }
-  return env;
+  return toolchainEnv(env);
 }
 
 /**
@@ -348,7 +349,7 @@ function runGitProcess(fullArgs, { timeout = GIT_TIMEOUT_MS, signal = null, isol
   return new Promise((resolvePromise, rejectPromise) => {
     let child;
     try {
-      child = spawn('git', fullArgs, {
+      child = spawn(gitBinary(), fullArgs, {
         windowsHide: true,
         env: gitEnv({ isolated }),
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -886,7 +887,7 @@ export async function* audioBlobPackFrames(config, repo, sha, items, { signal = 
   throwIfAborted(signal);
   if (!Array.isArray(items) || !items.length || items.length > AUDIO_PACK_MAX_OIDS) throw new Error('invalid audio pack items');
   const info = parseServerRepo(config, repo);
-  const child = spawn('git', ['-C', info.path, 'cat-file', '--batch'], {
+  const child = spawn(gitBinary(), ['-C', info.path, 'cat-file', '--batch'], {
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     env: gitEnv({ isolated: false }),

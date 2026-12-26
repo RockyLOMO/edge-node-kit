@@ -11,6 +11,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { gitBinary, toolchainEnv } from './toolchain.mjs';
 
 const ASKPASS_SCRIPT = [
   '#!/bin/sh',
@@ -75,12 +76,19 @@ function subLabelOf(args) {
  * 通用子进程执行：'exit' 结算 + 50ms 刷盘，超时杀整棵进程树，输出按 maxBuffer 限界，错误消息脱敏。
  */
 export function runCommand(file, args, { cwd, env = {}, timeoutMs = 120_000, maxBuffer = 32 * 1024 * 1024, redactTokens = [] } = {}) {
+  const execFileName = file === 'git' ? gitBinary() : file;
   const label = file === 'git' ? `git ${subLabelOf(args)}` : String(file);
   const scrub = (text) => redactTokens.reduce((acc, t) => (t ? redactGitText(acc, t) : acc), redactGitText(text));
   return new Promise((resolvePromise, rejectPromise) => {
     let child;
     try {
-      child = spawn(file, args, { cwd, windowsHide: true, env: { ...gitBaseEnv(), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const mergedEnv = { ...gitBaseEnv(), ...env };
+      if (Object.keys(env).some((k) => k.toLowerCase() === 'path')) {
+        for (const k of Object.keys(mergedEnv)) {
+          if (k.toLowerCase() === 'path' && !Object.hasOwn(env, k)) delete mergedEnv[k];
+        }
+      }
+      child = spawn(execFileName, args, { cwd, windowsHide: true, env: toolchainEnv(mergedEnv), stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
       rejectPromise(Object.assign(new Error(`${label} spawn failed: ${scrub(err?.message).slice(0, 200)}`), { permanent: true }));
       return;

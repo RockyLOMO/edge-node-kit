@@ -267,6 +267,14 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 
 ---
 
+### 9.1 统一工具链分发与看板约定（管理/运维参考）
+
+- **工具链分发接口**（内部运维通道，不对测试任务调用方暴露 GA 控制）：`GET /v1/toolchain/manifest` 与 `GET|HEAD /v1/toolchain/windows-git` 接受 agent Bearer 或 admin Bearer。前者返回钉死版本 `tag`/`gitVersion`/`assetName`/`sha256`/`sizeBytes`；后者流式下发官方 `PortableGit 2.56.1.2` 包（Hub 首次从官方 Release 下载并校验 SHA256 后缓存在 `<dir>/toolchain-archives/`，多 TestAgent 拉取共享单飞与缓存）。TestAgent 生产 `main()` 启动自动拉取并验哈希安装到 `<agent.dir 同级>/toolchain/`，随后本进程及测试子进程 `git`/`bash`/`tar` 全部走该统一工具链。
+- **GA 镜像基线**：`test.yml` 固定 `runs-on: ubuntu-24.04`，避免 `ubuntu-latest` 滚动换版造成 git/coreutils 漂移。
+- **看板默认选中与耗时**：页面加载/刷新选中左侧列表可见第一条（最新一条）；详情头部展示「执行耗时」（GA 取各 Job `startedAt` 最小值到 `completedAt` 最大值，运行中按当前时间计并标注「进行中」）。
+
+---
+
 ## 10. 错误日志自动上报（复用 game 同一套 TraceId + JSONL + 限流/帧解析实现）
 
 TestHub 与 TestAgent 的报错自动落本地 JSONL 并上传 Hub，与 game 复用 `shared/gm/client-error-core.mjs`（`extractStackFrames` 栈帧提取与 `createClientErrorLimiter` 限流器单一实现，game 前端 `clientErrors.ts` 与服务端 `gm/clientError.ts` 同样引用该文件），**不写第二套查询器**。

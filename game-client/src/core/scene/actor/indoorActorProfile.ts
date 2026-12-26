@@ -15,6 +15,10 @@ export interface IndoorActorProfile {
   readonly camera: { readonly viewH: number; readonly minViewW: number; readonly maxViewW: number };
 }
 
+/** Shared outdoor frame for actor art, furniture contacts and world hit bounds. */
+export const WORLD_HUMAN_ART = { width: 320, height: 400, footX: 160, footY: 356 } as const;
+export const WORLD_HUMAN_FRAME = { ...WORLD_HUMAN_ART, scale: .265 } as const satisfies ActorArtFrame;
+
 export const HOME_INDOOR_PROFILE = {
   id: 'home-indoor-v1',
   human: { width: 320, height: 400, footX: 160, footY: 360, scale: 0.33 },

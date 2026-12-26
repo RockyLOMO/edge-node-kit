@@ -1,3 +1,4 @@
+import { TOWN_BUS_STOPS, ROAD_CROSS_SECTION } from '../town/townLayout';
 import { worldClock } from '../clock/worldClock';
 /**
  * 48 号：公共交通的公共契约（纯类型 + 种子数据；零 DOM / 存档 / 网络依赖）。
@@ -9,8 +10,20 @@ import { worldClock } from '../clock/worldClock';
  * 票卡 / 乘车 / 工资的权威规则在 shared/bus_company/bus.ts，不在这里。
  */
 import type { Vec2 } from '../../home/roomNav';
+import type { TransitDoor } from '../transit/transitDoor';
+import { toWorldPoint, type EntityTransform, type ResolvedWorldShape } from '../navigation/entityGeometry';
 
 export type BusRouteId = 'bus_1' | 'bus_2';
+export type BusAtDoor = Pick<BusVehicleState, 'id' | 'routeId' | 'atStop' | 'speed' | 'phase' | 'doorOpen' | 'x' | 'y' | 'heading'>;
+/** 站台只提供真实候车者。日程、超时和人物投影归世界服务，车门、座位及乘降顺序归车辆。 */
+export interface TransitParticipantPort {
+  waitingRiders(): readonly { npcId: string; from: BusStopId; to: BusStopId; routeId: BusRouteId }[];
+  approachBusDoor(npcId: string, bus: BusAtDoor): 'walking' | 'ready' | 'blocked';
+  cancelBusApproach(busId: BusId): void;
+  riderBoarded(npcId: string, busId: BusId): boolean;
+  riderAlighted(npcId: string, stopId: BusStopId, landing?: Vec2): void;
+  ridersDetached(rides?: readonly { npcId: string; stopId: BusStopId; remainingMs: number }[]): void;
+}
 export type BusId = 'bus_101' | 'bus_102' | 'bus_201' | 'bus_202';
 export type BusStopId =
   | 'bus_magic'
@@ -35,17 +48,19 @@ export interface BusStopSeed {
   readonly sign: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 }
 
-/** 48 §3.2 的八站种子（与 townLayout.ts 的 TOWN_BUS_STOPS 一一对应） */
-export const BUS_STOP_SEEDS: readonly BusStopSeed[] = [
-  { id: 'bus_magic', en: 'Magic Street', zh: '魔法街', roadId: 'outer', roadCenterY: 620, wait: { x: 790, y: 737 }, sign: { x: 700, y: 783, w: 180, h: 48 } },
-  { id: 'bus_market', en: 'Supermarket', zh: '超市', roadId: 'outer', roadCenterY: 620, wait: { x: 3240, y: 737 }, sign: { x: 3150, y: 783, w: 180, h: 48 } },
-  { id: 'bus_plaza', en: 'Central Plaza', zh: '中央广场', roadId: 'middle_e', roadCenterY: 1430, wait: { x: 2890, y: 1547 }, sign: { x: 2800, y: 1593, w: 180, h: 48 } },
-  { id: 'bus_bank', en: 'Bank', zh: '银行', roadId: 'south', roadCenterY: 2570, wait: { x: 2590, y: 2687 }, sign: { x: 2500, y: 2733, w: 180, h: 48 } },
-  { id: 'bus_park', en: 'Park', zh: '公园', roadId: 'south', roadCenterY: 2570, wait: { x: 1110, y: 2687 }, sign: { x: 1020, y: 2733, w: 180, h: 48 } },
-  { id: 'bus_home_e', en: 'East Homes', zh: '东部住宅', roadId: 'east_south', roadCenterY: 2570, wait: { x: 5790, y: 2687 }, sign: { x: 5700, y: 2733, w: 180, h: 48 } },
-  { id: 'bus_home_s', en: 'South Homes', zh: '南部住宅', roadId: 'south_residential', roadCenterY: 4150, wait: { x: 2890, y: 4267 }, sign: { x: 2800, y: 4313, w: 180, h: 48 } },
-  { id: 'bus_company', en: 'Bus Company', zh: '公交公司', roadId: 'south_residential', roadCenterY: 4150, wait: { x: 3560, y: 4267 }, sign: { x: 3470, y: 4313, w: 180, h: 48 } },
-];
+/** The town layout owns the land, approach and road. Service metadata only supplies bilingual names. */
+const stopNames: Record<BusStopId, readonly [string, string]> = {
+  bus_magic: ['Magic Street', '魔法街'], bus_market: ['Supermarket', '超市'],
+  bus_plaza: ['Central Plaza', '中央广场'], bus_bank: ['Bank', '银行'], bus_park: ['Park', '公园'],
+  bus_home_e: ['East Homes', '东部住宅'], bus_home_s: ['South Homes', '南部住宅'], bus_company: ['Bus Company', '公交公司'],
+};
+export const BUS_STOP_SEEDS: readonly BusStopSeed[] = TOWN_BUS_STOPS.map(stop => {
+  const id = stop.id as BusStopId;
+  const [en, zh] = stopNames[id];
+  const section = ROAD_CROSS_SECTION.main;
+  return { id, en, zh, roadId: stop.roadId, wait: stop.wait, sign: stop.rect,
+    roadCenterY: stop.wait.y - section.vehicleHalf - section.curb - section.sidewalk / 2 };
+});
 
 export interface BusRouteSeed {
   readonly id: BusRouteId;
@@ -108,6 +123,8 @@ export const BUS_LOOP_LEG_SEEDS: Readonly<Record<BusRouteId, readonly BusLegSeed
     { road: 'ring', dir: -1, from: { junction: 'j_ring_east' }, to: { junction: 'j_ring_east' }, turn: 'right' },
     { road: 'middle_e', dir: 1, from: { junction: 'j_ring_east' }, to: { junction: 'j_middle_east' }, turn: 'right' },
     { road: 'outer', dir: 1, to: { junction: 'j_south_east' }, turn: 'right' },
+    // 沿原车道直行经过回库分岔点，营业环线不改变方向或停靠。
+    { road: 'south', dir: -1, to: { junction: 'j_south_center' }, turn: 'straight' },
     { road: 'south', dir: -1, to: { junction: 'j_south_west' }, turn: 'right' },
     { road: 'outer', dir: 1, to: { stop: 'bus_magic' } },
   ],
@@ -147,11 +164,11 @@ export const BUS_DEPOT_OUT_LEG_SEEDS: Readonly<Record<BusRouteId, readonly BusLe
 
 /**
  * 回库：从环线上的回收点离开环线、沿真实车行面回到车库出入口。
- * bus_1 在 j_south_west 离开环线（plaza 之后、magic 之前）；bus_2 在 bus_company 站之后直接进车库。
+ * bus_1 在 j_south_center 离开环线（plaza 之后、magic 之前）；bus_2 在 bus_company 站之后直接进车库。
  */
 export const BUS_DEPOT_IN_LEG_SEEDS: Readonly<Record<BusRouteId, readonly BusLegSeed[]>> = {
   bus_1: [
-    { road: 'outer', dir: -1, from: { junction: 'j_south_west' }, to: { junction: 'j_bottom_center' }, turn: 'right' },
+    { road: 'center_s', dir: 1, from: { junction: 'j_south_center' }, to: { junction: 'j_bottom_center' }, turn: 'straight' },
     { road: 'south_link', dir: 1, to: { junction: 'j_res_center' }, turn: 'left' },
     { road: 'south_residential', dir: 1, to: { depotGate: true } },
   ],
@@ -186,9 +203,9 @@ export interface CompiledBusStop {
   readonly zh: string;
   readonly wait: Vec2;
   readonly queue: readonly [Vec2, Vec2, Vec2];
-  /** 上车点（人行道上靠路缘） */
+  /** 上车等候位（与候车队列同一条可走人行道） */
   readonly boarding: Vec2;
-  /** 下车点（人行道上靠路缘） */
+  /** 下车着陆位（同一门前与上车位错开） */
   readonly alight: Vec2;
   /** 车辆停稳时车身中心所在的车道点 */
   readonly stopS: Vec2;
@@ -297,38 +314,32 @@ export const BUS_SERVICE = {
   get lastDriverTaskMinute() { return worldClock.settings.driver.cutoff; },
 } as const;
 
-/**
- * 车库（公交公司南侧的室外停车场，世界坐标）。
- * 场地 x3950..4420、y3580..3935；南向出入口接 south_residential（y=4150）。
- * 4 个车位并排竖放、车头朝南（朝出入口）：每位 82 宽 × 170 长，y3600..3770；车位之间隔线 ≥ 28。
- * 南侧留出 165 宽的通道（y3770..3935）供 140 长的车辆转弯。
- * 车位分两组放在出入口通道（x=4210）两侧：西侧两位（4001、4111）向东横移、东侧两位（4240、4350）向西横移再下到出入口；
- * 横移量和先直行的距离都按 58×140 的车身不扫到邻车、不出场地来定（busRoutes.ts 的 YARD_PLAN，经整车扫掠审计复核）。
- * 48 §3.1 建议的是横排车位，但那样两排车位之间的空隙只有 40、通道只有 95，140×58 的车辆开不进上排，所以改成并排竖放。
- */
+const BUS_LENGTH = 254;
+
+/** 车库南接住宅街。竖向车位每侧留 6u、驾驶员经车身右侧同一扇门进出，南边通道留给 S 弯。 */
 export const BUS_DEPOT_SEED = {
   x0: 3950,
-  y0: 3580,
-  x1: 4420,
+  y0: 3345,
+  x1: 4430,
   y1: 3935,
-  /** 车辆出入口中心（场地南边，接 south_residential 的北侧） */
-  gate: { x: 4210, y: 3960 },
-  /** 场内通道的中心线 y（车位南侧） */
-  aisleY: 3852,
+  gate: { x: 4210, y: 3935 },
+  aisleY: 3771,
   slots: [
-    { x: 4001, y: 3685 },
-    { x: 4111, y: 3685 },
-    { x: 4240, y: 3685 },
-    { x: 4350, y: 3685 },
+    { x: 4024, y: 3486 },
+    { x: 4134, y: 3486 },
+    { x: 4244, y: 3486 },
+    { x: 4354, y: 3486 },
   ] as const,
   slotWidth: 82,
-  slotLength: 170,
+  slotLength: BUS_LENGTH + 12,
 } as const;
 
-/** 车辆尺寸与运动 / 安全参数（48 §4.2；游戏设计值，编译器与单测按有限步长校验整车包络） */
+/** 长宽是道路上刚性车身的占地，高度是垂直立面。局部 +x 为车头，+y 为右方；前轮与驾驶室占据门前一段。 */
 export const BUS_VEHICLE = {
-  length: 140,
+  length: BUS_LENGTH,
   width: 58,
+  height: 150,
+  door: { x: BUS_LENGTH / 2 - 77, width: 50, height: 114 },
   vMax: 260,
   vCurve: 120,
   vDepot: 50,
@@ -349,6 +360,36 @@ export const BUS_VEHICLE = {
   clearMs: 1000,
   seats: 8,
 } as const;
+
+function busTransform(pose: BusPathPoint): EntityTransform {
+  return { x: pose.x, y: pose.y, rotation: pose.heading * 180 / Math.PI, scaleX: 1, scaleY: 1 };
+}
+
+/** 整车地面矩形，按实际连续航向投影。立面高度不计入行车扫掠。 */
+export function busBodyAt(pose: BusPathPoint, clearance = 0): Extract<ResolvedWorldShape, { kind: 'polygon' }> {
+  const t = busTransform(pose);
+  const x = BUS_VEHICLE.length / 2 + clearance;
+  const y = BUS_VEHICLE.width / 2 + clearance;
+  return { kind: 'polygon', points: [
+    toWorldPoint({ x, y }, t), toWorldPoint({ x: -x, y }, t),
+    toWorldPoint({ x: -x, y: -y }, t), toWorldPoint({ x, y: -y }, t),
+  ] };
+}
+
+/** 乘客与司机共用右前门。额外净距沿车身外法线量取，随真实朝向转动。 */
+export function busDoorAt(vehicle: Pick<BusVehicleState, 'x' | 'y' | 'heading'>, clearance = 0): Vec2 {
+  return toWorldPoint({ x: BUS_VEHICLE.door.x, y: BUS_VEHICLE.width / 2 + clearance }, busTransform(vehicle));
+}
+
+/** The live vehicle and the compiled eastbound station must agree on the same door. */
+export function boardingDoor(bus: BusAtDoor, stop: { id: string } & Pick<CompiledBusStop, 'stopS' | 'boarding' | 'alight' | 'wait' | 'queue'>): TransitDoor | null {
+  if (bus.phase !== 'boarding' || !bus.doorOpen || bus.speed !== 0 || bus.atStop !== stop.id) return null;
+  const threshold = busDoorAt(bus);
+  const expected = busDoorAt({ ...stop.stopS, heading: 0 });
+  const tolerance = BUS_VEHICLE.stopTolerance;
+  return Math.hypot(threshold.x - expected.x, threshold.y - expected.y) <= tolerance
+    ? { threshold, boarding: stop.boarding, tolerance, refuges: [stop.alight, stop.wait, ...stop.queue] } : null;
+}
 
 /** 同一条线路相邻两班车的最小发车间隔（毫秒）；环线用时的一半更大时取更大的 */
 export const BUS_MIN_HEADWAY_MS = 180_000;
@@ -401,6 +442,9 @@ export interface BusSimActor {
   readonly kind: 'player' | 'pet' | 'npc';
 }
 
+/** Probe during dwell, then recheck and allocate before any automatic seat release. */
+export type BusLandingGuard = (bus: BusVehicleState, riderId: string, commit: boolean, nearby: boolean) => boolean;
+
 /** 司机命令的结果；ok=false 时 reason 说明原因（门没关、前方有人、不在站点……） */
 export interface BusCommandResult {
   readonly ok: boolean;
@@ -413,6 +457,7 @@ export interface BusCommandResult {
  */
 export interface BusSim {
   readonly vehicles: readonly BusVehicleState[];
+  setLandingGuard(guard: BusLandingGuard | null): void;
   /** 设置当前当地时刻（Unix 毫秒），决定是否在营运时段、首末班 */
   setNow(nowMs: number): void;
   /** 按绝对时间重算初始位置（进场景时用一次）：发车前 / 收车后在车位上，否则在环线上的时刻表位置 */
@@ -428,7 +473,7 @@ export interface BusSim {
   /** 乘客下车：必须在停站开门时；目的地到了会在停留结束时自动下车 */
   alight(busId: BusId, riderId: string): BusCommandResult;
   canBoard(busId: BusId, stopId: BusStopId): BusCommandResult;
-  setRiderDestination(busId: BusId, riderId: string, stopId: BusStopId): BusCommandResult;
+  setRiderDestination(busId: BusId, riderId: string, stopId: BusStopId, exit?: 'open' | 'dwell'): BusCommandResult;
   /** 按当前状态估算到某站的用时；这辆车不到这一站时为 null */
   etaMs(busId: BusId, stopId: BusStopId): number | null;
   /** 某站各线路下一班到站时间，按用时升序 */

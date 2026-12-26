@@ -9,9 +9,11 @@
  */
 import { entryNoteOf, isAtHomeLeg, type NpcTimeline } from '../../../core/scene/actor/npcRuntime';
 import type { NpcPlacement } from '../../../core/scene/actor/npcRuntime';
+import { TOWN_ZONES } from '../../../core/scene/town/townLayout';
+import { zoneForPoint } from '../../interaction/sceneCamera';
 import { homeUnitOf } from '../../../core/scene/town/townHomes';
 import type { SettingsRecord } from '../../../core/types';
-import { formatMinuteOfDay, type ShopId } from '../../../../../shared/clock/worldSchedule';
+import { formatMinuteOfDay, isHoursOpenAt, isShopId, type ShopId } from '../../../../../shared/clock/worldSchedule';
 import { localDaySeconds, worldClock } from '../../../core/scene/clock/worldClock';
 import { bilingual } from '../../education/bilingual';
 import { h } from '../../dom';
@@ -19,6 +21,8 @@ import { ACTIVITY_LABEL } from './npcProjection';
 import { worldNpcs } from './worldNpcs';
 
 const MAP_NAME: Readonly<Record<string, { en: string; zh: string }>> = {
+  home: { en: 'Your house', zh: '你的小屋' },
+  boutique: { en: 'Starry Fashion House', zh: '星光时尚馆' },
   town: { en: 'Starry Town', zh: '星语小镇' },
   supermarket: { en: 'Star Supermarket', zh: '星光超市' },
   bank: { en: 'Starlight Bank', zh: '星光银行' },
@@ -66,7 +70,55 @@ const BADGE: Readonly<Record<ResidentState, { en: string; zh: string }>> = {
   at_home: { en: AT_HOME.badgeEn, zh: AT_HOME.badgeZh },
 };
 
-/** 某位居民此刻是不是在自己家里（时间线上带住宅单元的 offstage 段；不是匿名来客离场后的 offstage） */
+export function residentLocation(npcId: string, nowMs: number = worldClock.now()): { en: string; zh: string } | null {
+  const p = worldNpcs.presence(npcId, nowMs)?.placement;
+  if (p?.mapId === 'town') return zoneForPoint(TOWN_ZONES, p) ?? MAP_NAME.town;
+  if (p?.mapId) return MAP_NAME[p.mapId] ?? null;
+  const st = residentStatus(npcId, nowMs);
+  return st ? { en: st.whereEn, zh: st.whereZh } : null;
+}
+
+/**
+ * Meeting hints use a physical presence for “now” and only the public part of a planned visit
+ * for the next opportunity. Staff can arrive before opening and leave after closing.
+ */
+export function residentMeetingHint(npcId: string, mapId: string, nowMs = worldClock.now()): { en: string; zh: string } | null {
+  const timeline = worldNpcs.timelineOf(npcId);
+  const presence = worldNpcs.presence(npcId, nowMs);
+  if (!timeline || !presence) return null;
+  const p = presence.placement;
+  const seconds = localDaySeconds(nowMs).seconds;
+  const hours = isShopId(mapId) ? worldClock.settings.hours[mapId] : null;
+  const open = !hours || isHoursOpenAt(hours, Math.floor(seconds / 60));
+  const where = residentLocation(npcId, nowMs);
+  if (open && p?.mapId === mapId && p.kind !== 'fade' && !presence.lease && !presence.transit && where) {
+    return { en: `Now · ${where.en}`, zh: `现在在${where.zh}` };
+  }
+  const status = residentStatus(npcId, nowMs);
+  const here = presence.lease ? { en: 'Busy', zh: '正在忙' } : presence.transit ? { en: status?.activityEn, zh: status?.activityZh }
+    : !open ? { en: 'Closed', zh: '已打烊' } : { en: status?.badgeEn, zh: status?.badgeZh };
+  const from = (hours?.openMinute ?? 0) * 60;
+  const until = (hours?.closeMinute ?? 1440) * 60;
+  let first: number | undefined;
+  let upcoming: number | undefined;
+  for (const leg of timeline.legs) {
+    if (leg.kind !== 'act' || leg.mapId !== mapId || leg.activity === 'leave') continue;
+    const start = Math.max(from, leg.start);
+    if (Math.min(until, leg.end) <= start) continue;
+    first ??= start;
+    if (start > seconds) { upcoming = start; break; }
+  }
+  const next = upcoming ?? first;
+  if (next === undefined) return status ? { en: status.badgeEn, zh: status.badgeZh } : null;
+  const time = formatMinuteOfDay(Math.ceil(next / 60));
+  const tomorrow = upcoming === undefined;
+  return {
+    en: `${here.en ?? 'Away'} · ${tomorrow ? 'Tomorrow' : 'Next'} ~${time}`,
+    zh: `${here.zh ?? '外出'} · ${tomorrow ? '明天' : '预计'} ${time}`,
+  };
+}
+
+/** 某位实名居民此刻是不是在自己家里（时间线上带住宅单元的 offstage 段；不是匿名来客离场后的 offstage） */
 export function isAtHome(placement: NpcPlacement | null | undefined): boolean {
   return isAtHomeLeg(placement?.leg);
 }
@@ -78,7 +130,20 @@ export function isAtHome(placement: NpcPlacement | null | undefined): boolean {
 export function residentStatus(npcId: string, nowMs: number = worldClock.now()): ResidentStatusView | null {
   const timeline = worldNpcs.timelineOf(npcId);
   if (!timeline) return null;
-  const placement = worldNpcs.placement(npcId, nowMs);
+  const presence = worldNpcs.presence(npcId, nowMs);
+  const transit = presence?.transit;
+  const placement = presence?.placement;
+  if (transit) {
+    const riding = transit.state === 'riding';
+    const route = transit.routeId.split('_').at(-1);
+    const area = placement?.mapId === 'town' ? zoneForPoint(TOWN_ZONES, placement) : undefined;
+    return {
+      state: 'now', badgeEn: BADGE.now.en, badgeZh: BADGE.now.zh,
+      whereEn: area?.en ?? `Bus ${route}`, whereZh: area?.zh ?? `${route} 路公交`,
+      activityEn: riding ? 'On the bus' : 'Waiting for the bus', activityZh: riding ? '正在坐公交' : '正在等公交',
+      noteEn: '', noteZh: '', expectedEn: '', expectedZh: '', nextEn: '', nextZh: '', hoursEn: '', hoursZh: '',
+    };
+  }
   if (!placement) return null;
   const seconds = localDaySeconds(nowMs).seconds;
   const atHome = isAtHome(placement);
@@ -99,7 +164,8 @@ export function residentStatus(npcId: string, nowMs: number = worldClock.now()):
       : placement.kind === 'act' && placement.activity
         ? ACTIVITY_LABEL[placement.activity]
         : ACTIVITY_LABEL.walk;
-  const note = atHome ? { noteEn: AT_HOME.noteEn, noteZh: AT_HOME.noteZh } : entryNoteOf(timeline, seconds);
+  const note = atHome ? { noteEn: AT_HOME.noteEn, noteZh: AT_HOME.noteZh } :
+    presence?.lease ? { noteEn: '', noteZh: '' } : entryNoteOf(timeline, seconds);
   // 路途中：这一段的目的地与预计到达时刻（该时段的表定时刻）。回家条目的表定时刻是动身，到达取时间线上的进门时刻
   const current = timeline.schedule.entries.find((e) => e.id === placement.entryId);
   const homeArrival = current?.departAt ? timeline.legs.find((l) => l.entryId === current.id && isAtHomeLeg(l)) : undefined;
@@ -147,7 +213,9 @@ export function residentStatusLines(st: ResidentStatusView, lang: SettingsRecord
       { class: `rs-now is-${st.state}` },
       h('span', { class: 'rs-badge' }, bilingual(st.badgeEn, st.badgeZh, lang)),
       st.state === 'on_the_way'
-        ? h('span', { class: 'rs-where' }, bilingual(`${st.whereEn} · expected ${st.expectedEn}`, `${st.whereZh} · 预计 ${st.expectedZh} 到达`, lang))
+        ? h('span', { class: 'rs-where' }, st.expectedEn
+          ? bilingual(`${st.whereEn} · expected ${st.expectedEn}`, `${st.whereZh} · 预计 ${st.expectedZh} 到达`, lang)
+          : bilingual(st.whereEn, st.whereZh, lang))
         : st.state === 'now'
           ? h('span', { class: 'rs-where' }, bilingual(`${st.whereEn} · ${st.activityEn}`, `${st.whereZh} · ${st.activityZh}`, lang))
           : st.state === 'at_home'

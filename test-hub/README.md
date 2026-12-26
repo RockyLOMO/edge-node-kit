@@ -13,8 +13,7 @@ TestHub 运行在 AnZhi，只做调度、分发和结果存储。三台测试机
 - **统一提交与重跑**：`POST /v1/jobs`（CLI `node test-hub/cli.mjs submit --repo xiaowang --branch <b> --test <f> ...`）。重跑同一接口传 `retryFailedFrom`（CLI `--retry-failed-from <原批uuid>`），自动收集原批 `failed`/`blocked`/`cancelled` 单元（动态视觉只带失败分片）。入参只接受可选 `prefer: 'ga'|'physical'`（**优先非必须**，最终服务端决定），拒绝 `cloudEligible`、`requireLabels` 等选池参数。
 - **按权重在物理机与 GA 间分配（`test-hub/dispatch-policy.mjs`）**：物理机单机 `weight` 默认 **5**（池权重 = 在线且启用物理机 `weight` 之和），GA `weight` 默认 **100**（`weight: 0` 表示不按权重派 GA）。可上 GA 的单元按平滑加权轮询在两池分配；`prefer` 把偏好侧正基础权重乘以 `4`（不改变必须性；偏好侧权重 0 或未配置 token 时自动落到另一侧可用池）。**恒走物理机的固有项**：FPS/性能测试（且排除虚拟显卡节点）、动态视觉分片、固定 token（`@docs`/`@game-build` 等）与非 `xiaowang` profile。
 - **GA 调度由服务端内部完成**：Hub 把分到 GA 的文件按 `suite` 切块，后台单向调 GitHub `workflow_dispatch`（公开仓 `RockyLOMO/edge-node-kit` 的 `test.yml`，`max-parallel: 5`、同 `ref` `concurrency.group` 排队不取消），关联 run 并读 Job 日志 `XW_HOST_CHUNK`/`XW_RESULT_CHUNK` 回收硬件与逐文件结果。`workflow_dispatch` 与关联过程全部在 Hub 后台异步执行，`submit` 立即返回统一批次摘要（GA 单元初始为 `pending`）。`workflow_dispatch` 响应前先把状态与触发时间落盘，避免进程重启重复触发；关联 run 后该 run 写入 SQLite 的 `job_id` 归属统一批次，被钉住的 run 不会被挤出跟踪列表。
-- **统一 Git/Bash/GNU tar 工具链与镜像基线**：Windows TestAgent 与 Hub 由 `toolchain.mjs` 自动安装并激活官方 `PortableGit 2.56.1.2`（SHA256 钉死校验，优先经 Hub `/v1/toolchain/windows-git` agent 鉴权分发，回退 GitHub 官方源，再回退本机 PATH），TestHub 的 git 子进程与测试子进程 `PATH` 统一走该工具链，不为机器本地 bsdtar、WSL bash 或缺失 bash 写兼容分叉；GA `test.yml` 固定 `runs-on: ubuntu-24.04`。
-- **公开仓 GA 不连私服**：GA job 只 checkout 公开仓自身分支代码跑测试（`checkout_ref` 指向 Hub 按提交精确 SHA 生成、经 `test-hub/scripts/sync-public-mirror.mjs` 同一白名单 + 脱敏 + 秘密扫描门禁推送的 `dispatch/<sha>` 分支，`workflow_dispatch` 的 `ref` 仍固定为公开仓 `main`），绝不连接 TestHub、不带私服域名或 token；`main` 的基线发布同样只经 `sync-public-mirror.mjs`。分支代码与音频准备全部收口在 Hub 服务端（`ga-workspace-sync.mjs`），调用方无需关心公开镜像 `main`。`test.yml` 显式 `files` 触发时严格匹配：单测仅收 `game-client/tests/unit/`、`game-server/tests/` 的 `.test.ts`，某套件无匹配文件则跳过而不回退全量，显式文件按 `shards` 切非空分片。
+- **公开仓 GA 不连私服**：GA job 只 checkout 公开仓自身代码跑测试，绝不连接 TestHub、不带私服域名或 token；公开镜像只经 `test-hub/scripts/sync-public-mirror.mjs`（白名单 + 脱敏 + 秘密扫描门禁）发布。`test.yml` 显式 `files` 触发时严格匹配：单测仅收 `game-client/tests/unit/`、`game-server/tests/` 的 `.test.ts`，某套件无匹配文件则跳过而不回退全量，显式文件按 `shards` 切非空分片。
 - **对调用方统一数据结构**：物理机与 GA 的单元在 `units[]` 里字段完全一致（`unitId`/`kind`/`file`/`files`/`state`/`error`/`durationMs`/`machineId`/`machineKind`/`cpuModel`/`cpus`/`memTotalMb`/`gpuModel`/`progress`/`traceId`）。GA 失败（含断言错误与 `prepare` 阻塞原因）直接体现在 `error` 与 `state` 中。**摘要与单元绝不暴露 GitHub URL、runId、token 或连接信息。**
 - **旧入口已删除（404 / 报错）**：`POST /v1/gh-ci/runs`、`GET /v1/gh-ci/status`、`GET /v1/gh-dispatch/status` 返回 404；CLI `gh-trigger`、`gh-status` 及 `--cloud-eligible`、`--require-label` 已删除；看板「在 GA 运行」弹框已移除；`test-hub/gh-dispatch.mjs`、`gh-runs.mjs`、`testagent/run-cloud.mjs` 已删除。
 
@@ -62,7 +61,7 @@ TestHub 运行在 AnZhi，只做调度、分发和结果存储。三台测试机
 
 ### 错误日志自动上报（复用 game 同一套实现，只保留 24h）
 
-- **共享底层（禁止复制第二套）**：栈帧提取 `extractStackFrames` 与限流器 `createClientErrorLimiter` 唯一实现位于 `shared/gm/client-error-core.mjs`（类型声明同目录 `.d.mts`），game 前端 `clientErrors.ts`、game 服务端 `gm/clientError.ts`、TestHub `error-log.mjs` 与看板 `dashboard.js`（动态 import `./client-error-core.mjs`）全部直接复用。TestHub 的查询同样复用 `scripts/diagnostics.mjs`（`classifyRecord` 把 `event === 'testhub_error'` 归为 `server_error`）。
+- **共享底层（禁止复制第二套）**：栈帧提取 `extractStackFrames` 与限流器 `createClientErrorLimiter` 唯一实现位于 `tools/diagnostics/client-error-core.mjs`（类型声明同目录 `.d.mts`），game 前端 `clientErrors.ts`、game 服务端 `gm/clientError.ts`、TestHub `error-log.mjs` 与看板 `dashboard.js`（动态 import `./client-error-core.mjs`）全部直接复用。TestHub 的查询同样复用 `scripts/diagnostics.mjs`（`classifyRecord` 把 `event === 'testhub_error'` 归为 `server_error`）。
 - **模块 `test-hub/error-log.mjs`（Hub 与 TestAgent 共用）**：写入 Pino 同构 JSONL（`time` ISO、`level: 50`、`event: 'testhub_error'`、`traceId`、`source`、`stage`、`code`、`machineId`、`unitId`、`msg`、`err: { message, stack }`），按 UTC 小时切分文件 `<dir>/logs/testhub-error-YYYY-MM-DD-HH.jsonl`。15 秒按 `(stage, code, msg)` 去重、脱敏 Bearer 与已知 token、限流；**严格只保留 24 小时**：每次跨小时首次写入时删除所有文件小时早于 `now - 24h` 的日志文件（与账本 30 天保留期分开）。
 - **自动触发点**：
   - TestAgent（`test-hub/testagent/agent.mjs`）：`prepare` 失败、`command-prepare` 失败、测试非零退出（`stage: 'test-failed'`）、`offer` 未捕获异常、Socket 通道异常均自动写本机 JSONL 并经 `POST /v1/agent/error-log`（Bearer agent token、带 `x-b3-traceid`、8s 超时、失败静默）上传 Hub。Hub 端 `ingestFromAgent` 用鉴权 `machineId` 强制覆盖上报的 `machineId`。
@@ -151,8 +150,7 @@ node.exe test-hub/cli.mjs submit --repo xiaowang --branch test/example --retry-f
 ## 多任务合并验证
 
 1. 按 Git 历史、变更树和已登记的证据确认每个任务的输入。隔离准备一次性 `test/*` 分支，保留原 Worktree。已经包含的内容不重复合并。冲突需要核实业务含义，不整文件选边。未提交的内容必须先纳入候选提交。
-2. **生产默认（服务端收口模式）**：agent 只需 `git push` 自己的任意分支（如 `feat/202612-74`）到 origin，然后 `cli.mjs submit --branch feat/202612-74 ...`（或直接调 `POST /v1/jobs`）。Hub `server.json` 配置了 `branchRemotes` 时由服务端直接从私有远端拉取分支到 seed 独立 ref 命名空间并锁定 SHA，无需 `mirrorRoots` 或 `test/*` 前缀；分到 GA 的代码快照（`dispatch/<sha>`）与音频包也由 Hub 自动准备。
-2b. 兼容旧私库本地镜像模式（Hub 未配 `branchRemotes` 时）：在主控机 cli.json 配置 `"mirrorRoots":{"xiaowang":"D:/projs/xiaowang"}`。submit 和终态 result 自动核对 origin，走 HTTPS 上传 Git 增量包。首个提交的父节点在镜像中不存在时，先运行 `node.exe test-hub/cli.mjs sync --repo xiaowang --branch test/<候选> --base <镜像中已有的祖先SHA>`。只接受同名分支快进。执行中分支变化不改变已被固定的输入。
+2. 获得推送授权后仅推测试分支。私库镜像模式在主控机 cli.json 配置 `"mirrorRoots":{"xiaowang":"D:/projs/xiaowang"}`。submit 和终态 result 自动核对 origin，走 HTTPS 上传 Git 增量包。首个提交的父节点在镜像中不存在时，先运行 `node.exe test-hub/cli.mjs sync --repo xiaowang --branch test/<候选> --base <镜像中已有的祖先SHA>`。只接受同名分支快进。执行中分支变化不改变已被固定的输入。
 3. 在合并结果上取受影响用例并集，同一提交、测试类型和准确选择器只执行一次。多分支参数用于比较不同输入，不能直接把两个提交同名的测试合掉。不同断言和执行环境分别保留验证。重试只针对失败、未执行或输入失效的部分。
 4. 用例结果和验收结论分开。测试单元执行完成不能代替来源校验、动态视觉签收、跳过和未执行检查。无证据不结清待回归账本，不自动推送发布分支。
 

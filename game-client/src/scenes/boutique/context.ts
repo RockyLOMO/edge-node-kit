@@ -26,7 +26,7 @@ export interface BoutiqueContext {
   closeup(options?:{allowCamera?:boolean}): () => void;
   requestGuest(npcId: string): Promise<boolean>;
   guestWalk(anchorId: string): Promise<boolean>;
-  guestPose(look?: Look): void;
+  guestPose(items: readonly ItemDef[]): void;
   moveStockCart(out: boolean): Promise<boolean>;
   cheerAudience(value: boolean): void;
   reserveAudience(ids: string[]): void;

@@ -6,7 +6,7 @@ export const ipadViewport = 'ipad-1180x820';
 export const activeDomains = ['home', 'town', 'supermarket', 'bank', 'bus_company', 'hair_salon', 'boutique'];
 const businessScopes = {
   clock: 'core', service: 'core', movement: 'core', interaction: 'core', rendering: 'core',
-  navigation: 'core', actor: 'core', weather: 'core', kitchen: 'home', education: 'core',
+  navigation: 'core', transit: 'core', actor: 'core', weather: 'core', kitchen: 'home', education: 'core',
   gm: 'platform', auth: 'platform', voice: 'platform', phone: 'platform',
   inventory: 'integration', economy: 'integration', save: 'integration',
 };
@@ -42,6 +42,7 @@ export const viteBuildInput = /^game-client\/vite\.config\.[cm]?[jt]s$/;
 
 const serviceVenues = ['supermarket', 'bank', 'bus_company', 'hair_salon', 'boutique'];
 const sceneCross = [
+  [/^game-client\/src\/(?:ui|core)\/scene\/transit\//, 'bus_company', 'town'],
   // Resident handbook, contact status and house signs read schedules without driving actor motion.
   [/^game-client\/src\/ui\/scene\/actor\/residentStatus\.ts$/, 'town'],
   [/\/(?:marketCommerce|marketSimulation)\.ts$/, 'home', 'integration', 'server'],

@@ -300,7 +300,7 @@ export interface TownDoorDef {
   readonly id: string;
   readonly kind: TownDoorKind;
   readonly spec: DoorSpec;
-  /** 住宅门对应的住户单元；公寓公共门八户共用，不写 */
+  /** 住宅门对应的住户单元；公寓公共门由整楼共用，不写 */
   readonly unitId?: string;
 }
 
@@ -309,6 +309,7 @@ export interface TownDoorDef {
  * 这里是纯数据，住宅没有可进入的地图，屋内不渲染。
  */
 export interface HouseLook {
+  readonly windowMotif?: WindowMotif;
   readonly wall: string;
   /** 墙基石带 */
   readonly trim: string;
@@ -339,12 +340,16 @@ export interface HouseLook {
   readonly porchBench?: boolean;
 }
 
+export type WindowMotif =
+  | 'clock' | 'origami' | 'dots' | 'crate' | 'cup' | 'leaf' | 'swatches'
+  | 'patchwork' | 'feather' | 'ticket' | 'plaid' | 'pennants' | 'picnic' | 'gear';
+
 /** 住宅单元：实名居民 + 逻辑室内位置 + 外观。住户关系保持原名录，双户同楼不暗示家庭关系 */
 export interface HomeUnitDef {
   readonly npcId: string;
   /** 住宅单元 ID：home_<npcId>。它是「在家」的逻辑位置，不是地图 ID */
   readonly unitId: string;
-  /** 公寓单元号（101–302）：同一扇门里各户出门错峰按它排序；独栋 / 双户没有 */
+  /** 公寓单元号（101–503）：同一扇门里各户出门错峰按它排序；独栋 / 双户没有 */
   readonly unitNo?: string;
   readonly residentEn: string;
   readonly residentZh: string;
@@ -430,8 +435,11 @@ function building(
 const HOME_DOOR = { width: 72, height: 138 } as const;
 const APARTMENT_DOOR = { width: 140, height: 150, double: true, glass: true } as const;
 
-/** 公寓八户共用的外观：两层暖砖、浅蓝屋顶与檐口 */
-const APARTMENT_LOOK: HouseLook = { wall: '#F5D0B0', trim: '#BFDBFE', side: '#E9BF9C', roof: '#93C5FD', ridge: '#DBEAFE', door: '#3B82F6', frame: '#FFFFFF' };
+/** 公寓共用两层暖砖、浅蓝屋顶与檐口，各户在自己的窗内布置 */
+const apartmentLook = (windowMotif: WindowMotif): HouseLook => ({
+  windowMotif, wall: '#F5D0B0', trim: '#BFDBFE', side: '#E9BF9C', roof: '#93C5FD',
+  ridge: '#DBEAFE', door: '#3B82F6', frame: '#FFFFFF',
+});
 
 /** 43 号 §4.3 新增住宅：几何、单元与外门都在这一处；门牌 / 信箱 / 花箱由 townProps 从同一份数据派生 */
 function residence(
@@ -512,17 +520,23 @@ export const TOWN_BUILDINGS: readonly TownBuildingDef[] = [
     [{ npcId: 'lin', unitId: 'home_lin', residentEn: 'Lin', residentZh: '林阿姨', doorId: 'res_lin_door',
       look: { wall: '#E0F2FE', trim: '#BFDDF5', side: '#CFE8FB', roof: '#38BDF8', ridge: '#E0F2FE', door: '#0284C7', frame: '#FFFFFF', pots: true } }],
     [{ id: 'res_lin_door', spec: { x: 5772, ...HOME_DOOR } }]),
-  // 公寓（墙基 2353）：八户共用一扇公共入口，只定义八个单元，不做室内层 / 电梯
+  // 公寓（墙基 2353）：十四户共用一扇公共入口，不做室内层 / 电梯
   residence('res_apartment', 'east_home_mid', 'Starlight Apartments', '星光公寓', '🏢', 'apartment', 'STARLIGHT APARTMENTS', '星光公寓', 5250, TOWN_LOT_BASE.south, 620, 360, 278, 56,
     [
-      { npcId: 'owen', unitId: 'home_owen', unitNo: '101', residentEn: 'Owen', residentZh: '欧文保安', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'grace', unitId: 'home_grace', unitNo: '102', residentEn: 'Grace', residentZh: '格蕾丝柜员', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'david', unitId: 'home_david', unitNo: '103', residentEn: 'David', residentZh: '大卫柜员', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'sam', unitId: 'home_sam', unitNo: '201', residentEn: 'Sam', residentZh: '山姆理货员', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'mia', unitId: 'home_mia', unitNo: '202', residentEn: 'Mia', residentZh: '米亚餐饮员', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'lucas', unitId: 'home_lucas', unitNo: '203', residentEn: 'Lucas', residentZh: '乐乐哥哥', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'iris', unitId: 'home_iris', unitNo: '301', residentEn: 'Iris', residentZh: '艾莉经理', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
-      { npcId: 'zoe', unitId: 'home_zoe', unitNo: '302', residentEn: 'Zoe', residentZh: '佐伊裁缝', doorId: 'res_apartment_door', look: APARTMENT_LOOK },
+      { npcId: 'owen', unitId: 'home_owen', unitNo: '101', residentEn: 'Owen', residentZh: '欧文保安', doorId: 'res_apartment_door', look: apartmentLook('clock') },
+      { npcId: 'grace', unitId: 'home_grace', unitNo: '102', residentEn: 'Grace', residentZh: '格蕾丝柜员', doorId: 'res_apartment_door', look: apartmentLook('origami') },
+      { npcId: 'david', unitId: 'home_david', unitNo: '103', residentEn: 'David', residentZh: '大卫柜员', doorId: 'res_apartment_door', look: apartmentLook('dots') },
+      { npcId: 'sam', unitId: 'home_sam', unitNo: '201', residentEn: 'Sam', residentZh: '山姆理货员', doorId: 'res_apartment_door', look: apartmentLook('crate') },
+      { npcId: 'mia', unitId: 'home_mia', unitNo: '202', residentEn: 'Mia', residentZh: '米亚餐饮员', doorId: 'res_apartment_door', look: apartmentLook('cup') },
+      { npcId: 'lucas', unitId: 'home_lucas', unitNo: '203', residentEn: 'Lucas', residentZh: '乐乐哥哥', doorId: 'res_apartment_door', look: apartmentLook('leaf') },
+      { npcId: 'iris', unitId: 'home_iris', unitNo: '301', residentEn: 'Iris', residentZh: '艾莉经理', doorId: 'res_apartment_door', look: apartmentLook('swatches') },
+      { npcId: 'zoe', unitId: 'home_zoe', unitNo: '302', residentEn: 'Zoe', residentZh: '佐伊裁缝', doorId: 'res_apartment_door', look: apartmentLook('patchwork') },
+      { npcId: 'june', unitId: 'home_june', unitNo: '401', residentEn: 'June', residentZh: '乔安', doorId: 'res_apartment_door', look: apartmentLook('feather') },
+      { npcId: 'kai', unitId: 'home_kai', unitNo: '402', residentEn: 'Kai', residentZh: '阿凯', doorId: 'res_apartment_door', look: apartmentLook('ticket') },
+      { npcId: 'rue', unitId: 'home_rue', unitNo: '403', residentEn: 'Rue', residentZh: '小芮', doorId: 'res_apartment_door', look: apartmentLook('plaid') },
+      { npcId: 'finn', unitId: 'home_finn', unitNo: '501', residentEn: 'Finn', residentZh: '阿飞', doorId: 'res_apartment_door', look: apartmentLook('pennants') },
+      { npcId: 'tess', unitId: 'home_tess', unitNo: '502', residentEn: 'Tess', residentZh: '苔丝', doorId: 'res_apartment_door', look: apartmentLook('picnic') },
+      { npcId: 'hugo', unitId: 'home_hugo', unitNo: '503', residentEn: 'Hugo', residentZh: '雨果', doorId: 'res_apartment_door', look: apartmentLook('gear') },
     ],
     [{ id: 'res_apartment_door', spec: { x: 5532, ...APARTMENT_DOOR } }]),
   // 南住宅街北侧（墙基 3935）
@@ -600,12 +614,15 @@ export const TOWN_RESERVED_LOTS: readonly ReservedLotDef[] = [
   { id: 'lot_cinema', en: 'Cinema Block (reserved)', zh: '影院街区（预留地）', x: 5050, y: 3750, w: 920, h: 360 },
 ];
 
+export type ShelterMotif = 'stars' | 'fruit' | 'fountain' | 'clock' | 'leaves' | 'brick' | 'lattice' | 'wheel';
+
 /**
  * 公交站（43 号 §6 / §14.1 预留，48 号 §3.2 起是实际停靠站）：靠边土地矩形 + 人行道上的行人等待点。
  * 矩形是道路南侧设施带外缘之外的土地（中心线 +163 起），不是车湾：车辆在东行车道路边停靠（不驶入矩形），
  * 站务设施（站牌、线路牌、候车椅、雨棚）落在这块土地与人行道外侧的设施带上，不占车道、不占人行净宽。
  */
 export interface BusStopDef {
+  readonly shelterMotif: ShelterMotif;
   readonly id: string;
   readonly roadId: string;
   readonly rect: SolidRect;
@@ -614,15 +631,15 @@ export interface BusStopDef {
 }
 
 export const TOWN_BUS_STOPS: readonly BusStopDef[] = [
-  { id: 'bus_magic', roadId: 'outer', rect: { x: 700, y: 783, w: 180, h: 48 }, wait: { x: 790, y: 737 } },
-  { id: 'bus_market', roadId: 'outer', rect: { x: 3150, y: 783, w: 180, h: 48 }, wait: { x: 3240, y: 737 } },
-  { id: 'bus_plaza', roadId: 'middle_e', rect: { x: 2800, y: 1593, w: 180, h: 48 }, wait: { x: 2890, y: 1547 } },
+  { id: 'bus_magic', roadId: 'outer', shelterMotif: 'stars', rect: { x: 700, y: 783, w: 180, h: 48 }, wait: { x: 790, y: 737 } },
+  { id: 'bus_market', roadId: 'outer', shelterMotif: 'fruit', rect: { x: 3150, y: 783, w: 180, h: 48 }, wait: { x: 3240, y: 737 } },
+  { id: 'bus_plaza', roadId: 'middle_e', shelterMotif: 'fountain', rect: { x: 2800, y: 1593, w: 180, h: 48 }, wait: { x: 2890, y: 1547 } },
   // §14.1：原 x 2800–2980、y 2733–2781 与童话探险区（顶部 y=2751）重叠，西移到银行正门南侧对街
-  { id: 'bus_bank', roadId: 'south', rect: { x: 2500, y: 2733, w: 180, h: 48 }, wait: { x: 2590, y: 2687 } },
+  { id: 'bus_bank', roadId: 'south', shelterMotif: 'clock', rect: { x: 2500, y: 2733, w: 180, h: 48 }, wait: { x: 2590, y: 2687 } },
   // 原 x 1100–1280 与公园长椅（1250,2792）的碰撞盒相交；按 20 单位步长向西找到第一个不相交的位置（移动 80）
-  { id: 'bus_park', roadId: 'south', rect: { x: 1020, y: 2733, w: 180, h: 48 }, wait: { x: 1110, y: 2687 } },
-  { id: 'bus_home_e', roadId: 'east_south', rect: { x: 5700, y: 2733, w: 180, h: 48 }, wait: { x: 5790, y: 2687 } },
-  { id: 'bus_home_s', roadId: 'south_residential', rect: { x: 2800, y: 4313, w: 180, h: 48 }, wait: { x: 2890, y: 4267 } },
+  { id: 'bus_park', roadId: 'south', shelterMotif: 'leaves', rect: { x: 1020, y: 2733, w: 180, h: 48 }, wait: { x: 1110, y: 2687 } },
+  { id: 'bus_home_e', roadId: 'east_south', shelterMotif: 'brick', rect: { x: 5700, y: 2733, w: 180, h: 48 }, wait: { x: 5790, y: 2687 } },
+  { id: 'bus_home_s', roadId: 'south_residential', shelterMotif: 'lattice', rect: { x: 2800, y: 4313, w: 180, h: 48 }, wait: { x: 2890, y: 4267 } },
   // 48 号 §3.2：第 8 站，公交公司门前（与 busContracts.ts 的 BUS_STOP_SEEDS 同一组数）
-  { id: 'bus_company', roadId: 'south_residential', rect: { x: 3470, y: 4313, w: 180, h: 48 }, wait: { x: 3560, y: 4267 } },
+  { id: 'bus_company', roadId: 'south_residential', shelterMotif: 'wheel', rect: { x: 3470, y: 4313, w: 180, h: 48 }, wait: { x: 3560, y: 4267 } },
 ];

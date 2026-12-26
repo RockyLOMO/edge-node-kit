@@ -33,6 +33,7 @@ export function formatCoinPriceVariants(coins: number): readonly SpeechVariant[]
 export class SpeechVariantRotator {
   constructor(rng?: () => number);
   next(groupId: string, opts?: { firstOnly?: boolean }): SpeechVariant | null;
+  nextVariant(groupId: string, variants: readonly SpeechVariant[], opts?: { firstOnly?: boolean }): SpeechVariant | null;
   peekLast(): { readonly groupId: string; readonly variant: SpeechVariant } | null;
 }
 

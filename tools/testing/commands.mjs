@@ -42,7 +42,7 @@ export const jobSpecs = {
   ] },
   'game-public-build': { project: 'game-client', path: 'scripts/build-public.mjs' },
   'server-typecheck': { project: 'game-server', path: 'node_modules/typescript/bin/tsc', args: ['--noEmit', '-p', 'tsconfig.json'] },
-  'server-build': { project: 'game-server', path: 'scripts/build.mjs' },
+  'server-build': { project: 'game-server', path: 'node_modules/typescript/bin/tsc', args: ['-p', 'tsconfig.build.json'] },
   'game-e2e': { project: 'game-client', path: '../node_modules/playwright/cli.js', args: ['test', '--project=ipad'] },
   'voice-generate': { project: 'game-client', path: 'scripts/gen-voice.mjs' },
   install: { npm: ['ci'] },

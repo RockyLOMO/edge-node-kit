@@ -1,6 +1,6 @@
 /**
  * 43 号 A3：连续小镇扩建的数据审计（§4 / §6 / §11.4 / §14.1 / §14.2）。
- * 纯规则测试（无 DOM / 浏览器）：世界尺寸、26 栋建筑、12 扇住宅门 / 19 户、路口臂与道路几何一致、
+ * 纯规则测试（无 DOM / 浏览器）：世界尺寸、26 栋建筑、12 扇住宅门 / 25 户、路口臂与道路几何一致、
  * 新增过街、住宅门在人行路网上可达、种子落位、公交预留、分区邻接、门净空通道与回车区的车辆包络。
  * 任一项不满足直接失败；这里只核对数据与纯规则，画面与真机另做浏览器验收。
  */
@@ -35,7 +35,8 @@ import { buildTownRoadNetwork, cumulativeLengths, pointAt } from '../../../src/c
 import { townAnchors, townPropNavRect, type TownPropDef } from '../../../src/core/scene/town/townProps';
 import { anchorPoint } from '../../../src/core/scene/navigation/worldAnchors';
 import { townFacadeArt } from '../../../src/renderers/town/townFacades';
-import { renderTownPropInner, townLightLayerMarkup, townWindowLights } from '../../../src/renderers/town/townProps';
+import { TOWN_CAMERA_VIEW_H } from '../../../src/core/scene/town/townLayout';
+import { renderTownPropInner, townPropBounds, townLightLayerMarkup, townWindowLights } from '../../../src/renderers/town/townProps';
 import { resolveZoneNeighbors } from '../../../src/ui/interaction/sceneCamera';
 
 /** 未来车辆的几何校验包络（只用于净空测试，不渲染车辆、不生成车辆实体） */
@@ -145,11 +146,11 @@ describe('43 号 A3：世界、建筑与住宅单元', () => {
     expectRect('res_duplex_s', 2300, 3935, 480, 282, 198, 40);
   });
 
-  it('19 户、12 扇外门：每扇门的锚点都能解析，unitId = home_<npcId>，公寓八户共用一扇门并带单元号', () => {
-    expect(HOME_UNITS).toHaveLength(19);
+  it('25 户、12 扇外门：每扇门的锚点都能解析，unitId = home_<npcId>，公寓十四户共用一扇门并带单元号', () => {
+    expect(HOME_UNITS).toHaveLength(25);
     expect(HOME_DOORS).toHaveLength(12);
-    expect(new Set(HOME_UNITS.map((u) => u.unitId)).size).toBe(19);
-    expect(new Set(HOME_UNITS.map((u) => u.npcId)).size).toBe(19);
+    expect(new Set(HOME_UNITS.map((u) => u.unitId)).size).toBe(25);
+    expect(new Set(HOME_UNITS.map((u) => u.npcId)).size).toBe(25);
     for (const u of HOME_UNITS) {
       expect(u.unitId, u.npcId).toBe(`home_${u.npcId}`);
       expect(u.homeMapId, `${u.npcId} 住宅室内地图未注册`).toBeUndefined();
@@ -168,10 +169,10 @@ describe('43 号 A3：世界、建筑与住宅单元', () => {
     // 每扇住宅门恰好一个门前站位锚点
     const doorAnchors = townAnchors().filter((a) => a.kind === 'door');
     for (const d of HOME_DOORS) expect(doorAnchors.filter((a) => a.id === d.id)).toHaveLength(1);
-    // 公寓：新增两户后单元号为 101–302
+    // 公寓：十四户单元号为 101–503
     const apartment = HOME_UNITS.filter((u) => u.buildingId === 'res_apartment');
-    expect(apartment.map((u) => u.unitNo)).toEqual(['101', '102', '103', '201', '202', '203', '301', '302']);
-    expect(apartment.map((u) => u.npcId)).toEqual(['owen', 'grace', 'david', 'sam', 'mia', 'lucas', 'iris', 'zoe']);
+    expect(apartment.map((u) => u.unitNo)).toEqual(['101', '102', '103', '201', '202', '203', '301', '302', '401', '402', '403', '501', '502', '503']);
+    expect(apartment.map((u) => u.npcId)).toEqual(['owen', 'grace', 'david', 'sam', 'mia', 'lucas', 'iris', 'zoe', 'june', 'kai', 'rue', 'finn', 'tess', 'hugo']);
     expect(apartment.every((u) => u.doorAnchorId === 'res_apartment_door')).toBe(true);
     expect(apartment.every((u) => u.mailboxId === 'mailbox_res_apartment')).toBe(true);
     // 独栋与双户：每户自己的门与信箱；双户同楼不共用门
@@ -182,7 +183,7 @@ describe('43 号 A3：世界、建筑与住宅单元', () => {
     }
     expect(homeUnitOf('anna')?.doorAnchorId).not.toBe(homeUnitOf('chloe')?.doorAnchorId);
     expect(homeUnitOf('timmy')?.doorAnchorId).not.toBe(homeUnitOf('nora')?.doorAnchorId);
-    // 19 位实名居民每人都有一户
+    // 25 位实名居民每人都有一户
     for (const s of RESIDENT_SCHEDULES) expect(homeUnitOf(s.npcId), s.npcId).toBeDefined();
   });
 
@@ -360,7 +361,7 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
   const targets = ['t_mayor', 'door_bank', 'door_supermarket', 't_duck_view', 't_market_rest'];
   const graph = graphOf('town')!;
 
-  it('19 户的每一扇门在人行路网上都能走到原有活动点（npc_pedestrian），路线全程站在可走格里', () => {
+  it('25 户的每一扇门在人行路网上都能走到原有活动点（npc_pedestrian），路线全程站在可走格里', () => {
     for (const d of HOME_DOORS) {
       const from = { x: d.x, y: d.y };
       expect(graph.isStandable(from), `${d.id} 门前站位可站`).toBe(true);
@@ -377,7 +378,7 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
   });
 
   it('城外访客入口只剩真正抵边的两个（§14.2：t_home_n / t_home_w），东 / 南旧离场点已随 A4 删除；八个公交等候点都在人行铺装上', () => {
-    // 43-A4：19 位居民迁到各自的住宅门后，t_home_e / t_home_s 不再存在
+    // 43-A4：25 位居民迁到各自的住宅门后，t_home_e / t_home_s 不再存在
     expect(anchorPoint('town', 't_home_e')).toBeNull();
     expect(anchorPoint('town', 't_home_s')).toBeNull();
     for (const id of ['t_home_n', 't_home_w']) {
@@ -465,9 +466,9 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
     }
   });
 
-  it('门牌 19、信箱 19（公寓一组八格）、花箱 ≥24、树 12、长椅 4、花坛 8、路灯 ≥24；每户门牌指向自己的门', () => {
-    expect(props.byKind('town.doorplate')).toHaveLength(19);
-    expect(new Set(props.byKind('town.doorplate').map((p) => p.unitId)).size).toBe(19);
+  it('门牌 25、信箱 25（公寓一组十四格）、花箱 ≥24、树 12、长椅 4、花坛 8、路灯 ≥24；每户门牌指向自己的门', () => {
+    expect(props.byKind('town.doorplate')).toHaveLength(25);
+    expect(new Set(props.byKind('town.doorplate').map((p) => p.unitId)).size).toBe(25);
     expect(props.byKind('town.mailbox')).toHaveLength(11);
     expect(props.byKind('town.mailbox_bank')).toHaveLength(1);
     for (const p of props.byKind('town.mailbox')) {
@@ -485,11 +486,11 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
     expect(plates.map(p => p.plateText)).toEqual(residents.map(u => u.unitNo));
     for (const variant of [1, 2]) {
       const row = plates.filter(p => p.variant === variant);
-      expect(row).toHaveLength(4);
-      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeGreaterThan(46);
+      expect(row).toHaveLength(7);
+      for (let i = 1; i < row.length; i++) expect(row[i].x - row[i - 1].x).toBeGreaterThan(26);
     }
-    expect(HOME_UNITS.filter((u) => u.mailboxId === bank.id).map((u) => u.npcId)).toEqual(['owen', 'grace', 'david', 'sam', 'mia', 'lucas', 'iris', 'zoe']);
-    // 住宅门牌：独栋 / 双户钉在自家门的门中心，公寓八块在入口东侧墙上
+    expect(HOME_UNITS.filter((u) => u.mailboxId === bank.id).map((u) => u.npcId)).toEqual(['owen', 'grace', 'david', 'sam', 'mia', 'lucas', 'iris', 'zoe', 'june', 'kai', 'rue', 'finn', 'tess', 'hugo']);
+    // 住宅门牌：独栋 / 双户钉在自家门的门中心，公寓十四块在入口东侧墙上
     for (const p of props.byKind('town.doorplate')) {
       const unit = HOME_UNITS.find((u) => u.unitId === p.unitId)!;
       expect(p.residents).toEqual([unit.npcId]);
@@ -497,10 +498,14 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
       const base = buildingBaseY(townBuildingById(unit.buildingId)!);
       expect(p.y, `${p.id} 挂在墙基线上`).toBe(base);
       if (unit.buildingId === 'res_apartment') {
-        expect(['101', '102', '103', '201', '202', '203', '301', '302']).toContain(p.plateText);
-        expect(p.x - 23).toBeGreaterThan(door.x + 70);
+        expect(['101', '102', '103', '201', '202', '203', '301', '302', '401', '402', '403', '501', '502', '503']).toContain(p.plateText);
+        const hit = townPropBounds(p)!;
+        const art = renderTownPropInner(p);
+        expect(art).toContain('width="26"');
+        expect(Math.min(hit.width, hit.height) * 820 / TOWN_CAMERA_VIEW_H, `${p.id} touch size, iPad landscape`).toBeGreaterThanOrEqual(44);
+        expect(p.x + hit.offsetX).toBeGreaterThan(door.x + 70);
         const b = townBuildingById(unit.buildingId)!;
-        expect(p.x + 23).toBeLessThan(b.x + b.width - b.depth - 8);
+        expect(p.x + hit.offsetX + hit.width).toBeLessThan(b.x + b.width - b.depth - 8);
       } else {
         expect(p.x, `${p.id} 在门上`).toBe(door.x);
         expect(p.plateText!.length, p.id).toBeGreaterThan(0);
@@ -541,11 +546,11 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('住宅窗灯按户分成 19 个独立逻辑组（灯亮不是有人在家的证明）', () => {
+  it('住宅窗灯按户分成 25 个独立逻辑组（灯亮不是有人在家的证明）', () => {
     const lights = townWindowLights();
     const groups = new Set(lights.filter((w) => w.light === 'residential' && w.group).map((w) => w.group));
     for (const u of HOME_UNITS) expect(groups.has(u.unitId), `${u.npcId} 有自己的窗灯组`).toBe(true);
-    expect(groups.size).toBe(19);
+    expect(groups.size).toBe(25);
     const markup = townLightLayerMarkup();
     for (const u of HOME_UNITS) {
       expect(markup).toContain(`class="tw-win-unit" data-unit="${u.unitId}" data-window-group="${u.windowGroupId}"`);
@@ -565,10 +570,32 @@ describe('43 号 A3：住宅门可达、种子落位与门净空', () => {
       const windowGroups = new Set(art.windows.map((w) => w.group).filter((g): g is string => Boolean(g)));
       expect([...windowGroups].sort(), `${b.id} 每户都有窗`).toEqual([...unitIds].sort());
       if (b.theme === 'house') expect(art.windows.length, b.id).toBeGreaterThanOrEqual(2);
-      if (b.theme === 'duplex') expect(art.windows.length, b.id).toBeGreaterThanOrEqual(4);
+      if (b.theme === 'duplex') {
+        expect(art.windows.length, b.id).toBeGreaterThanOrEqual(4);
+        const half = (b.width - b.depth) / 2;
+        const lights = townWindowLights();
+        for (const [i, home] of b.homes!.entries()) {
+          const door = b.doors.find(d => d.unitId === home.unitId)!.spec;
+          const panes = art.windows.filter(w => w.group === home.unitId).sort((a, b) => a.x - b.x);
+          expect(panes, home.unitId).toHaveLength(2);
+          expect(panes[0].x, home.unitId).toBeGreaterThanOrEqual(b.x + i * half);
+          expect(panes[0].x + panes[0].w, home.unitId).toBeLessThan(door.x - door.width / 2);
+          expect(panes[1].x, home.unitId).toBeGreaterThan(door.x + door.width / 2);
+          expect(panes[1].x + panes[1].w, home.unitId).toBeLessThanOrEqual(b.x + (i + 1) * half);
+          const unitLights = lights.filter(w => w.group === home.unitId);
+          expect(unitLights, home.unitId).toHaveLength(2);
+          for (const pane of panes) {
+            expect(pane.word, home.unitId).toBe('Window');
+            expect(unitLights, home.unitId).toContainEqual({
+              group: home.unitId, light: 'residential', x: pane.x + 5, y: pane.y + 5,
+              w: pane.w - 10, h: pane.h - 10,
+            });
+          }
+        }
+      }
       if (b.theme === 'apartment') {
         const units = art.windows.filter(w => w.group);
-        expect(units).toHaveLength(8);
+        expect(units).toHaveLength(14);
         for (let i = 1; i < units.length; i++) expect(units[i].x).toBeGreaterThan(units[i-1].x + units[i-1].w);
         for (const h of b.homes!) expect(art.markup).toContain(`>${h.unitNo}</text>`);
       }
@@ -698,10 +725,10 @@ describe('43 号 A3：公交预留、预留地块与分区导航', () => {
     }
   });
 
-  it('现有 19 位居民的日程（住在各自的住宅门）在新路网上两遍编译仍无告警（没有 NO_ROUTE）', () => {
-    expect(RESIDENT_SCHEDULES).toHaveLength(19);
+  it('现有 25 位居民的日程（住在各自的住宅门）在新路网上两遍编译仍无告警（没有 NO_ROUTE）', () => {
+    expect(RESIDENT_SCHEDULES).toHaveLength(25);
     const timelines = compileResidentTimelines(RESIDENT_SCHEDULES);
-    expect(timelines.size).toBe(19);
+    expect(timelines.size).toBe(25);
     for (const schedule of RESIDENT_SCHEDULES) {
       const timeline = timelines.get(schedule.npcId)!;
       expect(timeline.warnings, `${schedule.npcId}: ${timeline.warnings.join(' | ')}`).toEqual([]);

@@ -8,6 +8,7 @@ import { marketCustomerParticipantRequest } from '../../../src/core/service/venu
 import { MarketDoors } from '../../../src/core/scene/supermarket/marketDoors';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
 import { WorldNpcService } from '../../../src/ui/scene/actor/worldNpcs';
+import { startShoppers } from './marketShopperFixture';
 
 function checkConservation(pool: MarketCartPool, actorIds: readonly string[], label: string): void {
   const snap = pool.snapshot();
@@ -57,11 +58,11 @@ describe('超市采购帮手防卡死与购物车守恒池', () => {
     expect(pool.carryingCount('player')).toBe(0);
   });
 
-  it('暂停超过 ACTUAL_TTL_MS (3s) 后经 touchActive 恢复，借调顾客与匿名来客不会被销毁', () => {
+  it('暂停超过 ACTUAL_TTL_MS (3s) 后经 touchActive 恢复，借调顾客与实名来客不会被销毁', () => {
     const startMs = Date.UTC(2026, 11, 21, 2, 7, 0);
     const world = new WorldNpcService(RESIDENT_SCHEDULES);
     const unbind = world.bindMarketDoorMotion(new MarketDoors(), new OccupancyManager());
-    const endVisit = world.beginMarketVisit(1, () => true, startMs, 42);
+    const { end: endVisit } = startShoppers({ world, now: startMs });
     const view = { mapId: MARKET_MAP_ID, player: { x: 100, y: 180 } };
     try {
       world.tick(startMs, 16, view);

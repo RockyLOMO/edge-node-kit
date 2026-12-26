@@ -19,14 +19,17 @@
  * - 事件：step() 返回这一帧的事件；command() 触发的事件（开门、自动下车、交接就绪）排在下一帧 step() 里返回。
  */
 import { localDateTime } from '../../../../../shared/clock/worldSchedule';
+import { circleVsShape, overlaps } from '../navigation/collision';
+import { nextTransitRetry } from '../transit/transitDoor';
 import { compileBusNetwork } from './busRoutes';
-import { BUS_FLEET_SEEDS, BUS_MIN_HEADWAY_MS, BUS_SERVICE, BUS_VEHICLE } from './busContracts';
+import { BUS_FLEET_SEEDS, BUS_MIN_HEADWAY_MS, BUS_SERVICE, BUS_VEHICLE, busBodyAt } from './busContracts';
 import type {
   BusCommandResult,
   BusConflictZone,
   BusDriverCommand,
   BusFleetSeed,
   BusId,
+  BusLandingGuard,
   BusNetwork,
   BusPath,
   BusRouteId,
@@ -67,6 +70,8 @@ const STOP_EPS = 1;
 const DT_MAX_S = BUS_VEHICLE.dtMaxMs / 1000;
 const DT_CAP_MS = 250;
 const LOOK_MIN = 70;
+/** 一子步内能进入车身安全带的最远距离。 */
+const SWING_REACH2 = (Math.hypot(HALF_LEN, BUS_VEHICLE.width / 2) + BUS_VEHICLE.margin + V_MAX * DT_MAX_S) ** 2;
 
 // ───────────────────── 内部类型 ─────────────────────
 
@@ -76,6 +81,10 @@ type BlockKind = 'pedestrian' | 'pet' | 'npc' | 'vehicle' | 'junction' | 'gate';
 interface Rider {
   id: string;
   dest: BusStopId | null;
+  exit?: 'open' | 'dwell';
+  /** Missing a landing survives a successful probe at the next stop until actual alighting. */
+  missed?: boolean;
+  blocked?: { stop: BusStopId; retryAt: number; delay: number };
 }
 
 /** 某条路径落在一个冲突区圆内的弧长区间（闭合环线上可能被接缝切成两段） */
@@ -153,6 +162,9 @@ interface Bus {
   blockZone: number;
   dSafe: number;
   actorGap: number;
+  /** 最近的行人是否可能进入本次扫掠。只有危险子步被挡停时，才缓存这一对子步车体。 */
+  actorNear: boolean;
+  blockedSwing?: { before: ReturnType<typeof busBodyAt>; after: ReturnType<typeof busBodyAt> };
   /** 离最近的前车车身（的 HOLD_BUS 包络）还有多远；负数 = 贴着 / 压着 */
   busGap: number;
   /** 打烊或交接后要回库 */
@@ -252,22 +264,26 @@ function scanActor(path: BusPath, from: number, to: number, px: number, py: numb
 }
 
 /**
- * 沿路径从 from 到 to 找第一个离另一辆车车身（中心 ox,oy、单位朝向 ux,uy 的线段）不超过 band 的采样点，
- * 返回它的沿路里程；没有则返回 -1。采样点间距 ≤ 6，所以精度足够再留出 HOLD 的余量。
+ * 沿路径从 from 到 to 找第一个离另一辆车车身不超过 band 的采样点，返回沿路里程，没有则返回 -1。
+ * 中轴线只做快速筛选。弯道的前车车侧比中轴近半个车宽，临界区按真实矩形和圆形净距检查。
  */
-function scanBody(path: BusPath, from: number, to: number, ox: number, oy: number, ux: number, uy: number, band: number): number {
+function scanBody(path: BusPath, from: number, to: number, other: BusVehicleState, band: number): number {
+  const ux = Math.cos(other.heading);
+  const uy = Math.sin(other.heading);
   const cum = path.cum;
   const pts = path.pts;
   const n = cum.length - 1;
   const closed = path.closed;
   let i = locate(path, closed ? mod(from, path.length) : from);
   let base = closed ? from - mod(from, path.length) : 0;
-  const rx = ox - ux * HALF_LEN;
-  const ry = oy - uy * HALF_LEN;
+  const rx = other.x - ux * HALF_LEN;
+  const ry = other.y - uy * HALF_LEN;
   const bx = ux * 2 * HALF_LEN;
   const by = uy * 2 * HALF_LEN;
   const len2 = 4 * HALF_LEN * HALF_LEN;
   const band2 = band * band;
+  const reach2 = (band + BUS_VEHICLE.width / 2) ** 2;
+  let body: ReturnType<typeof busBodyAt> | undefined;
   for (;;) {
     const p = pts[i];
     let t = ((p.x - rx) * bx + (p.y - ry) * by) / len2;
@@ -275,7 +291,10 @@ function scanBody(path: BusPath, from: number, to: number, ox: number, oy: numbe
     else if (t > 1) t = 1;
     const qx = p.x - (rx + bx * t);
     const qy = p.y - (ry + by * t);
-    if (qx * qx + qy * qy <= band2) return cum[i] + base;
+    const dist2 = qx * qx + qy * qy;
+    if (dist2 <= band2 || (dist2 <= reach2 && circleVsShape(p, band, body ??= busBodyAt(other)).overlapping)) {
+      return cum[i] + base;
+    }
     if (cum[i] + base >= to) return -1;
     if (++i >= n) {
       if (!closed) return -1;
@@ -285,23 +304,12 @@ function scanBody(path: BusPath, from: number, to: number, ox: number, oy: numbe
   }
 }
 
-/**
- * 另一辆车的车身（中心 os.x/os.y、朝向 os.heading 的 140×58 矩形）是否贴着 a 的车身（留 4 的余量）。
- * 把对方车身等分成 9 个点量到 a 的车身矩形上；两端是精确的，中间最多差 9。余量只留 2：
- * 再大就会把「拐进车道、车尾扫到等待线附近」的车和等着的车一起冻住（路口 / 车库冲突区的等待线要自己留够地方）。
- */
-function bodyTouches(a: BusVehicleState, os: BusVehicleState): boolean {
-  const c = Math.cos(a.heading);
-  const s = Math.sin(a.heading);
-  const ux = Math.cos(os.heading);
-  const uy = Math.sin(os.heading);
-  for (let k = -4; k <= 4; k++) {
-    const d = (k * HALF_LEN) / 4;
-    const dx = os.x + ux * d - a.x;
-    const dy = os.y + uy * d - a.y;
-    if (Math.abs(dx * c + dy * s) <= HALF_LEN + 2 && Math.abs(dy * c - dx * s) <= BUS_VEHICLE.width / 2 + 2) return true;
-  }
-  return false;
+// 先以两车外接圆排除远处车，再用公共分离轴检测整车。沿中轴取点会漏掉转弯时外摆的四角。
+const CLOSE_RADIUS2 = (BUS_VEHICLE.length + 2) ** 2 + (BUS_VEHICLE.width + 2) ** 2;
+function bodyTouches(a: BusVehicleState, other: BusVehicleState): boolean {
+  const dx = a.x - other.x;
+  const dy = a.y - other.y;
+  return dx * dx + dy * dy <= CLOSE_RADIUS2 && overlaps(busBodyAt(a, 1), busBodyAt(other, 1));
 }
 
 /** 车身（中心 s、车头车尾各 HALF_LEN）是否压到冲突区区间 [zin, zout]；闭合路径按回绕处理 */
@@ -422,6 +430,11 @@ function travelMs(path: BusPath, s0: number, v0: number, s1: number, vEnd: numbe
 
 class Sim implements BusSimHandle {
   readonly vehicles: readonly BusVehicleState[];
+  private landingGuard: BusLandingGuard | null = null;
+
+  setLandingGuard(guard: BusLandingGuard | null): void {
+    this.landingGuard = guard;
+  }
 
   private readonly net: BusNetwork;
   private readonly buses: Bus[] = [];
@@ -518,6 +531,7 @@ class Sim implements BusSimHandle {
         blockZone: -1,
         dSafe: Infinity,
         actorGap: Infinity,
+        actorNear: false,
         busGap: Infinity,
         exitPending: false,
         handoverT: 0,
@@ -646,7 +660,7 @@ class Sim implements BusSimHandle {
           const qp = this.envelopeAhead(q, p);
           if (pq >= 0) this.placeBehind(p, pq);
           else if (qp >= 0) this.placeBehind(q, qp);
-          else this.placeBehind(p, p.sa + HALF_LEN - 160);
+          else this.placeBehind(p, p.sa + HALF_LEN - BUS_VEHICLE.length - HOLD);
           moved = true;
         }
       }
@@ -666,7 +680,7 @@ class Sim implements BusSimHandle {
     const path = p.path;
     if (!path || !q.path) return -1;
     const front = p.sa + HALF_LEN;
-    return scanBody(path, front - 540, front + 2 * BUS_VEHICLE.length, q.st.x, q.st.y, Math.cos(q.st.heading), Math.sin(q.st.heading), HOLD_BUS);
+    return scanBody(path, front - 540, front + 2 * BUS_VEHICLE.length, q.st, HOLD_BUS);
   }
 
   /** 把 b 退到 along 处（前车车身后面）；原本停在站上的车改成排队等着进站 */
@@ -719,6 +733,8 @@ class Sim implements BusSimHandle {
     b.blockZone = -1;
     b.dSafe = Infinity;
     b.actorGap = Infinity;
+    b.actorNear = false;
+    b.blockedSwing = undefined;
     b.busGap = Infinity;
     b.exitPending = false;
     b.handoverT = 0;
@@ -965,6 +981,9 @@ class Sim implements BusSimHandle {
     // 车门被按住（有人在付款 / 选目的站）：最多等到 dwellHoldMaxMs；没人上下车：停满最短停留就关门
     const limit = b.held ? BUS_VEHICLE.dwellHoldMaxMs : BUS_VEHICLE.dwellMinMs;
     st.dwellLeftMs = Math.max(0, limit - b.dwellT);
+    if (b.riders.some(r => r.blocked?.stop === st.atStop && r.blocked.retryAt <= this.simT)) {
+      this.autoAlight(b, 'retry');
+    }
     if (st.driver === 'npc') {
       if (b.dwellT >= limit) this.closeDoors(b);
     } else if (!b.autoAlighted && b.dwellT >= BUS_VEHICLE.dwellMaxMs) {
@@ -1048,6 +1067,8 @@ class Sim implements BusSimHandle {
     b.dwellT = 0;
     b.autoAlighted = false;
     st.dwellLeftMs = BUS_VEHICLE.dwellMinMs;
+    // 先腾出已约定开门即下车的座位，再让站台响应开门；其余乘客仍保留完整停站时间。
+    this.autoAlight(b, 'open');
     this.emit({ type: 'doors_open', busId: st.id, stopId: st.atStop! });
   }
 
@@ -1062,12 +1083,25 @@ class Sim implements BusSimHandle {
   }
 
   /** 目的站到了（或回库途中的安全末站）还没下车的乘客自动下车 */
-  private autoAlight(b: Bus): void {
+  private autoAlight(b: Bus, when: 'open' | 'retry' | 'close' = 'close', only?: Rider): void {
     const at = b.st.atStop;
     if (!at) return;
     for (let i = b.riders.length - 1; i >= 0; i--) {
       const r = b.riders[i];
-      if (r.dest !== at && !(r.dest === null && b.exitPending)) continue;
+      if (only && only !== r) continue;
+      if (r.dest !== at && !(b.exitPending && (r.dest === null || r.missed))) continue;
+      const blocked = r.blocked?.stop === at ? r.blocked : undefined;
+      if (when === 'retry' && (!blocked || blocked.retryAt > this.simT)) continue;
+      const commit = when === 'close' || r.exit === 'open' || b.autoAlighted;
+      // No extension of dwell. The last check also admits the bounded pavement ring.
+      if (this.landingGuard && !this.landingGuard(b.st, r.id, commit, !!blocked || when === 'close')) {
+        if (when === 'close') r.missed = true;
+        const delay = nextTransitRetry(blocked?.delay);
+        r.blocked = { stop: at, delay, retryAt: this.simT + delay };
+        continue;
+      }
+      r.blocked = undefined;
+      if (!commit) continue;
       b.riders.splice(i, 1);
       b.st.riders.splice(i, 1);
       this.emit({ type: 'auto_alight', busId: b.st.id, stopId: at, riderId: r.id });
@@ -1078,6 +1112,30 @@ class Sim implements BusSimHandle {
   private capAt(b: Bus, s: number): number {
     const yard = b.kind === 'slotOut' || b.kind === 'slotIn' ? 2 : b.kind === 'out' || b.kind === 'in' ? 1 : 0;
     return capOf(b.path!, s, yard, b.stopThere ? b.target : Infinity);
+  }
+
+  /**
+   * 沿路的前瞻走廊负责提前制动；急弯上长车外摆，前后角并不沿着路中线走。
+   * 用本子步的真实落点做最后一次整车净距核对。只在近旁有人时构造车身，多人共用，
+   * 已经贴到车边的行人允许车辆远离，不能把双方一起锁住。
+   */
+  private swingBlocker(b: Bus, move: number, actors: readonly BusSimActor[]): BusSimActor | undefined {
+    const st = b.st;
+    let before = b.blockedSwing?.before;
+    let after = b.blockedSwing?.after;
+    for (const actor of actors) {
+      const dx = actor.x - st.x, dy = actor.y - st.y;
+      if (dx * dx + dy * dy > SWING_REACH2) continue;
+      after ??= busBodyAt(b.path!.pointAt(b.sa + move));
+      const next = circleVsShape(actor, BUS_VEHICLE.margin, after);
+      if (!next.overlapping) continue;
+      before ??= busBodyAt(st);
+      if (next.depth > circleVsShape(actor, BUS_VEHICLE.margin, before).depth + 1e-7) {
+        // 车停住后仍用同一次外摆检查净空；否则会每隔 clearMs 反复试探、产生虚假的恢复事件。
+        b.blockedSwing ??= { before, after };
+        return actor;
+      }
+    }
   }
 
   /** 行驶中的一步：限速 → 停车点 → 安全扫描 → 速度 / 位移 → 换段 / 回库切出 → 相位和事件 */
@@ -1139,6 +1197,18 @@ class Sim implements BusSimHandle {
     // 平时沿制动曲线走时 v²/(2b) 比 d 严格小 v·dt，不会被浮点误差误判。
     if (nv > 0 && (nv * nv) / (2 * BRAKE) > dMin) nv = 0;
     const move = nv * dt;
+    const advance = nv === 0 && b.stopThere && dStop <= STOP_EPS ? dStop : move;
+    const blocked = b.actorNear && (advance > 0 || b.blockedSwing) ? this.swingBlocker(b, advance, actors) : undefined;
+    if (blocked) {
+      b.v = 0;
+      b.dSafe = 0;
+      b.actorGap = 0;
+      b.clearT = 0;
+      b.blockKind = blocked.kind === 'player' ? 'pedestrian' : blocked.kind;
+      this.afterMove(b, v0);
+      return;
+    }
+    b.blockedSwing = undefined;
     if (nv === 0 && b.stopThere && dStop <= STOP_EPS) {
       b.sa = b.target;
       b.v = 0;
@@ -1221,10 +1291,13 @@ class Sim implements BusSimHandle {
     let busGap = Infinity;
     const reach = HALF_LEN + look + CORRIDOR;
     const reach2 = reach * reach;
+    b.actorNear = false;
     for (const a of actors) {
       const dx = a.x - st.x;
       const dy = a.y - st.y;
-      if (dx * dx + dy * dy > reach2) continue;
+      const dist2 = dx * dx + dy * dy;
+      if (dist2 > reach2) continue;
+      if (dist2 <= SWING_REACH2) b.actorNear = true;
       if (!scanActor(path, from, to, a.x, a.y, front)) continue;
       const gap = hit.along - front;
       if (gap < actorGap) actorGap = gap;
@@ -1242,15 +1315,13 @@ class Sim implements BusSimHandle {
       const dx = os.x - st.x;
       const dy = os.y - st.y;
       if (dx * dx + dy * dy > reachBus2) continue;
-      const ux = Math.cos(os.heading);
-      const uy = Math.sin(os.heading);
       // 只有「车头前方」的前车才约束行驶；并排 / 紧跟在后面的车只有真的贴到自己的车身才冻结，
       // 否则紧跟的后车会让前车永远开不走。贴没贴用真实车身矩形比——弯道上车身后面的路径弧
       // 并不在车身底下，拿它当车身会把拐过弯的前车冻住。
       let gap: number;
       if (bodyTouches(st, os)) gap = -HALF_LEN - 1;
       else {
-        const ahead = scanBody(path, front, to, os.x, os.y, ux, uy, HOLD_BUS);
+        const ahead = scanBody(path, front, to, os, HOLD_BUS);
         if (ahead < 0) continue;
         // along 已经是「路径离前车车身 HOLD_BUS 处」：车头到这里就停，不再另减 HOLD
         gap = ahead - front;
@@ -1560,6 +1631,7 @@ class Sim implements BusSimHandle {
     if (!this.serviceOpen) return NO('service_closed');
     if (st.handover) return NO('handover');
     if (st.phase !== 'boarding' || !st.doorOpen || b.v !== 0) return NO('doors_closed');
+    if (b.riders.some(r => r.blocked?.stop === st.atStop)) return NO('alighting');
     if (this.riderBus(riderId) !== null) return NO('already_aboard');
     if (b.riders.length >= BUS_VEHICLE.seats) return NO('full');
     b.riders.push({ id: riderId, dest: null });
@@ -1586,22 +1658,24 @@ class Sim implements BusSimHandle {
     if (st.handover) return NO('handover');
     if (st.phase !== 'boarding' || !st.doorOpen || b.v !== 0) return NO('doors_closed');
     if (st.atStop !== stopId) return NO('wrong_stop');
+    if (b.riders.some(r => r.blocked?.stop === stopId)) return NO('alighting');
     if (b.riders.length >= BUS_VEHICLE.seats) return NO('full');
     return OK;
   }
 
   /** 设置目的站；这一站正开着门就直接下车 */
-  setRiderDestination(busId: BusId, riderId: string, stopId: BusStopId): BusCommandResult {
+  setRiderDestination(busId: BusId, riderId: string, stopId: BusStopId, exit: 'open' | 'dwell' = 'dwell'): BusCommandResult {
     const b = this.find(busId);
     if (!b) return NO('unknown_bus');
     const i = b.riders.findIndex((r) => r.id === riderId);
     if (i < 0) return NO('not_aboard');
     if (!b.route.stopOrder.includes(stopId)) return NO('not_on_route');
     b.riders[i].dest = stopId;
+    b.riders[i].exit = exit;
+    b.riders[i].missed = false;
+    b.riders[i].blocked = undefined;
     if (b.st.doorOpen && b.v === 0 && b.st.atStop === stopId) {
-      b.riders.splice(i, 1);
-      b.st.riders.splice(i, 1);
-      this.emit({ type: 'auto_alight', busId: b.st.id, stopId, riderId });
+      this.autoAlight(b, 'close', b.riders[i]);
     }
     return OK;
   }
@@ -1647,7 +1721,7 @@ class Sim implements BusSimHandle {
   /** 这辆车在这一站会不会有人下车（回库途中：没设目的地的乘客在下一个实际停靠站下） */
   private anyAlight(b: Bus, i: number): boolean {
     const stopId = b.route.stops[i].stopId;
-    return b.riders.some((r) => r.dest === stopId || r.dest === null);
+    return b.riders.some((r) => r.dest === stopId || r.dest === null || (b.exitPending && !!r.missed));
   }
 
   /** 下一站在环线上的里程（从 pos 向前找；不回绕坐标） */

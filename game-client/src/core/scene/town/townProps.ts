@@ -10,10 +10,12 @@
  *   找最近合法位置（最多 80），每次移动都记在 audit 里；找不到就记 issue，绝不静默删除；
  * - 47 号 §7 的 48 棵新树按方案种子表确定性落位（settleTownTrees：原位 → 20 单位环 ≤80 → 同区域 40 单位网格 ≤180），
  *   挪动记录在 treeAudit；48 号 §8 的 32 个景观灯位只导出数据（TOWN_PARK_LAMP_SEEDS），供树木净空审计用；
- * - 48 号 §3.2 的站务设施（候车椅 / 雨棚 / 线路牌）与 §8 的公园灯具在全部既有景物之后落位：
- *   既有景物、路灯与 47 号新树一格不动，只有 48 号自己的种子会被挪动（挪动记录在 transitAudit）。
+ * - 站务设施、路灯与单门车辆共用站台正面净空；候车椅 / 雨棚 / 线路牌与公园灯具在新树之后复核（transitAudit）。
  */
 import { Rng } from '../../rng';
+import { seatHipRise } from '../interaction/seatTypes';
+import { WORLD_HUMAN_FRAME } from '../actor/indoorActorProfile';
+import { benchSeatOffsets } from '../worldEntityDefs';
 import type { FacingDir } from '../../types';
 import {
   EAST_RING,
@@ -36,9 +38,9 @@ import {
   type TownBuildingDef,
 } from './townLayout';
 import { HOME_DOORS, HOME_UNITS } from './townHomes';
-import { doorUnitIndex } from './townHomes';
+import { SHARED_DOOR_WAIT_DX, sharedDoorWaitId } from './townHomes';
 import { FORECOURT_CLEAR_WIDTH, buildTownRoadNetwork, cumulativeLengths, pointAt, type ForecourtDef, type TownRoadNetwork } from './townRoadNetwork';
-import { BUS_DEPOT_SEED, BUS_ROUTE_SEEDS } from '../bus_company/busContracts';
+import { BUS_DEPOT_SEED, BUS_ROUTE_SEEDS, BUS_VEHICLE } from '../bus_company/busContracts';
 
 /** 经过某一站的线路（按 48 号 §4.1 的站序；站牌线路牌画几号线、是单线还是双线站都从这里算） */
 export const busRoutesAt = (stopId: string) => BUS_ROUTE_SEEDS.filter((r) => r.stopOrder.some((id) => id === stopId));
@@ -126,7 +128,24 @@ const T = (id: string, x: number, y: number, variant = 0, anchorLocked = false):
   ...(anchorLocked ? { anchorLocked: true } : {}),
 });
 const B = (id: string, x: number, y: number, variant = 0): TownPropDef => ({ id, kind: 'town.tree.blossom', x, y, variant, solid: { x: -7, y: -6, w: 14, h: 10 }, en: 'Blossom Tree', zh: '开花树' });
-const bench = (id: string, x: number, y: number): TownPropDef => ({ id, kind: 'town.bench', x, y, solid: { x: -34, y: -12, w: 68, h: 18 }, en: 'Bench', zh: '长椅' });
+/** Local ground anchors and the visible plank share one two-person bench in both orientations. */
+function makeBenchLayout(north: boolean) {
+  const w = 68, h = 18;
+  const footY = north ? 4 : -4;
+  const solid = { x: -w / 2, y: north ? -6 : -12, w, h };
+  const surfaceY = footY - seatHipRise(WORLD_HUMAN_FRAME);
+  const facing: 'up' | 'down' = north ? 'up' : 'down';
+  const seats = benchSeatOffsets(w, 2, 2);
+  const contact = { kind: 'chair', facing } as const;
+  return { solid, seats, footY, surfaceY, contact, facing, approachY: north ? -34 : 34 } as const;
+}
+const southBench = makeBenchLayout(false);
+const northBench = makeBenchLayout(true);
+export function townBenchLayout(north: boolean) {
+  return north ? northBench : southBench;
+}
+
+const bench = (id: string, x: number, y: number): TownPropDef => ({ id, kind: 'town.bench', x, y, solid: southBench.solid, en: 'Bench', zh: '长椅' });
 const bedRound = (id: string, x: number, y: number, variant = 0): TownPropDef => ({ id, kind: 'town.flowerbed.round', x, y, variant, solid: { x: -30, y: -12, w: 60, h: 22 }, en: 'Flowerbed', zh: '花坛' });
 const bedLong = (id: string, x: number, y: number, variant = 0): TownPropDef => ({ id, kind: 'town.flowerbed.long', x, y, variant, solid: { x: -38, y: -13, w: 76, h: 20 }, en: 'Flowerbed', zh: '花坛' });
 const shrub = (id: string, x: number, y: number, variant = 0): TownPropDef => ({ id, kind: 'town.shrub', x, y, variant, solid: { x: -15, y: -7, w: 30, h: 12 } });
@@ -168,7 +187,7 @@ const routeBoard = (id: string, x: number, y: number, busStopId: string): TownPr
  * （八站都在东行道路南侧，候车的人面向马路），座位与接近点随之换到脚点另一侧（见 benchSeatAnchors）。
  */
 const stopBench = (id: string, x: number, y: number, busStopId: string): TownPropDef => ({
-  id, kind: 'town.bench', x, y, rot: 180, busStopId, solid: { x: -34, y: -6, w: 68, h: 18 }, en: 'Bench', zh: '长椅',
+  id, kind: 'town.bench', x, y, rot: 180, busStopId, solid: northBench.solid, en: 'Bench', zh: '长椅',
 });
 /**
  * 48 号 §3.2 低矮雨棚：两根后立柱 + 半透明玻璃顶，罩住候车椅；只有后排立柱设碰撞（一条 104×6 的矮条），
@@ -283,8 +302,27 @@ const LAMP_POSITIONS: ReadonlyArray<readonly [number, number]> = [
   }),
 ];
 
+/** 图板向车头侧偏装，立杆仍在站台边缘，牌面与触区一起让出车门。 */
+export const BUS_BOARD_FACE_OFFSET_X = 12;
+// 同一站台断面。车尾侧等车，车头侧读线路，黄牌在车头外，避免站牌和路灯遮住前门。
+const STOP_FRONTAGE = {
+  bench: -108,
+  board: BUS_VEHICLE.door.x + BUS_VEHICLE.door.width / 2 + 39 - BUS_BOARD_FACE_OFFSET_X,
+  sign: BUS_VEHICLE.length / 2 + 41,
+} as const;
+/** 固定与沿街生成的路灯都让到候车亭 / 黄牌外。只移动同一条设施带上的灯杆。 */
+function streetLampX(x: number, y: number): number {
+  for (const s of TOWN_BUS_STOPS) {
+    if (y < s.rect.y - ROAD_CROSS_SECTION.main.verge || y >= s.rect.y) continue;
+    const dx = x - s.wait.x;
+    const side = dx < 0 ? STOP_FRONTAGE.bench - 100 : STOP_FRONTAGE.sign + 54;
+    if (Math.abs(dx) < Math.abs(side)) return s.wait.x + side;
+  }
+  return x;
+}
+
 function buildLamps(): TownPropDef[] {
-  return LAMP_POSITIONS.map(([x, y], i) => lamp(`lamp_${String(i + 1).padStart(2, '0')}`, x, y));
+  return LAMP_POSITIONS.map(([x, y], i) => lamp(`lamp_${String(i + 1).padStart(2, '0')}`, streetLampX(x, y), y));
 }
 
 /**
@@ -465,9 +503,9 @@ function homeShrubs(): TownPropDef[] {
   return out;
 }
 
-/** 八个公交站的站牌（43 号 §6 起）：站在设施带里（等候点 +60、站牌矩形顶边 −10），人行道留出净宽 */
+/** 八站的黄牌都在设施带内，正对站台的车头一端。 */
 function busStopSigns(): TownPropDef[] {
-  return TOWN_BUS_STOPS.map((s) => busStop(`bus_stop_${s.id.replace(/^bus_/, '')}`, s.wait.x + 60, s.rect.y - 10, s.id));
+  return TOWN_BUS_STOPS.map((s) => busStop(`bus_stop_${s.id.replace(/^bus_/, '')}`, s.wait.x + STOP_FRONTAGE.sign, s.rect.y - 10, s.id));
 }
 
 // ───────────────────── 43 号位置审计器（§4.5）─────────────────────
@@ -696,8 +734,8 @@ function buildLamps43(auditor: PropAuditor, network: TownRoadNetwork): TownPropD
           if (len < 1e-6) continue;
           const nx = ((b.y - a.y) / len) * side;
           const ny = (-(b.x - a.x) / len) * side;
-          const x = Math.round(p.x + nx * offset);
           const y = Math.round(p.y + ny * offset);
+          const x = streetLampX(Math.round(p.x + nx * offset), y);
           if (TOWN_JUNCTIONS.some((j) => Math.hypot(j.x - x, j.y - y) < LAMP_JUNCTION_CLEAR)) continue;
           if (network.crosswalks.some((c) => Math.hypot(c.x - x, c.y - y) < LAMP_CROSSWALK_CLEAR)) continue;
           const sideName = Math.abs(nx) >= Math.abs(ny) ? (nx > 0 ? 'e' : 'w') : ny > 0 ? 's' : 'n';
@@ -977,6 +1015,15 @@ export function auditTreeLampClearance(trees: readonly TownPropDef[], lamps: rea
   return out;
 }
 
+/** 车库出入口南接住宅街车行面。长车转弯时前后悬会扫过两侧，车道和地面标线共用这一净宽。 */
+const DEPOT_DRIVEWAY_HALF = 80;
+export const BUS_DEPOT_DRIVEWAY: SolidRect = {
+  x: BUS_DEPOT_SEED.gate.x - DEPOT_DRIVEWAY_HALF,
+  y: BUS_DEPOT_SEED.y1,
+  w: 2 * DEPOT_DRIVEWAY_HALF,
+  h: SOUTH_RESIDENTIAL_Y - ROAD_CROSS_SECTION.main.vehicleHalf - BUS_DEPOT_SEED.y1,
+};
+
 /**
  * 48 号 §3.1 的软保留：公交公司地块、车库、车辆出入口走廊与公司过街点。
  * 47 号的新树不落进去；既有学校 / 影院预留地仍由 TOWN_RESERVED_LOTS 管。
@@ -984,10 +1031,15 @@ export function auditTreeLampClearance(trees: readonly TownPropDef[], lamps: rea
 export const BUS_COMPANY_SOFT_RESERVE = {
   /** 公司建筑地块 x 3200..3920、y 3595..3935 */
   building: { x: 3200, y: 3595, w: 720, h: 340 },
-  /** 车库 x 3950..4420、y 3580..3935 */
-  depot: { x: 3950, y: 3580, w: 470, h: 355 },
-  /** 车库南侧（中心 x 4210）到南住宅街中心线 y 4150 的车辆出入口走廊，净宽 120 */
-  entrance: { x: 4150, y: 3935, w: 120, h: 215 },
+  depot: {
+    x: BUS_DEPOT_SEED.x0, y: BUS_DEPOT_SEED.y0,
+    w: BUS_DEPOT_SEED.x1 - BUS_DEPOT_SEED.x0, h: BUS_DEPOT_SEED.y1 - BUS_DEPOT_SEED.y0,
+  },
+  /** 保留到南住宅街中心线，车道两侧各多留 10，防止立柱紧贴过弯车辆。 */
+  entrance: {
+    x: BUS_DEPOT_DRIVEWAY.x - 10, y: BUS_DEPOT_DRIVEWAY.y,
+    w: BUS_DEPOT_DRIVEWAY.w + 20, h: SOUTH_RESIDENTIAL_Y - BUS_DEPOT_DRIVEWAY.y,
+  },
   /** 新增公司过街点（48 号 §3.2）：半径 60 内不种树 */
   crossing: { x: 3670, y: 4150, radius: 60 },
 } as const;
@@ -995,66 +1047,33 @@ export const BUS_COMPANY_SOFT_RESERVE = {
 /** 48 号 §3.2 的 8 个站牌区域：与 TOWN_BUS_STOPS 是同一份矩形（第 8 个公交公司站 48 号起在 TOWN_BUS_STOPS 里） */
 export const TOWN_BUS_STOP_AREAS_48: ReadonlyArray<{ readonly id: string; readonly rect: SolidRect }> = TOWN_BUS_STOPS.map((s) => ({ id: s.id, rect: s.rect }));
 
-/**
- * 车库行车道（48 号 §3.1）：车库出入口（BUS_DEPOT_SEED.gate，中心 x 4210）向南接南住宅街的那条沥青路。
- * 宽 100（车身 58 加两侧余量），从场地南边（y 3935）穿过人行道铺到车行面；路面美术按这块画，
- * PropAuditor.reason 不让任何景物落进来（原来这儿立着一盏 43 号路灯，已沿路让开，见 townProps 的 audit）。
- */
-export const BUS_DEPOT_DRIVEWAY: SolidRect = {
-  x: BUS_DEPOT_SEED.gate.x - 50,
-  y: BUS_DEPOT_SEED.y1,
-  w: 100,
-  h: SOUTH_RESIDENTIAL_Y - ROAD_CROSS_SECTION.main.vehicleHalf - BUS_DEPOT_SEED.y1,
-};
-
 // ───────────────────── 48 号 §3.2 站务设施（候车椅 / 雨棚 / 线路牌）─────────────────────
 
-/**
- * 候车椅相对「等候点 x」的横向偏移，逐站写定。纵向固定（相对站牌矩形顶边）：
- * 候车椅 −8（设施带里：椅面前沿贴着人行道外缘，连 5 单位留白的导航矩形也不碰铺装；接近点落在人行道上）、雨棚 +32（后排立柱在站牌土地里）、线路牌 +34。
- * 不统一成一个偏移的原因：设施带里已经有 43 号沿路生成的路灯，每站路灯相对站牌的位置都不同，
- * 而细杆之间、细杆与景物之间至少留 26，78 宽的候车椅导航矩形要让开它们（bus_bank 的路灯在两端，椅子放在站牌东侧）。
- * 这些位置都经 PropAuditor 复核，原位合法就不挪（单测断言 48 号站务设施没有挪动记录）。
- */
-const STOP_BENCH_DX_48: Readonly<Record<string, number>> = {
-  bus_magic: -64, bus_market: -56, bus_plaza: -88, bus_bank: 135, bus_park: -26, bus_home_e: -98, bus_home_s: -98, bus_company: -44,
-};
-const STOP_BOARD_DX_48: Readonly<Record<string, number>> = {
-  bus_magic: 34, bus_market: 40, bus_plaza: 10, bus_bank: -60, bus_park: 66, bus_home_e: -4, bus_home_s: -4, bus_company: 52,
-};
-/** 候车椅 / 雨棚 / 线路牌相对站牌矩形顶边的纵向偏移 */
-export const STOP_FURNITURE_DY_48 = { bench: -8, shelter: 32, board: 34 } as const;
+/** 以站牌地块北边为零。雨棚前缘与透明点击区都在候车点以南，线路牌底座不占人行铺装。 */
+export const STOP_FURNITURE_DY_48 = { bench: -8, shelter: 36, board: 10 } as const;
 
 /** 八站的候车椅（2 座）、低矮雨棚、双语线路牌各 1：共 24 件；站牌（8 件）沿用 busStopSigns() */
 export function busStopFurniture48(): TownPropDef[] {
   const out: TownPropDef[] = [];
   for (const s of TOWN_BUS_STOPS) {
     const short = s.id.replace(/^bus_/, '');
-    const benchDx = STOP_BENCH_DX_48[s.id];
-    const boardDx = STOP_BOARD_DX_48[s.id];
-    if (benchDx === undefined || boardDx === undefined) throw new Error(`公交站 ${s.id} 没有写定站务设施的位置`);
-    out.push(stopBench(`bus_stop_${short}_bench`, s.wait.x + benchDx, s.rect.y + STOP_FURNITURE_DY_48.bench, s.id));
-    out.push(busShelter(`bus_stop_${short}_shelter`, s.wait.x + benchDx, s.rect.y + STOP_FURNITURE_DY_48.shelter, s.id));
-    out.push(routeBoard(`bus_stop_${short}_board`, s.wait.x + boardDx, s.rect.y + STOP_FURNITURE_DY_48.board, s.id));
+    const benchX = s.wait.x + STOP_FRONTAGE.bench;
+    out.push(stopBench(`bus_stop_${short}_bench`, benchX, s.rect.y + STOP_FURNITURE_DY_48.bench, s.id));
+    out.push(busShelter(`bus_stop_${short}_shelter`, benchX, s.rect.y + STOP_FURNITURE_DY_48.shelter, s.id));
+    out.push(routeBoard(`bus_stop_${short}_board`, s.wait.x + STOP_FRONTAGE.board, s.rect.y + STOP_FURNITURE_DY_48.board, s.id));
   }
   return out;
 }
 
 // ───────────────────── 48 号 §3.2 停靠几何：车位、上下车点与排队候车位 ─────────────────────
 
-/**
- * 靠站几何（48 号 §3.2）：八站全部东行、南侧上下车。
- * - 东行车道中心 = 道路中心线 + 车行半宽的一半（主路 86 / 2 = 43）；车辆靠站时车身中心停在 (等候点 x, 车道中心 y)；
- * - 上车点 / 下车点在人行道靠路缘一侧（中心线 +100，车行面 86 + 路缘 5 之外 9），x 相对停靠位 −38 / +30，
- *   与车身右侧（+y）两扇门的位置一致；门与人行道之间这段路只在车停稳开门时走。
- */
+/** 八站均东行靠右。上、下客在同一扇前门外分列，等候队列向车尾延伸，留出下客通道。 */
+const QUEUE_PITCH = 26;
 export const BUS_STOP_GEOMETRY_48 = {
   laneDy: ROAD_CROSS_SECTION.main.vehicleHalf / 2,
-  boardingDx: -38,
-  alightDx: 30,
-  curbDy: 100,
-  /** 3 个排队候车位：人行道上、等候点东侧依次排开（间距 26）；队列满时用相邻的合法候车锚点 */
-  queueDx: [26, 52, 78] as const,
+  boardingDx: BUS_VEHICLE.door.x - QUEUE_PITCH / 2,
+  alightDx: BUS_VEHICLE.door.x + QUEUE_PITCH / 2,
+  queueDx: [-QUEUE_PITCH, -2 * QUEUE_PITCH, -3 * QUEUE_PITCH] as const,
 } as const;
 
 export interface BusStopAnchors48 {
@@ -1104,8 +1123,8 @@ export function busStopAnchors48(): readonly BusStopAnchors48[] {
         { x: stopX + g.queueDx[1], y: s.wait.y },
         { x: stopX + g.queueDx[2], y: s.wait.y },
       ],
-      boarding: { x: stopX + g.boardingDx, y: roadCenterY + g.curbDy },
-      alight: { x: stopX + g.alightDx, y: roadCenterY + g.curbDy },
+      boarding: { x: stopX + g.boardingDx, y: s.wait.y },
+      alight: { x: stopX + g.alightDx, y: s.wait.y },
     };
   });
 }
@@ -1538,15 +1557,13 @@ export function benchSeatAnchors(): TownAnchorDef[] {
   const out: TownAnchorDef[] = [];
   for (const b of townProps().byKind('town.bench')) {
     const short = b.id.replace('_bench', '');
-    // rot 180 = 椅背朝南、面向北面的道路（48 号南侧站点的候车椅）：座位在脚点南侧 4、朝上坐，接近点改到脚点北侧（人行道上）
-    const north = b.rot === 180;
-    const seatY = b.y + (north ? 4 : -4);
-    const facing = north ? 'up' : 'down';
-    out.push(
-      { id: `${b.id}_seat_1`, x: b.x - 16, y: seatY, facing, kind: 'seat', owner: b.id, labelEn: `${short} bench seat 1`, labelZh: '长椅 1 号座' },
-      { id: `${b.id}_seat_2`, x: b.x + 16, y: seatY, facing, kind: 'seat', owner: b.id, labelEn: `${short} bench seat 2`, labelZh: '长椅 2 号座' },
-      { id: `${b.id}_approach`, x: b.x, y: b.y + (north ? -34 : 34), facing: north ? 'down' : 'up', kind: 'activity', owner: b.id, labelEn: 'Beside the bench', labelZh: '长椅旁' },
-    );
+    const { seats, facing, footY, approachY } = townBenchLayout(b.rot === 180);
+    seats.forEach((x, i) => out.push({
+      id: `${b.id}_seat_${i + 1}`, x: b.x + x, y: b.y + footY, facing, kind: 'seat', owner: b.id,
+      labelEn: `${short} bench seat ${i + 1}`, labelZh: `长椅 ${i + 1} 号座`,
+    }));
+    out.push({ id: `${b.id}_approach`, x: b.x, y: b.y + approachY, facing: facing === 'up' ? 'down' : 'up',
+      kind: 'activity', owner: b.id, labelEn: 'Beside the bench', labelZh: '长椅旁' });
   }
   return out;
 }
@@ -1580,19 +1597,12 @@ export function homeDoorAnchors(): TownAnchorDef[] {
 /**
  * 共用一扇门的各户在门旁的等候位（43 号 §14.2 / A4）：同门进屋按到达先后排队，每进一人后门冷却 2 秒，
  * 轮到之前的人先站在这里等——是门前街道人行道上真实的站位，不是瞬移，也不占住宅门 64 宽的净空通道。
- * 锚点 ID = `<门 ID>_wait_<单元号>`，沿门两侧交替排开。
+ * 沿两侧留三个合法位置，更晚到达的人在远端错峰。
  */
 export function sharedDoorWaitAnchors(): TownAnchorDef[] {
-  return HOME_UNITS.flatMap((u) => {
-    if (!u.unitNo) return [];
-    const door = HOME_DOORS.find((d) => d.id === u.doorAnchorId);
-    if (!door) return [];
-    const index = doorUnitIndex(u);
-    // 门外净空和人行道宽度限定站位。沿用原六个落脚点，新增住户在两侧间隙排队。
-    const dx = [-50, -100, -150, 100, 150, 50, -75, 75][index];
-    if (dx === undefined) throw new Error('No waiting spot for ' + u.unitId);
-    return [A(`${u.doorAnchorId}_wait_${u.unitNo}`, door.x + dx, door.y + 71, 'up', 'activity', `Waiting spot by the door (unit ${u.unitNo})`, `门旁等候位（${u.unitNo} 室）`, u.doorAnchorId)];
-  });
+  return HOME_DOORS.filter(d => d.unitIds.length > 1).flatMap(door =>
+    SHARED_DOOR_WAIT_DX.map((dx, i) =>
+      A(sharedDoorWaitId(door.id, i), door.x + dx, door.y + 71, 'up', 'activity', 'Door waiting spot', '门旁等候位', door.id)));
 }
 
 /** 8 个公交站的行人等候点（人行道上；锚点 ID = bus_<站名>_wait，43 号起就有） */
@@ -1623,11 +1633,27 @@ export const TOWN_ACTIVITY_ANCHORS: readonly TownAnchorDef[] = [
   A('t_pocket_flower', 1010, 1094, 'up', 'activity', 'Pocket garden flowers', '口袋花园赏花', 'pocket_bed'),
   A('t_market_rest', 3196, 1122, 'up', 'activity', 'Market courtyard rest', '商业庭院休息点', 'market_bench_w'),
   A('t_bank_rest', 2222, 2406, 'up', 'activity', 'Bank plaza rest', '银行广场休息点', 'bank_bench_w'),
+  // 迎宾保留在门侧，正中门槛只给真实出入者使用。
+  ...TOWN_BUILDINGS.filter(b => b.id === 'bank').map(b =>
+    A('t_bank_welcome', b.door.x - b.door.width / 2 + TOWN_NAV_CELL, b.doorY + 1.5 * TOWN_NAV_CELL, 'down', 'activity', 'Bank welcome spot', '银行迎宾位', b.id)),
   A('t_park_bench', 1250, 2826, 'up', 'activity', 'Park bench rest', '公园休息点', 'park_bench'),
   A('t_duck_view', 1320, 2836, 'down', 'view', 'Duck watching spot', '观鸭点', 'pond'),
   A('t_garden_view', 826, 2448, 'up', 'activity', 'Garden flower care', '花园门前护理点', 'garden_bed_e'),
+  ...TOWN_BUILDINGS.filter(b => b.id === 'boutique').flatMap(b => [
+    A('t_fashion_view', b.door.x + 38, b.doorY + 71, 'up', 'view', 'Fashion window', '橱窗观赏点', b.id),
+    A('t_textile_view', b.door.x - 38, b.doorY + 71, 'up', 'view', 'Fabric display', '布样观赏点', b.id),
+  ]),
   // 43 号 §14.2：东边只到 x=6300、南边只到 y=4500，只有 center_n 与 middle_w 真正抵边，
   // 访客只从这两个入口进出。东 / 南离场点（t_home_e / t_home_s）已随 17 位居民迁到各自的住宅门删除。
+  A('t_sketch_view', 1854, 1638, 'up', 'view', 'Sketching spot', '喷泉速写点', 'fountain'),
+  A('t_clock_view', 1946, 1638, 'up', 'view', 'Clock watching spot', '校表点', 'fountain'),
+  A('t_plaza_guide', 1692, 1470, 'right', 'view', 'Directions', '问路点', 'fountain'),
+  A('t_plaza_kite', 2106, 1470, 'left', 'view', 'Wind watching spot', '观风点', 'fountain'),
+  A('t_market_watch', 3158, 1122, 'up', 'view', 'Bus watching spot', '市集观车点', 'market_bench_w'),
+  A('t_picnic_shop', 3234, 1122, 'up', 'view', 'Market rest', '市集小憩', 'market_bench_w'),
+  A('t_picnic', 1212, 2826, 'down', 'view', 'Picnic spot', '野餐点', 'park_bench'),
+  A('t_patchwork', 1288, 2826, 'down', 'view', 'Park rest', '拼布休息点', 'park_bench'),
+  A('t_kite_view', 5450, EAST_RING.south - 117, 'up', 'view', 'Kite watching spot', '风筝观景点'),
   A('t_home_n', 1782, 30, 'up', 'exit', 'North town exit', '北侧离场点'),
   A('t_home_w', 32, 1332, 'left', 'exit', 'West town exit', '西侧离场点'),
 ];

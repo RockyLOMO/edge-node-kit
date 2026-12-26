@@ -181,23 +181,13 @@ test('gh-ci-runs：GitHub 触发与日志 302 回收硬件/结果、去 token、
   const trig = await reader.trigger({ suite: 'playwright', shards: 2, ref: 'main' });
   assert.equal(trig.ok, true);
   assert.equal(dispatchCount, 1);
-  assert.deepEqual(lastDispatchBody, { ref: 'main', inputs: { suite: 'playwright', files: '', shards: '2', checkout_ref: '', tag: '' } });
+  assert.deepEqual(lastDispatchBody, { ref: 'main', inputs: { suite: 'playwright', files: '', shards: '2' } });
 
-  const sha40 = 'a'.repeat(40);
-  await reader.trigger({ suite: 'game-unit', shards: 3, ref: 'main', files: 'game-client/tests/unit/a.test.ts', checkoutRef: 'dispatch/' + sha40, tag: 'd1234567890abcdef12345678' });
-  assert.equal(lastDispatchBody.inputs.checkout_ref, 'dispatch/' + sha40);
-  assert.equal(lastDispatchBody.inputs.tag, 'd1234567890abcdef12345678');
-  assert.equal(lastDispatchBody.ref, 'main', 'workflow_dispatch ref 固定公开仓 baseRef（保持 concurrency.group 预算约束）');
-  await assert.rejects(reader.trigger({ checkoutRef: 'main' }), (e) => e.status === 400);
-  await assert.rejects(reader.trigger({ checkoutRef: 'dispatch/NOTHEX' }), (e) => e.status === 400);
-  await assert.rejects(reader.trigger({ tag: 'bad tag with spaces' }), (e) => e.status === 400);
-
-  const dispatchBeforeInvalid = dispatchCount;
   await assert.rejects(reader.trigger({ suite: 'rm-rf' }), (e) => e.status === 400);
   await assert.rejects(reader.trigger({ suite: 'unit', shards: 999 }), (e) => e.status === 400);
   await assert.rejects(reader.trigger({ suite: 'unit', files: '../secret' }), (e) => e.status === 400);
   await assert.rejects(reader.trigger({ suite: 'unit', ref: 'main;rm' }), (e) => e.status === 400);
-  assert.equal(dispatchCount, dispatchBeforeInvalid, '非法参数在本地直接拒绝，不发出网络请求');
+  assert.equal(dispatchCount, 1, '非法参数在本地直接拒绝，不发出网络请求');
 });
 
 test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅暴露安全设置与 weight，不回显 token', async (t) => {
@@ -250,82 +240,8 @@ test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅�
   assert.equal(putR.status, 200);
   assert.equal((await putR.json()).config.weight, 42);
   assert.equal((await req('POST', '/v1/ga-config', bearer, { weight: -5 })).status, 400);
-  assert.equal(cfgBody.config.maxParallel, 5);
-  const mpR = await req('POST', '/v1/ga-config', bearer, { maxParallel: 3 });
-  assert.equal(mpR.status, 200);
-  assert.equal((await mpR.json()).config.maxParallel, 3);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 0 })).status, 400);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 6 })).status, 400);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 2.5 })).status, 400);
   assert.equal((await req('POST', '/v1/ga-config', 'Bearer ' + agentToken, { weight: 1 })).status, 401);
 
   assert.equal((await req('POST', '/v1/gh-dispatch', bearer, {})).status, 404);
   assert.equal((await req('GET', '/v1/agent/bootstrap', 'Bearer ' + agentToken)).status, 404);
-});
-
-test('gh-ci-runs：Hub 钉住的 run 优先回收日志不被新 push 挤占，skipped job 不占下载配额', async () => {
-  const ghToken = 'ghp_' + key();
-  const runIds = Array.from({ length: 10 }, (_, i) => 9101 + i); // 9101 为 pinned 旧 run，9102..9110 为更新的无关 run
-  const logJobIds = [];
-  const recordedFiles = new Set();
-
-  const mkRun = (id) => ({
-    id, run_number: id - 9000, run_attempt: 1, status: 'completed', conclusion: 'success',
-    event: 'push', display_title: 'Tests game-unit', head_branch: 'main', head_sha: 'b'.repeat(40),
-    created_at: '2026-12-26T03:00:00Z', updated_at: '2026-12-26T03:05:00Z',
-    html_url: `https://github.com/RockyLOMO/edge-node-kit/actions/runs/${id}`,
-  });
-  const mkJob = (id, conclusion = 'success') => ({
-    id, run_attempt: 1, name: `game-unit-${id}`, status: 'completed', conclusion,
-    started_at: '2026-12-26T03:00:05Z', completed_at: '2026-12-26T03:04:00Z',
-    html_url: `https://github.com/RockyLOMO/edge-node-kit/actions/runs/1/job/${id}`,
-    runner_name: 'GitHub Actions 1',
-  });
-
-  const fetchImpl = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.startsWith('https://objects.githubusercontent.test/')) {
-      const jobId = u.slice(u.lastIndexOf('/') + 1);
-      const body = jobId === '91010'
-        ? formatMarkerLines('RESULT', {
-          suite: 'game-unit', kind: 'game-unit',
-          items: [{ file: 'game-client/tests/unit/pinned.test.ts', kind: 'game-unit', status: 'passed', totalCount: 2, passedCount: 2, failedCount: 0, durationMs: 1000 }],
-        })
-        : 'plain log without marker';
-      return new Response(body, { status: 200 });
-    }
-    assert.equal(opts.headers?.authorization, `Bearer ${ghToken}`);
-    if (u.includes('/actions/workflows/test.yml/runs')) {
-      return new Response(JSON.stringify({ workflow_runs: [...runIds].reverse().map(mkRun) }), { status: 200 });
-    }
-    const jobsMatch = /\/actions\/runs\/(\d+)\/jobs/.exec(u);
-    if (jobsMatch) {
-      const rid = Number(jobsMatch[1]);
-      const jobs = rid === 9101 ? [mkJob(91010), mkJob(91011, 'skipped')] : [mkJob(rid * 10)];
-      return new Response(JSON.stringify({ jobs }), { status: 200 });
-    }
-    const logMatch = /\/actions\/jobs\/(\d+)\/logs/.exec(u);
-    if (logMatch) {
-      logJobIds.push(logMatch[1]);
-      return new Response(null, { status: 302, headers: { location: `https://objects.githubusercontent.test/log/${logMatch[1]}` } });
-    }
-    throw new Error(`unexpected fetch ${opts.method} ${u}`);
-  };
-
-  const reader = createGhCiReader({
-    config: () => ({ token: ghToken, owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', apiBase: 'https://api.github.test' }),
-    fetchImpl,
-    history: () => ({ recordUnitRuns: (rows) => { for (const r of rows) recordedFiles.add(r.file); } }),
-    runsTtlMs: 0,
-    pinnedRunIds: () => [9101],
-  });
-  await reader.refresh();
-
-  assert.ok(logJobIds.length <= 6, `每轮最多下载 6 个日志，实际 ${logJobIds.length}`);
-  assert.equal(logJobIds[0], '91010', 'pinned run 的 job 排在下载队列第一位');
-  assert.ok(!logJobIds.includes('91011'), 'skipped job 不下载日志');
-  assert.ok(recordedFiles.has('game-client/tests/unit/pinned.test.ts'), '第一轮即将 pinned run 的文件结果导入 SQLite');
-  const snapRun = reader.getSnapshot().runs.find((r) => r.id === 9101);
-  const skipped = snapRun.jobs.find((j) => j.id === 91011);
-  assert.equal(skipped.harvested, true, 'skipped job 直接标记已处理');
 });

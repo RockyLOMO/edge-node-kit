@@ -128,6 +128,9 @@
 .btq-swatch { display: grid; place-items: center; width: 54px; height: 54px; margin: 0; background: #fff8f2; border: 2px solid #dba68f; border-radius: 50%; }
 .btq-swatch > i { display: block; border: 4px solid; height: 36px; width: 36px; border-radius: 50%; box-shadow: inset 0 -5px #5d324418; }
 .btq-swatch[aria-pressed="true"] { outline: 4px solid #cc5587; }
+.btq-swatches[data-count="9"] {
+  left: 244px; width: 304px; display: flex; flex-wrap: wrap; gap: 7px; justify-content: center;
+}
 .btq-rack-note {
   position: absolute; left: 165px; top: 465px; right: 8px;
   display: flex; justify-content: space-around; align-items: center; gap: 8px;

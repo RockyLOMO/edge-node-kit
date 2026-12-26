@@ -101,13 +101,13 @@ test('Hub 分发接口 + TestAgent ensureWindowsGitToolchain：agent Bearer 鉴�
   // 激活状态与 env 合并：gitBinary() 指向统一 git，PATH 里只有单一键且统一 bin 在最前，原系统 PATH 保留
   assert.equal(getActiveToolchain().root, r1.root);
   assert.equal(gitBinary(), r1.git);
-  const merged = toolchainEnv({ Path: 'C:\\Windows\\System32', PATH: 'C:\\ExtraTools' });
+  const merged = toolchainEnv({ Path: '/sys-root-dir', PATH: '/extra-tools-dir' });
   const pathKeys = Object.keys(merged).filter((k) => k.toLowerCase() === 'path');
   assert.equal(pathKeys.length, 1, '不产生重复 Path/PATH 键');
-  const pathVal = merged[pathKeys[0]];
-  assert.ok(pathVal.includes('C:\\Windows\\System32') && pathVal.includes('C:\\ExtraTools'), '原 PATH 条目保留');
-  const segments = pathVal.split(delimiter);
-  assert.ok(segments[0].toLowerCase().startsWith(join(r1.root, 'cmd').toLowerCase()) || segments[1].toLowerCase() === join(r1.root, 'cmd').toLowerCase());
+  const pathEntries = merged[pathKeys[0]].split(delimiter);
+  assert.ok(pathEntries.includes('/sys-root-dir') && pathEntries.includes('/extra-tools-dir'), '原 PATH 条目保留');
+  assert.ok(pathEntries.slice(0, 2).some((s) => s.toLowerCase() === join(r1.root, 'cmd').toLowerCase()), '统一工具链 cmd 目录在 PATH 最前');
+  assert.ok(pathEntries.slice(0, 2).some((s) => s.toLowerCase() === join(r1.root, 'usr', 'bin').toLowerCase()), '统一工具链 usr/bin 在 PATH 最前');
   assert.equal(merged.SHELL, r1.bash);
 
   // 磁盘缓存跨进程重启复用：reset 内存后从 marker 恢复，绝不发任何网络请求
@@ -206,7 +206,8 @@ test('看板两处交互约束：默认选中左侧列表最新第一条 + 详�
   const runningJob = { ...completedJob, status: 'running', finishedAt: null };
   assert.ok(fn(runningJob, t0 + 59_000).includes('（进行中）') && fn(runningJob, t0 + 59_000).includes('59s'), '运行中显示已执行时长并标注进行中');
 
-  const testYml = readFileSync(new URL('../runner/test.yml', import.meta.url), 'utf8');
+  const localTpl = new URL('../runner/test.yml', import.meta.url);
+  const testYml = readFileSync(existsSync(localTpl) ? localTpl : new URL('../../.github/workflows/test.yml', import.meta.url), 'utf8');
   assert.equal((testYml.match(/runs-on: ubuntu-24\.04/g) || []).length, 3, 'GA 三个 job 固定 ubuntu-24.04 镜像基线');
   assert.ok(!testYml.includes('ubuntu-latest'), 'GA 不使用浮动 ubuntu-latest');
 });

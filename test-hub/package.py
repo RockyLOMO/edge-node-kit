@@ -10,14 +10,14 @@ def include(f):
     if p==Path('test-hub/build-info.json'):return
     if p in included:return
     if not (root/p).is_file():raise FileNotFoundError(p)
-    if p.parts[0] not in {'tools','game-client','test-hub','shared'} or p.suffix not in {'.ps1','.mjs','.py','.json','.html','.css','.js'}:raise RuntimeError(p)
+    if p.parts[0] not in {'tools','game-client','test-hub'} or p.suffix not in {'.ps1','.mjs','.py','.json','.html','.css','.js'}:raise RuntimeError(p)
     included.add(p)
     if p.suffix!='.mjs':return
     for path in re.findall(r"""(?:from\s+|import\s*\(\s*|new URL\(\s*)['"](\.{1,2}/[^'"]+\.(?:mjs|json|ps1))['"]""",(root/p).read_text(encoding="utf-8")):
         include(root/p.parent/path)
 for f in ['register.ps1','activate.ps1','server.mjs','cli.mjs','submit-plan.mjs','node-policy.mjs','job-policy.mjs','dashboard.js','dashboard.css','dashboard.html','agent-protocol.mjs']:
     include(root/'test-hub'/f)
-include(root/'shared'/'gm'/'client-error-core.mjs')
+include(root/'tools'/'diagnostics'/'client-error-core.mjs')
 include(root/'test-hub'/'vendor'/'socketio-server.mjs')
 include(root/'test-hub'/'vendor'/'socketio-client.mjs')
 include(root/'test-hub'/'testagent'/'agent.mjs')

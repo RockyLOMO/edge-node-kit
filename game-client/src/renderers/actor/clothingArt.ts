@@ -9,8 +9,9 @@
  * 画布 320×400：肩线 y≈196、腰 y≈272–282、髋 y=300、膝 y=339、脚底 y=378；正 / 背面躯干 x 127–193，
  * 侧面躯干 x 130–191（面朝右，x 大的一侧是身体前面）。袖子和裤管不在这里：它们是绑在骨骼上的描边 / 裤筒。
  */
-import { FASHION_CUTS, fashionButtonLayout, type FashionDesign } from '../../../../shared/actor/fashionDesign';
+import { FASHION_CUTS, fashionButtonLayout, type FashionDesign } from '../../../../shared/actor/fashionDesign.ts';
 import type { ClothingSlot, GarmentKind, ShoeCut, SockHeight } from '../../../../shared/actor/clothing';
+import type { ClothingPaletteId } from './clothingPalettes';
 
 export type GarmentView = 'front' | 'back' | 'left' | 'right';
 export const isSideView = (view: GarmentView): boolean => view === 'left' || view === 'right';
@@ -52,6 +53,8 @@ export type NeckStyle =
   | 'stand'
   | 'rib_collar'
   | 'lapel'
+  | 'shawl'
+  | 'petal_collar'
   | 'clasp'
   | 'scallop'
   | 'bunny_hood'
@@ -59,7 +62,7 @@ export type NeckStyle =
 
 export type ClosureStyle = 'none' | 'buttons' | 'buttons2' | 'zip' | 'snap' | 'double_breasted' | 'open_buttons';
 
-export type HemStyle = 'flat' | 'ribbed' | 'band' | 'peplum' | 'piping';
+export type HemStyle = 'flat' | 'ribbed' | 'band' | 'peplum' | 'piping' | 'asymmetric';
 
 export type PatternStyle =
   | 'none'
@@ -100,6 +103,9 @@ export type GarmentExtra =
   | 'sport_lines'
   | 'spikes'
   | 'chest_badge'
+  | 'wrap_panel'
+  | 'wheel_badge'
+  | 'large_buttons'
   | 'raindrops'
   | 'belt'
   | 'flower_badge'
@@ -139,6 +145,8 @@ export type GarmentFamily =
   | 'sport';
 
 export interface GarmentDesign {
+  /** 街区系列仅这一色免费，其余八色走普通定价。 */
+  readonly neighborhoodStarter?: ClothingPaletteId;
   readonly fashion?: FashionDesign;
   readonly geometryId: string;
   /** 55 号 §5 的英文名 / 中文名：目录、语音、界面都用这一份，配色变体共用同一个名字 */
@@ -234,6 +242,30 @@ const SLEEVE_LENGTH_OF: Record<SleeveStyle, 'none' | 'short' | 'mid' | 'long'> =
  * 同一个基础款的所有配色共用这一句英文名，也就共用同一段语音。
  */
 const NAMES: Readonly<Record<string, readonly [en: string, zh: string]>> = {
+  top_petal_collar: ['Petal collar blouse', '花瓣翻领衫'],
+  top_baker_double: ['Baker shirt', '双排扣烘焙衫'],
+  top_box_polo: ['Boxy polo shirt', '方肩翻领衫'],
+  top_bow_shirt: ['Bow tie shirt', '收袖领结衫'],
+  top_picnic: ['Gingham blouse', '格纹泡袖衫'],
+  top_smock: ['Gathered smock', '褶口罩衫'],
+  bottom_cargo: ['Pocket trousers', '立体侧袋裤'],
+  bottom_turnup: ['Turn-up trousers', '卷边直裤'],
+  dress_leaf_wrap: ['Leaf wrap dress', '叶片围裹裙'],
+  dress_moon_tier: ['Moon dress', '月牙层裙'],
+  dress_split_bow: ['Two-tone bow dress', '撞色偏襟裙'],
+  outerwear_pond: ['Pond raincoat', '湖畔兜帽风衣'],
+  outerwear_star_lapel: ['Star blazer', '星章西装'],
+  outerwear_mint_crop: ['Cropped jacket', '短款翻领外套'],
+  outerwear_ribbon: ['Ribbon cardigan', '丝带开衫'],
+  outerwear_stand: ['High collar jacket', '立领夹克'],
+  outerwear_shawl: ['Shawl collar coat', '披肩领外搭'],
+  outerwear_orchard: ['Orchard cardigan', '果园长款开衫'],
+  dress_bloom_bell: ['Flower bell dress', '花苞裙'],
+  outerwear_sketch: ['Sketching vest', '多袋画画马甲'],
+  outerwear_route: ['Raglan track jacket', '插肩运动衣'],
+  dress_button_a: ['Button dress', '大扣 A 字裙'],
+  outerwear_kite: ['Kite coat', '风筝斜摆风衣'],
+  dress_picnic_check: ['Picnic dress', '方领野餐裙'],
   // 5.1 连衣裙 13
   dress_galaxy_ball: ['Galaxy ball gown', '星河舞会裙'],
   dress_rainbow_ribbons: ['Rainbow ribbon dress', '彩虹丝带裙'],
@@ -494,6 +526,34 @@ const SPORT_SET_DESIGNS: readonly GarmentDesignEntry[] = [
   dress('dress_dance_set', { family: 'sport', garmentKind: 'sport_set', sleeve: 'short', legs: 'pants', fit: 'slim', outfitTags: ['sport', 'party'] }),
 ];
 
+/** 与原款共用裁片、衣袖与裤管骨骼；版型特征同时用于上身和缩略图。 */
+const NEIGHBORHOOD_DESIGNS: readonly GarmentDesignEntry[] = [
+  top('top_petal_collar', { neighborhoodStarter:'P19', family:'blouse', neck:'petal_collar', sleeve:'petal', closure:'buttons', hem:'piping' }),
+  top('top_baker_double', { neighborhoodStarter:'P01', family:'shirt', neck:'stand', sleeve:'short_cuffed', closure:'double_breasted', sleeveColor:'accent', hemY:288 }),
+  top('top_box_polo', { neighborhoodStarter:'P14', family:'shirt', neck:'polo', sleeve:'raglan_short', pattern:'yoke', pocket:'chest', hem:'band', hemY:285, outfitTags:['school','street'] }),
+  top('top_bow_shirt', { neighborhoodStarter:'P15', family:'shirt', neck:'bow', sleeve:'long_cuffed', closure:'buttons', pocket:'chest', hemY:278, outfitTags:['school','party'] }),
+  top('top_picnic', { neighborhoodStarter:'P16', family:'blouse', neck:'square', sleeve:'puff', pattern:'check', hem:'band', hemY:276 }),
+  top('top_smock', { neighborhoodStarter:'P15', family:'blouse', neck:'scallop', sleeve:'puff_long', hem:'peplum', hemY:270, pattern:'rib', extras:['flower_badge'] }),
+  bottom('bottom_cargo', { neighborhoodStarter:'P20', family:'pants', legs:'pants', legPattern:'cargo', fit:'jogger', hip:'slant', outfitTags:['street','explorer'] }),
+  bottom('bottom_turnup', { neighborhoodStarter:'P17', family:'pants', legs:'pants', legPattern:'crease', fit:'cuffed', hip:'tab', outfitTags:['everyday','school'] }),
+  dress('dress_leaf_wrap', { neighborhoodStarter:'P17', family:'dress', neck:'v', sleeve:'petal', skirt:'petal', skirtLen:'long', extras:['wrap_panel','flower_belt'] }),
+  dress('dress_moon_tier', { neighborhoodStarter:'P01', family:'dress', neck:'scallop', sleeve:'puff_long', skirt:'tier', skirtLen:'long', print:'moon', extras:['lace'], outfitTags:['party','princess'] }),
+  dress('dress_split_bow', { neighborhoodStarter:'P19', family:'dress', neck:'bow', sleeve:'cap', sleeveColor:'accent', skirt:'circle', skirtLen:'knee', extras:['wrap_panel','bow_side','sash'], outfitTags:['party','everyday'] }),
+  outer('outerwear_pond', { neighborhoodStarter:'P19', family:'coat', neck:'hood', sleeve:'outer_cuffed', closure:'zip', pocket:'kangaroo', hem:'band', hemY:302, extras:['raindrops'], outfitTags:['rainy','explorer'] }),
+  outer('outerwear_star_lapel', { neighborhoodStarter:'P13', family:'jacket', neck:'lapel', sleeve:'outer_cuffed', closure:'buttons2', pocket:'hip', extras:['chest_badge'], hemY:290, outfitTags:['school','party'] }),
+  outer('outerwear_mint_crop', { neighborhoodStarter:'P13', family:'jacket', neck:'collar', sleeve:'outer_puff', closure:'snap', hem:'band', hemY:260, pattern:'yoke', outfitTags:['street','everyday'] }),
+  outer('outerwear_ribbon', { neighborhoodStarter:'P18', family:'jacket', neck:'bow', sleeve:'outer_cuffed', closure:'open_buttons', hem:'piping', hemY:284, pattern:'cable' }),
+  outer('outerwear_stand', { neighborhoodStarter:'P14', family:'jacket', neck:'stand', sleeve:'outer_ribbed', closure:'zip', hem:'ribbed', pocket:'double_flap', hemY:286, outfitTags:['street','everyday'] }),
+  outer('outerwear_shawl', { neighborhoodStarter:'P20', family:'coat', neck:'shawl', sleeve:'outer', closure:'buttons', hemY:308, pocket:'hip', hem:'piping' }),
+  outer('outerwear_orchard', { neighborhoodStarter:'P17', family:'coat', neck:'v', sleeve:'outer_ribbed', closure:'open_buttons', hemY:312, pocket:'hip', hem:'ribbed' }),
+  dress('dress_bloom_bell', { neighborhoodStarter:'P15', family:'dress', neck:'petal_collar', sleeve:'puff', skirt:'pouf', skirtLen:'knee', extras:['flower_belt','lace'], outfitTags:['party','everyday'] }),
+  outer('outerwear_sketch', { neighborhoodStarter:'P16', family:'jacket', neck:'v', sleeve:'none', pocket:'double_flap', pattern:'vest', hemY:288, outfitTags:['explorer','everyday'] }),
+  outer('outerwear_route', { neighborhoodStarter:'P13', family:'jacket', neck:'rib_collar', sleeve:'raglan_long', sleeveColor:'accent', closure:'zip', hem:'band', pattern:'yoke', extras:['wheel_badge'], outfitTags:['sport','street'] }),
+  dress('dress_button_a', { neighborhoodStarter:'P18', family:'dress', neck:'collar', sleeve:'short_cuffed', skirt:'a', skirtLen:'knee', extras:['large_buttons','waist_bow_back'] }),
+  outer('outerwear_kite', { neighborhoodStarter:'P19', family:'coat', neck:'stand', sleeve:'outer_cuffed', sleeveColor:'accent', closure:'snap', hem:'asymmetric', hemY:292, pattern:'colorblock', outfitTags:['rainy','street'] }),
+  dress('dress_picnic_check', { neighborhoodStarter:'P15', family:'dress', neck:'square', sleeve:'petal', skirt:'kilt', skirtLen:'knee', pattern:'check', extras:['sash','bow_side'], outfitTags:['everyday','party'] }),
+];
+
 export const GARMENT_DESIGNS: readonly GarmentDesignEntry[] = [
   ...DRESS_DESIGNS,
   ...SKIRT_DESIGNS,
@@ -505,6 +565,7 @@ export const GARMENT_DESIGNS: readonly GarmentDesignEntry[] = [
   ...OVERALLS_DESIGNS,
   ...ONEPIECE_DESIGNS,
   ...SPORT_SET_DESIGNS,
+  ...NEIGHBORHOOD_DESIGNS,
 ];
 
 const DESIGN_BY_ID: ReadonlyMap<string, GarmentDesignEntry> = new Map(GARMENT_DESIGNS.map((d) => [d.geometryId, d]));
@@ -799,6 +860,12 @@ function neckArt(d: GarmentDesign, c: GarmentColors, view: GarmentView): string 
   const nx = side ? 162 : 160;
   const shoulder = side ? [146, 178] : [140, 180];
   switch (d.neck) {
+    case 'shawl':
+      return view === 'back'
+        ? `<path d="M131 201Q160 190 189 201Q187 225 160 230Q133 225 131 201Z" fill="${c.accent}" stroke="${c.trim}" stroke-width="2"/>`
+        : `<path d="M${shoulder[0] - 2} 200 Q${nx - 17} 189 ${nx} 225 Q${nx + 17} 189 ${shoulder[1] + 2} 200 Q${nx + 22} 215 ${nx} 239 Q${nx - 22} 215 ${shoulder[0] - 2} 200Z" fill="${c.accent}" stroke="${c.trim}" stroke-width="2"/>`;
+    case 'petal_collar':
+      return `<path d="M${nx} 205Q${nx - 24} 189 ${nx - 23} 205Q${nx - 20} 222 ${nx - 9} 212Q${nx - 3} 223 ${nx} 208Q${nx + 3} 223 ${nx + 9} 212Q${nx + 20} 222 ${nx + 23} 205Q${nx + 24} 189 ${nx} 205Z" fill="${c.accent}" stroke="${c.trim}" stroke-width="1.8"/>`;
     case 'round':
       return view === 'back' ? '' : `<path d="M${shoulder[0] + 4} 198 Q${nx} 210 ${shoulder[1] - 4} 198" fill="none" stroke="${c.shade}" stroke-width="2.6" stroke-linecap="round"/>`;
     case 'scallop':
@@ -969,6 +1036,16 @@ function extraArt(d: GarmentDesign, c: GarmentColors, view: GarmentView, hemY: n
   const has = (e: GarmentExtra): boolean => d.extras.includes(e);
   const x0 = side ? 132 : 128;
   const x1 = side ? 192 : 188;
+  if (d.hem === 'asymmetric') {
+    const high = view === 'back' ? x1 : x0, low = view === 'back' ? x0 : x1;
+    out.push(`<path d="M${high} ${hemY - 4} H${low} V${hemY + 19} Q160 ${hemY + 16} ${high} ${hemY - 4}Z" fill="${c.primary}"/><path d="M${low} ${hemY + 19} Q160 ${hemY + 16} ${high} ${hemY - 4}" fill="none" stroke="${c.trim}" stroke-width="3"/>`);
+  }
+  if (has('wheel_badge') && view !== 'back') {
+    out.push(`<g transform="translate(${side ? 177 : 145} 227)"><circle r="8" fill="${c.trim}" stroke="${c.shade}" stroke-width="2"/><path d="M-7 0H7M0-7V7M-5-5L5 5M-5 5L5-5" stroke="${c.shade}" stroke-width="1.4"/><circle r="3" fill="${GOLD}"/></g>`);
+  }
+  if (has('large_buttons') && view !== 'back') {
+    for (const y of [226,245,264]) out.push(`<circle cx="${side ? 181 : 160}" cy="${y}" r="6.5" fill="${c.trim}" stroke="${c.shade}" stroke-width="1.6"/><path d="M${side ? 179 : 158} ${y}h4" stroke="${c.shade}" stroke-width="2" stroke-linecap="round"/>`);
+  }
   if (d.hem === 'ribbed' && view !== 'back') {
     // 罗纹下摆：一排竖向细线，越靠中间越长一点，跟着下摆的弧度
     const ribs = Array.from({ length: 11 }, (_, i) => {
@@ -1047,6 +1124,9 @@ export function torsoArt(
   // 2. 织纹 / 拼色（裁在轮廓里）
   const pat = torsoPattern(d, c, view, hemY);
   if (pat) layers.push(clipWrap(clip, dPath, pat));
+  if (d.extras.includes('wrap_panel') && view !== 'back') {
+    layers.push(clipWrap(clip + '_wrap', dPath, `<path d="M${x0 - 4} 190 Q${x1 - 24} 216 ${x1 + 3} ${hemY - 7} L${x1 + 3} 190 Z" fill="${c.accent}" stroke="${c.trim}" stroke-width="3"/>`));
+  }
 
   if (isVest && view !== 'back') {
     // 探险背心：两片前襟，中间和领口露出衬衫；侧面盖住身体、只在前面留一条衬衫

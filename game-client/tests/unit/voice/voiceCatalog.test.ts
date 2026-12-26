@@ -158,7 +158,8 @@ describe('语音目录结构', () => {
     // + 20（52 号 T12 美容院三岗位 L1/L2/L3 学习提示可复用句框与动词片段）
     // − 95（66 号：只有复数形式的服饰名不再加冠词 a，去掉 107 段「a X」「a X!」；16 款紧身裤装改名 fitted…、
     //   新增 4 款 relaxed…：旧名 −48、新名 +60；净 −107 − 48 + 60）
-    expect(fragments.length).toBe(1395);
+    // 74 号新增 24 款服饰，商品名及拼句片段净增 116。
+    expect(fragments.length).toBe(1511);
     for (let n = 0; n <= 100; n++) {
       expect(byId.get(`num-${n}`)).toMatchObject({ text: NUMBER_WORDS[n], category: 'number', tier: 1, kind: 'fragment' });
       expect(byId.get(`num-${n}-q`)).toMatchObject({ text: `${NUMBER_WORDS[n]}?`, category: 'number', tier: 1, kind: 'fragment' });
@@ -243,7 +244,7 @@ describe('已入库的音频不改名', () => {
     // 这 608 段是第二批及 Doc 40、43 号 H12、47 号增量加入的，文件名不能和基础片段重名（重名会让旧音频被换掉内容）
     const first = new Set(spoken.map((clip) => clip.key));
     const added = entries.filter((e) => e.tier === 2 && e.kind === 'fragment');
-    expect(added.length).toBe(1188); // 608 + 48 号公交的 8 段拼句片段 + 52–55 号外观目录扩充的 647 段 + 52 号 T12 的 20 段 − 66 号复数服饰名去冠词等净减的 95 段
+    expect(added.length).toBe(1304); // 608 + 48 号公交的 8 段拼句片段 + 52–55 号外观目录扩充的 647 段 + 52 号 T12 的 20 段 − 66 号复数服饰名去冠词等净减的 95 段 + 74 号 116 段
     for (const e of added) expect(first.has(e.id), `${e.id} 和基础片段重名`).toBe(false);
   });
 
@@ -787,10 +788,15 @@ describe('对拍：任务步骤与居民台词', () => {
         unique.add(en);
       }
     }
-    // 62 处里有两处重复（Make a fruit salad. / Put your pet on the bed.），目录里按文本去重后是 60 条
-    expect(halves).toBe(62);
-    expect(unique.size).toBe(60);
-    expect(entries.filter((e) => e.category === 'quest').length).toBe(60);
+    // 原 62 处加四个街区故事 9 句，仍有两处重复（Make a fruit salad. / Put your pet on the bed.），目录里按文本去重后是 69 条
+    expect(halves).toBe(71);
+    expect(unique.size).toBe(69);
+    // 4 句与其他场景共用同一个音频文件。目录内只保留一个物理分类。
+    const dedicated = entries.filter(e => e.category === 'quest');
+    expect(dedicated).toHaveLength(65);
+    const shared = [...unique].filter(en => byId.get(expectPlan(en)[0])?.category !== 'quest');
+    expect(shared).toHaveLength(4);
+    expect(dedicated.length + shared.length).toBe(unique.size);
   });
 
   it('每个居民都有一句固定台词；内容里登记了英文问候的居民，问候语本身也有语音（43 号：敲门 / 当面打招呼读的就是它）', () => {

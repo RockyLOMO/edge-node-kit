@@ -161,12 +161,22 @@ describe('M2/M3 统一放回校验、容器上限、手部交换、积木数数�
     expect(canEquipWardrobeItem(ownedDress, owned)).toBe(true);
     expect(canEquipWardrobeItem(unownedDress, owned)).toBe(false);
     expect(canEquipWardrobeItem(undefined, owned)).toBe(false);
-    const freeShoe = content.raw.items.items.find((it) => !it.none && it.price === 0 && (it.slot === 'shoes' || it.slot === 'socks'));
-    expect(freeShoe, '目录里应存在 0 元鞋袜条目用于回归验证').toBeDefined();
+    const freeShoe = content.raw.items.items.find((it) => !it.none && it.price === 0 && it.grantPolicy === 'free_all' && (it.slot === 'shoes' || it.slot === 'socks'));
+    expect(freeShoe, '目录里应存在 free_all 免费鞋袜条目用于回归验证').toBeDefined();
     const ownedWithoutFree = owned.filter((id) => id !== freeShoe!.id);
-    expect(canEquipWardrobeItem(freeShoe, ownedWithoutFree)).toBe(false);
+    // 公开免费款（isFreeToUse）与 wardrobeCatalogView / economy 统一：即使不在 ownedItems 里也可穿戴和展示
+    expect(canEquipWardrobeItem(freeShoe, ownedWithoutFree)).toBe(true);
     const visibleShoes = itemsForWardrobeTab(content.raw.items.items, 'shoes', new Set(ownedWithoutFree));
-    expect(visibleShoes.some((it) => it.id === freeShoe!.id)).toBe(false);
+    expect(visibleShoes.some((it) => it.id === freeShoe!.id)).toBe(true);
+    // 非公开免费（starter_choice / npc_only / service_only，即便 price === 0）与未拥有付费款仍严格拒绝
+    for (const grantPolicy of ['starter_choice', 'npc_only', 'service_only'] as const) {
+      const restricted = { ...freeShoe!, id: `test_${grantPolicy}`, grantPolicy };
+      expect(canEquipWardrobeItem(restricted, ownedWithoutFree), grantPolicy).toBe(false);
+      expect(itemsForWardrobeTab([restricted], 'shoes', new Set(ownedWithoutFree)), grantPolicy).toEqual([]);
+    }
+    const paidShoe = content.raw.items.items.find((it) => !it.none && it.price > 0 && it.slot === 'shoes' && !owned.includes(it.id))!;
+    expect(canEquipWardrobeItem(paidShoe, ownedWithoutFree)).toBe(false);
+    expect(itemsForWardrobeTab([paidShoe], 'shoes', new Set(ownedWithoutFree))).toEqual([]);
   });
 });
 

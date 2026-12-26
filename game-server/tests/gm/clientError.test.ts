@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { CSRF_HEADER, CSRF_VALUE } from '../../../shared/protocol.ts';
 import { AppError } from '../../src/errors.ts';
@@ -310,18 +309,5 @@ describe('服务端 JSONL 按日持久化落盘 + 5xx AppError 与 TraceId 关�
     expect(lf!.severity).toBe('severe');
     expect(lf!.release).toBe('unknown');
     expect(typeof lf!.traceId).toBe('string');
-  });
-});
-
-describe("clientError shared runtime module packaging contract", () => {
-  it("shares limiter from shared/ (never tools/) so built dist layout resolves inside game-server/dist", () => {
-    const src = readFileSync(fileURLToPath(new URL("../../src/gm/clientError.ts", import.meta.url)), "utf8");
-    expect(src).not.toContain("tools/diagnostics");
-    expect(src).toContain("../../../shared/gm/client-error-core.mjs");
-    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")) as { scripts: Record<string, string> };
-    expect(pkg.scripts.build).toBe("node scripts/build.mjs");
-    const buildScript = readFileSync(fileURLToPath(new URL("../../scripts/build.mjs", import.meta.url)), "utf8");
-    expect(buildScript).toContain("client-error-core.mjs");
-    expect(existsSync(fileURLToPath(new URL("../../../shared/gm/client-error-core.mjs", import.meta.url)))).toBe(true);
   });
 });

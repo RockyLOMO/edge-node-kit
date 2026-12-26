@@ -71,7 +71,7 @@ export const HOME_OBSTACLES: readonly Obstacle[] = [
   { kind: 'rect', minX: 1400, minY: 150, maxX: 1640, maxY: 245 }, // garden_pool：石池沿的圆角八边形（外接矩形）
   { kind: 'rect', minX: 1760, minY: 120, maxX: 1802, maxY: 200 }, // garden_pet_house 西
   { kind: 'rect', minX: 1846, minY: 120, maxX: 1888, maxY: 200 }, // garden_pet_house 东
-  { kind: 'rect', minX: 1480, minY: 290, maxX: 1560, maxY: 318 }, // garden_bench：仅座面与椅腿占地（现移至草坪中央两片花坛之间）
+  { kind: 'rect', minX: 1280, minY: 290, maxX: 1360, maxY: 318 }, // garden_bench：仅座面与椅腿占地
   { kind: 'rect', minX: 1281, minY: 129, maxX: 1299, maxY: 147 }, // garden_tree_shade_01：树干圆 r 9（外接矩形），脚点 (1290,138)
   { kind: 'rect', minX: 1345, minY: 123, maxX: 1363, maxY: 141 }, // garden_tree_blossom_01：脚点 (1354,132)
   { kind: 'rect', minX: 1671, minY: 134, maxX: 1689, maxY: 152 }, // garden_tree_shade_02：脚点 (1680,143)
@@ -251,8 +251,8 @@ export const WORLD_TRACE_ROUTES: readonly WorldTraceRouteDef[] = [
     deps: HOME_DEPS,
   },
   {
-    route: { id: 'corner-es', scene: 'home', grid: 'entity', actor: 'player', start: { x: 1460, y: 266 }, target: { x: 1586, y: 336 }, facing: 'right' },
-    title: '90° 拐角 东→南：沿泳池与长椅间走廊到长椅东端拐弯向南（池沿 + 新位置长椅逼出来的真实拐角）',
+    route: { id: 'corner-es', scene: 'home', grid: 'entity', actor: 'player', start: { x: 1280, y: 220 }, target: { x: 1380, y: 300 }, facing: 'right' },
+    title: '90° 拐角 东→南：穿过院子门后沿长椅东端拐弯（门墙 + 长椅逼出来的真实拐角）',
     contract: walkContract(),
     durationMs: 4000,
     events: ['start', 'turn:down', 'arrive', 'stop'],
@@ -262,8 +262,8 @@ export const WORLD_TRACE_ROUTES: readonly WorldTraceRouteDef[] = [
     deps: HOME_DEPS,
   },
   {
-    route: { id: 'corner-nw', scene: 'home', grid: 'entity', actor: 'player', start: { x: 1586, y: 336 }, target: { x: 1460, y: 266 }, facing: 'up' },
-    title: '90° 拐角 南→北折西（沿长椅东端反向拐弯）',
+    route: { id: 'corner-nw', scene: 'home', grid: 'entity', actor: 'player', start: { x: 1380, y: 300 }, target: { x: 1280, y: 220 }, facing: 'up' },
+    title: '90° 拐角 北→西（反方向）',
     contract: walkContract(),
     durationMs: 4000,
     events: ['start', 'turn:left', 'turn:down', 'arrive', 'stop'],

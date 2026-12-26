@@ -7,6 +7,7 @@
  * - 未拥有服饰绝不可通过拖拽或快捷操作穿戴解锁；
  * - 积木自动堆叠计数用于自然英语数数。
  */
+import { isFreeToUse } from '../../../../shared/actor/clothing';
 import type { ItemDef } from '../types';
 import {
   clampWorldFloor,
@@ -213,7 +214,7 @@ export function countBlockGroup(items: readonly SceneItemInstance[], instanceId:
 /** 严格服饰所有权检查：衣柜直接穿戴 / 拖拽穿戴绝不能绕过购买解锁（与 rules.ts::assertOwnedItem / actionService 统一） */
 export function canEquipWardrobeItem(item: ItemDef | undefined, ownedItems: readonly string[]): boolean {
   if (!item) return false;
-  if (item.none) return true;
+  if (item.none || isFreeToUse(item)) return true;
   return ownedItems.includes(item.id);
 }
 

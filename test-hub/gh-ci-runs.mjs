@@ -17,8 +17,6 @@ const SAFE_SUITE = new Set(['unit', 'playwright', 'game-unit', 'server-unit', 't
 
 export const DEFAULT_GA_WEIGHT = 100;
 export const GA_WEIGHT_MAX = 100_000;
-export const DEFAULT_GA_MAX_PARALLEL = 5;
-export const GA_MAX_PARALLEL_LIMIT = 20;
 
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -39,12 +37,10 @@ export function normalizeGaCiConfig(raw = {}, env = process.env) {
   const workflowId = typeof r.workflowId === 'string' && WORKFLOW_ID_RE.test(r.workflowId) ? r.workflowId : 'test.yml';
   const ref = typeof r.ref === 'string' && refValid(r.ref) ? r.ref : 'main';
   const weight = Number.isInteger(r.weight) && r.weight >= 0 && r.weight <= GA_WEIGHT_MAX ? r.weight : DEFAULT_GA_WEIGHT;
-  const maxParallel = Number.isInteger(r.maxParallel) && r.maxParallel >= 1 && r.maxParallel <= GA_MAX_PARALLEL_LIMIT
-    ? r.maxParallel : DEFAULT_GA_MAX_PARALLEL;
   const apiBase = typeof r.apiBase === 'string' && (r.apiBase.startsWith('https://') || r.apiBase.startsWith('http://127.0.0.1'))
     ? r.apiBase.replace(/\/+$/, '') : DEFAULT_API_BASE;
   const token = tokR || tokE;
-  return { token, owner, repo, workflowId, ref, weight, maxParallel, apiBase, configured: Boolean(token && owner && repo && workflowId) };
+  return { token, owner, repo, workflowId, ref, weight, apiBase, configured: Boolean(token && owner && repo && workflowId) };
 }
 
 function refValid(value) {
@@ -140,12 +136,7 @@ export function createGhCiReader({
     return Number.isFinite(t) ? Math.round(t) : null;
   }
 
-  function projectJob(j, prev, runUpdatedAt) {
-    // GitHub 偶发在 Job 刚转 completed 时 completed_at 仍为 null（最终一致性），且一旦日志已回收就不再重拉 jobs：
-    // 优先保留已知 completed_at，缺失时退回 run.updated_at，避免已结束 GA 任务永远没有结束时间。
-    const completedAt = j.completed_at
-      || (prev && prev.completedAt ? prev.completedAt : null)
-      || (j.status === 'completed' && runUpdatedAt ? runUpdatedAt : null);
+  function projectJob(j, prev) {
     const base = {
       id: Number(j.id) || 0,
       runAttempt: Number(j.run_attempt) || 1,
@@ -153,7 +144,7 @@ export function createGhCiReader({
       status: String(j.status || 'unknown'),
       conclusion: j.conclusion ? String(j.conclusion).slice(0, 40) : null,
       startedAt: j.started_at || null,
-      completedAt: completedAt || null,
+      completedAt: j.completed_at || null,
       htmlUrl: typeof j.html_url === 'string' && j.html_url.startsWith('https://github.com/') ? j.html_url : null,
       runnerName: typeof j.runner_name === 'string' ? j.runner_name.slice(0, 80) : null,
     };
@@ -162,7 +153,7 @@ export function createGhCiReader({
       ...base,
       host: keep?.host ?? null,
       hostChecked: keep?.hostChecked ?? false,
-      harvested: (base.status === 'completed' && base.conclusion === 'skipped') ? true : (keep?.harvested ?? false),
+      harvested: keep?.harvested ?? false,
       importedFiles: keep?.importedFiles ?? 0,
     };
   }
@@ -264,11 +255,10 @@ export function createGhCiReader({
     }
     for (const key of [...runsById.keys()]) if (!keepIds.has(key)) runsById.delete(key);
 
-    // 拉 jobs 列表：活跃 run 每次刷新，已完成 run 在全部 job 回收完之前补拉；
-    // 已回收但 completedAt 仍缺失的 job 也必须继续补拉，直到拿到真实结束时间。
+    // 拉 jobs 列表：活跃 run 每次刷新，已完成 run 在全部 job 回收完之前补拉
     for (const bucket of runsById.values()) {
       const runDone = bucket.run.status === 'completed';
-      const allDone = runDone && [...bucket.jobs.values()].length > 0 && [...bucket.jobs.values()].every((j) => j.harvested && j.completedAt);
+      const allDone = runDone && [...bucket.jobs.values()].length > 0 && [...bucket.jobs.values()].every((j) => j.harvested);
       if (allDone) continue;
       if (bucket.jobsFetchedAt && nowImpl() - bucket.jobsFetchedAt < runsTtlMs) continue;
       try {
@@ -279,7 +269,7 @@ export function createGhCiReader({
           const jid = Number(j.id) || 0;
           if (!jid) continue;
           seen.add(jid);
-          bucket.jobs.set(jid, projectJob(j, bucket.jobs.get(jid), bucket.run.updatedAt));
+          bucket.jobs.set(jid, projectJob(j, bucket.jobs.get(jid)));
         }
         for (const jid of [...bucket.jobs.keys()]) if (!seen.has(jid)) bucket.jobs.delete(jid);
         bucket.jobsFetchedAt = nowImpl();
@@ -295,13 +285,7 @@ export function createGhCiReader({
         if (needFinal || needHost) pending.push({ bucket, entry, needFinal });
       }
     }
-    // Hub 统一批次关联（pinned）的 run 优先回收日志：避免公开仓新 push 的大量无关 run 把 pinned run 挤在队尾（每轮仅 MAX_LOG_FETCH_PER_CYCLE 个）
-    const pinnedSet = new Set(pinned.map((x) => Number(x) || 0));
-    pending.sort((a, b) =>
-      Number(pinnedSet.has(b.bucket.run.id)) - Number(pinnedSet.has(a.bucket.run.id))
-      || Number(b.needFinal) - Number(a.needFinal)
-      || b.bucket.run.id - a.bucket.run.id
-    );
+    pending.sort((a, b) => Number(b.needFinal) - Number(a.needFinal) || b.bucket.run.id - a.bucket.run.id);
     for (const item of pending.slice(0, MAX_LOG_FETCH_PER_CYCLE)) {
       const { bucket, entry, needFinal } = item;
       try {
@@ -383,27 +367,6 @@ export function createGhCiReader({
         }
       }
     }
-    // 保留最近最多 10 组不同的硬件配置（按 CPU+线程+内存+GPU 去重，按最近观测时间倒序），供看板 GA 概览展示
-    const hostByKey = new Map();
-    for (const r of runs) {
-      for (const j of r.jobs) {
-        const h = j.host;
-        if (!h || (!h.gpu && !h.cpuModel)) continue;
-        const atMs = Date.parse(j.completedAt || j.startedAt || r.createdAt || '') || 0;
-        const key = `${h.cpuModel || ''}|${h.cpus ?? ''}|${h.memTotalMb ?? ''}|${h.gpu?.model || ''}`;
-        const prev = hostByKey.get(key);
-        if (!prev) {
-          hostByKey.set(key, { ...h, at: j.completedAt || j.startedAt || r.createdAt, atMs, jobName: j.name, sampleJobs: 1 });
-        } else {
-          prev.sampleJobs += 1;
-          if (atMs >= prev.atMs) { prev.atMs = atMs; prev.at = j.completedAt || j.startedAt || r.createdAt; prev.jobName = j.name; }
-        }
-      }
-    }
-    const hostSummaries = [...hostByKey.values()]
-      .sort((a, b) => b.atMs - a.atMs)
-      .slice(0, 10)
-      .map(({ atMs, ...rest }) => rest);
     return {
       ok: cfg.configured ? ok : false,
       configured: cfg.configured,
@@ -413,7 +376,6 @@ export function createGhCiReader({
       workflowId: cfg.workflowId,
       repo: cfg.repo ? `${cfg.owner}/${cfg.repo}` : null,
       hostSummary,
-      hostSummaries,
       runs,
     };
   }
@@ -428,23 +390,12 @@ export function createGhCiReader({
       throw Object.assign(new Error('shards 必须是 1..32 的整数'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
     const files = input?.files === undefined || input.files === null ? '' : String(input.files).trim();
-    // GitHub workflow_dispatch 全部 inputs 合计上限约 64K 字符；files 上限 60K 留出其余字段余量
-    if (files.length > 60_000 || !/^[\w.,\s/-]*$/.test(files) || files.includes('..')) {
+    if (files.length > 12_000 || !/^[\w.,\s/-]*$/.test(files) || files.includes('..')) {
       throw Object.assign(new Error('files 只能是空格或逗号分隔的测试文件路径'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
     const ref = input?.ref === undefined || input.ref === '' ? 'main' : String(input.ref);
     if (!refValid(ref)) {
       throw Object.assign(new Error('ref 分支名格式非法'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
-    }
-    const checkoutRef = input?.checkoutRef === undefined || input.checkoutRef === null || input.checkoutRef === ''
-      ? '' : String(input.checkoutRef);
-    // 只允许本 Hub 服务端生成的不变量快照分支 dispatch/<40hex sha>，杜绝任意 ref 注入
-    if (checkoutRef && !/^dispatch\/[a-f0-9]{40}$/.test(checkoutRef)) {
-      throw Object.assign(new Error('checkoutRef 必须是 dispatch/<sha> 快照分支'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
-    }
-    const tag = input?.tag === undefined || input.tag === null || input.tag === '' ? '' : String(input.tag);
-    if (tag && !/^[A-Za-z0-9-]{1,40}$/.test(tag)) {
-      throw Object.assign(new Error('tag 格式非法'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
 
     const url = `${cfg.apiBase}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(cfg.workflowId)}/dispatches`;
@@ -456,7 +407,7 @@ export function createGhCiReader({
         'x-github-api-version': GITHUB_API_VERSION,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ ref, inputs: { suite, files, shards: shardsRaw, checkout_ref: checkoutRef, tag } }),
+      body: JSON.stringify({ ref, inputs: { suite, files, shards: shardsRaw } }),
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     });
@@ -496,7 +447,6 @@ export function createGhCiReader({
       headBranch: raw?.head_branch ? String(raw.head_branch) : null,
       headSha: raw?.head_sha ? String(raw.head_sha) : null,
       status: String(raw?.status || ''),
-      title: typeof raw?.display_title === 'string' ? raw.display_title : (typeof raw?.name === 'string' ? raw.name : ''),
       createdAt: raw?.created_at || null,
       createdAtMs: raw?.created_at ? Date.parse(raw.created_at) : null,
     })).filter((r) => r.id > 0);

@@ -133,23 +133,27 @@ export function homeBlockingBuiltInRects(): HomeRectEntity[] {
   return out;
 }
 
+export const HOME_DINING_TABLE_ID = 'home_dining';
+
 /**
  * 校准过的餐桌 / 餐椅实例。几何在 worldEntityDefs（dining_table 的桌腿矩形 72×24 在脚点上方 12，
  * kitchen_chair 的椅腿矩形 32×18 在脚点上方 9），这里只有世界变换；右椅水平镜像，坐姿朝向随定义解析成朝左。
  * builtinId 是它接管的那一个 40 格内置设施（表面、座位都按这个 id 找它）。
  */
-const HOME_CALIBRATED: readonly { readonly builtinId: string; readonly owner?: string; readonly instance: GeometryInstance }[] = [
+const HOME_CALIBRATED: readonly { readonly builtinId: string; readonly owner?: string; readonly seatFor?: string; readonly instance: GeometryInstance }[] = [
   {
     builtinId: 'dining',
-    instance: { instanceId: 'home_dining', defId: 'dining_table', mapId: HOME_MAP_ID, transform: { ...identityAt(0, 0), ...HOME_PROP_ORIGINS.dining } },
+    instance: { instanceId: HOME_DINING_TABLE_ID, defId: 'dining_table', mapId: HOME_MAP_ID, transform: { ...identityAt(0, 0), ...HOME_PROP_ORIGINS.dining } },
   },
   {
     builtinId: 'kitchen_chair',
+    seatFor: HOME_DINING_TABLE_ID,
     instance: { instanceId: 'home_chair_l', defId: 'kitchen_chair', mapId: HOME_MAP_ID, transform: { ...identityAt(0, 0), ...HOME_PROP_ORIGINS.kitchen_chair } },
   },
   {
     builtinId: 'kitchen_chair',
     owner: 'kitchen_chair_right',
+    seatFor: HOME_DINING_TABLE_ID,
     instance: {
       instanceId: 'home_chair_r',
       defId: 'kitchen_chair',
@@ -160,6 +164,13 @@ const HOME_CALIBRATED: readonly { readonly builtinId: string; readonly owner?: s
 ];
 
 export const HOME_CALIBRATED_INSTANCES: readonly GeometryInstance[] = HOME_CALIBRATED.map((c) => c.instance);
+
+/** Only an explicitly linked chair can be used at this table. */
+export function homeChairsFor(tableId: string) {
+  return HOME_CALIBRATED.filter(c => c.seatFor === tableId).map(c => ({
+    instanceId: c.instance.instanceId, owner: c.owner ?? c.builtinId,
+  }));
+}
 
 /** 校准设施在画面上的脚点（renderers/roomScene.ts 画餐桌 / 餐椅时的 translate 从这里取，不再手抄世界坐标） */
 export function homeCalibratedArtOrigin(instanceId: string) {

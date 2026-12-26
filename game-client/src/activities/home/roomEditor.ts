@@ -149,6 +149,9 @@ import { renderPetSVG } from '../../renderers/actor/pets';
 import { renderFurnitureSVG } from '../../renderers/home/furniture';
 import { KitchenHost } from './kitchenHost';
 import { bindMealVisits, seatedMealGuest, tableFoodStacks } from './mealVisit';
+import { chairIsCurrent, chooseChair } from '../../core/interaction/seats';
+import { HOME_DINING_SEATS } from '../../core/scene/navigation/worldAnchors';
+import { STREET_DIALOGUE } from '../../core/voice/streetDialogue.mjs';
 import { resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
 import { HOME_INDOOR_PROFILE } from '../../core/scene/actor/indoorActorProfile';
 import { SceneNpcLayer } from '../../ui/scene/actor/npcProjection';
@@ -491,6 +494,7 @@ export class RoomEditor {
   private runtime: SceneRuntime | null = null;
   private kitchenHost: KitchenHost | null = null;
   private homeNpcs: SceneNpcLayer | null = null;
+  private mealVisits: ReturnType<typeof bindMealVisits> | null = null;
   /** 57 号 R5：小物品位置栈（几何 + 附着 + 领域事件，一个 runtime commit） */
   private itemSync: ItemLocationSync | null = null;
   /** 上一次落进位置栈的状态签名：存档没变就不重复重建 */
@@ -3777,6 +3781,21 @@ export class RoomEditor {
 
   private attachMealResidents(runtime: SceneRuntime, sim: RoomSimulation): void {
     const mapId = 'home';
+    const meals = this.mealVisits = bindMealVisits(this.game, this.scope, {
+      hostPosition: () => sim.getPlayerPose(),
+      hostChair: () => this.activeSeat?.id,
+      registry: () => sim.entityGeometry,
+      onMoment: (id, moment) => {
+        const guest = this.homeNpcs?.viewOf(id);
+        if (!guest || !runtime.isWorldPointOnScreen(guest.x, 0, guest.y)) return;
+        const goodbye = STREET_DIALOGUE.farewell;
+        const line = moment === 'eating'
+          ? { id: 'ext-thank-you-yummy', en: 'Thank you! Yummy!', zh: '谢谢你！真好吃！' }
+          : this.voiceQueue?.rotator.nextVariant('street:' + goodbye.id, goodbye.variants.map(p => p.first)) ?? goodbye.variants[0].first;
+        this.showBubbleAt(guest.x, guest.y - 96, line.en, line.zh, moment === 'eating' ? '🥄' : '👋', 'meal-guest');
+        this.voiceQueue?.speakWhenIdle(line, () => {});
+      },
+    });
     const layer = new SceneNpcLayer({
       renderer: sim.npcRenderPorts.renderer,
       diagnostics: runtime.diagnostics,
@@ -3785,8 +3804,9 @@ export class RoomEditor {
       actorProfile: HOME_INDOOR_PROFILE,
       playerPos: () => sim.getPlayerPose(),
       motionOn,
-      seatTaken: (benchId, seat) => benchId === 'home_table_meal'
-        && this.activeSeat?.id === (seat === 1 ? 'kitchen_chair' : 'kitchen_chair_right'),
+      seatTaken: meals.seatTaken,
+      seatContact: meals.seatContact,
+      attrsFor: meals.attrsFor,
       footsteps: {
         layer: () => sim.npcRenderPorts.footprints,
         visible: (x, y) => runtime.isWorldPointOnScreen(x, 64, y),
@@ -3804,8 +3824,8 @@ export class RoomEditor {
       layer.dispose();
       unregisterVenueNpcCollision(mapId);
       this.homeNpcs = null;
+      this.mealVisits = null;
     });
-    const tickMeal = bindMealVisits(this.game, this.scope);
     this.scope.own(runtime.onTick(dtMs => {
       if (layout !== sim.layoutGrid || entities !== sim.entityGeometry) {
         layout = sim.layoutGrid;
@@ -3813,7 +3833,7 @@ export class RoomEditor {
         registerVenueNpcCollision(mapId, entities, layout);
       }
       layer.sync(worldClock.now(), dtMs);
-      tickMeal(dtMs);
+      meals.tick(dtMs);
     }));
   }
 
@@ -3835,18 +3855,21 @@ export class RoomEditor {
 
   private sitAtDiningTable(onSeated: () => void): boolean {
     const sim = this.sim;
-    const chair = BUILT_IN_HOME_OBJECT_MAP.get('kitchen_chair');
-    if (!sim || !chair || !this.runtime || !this.root.isConnected) return false;
-    const ref: SceneEntityRef = { sceneId: 'home', kind: 'builtin', id: chair.id };
-    const stand = { x: chair.standX, y: chair.standY };
-    const seat = { x: chair.seatX ?? chair.x, y: chair.seatY ?? chair.y };
-    const facing = chair.seatFacing ?? 'right';
-    if (this.activeSeat?.id === chair.id) {
+    if (!sim || !this.runtime || !this.root.isConnected) return false;
+    const chair = chooseChair(HOME_DINING_SEATS, sim.entityGeometry, sim.getPlayerPose(), 'sit', c =>
+      !this.mealVisits?.reserved(c.owner)
+      && (this.activeSeat?.id === c.owner || !!sim.findBestReachableAnchor([c.approach])));
+    if (!chair) return false;
+    const ref: SceneEntityRef = { sceneId: 'home', kind: 'builtin', id: chair.owner };
+    const { approach: stand, seat } = chair;
+    const { facing } = seat;
+    if (this.activeSeat?.id === chair.owner) {
       onSeated();
       return true;
     }
-    this.approachAndPerform(ref, stand, chair.x, 'sit_chair', () => {
-      this.activeSeat = { id: chair.id, ...seat, facing, kind: 'chair' };
+    this.approachAndPerform(ref, stand, seat.x, 'sit_chair', () => {
+      if (!this.chairAvailable(chair.owner)) return;
+      this.activeSeat = { id: chair.owner, ...seat, kind: 'chair' };
       this.charAction = 'stand';
       this.runtime?.pose.enterSeat({
         targetRef: ref, seatKind: 'chair', anchor: seat, exitAnchor: stand, facing,
@@ -3855,6 +3878,21 @@ export class RoomEditor {
       this.draw();
       onSeated();
     });
+    return true;
+  }
+
+  /** Recheck after walking too. A guest may reserve the chair while the host is approaching. */
+  private chairAvailable(owner: string): boolean {
+    const seat = HOME_DINING_SEATS.find(c => c.owner === owner);
+    if (!seat) return true;
+    if (this.mealVisits?.reserved(owner)) {
+      toast(bilingual('This chair is taken.', '这把椅子有客人坐了。', this.game.s.settings.languageMode), 'info');
+      return false;
+    }
+    if (this.sim && !chairIsCurrent(this.sim.entityGeometry, seat)) {
+      toast(bilingual('This seat has moved.', '这把椅子挪走了。', this.game.s.settings.languageMode), 'info');
+      return false;
+    }
     return true;
   }
 
@@ -5203,6 +5241,7 @@ export class RoomEditor {
   private interactBuiltIn(propId: string): void {
     const obj = BUILT_IN_HOME_OBJECT_MAP.get(propId);
     if (!obj) return;
+    if (obj.fn === 'sit_chair' && this.activeSeat?.id !== obj.id && !this.chairAvailable(obj.id)) return;
     const line = this.voiceQueue?.inspect(builtInInspectionOf(obj));
     if (line) this.showBubbleAt(obj.x, Math.max(54, obj.y - 96), line.en, line.zh, '🔊', 'word-click', false);
     const targetRef: SceneEntityRef = { sceneId: 'home', kind: 'builtin', id: propId };
@@ -5317,11 +5356,8 @@ export class RoomEditor {
       }
 
       if (obj.fn === 'sit_chair') {
-        if (obj.id === 'kitchen_chair_right' && seatedMealGuest(this.game)) {
-          toast(bilingual('This chair is taken.', '这把椅子有客人坐了。', this.game.s.settings.languageMode), 'info');
-          return;
-        }
         const alreadySitting = this.activeSeat?.id === obj.id;
+        if (!alreadySitting && !this.chairAvailable(obj.id)) return;
         this.sleepBed = null;
         if (alreadySitting) {
           const exitPt = this.runtime?.pose.release() ?? { x: obj.standX, y: obj.standY };
@@ -5601,7 +5637,6 @@ export class RoomEditor {
                     if (!ok || !this.root.isConnected) return;
                     const out = this.voiceQueue?.speakActionGroup(nextOn ? 'light_on' : 'light_off');
                     this.showFurnitureBubble(curPlaced, def, out?.en ?? (nextOn ? 'Let me turn on the light.' : 'Let me turn off the light.'), out?.zh ?? (nextOn ? '开灯啦！' : '关灯啦！'), nextOn ? '💡' : '🌙');
-                    void game.emit({ type: 'interact', key: nextOn ? 'light:on' : 'light:off' });
                   });
               },
             },
@@ -5791,7 +5826,6 @@ export class RoomEditor {
         break;
       case 'light':
         next.on = !state.on;
-        eventKey = next.on ? 'light:on' : 'light:off';
         groupId = next.on ? 'light_on' : 'light_off';
         fallbackEn = next.on ? 'Turn on the light.' : 'Turn off the light.';
         zhBubble = next.on ? '开灯啦！' : '关灯啦！';

@@ -3,6 +3,9 @@
  * 规则核心（src/core）只依赖这里的内容类型与存档类型，不接触存储或 DOM。
  */
 
+import {
+  QUEST_SCENE_IDS, QUEST_FLOWER_IDS, CASHIER_MATH_TEMPLATES, PLAY_QUEST_MODE_SCENES,
+} from '../../../shared/education/questRules';
 import type { BreakVariant, CashBag, Denom, DenomId, Wallet, WalletTierId } from './economy/currency';
 import type {
   BagLocation,
@@ -30,8 +33,8 @@ import type { RoomZoneState, SceneItemInstance } from './interaction/object';
  * 场景 id。43 号 H21：星光英语屋原来只是路由里的特例（main.ts / shell.ts 另行放行），
  * 现在进入统一的场景类型，保留旧 id `english`（地址 #/english 不变），不另造路由。
  */
-export type SceneId = 'town' | 'home' | 'bakery' | 'shop' | 'album' | 'garden' | 'supermarket' | 'hair_salon' | 'boutique' | 'bank' | 'english' | 'bus_company';
-export const SCENE_IDS: readonly SceneId[] = ['town', 'home', 'bakery', 'shop', 'album', 'garden', 'supermarket', 'hair_salon', 'boutique', 'bank', 'english', 'bus_company'];
+export type SceneId = (typeof QUEST_SCENE_IDS)[number];
+export const SCENE_IDS: readonly SceneId[] = QUEST_SCENE_IDS;
 export type RoomId = 'home' | 'bakery';
 
 /** 人物 / 宠物四向朝向 */
@@ -52,6 +55,8 @@ export type BodyType = 'girl' | 'boy';
 export interface Appearance {
   skin: string;
   eyes: string;
+  /** 只取自居民内容，角色存档的 normalizeAppearance 不含此字段。 */
+  readonly styling?: import('./actor/residentStyle').ResidentStyle;
   /** 角色身形与风格：旧档默认 'girl'，新增 'boy' 支持男生与男老板模型 */
   bodyType?: BodyType;
 }
@@ -264,8 +269,14 @@ export interface NpcDef {
   helloZh?: string[];
   byeZh?: string[];
   linesZh?: string[];
-  /** 43 号 H17：两段简短的自我介绍（英文 + 中文），联系人详情和居民手册里展示 */
-  story?: { en: string; zh: string }[];
+  /** Intro, habit and after are selected from the resident's current story facts. */
+  story?: {
+    en: string; zh: string;
+    activities?: import('./scene/actor/npcSchedules').NpcActivityId[];
+    at?: string[];
+    requiresBeatId?: string;
+  }[];
+  memories?: import('../../../shared/education/questCatalog').ResidentMemory[];
   /** 43 号 H17：一句偏好（英文 + 中文） */
   preference?: { en: string; zh: string };
   /** 41 号：六种人体体型（成年 / 年轻 / 儿童），未填写按标准身形 */
@@ -405,10 +416,10 @@ export interface ScenesContent {
 }
 
 // ───────────────────── 任务 ─────────────────────
-export const PLAY_QUEST_SCENES = { sharing: 'bakery', bouquet: 'garden', sorting: 'home', pairs: 'home', treasure: 'town', puzzle: 'town' } as const;
+export const PLAY_QUEST_SCENES = PLAY_QUEST_MODE_SCENES;
 export type PlayQuestMode = keyof typeof PLAY_QUEST_SCENES;
 /** 运行时允许执行的白名单步骤类型；不从 JSON 执行任意脚本 */
-export type StepDef =
+export type StepDef = { stepId?: string; mapId?: SceneId; beatId?: string } & (
   | { type: 'talk'; npc: string }
   | { type: 'visit'; scene: string }
   | { type: 'place'; furniture?: string; room?: string }
@@ -427,7 +438,7 @@ export type StepDef =
   | { type: 'harvest'; flower: FlowerId }
   /** 43 号 H17：在这家店真实完成一次打工（收银台打工结算成功后发出 work 事件） */
   | { type: 'work'; shop?: string }
-  | { type: 'activity'; mode: PlayQuestMode; tier: Tier; flower?: FlowerId };
+  | { type: 'activity'; mode: PlayQuestMode; tier: Tier; flower?: FlowerId });
 
 export type QuestKind = 'story' | 'wish' | 'challenge';
 export interface Reward {
@@ -462,6 +473,7 @@ export interface ParamPick {
   distinct?: string[];
 }
 export interface QuestTemplate {
+  chainId?: string;
   id: string;
   kind: QuestKind;
   scene: SceneId;
@@ -500,7 +512,7 @@ export interface RawContent {
 
 // ───────────────────── 数学与英语题目 ─────────────────────
 export type MathTemplateId = 'add20' | 'change' | 'mul' | 'share' | 'count' | 'add100' | 'shape' | 'measure' | 'compare' | 'sub' | 'pattern' | 'time';
-export const CASHIER_MATH_TEMPLATE_IDS: readonly MathTemplateId[] = ['add20', 'change', 'mul', 'share', 'count', 'add100', 'shape', 'measure'];
+export const CASHIER_MATH_TEMPLATE_IDS: readonly MathTemplateId[] = CASHIER_MATH_TEMPLATES;
 export const MATH_TEMPLATE_IDS: readonly MathTemplateId[] = [...CASHIER_MATH_TEMPLATE_IDS, 'compare', 'sub', 'pattern', 'time'];
 export type MathTopic = 'add' | 'sub' | 'mul' | 'div' | 'count' | 'shape' | 'measure' | 'compare' | 'pattern' | 'time';
 /**
@@ -763,6 +775,7 @@ export interface QuestRecord {
   params: Record<string, string>;
   seed: number;
   stepIndex: number;
+  stepId?: string;
   stepState: StepState;
   cooked: string[];
   status: QuestStatus;
@@ -910,7 +923,7 @@ export interface SettingsRecord {
 }
 
 // ───────────────────── 魔法花园 ─────────────────────
-export const FLOWER_IDS = ['rose', 'tulip', 'sunflower', 'lily', 'daisy', 'lavender', 'carnation', 'bluebell'] as const;
+export const FLOWER_IDS = QUEST_FLOWER_IDS;
 export type FlowerId = (typeof FLOWER_IDS)[number];
 /** 花圃里一块地的阶段：0 空地 / 1 刚播种 / 2 发芽 / 3 开花，可以采摘 */
 export type PlantStage = 0 | 1 | 2 | 3;

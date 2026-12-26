@@ -29,7 +29,8 @@ import {
   waitForSceneCameraSettled,
 } from '../helpers';
 import { openScene } from '../domains/fixture';
-import { walkToMagicStreetStop } from '../domains/townWalk';
+import { playerWorld, walkToMagicStreetStop, walkTownTo } from '../domains/townWalk';
+import { busStopAnchors48 } from '../../../src/core/scene/town/townProps';
 
 /**
  * 顶部悬浮 HUD 的图标按钮和标题按 44px 设计（AGENTS §2.1 第 5 条的下限是 44 CSS px、尽量 48，和小屋 37 号用例同一口径）；
@@ -315,8 +316,11 @@ test('E56-A02 买卡、走到车门、夹卡上车只扣一次 @bus_company', as
   await walkToMagicStreetStop(page);
   const bus = page.locator('.town-bus[data-bus-route="bus_1"][data-bus-stop="bus_magic"][data-door-open="true"][data-tappable="true"]');
   await expect(bus).toBeVisible({ timeout: scaledTimeout('START_GATE', 240_000) });
-  await tapWhenClear(page, bus.locator('.town-bus-hit'), { message: '点公交车门上车' });
   const panel = page.locator('[data-bus-stop-panel][data-bus-stop="bus_magic"]');
+  // 车门只在靠站窗口开着：tapWhenClear 用短超时 boundingBox 在预算内跨到站窗口轮询，
+  // 一旦 click 真正落在车门热区（mouse.click，车门根节点监听 click）就返回，绝不盲重复点把面板再关掉。
+  await tapWhenClear(page, bus.locator('.town-bus-hit').first(), { timeoutMs: scaledTimeout('START_GATE', 240_000), message: '点公交车门上车' });
+  await expect(panel).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });
   await panel.locator('[data-oam-action="to_bus_market"]').tap({ timeout: scaledTimeout('ACTOR_ARRIVED', 15_000) });
   // 服务端本机响应可能比 Playwright 轮询快，在提交前订阅渲染节点。
   const pinch = page.evaluate(() => new Promise<boolean>((resolve) => {
@@ -346,13 +350,27 @@ test('E56-A02 接班、出车库门、驾驶座双手握轮 @bus_company', async
   await expect.poll(async () => (await readEconomy(page)).busWork?.job, { timeout: scaledTimeout('SAVE_CLOUD') }).toBe('driver');
   await tapProp(page, 'exit_to_depot');
   await expect(page.locator('[data-bus-depot-door="true"]')).toBeVisible({ timeout: scaledTimeout('NAVIGATION', 30_000) });
-  // 走出车库门后先向左移到车库空地，让开进库车道；2 路直接在公交公司站交接
-  await page.touchscreen.tap(340, 410);
+  // 司机提示「请到公交公司站等」（d.where === 'stop' 时 2 路在公交公司站交接，原只点在车库院里 (340,410) 会让主角与镜头
+  // 离公交公司站候车点约 760 世界单位、车停站时完全在屏幕外）：按提示真实走到公交公司站候车点等交接车。
+  const companyWait = busStopAnchors48().find((s) => s.id === 'bus_company')!.wait;
+  for (let leg = 0; leg < 4; leg += 1) {
+    const at = await playerWorld(page);
+    if (Math.hypot(at.x - companyWait.x, at.y - companyWait.y) <= 56) break;
+    try {
+      await walkTownTo(page, companyWait, { sprint: true, arriveWithin: 56, settleMs: scaledTimeout('ACTOR_ARRIVED', 45_000) });
+    } catch (err) {
+      const now = await playerWorld(page);
+      if (leg === 3 && Math.hypot(now.x - companyWait.x, now.y - companyWait.y) > 56) throw err;
+    }
+  }
   await expect(page.locator('[data-driver-state="ready"]')).toHaveCount(1, { timeout: scaledTimeout('TEST_TOTAL', 420_000) });
   const handoff = page.locator('.town-bus[data-bus-route="bus_2"][data-tappable="true"]:is([data-bus-phase="ready"],[data-bus-stop="bus_company"][data-door-open="true"])');
-  await tapWhenClear(page, handoff.locator('.town-bus-hit'), { message: '点就绪的 2 路交接车' });
   const seat = page.locator('[data-oam-action="take_driver_seat"]');
   const wheel = page.locator('[data-gesture-prop="steering_wheel"]:visible');
+  // [data-driver-state="ready"] 只代表司机任务已接单待上车，车仍可能绕圈在途（HUD 提示“请到公交公司站等”）；
+  // 定位器带 data-tappable=true 只在车门可交接窗口匹配；tapWhenClear 短超时重试并确认 click 落到车门热区，
+  // 只点开交接面板一次（后续取驾驶座按钮并点坐下由下面原断言完成）。
+  await tapWhenClear(page, handoff.locator('.town-bus-hit').first(), { timeoutMs: scaledTimeout('TEST_TOTAL', 420_000), message: '点就绪的 2 路交接车' });
   await expect(seat.or(wheel).first()).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });
   if (await seat.isVisible()) await seat.tap();
   await expect(wheel).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });

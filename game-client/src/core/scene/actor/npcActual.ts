@@ -12,8 +12,8 @@
  *   接入注册表的动态层——和玩家 / 宠物互为硬碰撞体，门洞里 / 顶满 300ms 时路人让路（玩家永远不让），站着被挤时让开一步。
  * 这里不做渲染，也不决定「该去哪」：目标由 worldNpcs.ts 按时间线或借调站点给出。
  */
-import { HUMANOID_RADIUS, PUSHING_NPC_FOOTPRINT } from '../movement/actorFootprints';
-import type { ActorFootprint } from '../navigation/collision';
+import { HUMANOID_RADIUS, NPC_FOOTPRINT, PUSHING_NPC_FOOTPRINT } from '../movement/actorFootprints';
+import { canOccupy, type ActorFootprint } from '../navigation/collision';
 import type { FacingDir } from '../../types';
 import type { Vec2 } from '../../home/roomNav';
 import { PET_STUCK_GIVEUP_MS } from '../../actor/petAi';
@@ -28,7 +28,8 @@ import {
   type MotionStepResult,
 } from '../movement/actorMovement';
 import { currentGateRevision } from '../mapRegistry';
-import { DAY_SECONDS, PORTAL_FADE_SEC, SIT_SEC, npcActorId, npcCollisionOf, npcGridOf, npcSegmentAllowed, npcReentryRoute, npcPortalItinerary, worldRoutePlanner, type NpcPlacement, type NpcTimeline, type RoutePlanner, type SeatInfo } from './npcRuntime';
+import { SHARED_DOOR_WAIT_DX, sharedDoorWaitId } from '../town/townHomes';
+import { DAY_SECONDS, TOWN_MAP, PORTAL_FADE_SEC, SIT_SEC, npcActorId, npcCollisionOf, npcGridOf, npcSegmentAllowed, npcReentryRoute, npcPortalItinerary, worldRoutePlanner, type NpcPlacement, type NpcTimeline, type RoutePlanner, type SeatInfo } from './npcRuntime';
 import { npcProfileFor, type NpcActivityId, type ScheduleStop } from './npcSchedules';
 import { routeRemainder } from '../navigation/routeGraph';
 import { anchorPoint } from '../navigation/worldAnchors';
@@ -43,52 +44,69 @@ const RETRY_MS = 2000;
 /** 共用入户门每进一人后的冷却（毫秒）：43 号 §14.2 的 2 秒，与编译器的 APARTMENT_ENTER_COOLDOWN_SEC 是同一条规则 */
 export const DOOR_ENTRY_COOLDOWN_MS = 2000;
 
-/**
- * 共用入户门的门闸（43 号 §14.2，运行层）：六户共用的 res_apartment_door 同一时间只进一人，
- * 每进一人后冷却一段时间；要进门的人按到达先后排队，先到先进——后到的停在真实位置等，不插队、不淡出。
- * 时间线（npcRuntime 的两遍编译）已经把排队写进日程；这里是给被叫住 / 借调后走「实际位置」的人兜底。
- */
+type DoorDirection = 'exit' | 'enter';
+type DoorRequest = { id: string; direction: DoorDirection; since: number };
+type DoorLane = { freeAtMs: number; queue: DoorRequest[]; owner?: string };
+
+/** One lane per exterior door, even if one side of the portal is not mounted. */
 export class SharedDoorGate {
-  private readonly doors = new Map<string, { freeAtMs: number; queue: string[] }>();
+  private readonly doors = new Map<string, DoorLane>();
 
   constructor(
     private readonly doorIds: readonly string[],
     readonly cooldownMs: number = DOOR_ENTRY_COOLDOWN_MS,
   ) {}
 
-  /** 这扇门是不是共用门（不是共用门的直接进） */
   has(anchorId: string): boolean {
     return this.doorIds.includes(anchorId);
   }
 
-  /** 正在门口排队的人（先到在前） */
   queueOf(anchorId: string): readonly string[] {
-    return this.doors.get(anchorId)?.queue ?? [];
+    return this.doors.get(anchorId)?.queue.map((r) => r.id) ?? [];
   }
 
-  /**
-   * 请求进门：门空闲、冷却结束、且自己是队首 → 记一次进入并返回 true；
-   * 否则排进队尾（已排过不重复）并返回 false，调用方停在当前位置等下一次询问。
-   */
-  request(anchorId: string, npcId: string, nowMs: number): boolean {
-    if (!this.has(anchorId)) return true;
-    const door = this.doors.get(anchorId) ?? { freeAtMs: Number.NEGATIVE_INFINITY, queue: [] };
+  /** A blocked destination queues the source without locking the other end. */
+  request(anchorId: string, npcId: string, nowMs: number, direction: DoorDirection = 'enter', ready = true, paired = false): boolean {
+    if (!paired && !this.has(anchorId)) return true;
+    const door: DoorLane = this.doors.get(anchorId) ?? { freeAtMs: -Infinity, queue: [] };
     this.doors.set(anchorId, door);
-    if (!door.queue.includes(npcId)) door.queue.push(npcId);
-    if (door.queue[0] !== npcId || nowMs < door.freeAtMs) return false;
+    if (door.owner === npcId) return true;
+    if (!door.queue.some((r) => r.id === npcId)) {
+      door.queue.push({ id: npcId, direction, since: nowMs });
+      door.queue.sort((a, b) => Number(a.direction === 'enter') - Number(b.direction === 'enter') ||
+        a.since - b.since || a.id.localeCompare(b.id));
+      // Leave one tick for a simultaneous opposing exit to register.
+      if (paired && direction === 'enter') return false;
+    }
+    if (!ready || door.owner || door.queue[0]?.id !== npcId || nowMs < door.freeAtMs) return false;
     door.queue.shift();
-    door.freeAtMs = nowMs + this.cooldownMs;
+    if (paired) door.owner = npcId;
+    door.freeAtMs = nowMs + (paired ? FADE_MS : this.cooldownMs);
     return true;
   }
 
-  /** 不排了（换了目标 / 实际状态作废）：从所有门的队伍里退出，不影响别人先来后到 */
   forget(npcId: string): void {
-    for (const door of this.doors.values()) door.queue = door.queue.filter((id) => id !== npcId);
+    for (const door of this.doors.values()) {
+      const i = door.queue.findIndex((r) => r.id === npcId);
+      if (i >= 0) door.queue.splice(i, 1);
+      if (door.owner === npcId) door.owner = undefined;
+    }
   }
 
-  reset(): void {
-    this.doors.clear();
-  }
+  reset(): void { this.doors.clear(); }
+}
+
+/** All map-to-map landings (including vehicle doors) use the same live geometry. */
+export function canNpcLand(npcId: string, mapId: string, point: Vec2, player?: ActualEnv['player']): boolean {
+  const collision = npcCollisionOf(mapId);
+  const footprint = collision?.footprint ?? NPC_FOOTPRINT;
+  const r = footprint.radius;
+  if (player?.mapId === mapId && Math.hypot(point.x - player.x, point.y - player.y) < r + HUMANOID_RADIUS) return false;
+  if (!collision) return true;
+  const bounds = { minX: point.x - r, minY: point.y - r, maxX: point.x + r, maxY: point.y + r };
+  const ignore = new Set(collision.ignoreInstanceIds);
+  ignore.add(npcActorId(npcId));
+  return canOccupy(point, footprint, collision.registry.queryMapColliders(mapId, bounds, { includeDynamic: true }), ignore);
 }
 
 export interface NpcDestination {
@@ -112,12 +130,13 @@ interface Waypoint {
   readonly y: number;
   readonly facing: FacingDir;
   /** 走到这里之后经成对门户去下一段 */
-  readonly portal?: { readonly mapId: string; readonly x: number; readonly y: number; readonly facing: FacingDir };
+  readonly portal?: { readonly door: string; readonly mapId: string; readonly x: number; readonly y: number; readonly facing: FacingDir };
   readonly final?: NpcDestination;
 }
 
 export interface NpcActual {
   readonly npcId: string;
+  readonly home?: { doorId: string; unitId: string };
   /** 所在地图；不在场（在家 / 已离场）时为空串 */
   mapId: string;
   motion: ActorMotion;
@@ -125,7 +144,7 @@ export interface NpcActual {
   alpha: number;
   fadeLeftMs: number;
   /** 不在场时记着从哪儿消失的，下次从那里淡入 */
-  hiddenAt: { mapId: string; x: number; y: number } | null;
+  hiddenAt: { anchorId?: string; mapId: string; x: number; y: number } | null;
   /** 淡出后经门户到达的点 */
   portalTo: { mapId: string; x: number; y: number; facing: FacingDir } | null;
   dest: NpcDestination | null;
@@ -152,6 +171,8 @@ export interface NpcActual {
   arrived: boolean;
   /** 到了共用入户门口但门还没空：停在真实位置排队，冷却完才淡出进屋 */
   waitingForDoor: boolean;
+  /** Bounded 250, 500, 1000, 2000 ms polling, measured by the world service's real clock. */
+  doorRetry?: { at: number; delay: number };
   /** 到达最终目标的次数（上层据此推进借调站点） */
   arrivals: number;
   lastTickMs: number;
@@ -178,7 +199,7 @@ export interface ActualEnv {
   readonly planner?: RoutePlanner;
   /** 玩家此刻的位置（只在同一张地图上有意义） */
   readonly player?: { readonly mapId: string; readonly x: number; readonly y: number } | null;
-  /** 共用入户门的门闸（公寓六户一扇门）；省略 = 不限流 */
+  /** 共用入户门的门闸（公寓十四户一扇门）；省略 = 不限流 */
   readonly doorGate?: SharedDoorGate;
 }
 
@@ -277,7 +298,7 @@ function planFrom(a: NpcActual, env: ActualEnv, keepPath: readonly Vec2[] | null
   // The same home can span multiple schedule legs (for example across midnight).
   // Retargeting another offstage leg at that door must not reintroduce the resident.
   if (a.stage === 'hidden' && hidden && dest.then === 'hide' && dest.mapId === hidden.mapId &&
-      Math.hypot(dest.x - hidden.x, dest.y - hidden.y) < 1e-6) return;
+      (dest.anchorId === a.hiddenAt?.anchorId || Math.hypot(dest.x - hidden.x, dest.y - hidden.y) < 1e-6)) return;
   const fromMap = hidden ? hidden.mapId : a.mapId;
   if (!fromMap) {
     a.stuck = 'no position to start from';
@@ -302,7 +323,10 @@ function planFrom(a: NpcActual, env: ActualEnv, keepPath: readonly Vec2[] | null
     }
     a.route.push({
       mapId: out.mapId, x: out.x, y: out.y, facing: out.facing ?? 'up',
-      portal: { mapId: inside.mapId, x: inside.x, y: inside.y, facing: inside.facing ?? 'down' },
+      portal: {
+        door: out.mapId === TOWN_MAP ? out.id : inside.id,
+        mapId: inside.mapId, x: inside.x, y: inside.y, facing: inside.facing ?? 'down',
+      },
     });
   }
   a.route.push({ mapId: dest.mapId, x: dest.x, y: dest.y, facing: dest.facing, final: dest });
@@ -341,7 +365,11 @@ export function setDestination(a: NpcActual, dest: NpcDestination, env: ActualEn
     const landing = reentry ? anchorPoint(reentry.exit.to.mapId, reentry.exit.to.anchorId) : null;
     const alreadyLeavingByReentryExit = landing && a.portalTo?.mapId === landing.mapId
       && a.portalTo.x === landing.x && a.portalTo.y === landing.y;
-    if (!alreadyLeavingByReentryExit) cancelFadeOut(a);
+    if (!alreadyLeavingByReentryExit) { cancelFadeOut(a); env.doorGate?.forget(a.npcId); }
+  }
+  if (a.waitingForDoor && !a.portalTo) {
+    env.doorGate?.forget(a.npcId);
+    a.doorRetry = undefined;
   }
   // 此刻正坐在座位上（或落座途中）：换目标时先起身走回椅前站位（落座那一小段的反向）。
   // 66 号 T11：租约 / 座位丢失后 releaseLease 会把 dest 清空，座位还在身上——仍按座位约定的 approach 锚点起身，
@@ -385,6 +413,29 @@ function enterHome(a: NpcActual, wp: Waypoint): void {
   a.fadeLeftMs = FADE_MS;
 }
 
+function retryDoor(a: NpcActual, env: ActualEnv): void {
+  const delay = Math.min(RETRY_MS, (a.doorRetry?.delay ?? 125) * 2);
+  a.waitingForDoor = true;
+  a.doorRetry = { delay, at: env.nowMs + delay };
+  a.stuck = null;
+}
+
+/** A legal side landing breaks an opposing resident standoff without walking through the building. */
+function landingFor(a: NpcActual, env: ActualEnv, to: Vec2 & { mapId: string; anchorId?: string }): Vec2 | null {
+  if (canNpcLand(a.npcId, to.mapId, to, env.player)) return to;
+  if (to.mapId !== TOWN_MAP || (a.doorRetry?.delay ?? 0) < 500) return null;
+  const door = to.anchorId;
+  const alternatives = door && env.doorGate?.has(door)
+    ? SHARED_DOOR_WAIT_DX.map((_, i) => anchorPoint(to.mapId, sharedDoorWaitId(door, i)))
+    : [DOOR_SIDE_SHIFT, -DOOR_SIDE_SHIFT].map(dx => ({ x: to.x + dx, y: to.y }));
+  for (const point of alternatives) {
+    if (!point || !canNpcLand(a.npcId, to.mapId, point, env.player)) continue;
+    const path = (env.planner ?? worldRoutePlanner).plan(to.mapId, to, point, npcProfileFor(a.npcId, to.mapId));
+    if (path && path.length <= DOOR_SIDE_SHIFT * 2) return point;
+  }
+  return null;
+}
+
 function onArrive(a: NpcActual, env: ActualEnv): void {
   const wp = a.route[0];
   a.walking = false;
@@ -398,13 +449,21 @@ function onArrive(a: NpcActual, env: ActualEnv): void {
     enterHome(a, wp);
     return;
   }
-  a.route.shift();
   if (wp.portal) {
-    a.portalTo = { ...wp.portal };
+    const to = wp.portal;
+    const point = landingFor(a, env, to);
+    const direction = to.mapId === TOWN_MAP ? 'exit' : 'enter';
+    const granted = env.doorGate?.request(to.door, a.npcId, env.nowMs, direction, !!point, true);
+    if (!point || granted === false) { retryDoor(a, env); return; }
+    a.waitingForDoor = false;
+    a.doorRetry = undefined;
+    a.route.shift();
+    a.portalTo = { ...to, x: point.x, y: point.y };
     a.stage = 'fading_out';
     a.fadeLeftMs = FADE_MS;
     return;
   }
+  a.route.shift();
   if (wp.final) {
     a.activity = wp.final.activity;
     a.motion.facingDir = wp.final.facing;
@@ -450,9 +509,19 @@ function npcMotionCollision(a: NpcActual, env: ActualEnv, profile: ReturnType<ty
 }
 
 /** 不在场了（淡出完成）：从注册表的动态层摘掉，不留一个谁也看不见的身体 */
-function releaseNpcActor(a: NpcActual): void {
-  const registry = a.collision?.registry;
-  if (registry) registry.removeActor(npcActorId(a.npcId));
+export function releaseNpcActor(a: NpcActual): void {
+  // A timeline actor may board before its first actual movement tick.
+  const registry = a.collision?.registry ?? npcCollisionOf(a.mapId)?.registry;
+  registry?.removeActor(npcActorId(a.npcId));
+  a.collision = null;
+  a.collisionSource = undefined;
+}
+
+/** Register the new footprint immediately, including when two occupants alight on one tick. */
+export function landNpcActor(a: NpcActual, mapId: string, point: Vec2, facing: FacingDir): void {
+  a.mapId = mapId;
+  a.motion = createActorMotion(point, facing);
+  syncActorPos(a.motion, collisionFor(a) ?? undefined);
 }
 
 /** 57 号 §4.3：顶住实体 / 别的角色挤不动：满 REPLAN_DEBOUNCE_MS 按当前位置重规划这一段，再满 PET_STUCK_GIVEUP_MS 停下等一会儿再试 */
@@ -493,16 +562,26 @@ export function stepNpcActual(a: NpcActual, env: ActualEnv): void {
     if (a.fadeLeftMs <= 0) {
       if (a.portalTo) {
         const to = a.portalTo;
+        // The player or a pet can enter the landing during the fade. Cancel the reservation,
+        // restore the source and retry there rather than committing two bodies to one point.
+        env.doorGate?.forget(a.npcId);
+        if (!canNpcLand(a.npcId, to.mapId, to, env.player)) {
+          a.stage = 'present';
+          a.portalTo = null;
+          a.alpha = 1;
+          planFrom(a, env, null);
+          if (a.route[0]?.portal) retryDoor(a, env);
+          return;
+        }
         releaseNpcActor(a);
-        a.mapId = to.mapId;
-        a.motion = createActorMotion({ x: to.x, y: to.y }, to.facing);
+        landNpcActor(a, to.mapId, to, to.facing);
         a.portalTo = null;
         a.stage = 'fading_in';
         a.fadeLeftMs = FADE_MS;
         a.alpha = 0;
       } else {
         releaseNpcActor(a);
-        a.hiddenAt = { mapId: a.mapId, x: a.motion.x, y: a.motion.y };
+        a.hiddenAt = { anchorId: a.dest?.anchorId, mapId: a.mapId, x: a.motion.x, y: a.motion.y };
         a.stage = 'hidden';
         a.mapId = '';
         a.alpha = 0;
@@ -526,9 +605,16 @@ export function stepNpcActual(a: NpcActual, env: ActualEnv): void {
   }
   if (a.stage === 'hidden') {
     if (a.route.length && a.hiddenAt) {
-      // 重新出场：在消失点淡入
-      a.mapId = a.hiddenAt.mapId;
-      a.motion = createActorMotion({ x: a.hiddenAt.x, y: a.hiddenAt.y }, 'down');
+      if (a.doorRetry && env.nowMs < a.doorRetry.at) return;
+      const origin = a.hiddenAt;
+      const point = landingFor(a, env, origin);
+      if ((origin.anchorId && env.doorGate?.request(origin.anchorId, a.npcId, env.nowMs, 'exit', !!point) === false) || !point) {
+        retryDoor(a, env);
+        return;
+      }
+      a.waitingForDoor = false;
+      a.doorRetry = undefined;
+      landNpcActor(a, origin.mapId, point, 'down');
       a.stage = 'fading_in';
       a.fadeLeftMs = FADE_MS;
       a.alpha = 0;
@@ -562,7 +648,9 @@ export function stepNpcActual(a: NpcActual, env: ActualEnv): void {
     planFrom(a, env, null);
   }
   if (a.waitingForDoor) {
-    // 在共用入户门口排队：每帧问一次门闸，轮到自己（门冷却完）才淡出进屋；等的时候位置不动
+    if (a.doorRetry && env.nowMs < a.doorRetry.at) return;
+    if (a.route[0]?.portal) { onArrive(a, env); return; }
+    // 住宅同向排队按到达先后分配。
     const wp = a.route[0];
     if (wp?.final && env.doorGate?.has(wp.final.anchorId) && !env.doorGate.request(wp.final.anchorId, a.npcId, env.nowMs)) return;
     a.waitingForDoor = false;
@@ -670,12 +758,13 @@ export function createNpcActual(npcId: string, timeline: NpcTimeline, p: NpcPlac
   const offstage = p.kind === 'offstage';
   const a: NpcActual = {
     npcId,
+    ...(timeline.homeUnitId ? { home: { doorId: timeline.homeExit, unitId: timeline.homeUnitId } } : {}),
     mapId: offstage ? '' : (p.mapId ?? (leg.kind === 'offstage' ? leg.at.mapId : 'town')),
     motion: createActorMotion({ x: p.x, y: p.y }, p.facing),
     stage: offstage ? 'hidden' : 'present',
     alpha: offstage ? 0 : p.alpha,
     fadeLeftMs: 0,
-    hiddenAt: offstage ? { mapId: p.mapId ?? (leg.kind === 'offstage' ? leg.at.mapId : 'town'), x: p.x, y: p.y } : null,
+    hiddenAt: offstage ? { anchorId: leg.kind === 'offstage' ? leg.at.anchorId : undefined, mapId: p.mapId ?? (leg.kind === 'offstage' ? leg.at.mapId : 'town'), x: p.x, y: p.y } : null,
     portalTo: null,
     dest: null,
     route: [],
@@ -724,11 +813,11 @@ export function actualPlacement(a: NpcActual, scheduled: NpcPlacement | null, en
   const at = { mapId: a.mapId || (a.hiddenAt?.mapId ?? 'town'), anchorId: a.dest?.anchorId ?? '', x: a.motion.x, y: a.motion.y, facing: a.motion.facingDir };
   if (a.stage === 'hidden') {
     const hideAt = a.hiddenAt ?? at;
-    // 不在场：时间线上此刻「在家」才是真的在家（被借调带走的人离场后不算在家）
-    const unitId = !leased && scheduled?.leg.kind === 'offstage' ? scheduled.leg.unitId : undefined;
+    // The actual doorway owns this resident until departure succeeds, even after the planned start.
+    const unitId = !leased && a.home && hideAt.anchorId === a.home.doorId ? a.home.unitId : undefined;
     return {
       kind: 'offstage', mapId: null, x: hideAt.x, y: hideAt.y, facing: 'down', alpha: 1,
-      leg: { kind: 'offstage', at: { mapId: hideAt.mapId, anchorId: a.dest?.anchorId ?? '', x: hideAt.x, y: hideAt.y }, start: 0, end: DAY_SECONDS, entryId, ...(unitId ? { unitId } : {}) },
+      leg: { kind: 'offstage', at: { mapId: hideAt.mapId, anchorId: hideAt.anchorId ?? '', x: hideAt.x, y: hideAt.y }, start: 0, end: DAY_SECONDS, entryId, ...(unitId ? { unitId } : {}) },
       legIndex, entryId,
     };
   }

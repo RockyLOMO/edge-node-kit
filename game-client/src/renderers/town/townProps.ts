@@ -10,10 +10,13 @@
  * renderer 只输出美术，不做碰撞、寻路或计时。
  */
 import { svgUid } from '../uid';
-import { TOWN_BUILDINGS } from '../../core/scene/town/townLayout';
-import { busRoutesAt, isParkLamp, parkLampLightPos, townProps, type TownPropDef } from '../../core/scene/town/townProps';
-import { townFacadeArt, type BuildingLightKind } from './townFacades';
-import { busArtSymbols } from '../bus_company/busArt';
+import { TOWN_BUILDINGS, TOWN_BUS_STOPS, TOWN_CAMERA_VIEW_H, type ShelterMotif } from '../../core/scene/town/townLayout';
+import { BUS_STOP_SEEDS } from '../../core/scene/bus_company/busContracts';
+import { BUS_BOARD_FACE_OFFSET_X, BUS_COMPANY_SOFT_RESERVE } from '../../core/scene/town/townProps';
+import { busRoutesAt, isParkLamp, parkLampLightPos, townBenchLayout, townProps, type TownPropDef } from '../../core/scene/town/townProps';
+import { townClockBadge, townFacadeArt, type BuildingLightKind } from './townFacades';
+import { streetArt } from './townLifeArt';
+import { busArtSymbols, busCompanyLightMarkup } from '../bus_company/busArt';
 
 const f1 = (v: number): string => (Math.round(v * 10) / 10).toString();
 
@@ -129,6 +132,8 @@ function smallSymbols(): string {
         <path d="M-16 -12H16L14 0H-14Z" fill="#C98A5B" stroke="#8B5A2B" stroke-width="1.5"/>
         <path d="M-15 -8H15" stroke="#A9704A" stroke-width="1.4"/>
         <ellipse cx="0" cy="-13" rx="16" ry="3.4" fill="#6B4F3A"/>
+      </g>
+      <g id="twp_planter_stems_${v}">
         ${[-11, -4, 3, 10].map((x, i) => `<path d="M${x} -13v-6" stroke="#4ADE80" stroke-width="1.6"/>${petalFlower(x, -21, 4, FLOWER_COLORS[v][i % 3], '#FDE047')}`).join('')}
       </g>`;
   }
@@ -169,13 +174,21 @@ function transitSymbols(): string {
     <rect x="-2.4" y="-58" width="4.8" height="58" rx="2" fill="#64748B"/>
   </g>
   <g id="twp_bus_shelter">
-    <ellipse cx="0" cy="2" rx="56" ry="6" fill="rgba(60,60,70,0.16)"/>
-    <rect x="-55" y="-5" width="12" height="6" rx="2" fill="#475569"/><rect x="43" y="-5" width="12" height="6" rx="2" fill="#475569"/>
-    <rect x="-50" y="-60" width="5" height="57" rx="2" fill="#60A5FA" stroke="#1D4ED8" stroke-width="1"/><rect x="45" y="-60" width="5" height="57" rx="2" fill="#60A5FA" stroke="#1D4ED8" stroke-width="1"/>
-    <path d="M-62 -58Q0 -70 62 -58L58 -46Q0 -56 -58 -46Z" fill="#BAE6FD" opacity="0.45" stroke="#1D4ED8" stroke-width="2" stroke-linejoin="round"/>
-    <path d="M-40 -59.6V-49.4M-20 -61.4V-51.6M0 -62.2V-52.4M20 -61.4V-51.6M40 -59.6V-49.4" stroke="#FFFFFF" stroke-width="1.4" opacity="0.7" fill="none"/>
-    <path class="tw-snow-roof" d="M-56 -59Q0 -71 56 -59" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+    <ellipse cy="1" rx="56" ry="5" fill="#493c52" opacity=".17"/>
+    <path d="M-56-4H-40V1H-56ZM40-4H56V1H40Z" fill="#475569" stroke="#34465e" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M-51-57H-45V-4H-51ZM45-57H51V-4H45Z" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M-49-50V-7M47-50V-7" stroke="#fff9e5" opacity=".8" stroke-width="1.4"/>
+    <path d="M-45-27H45V-6H-45Z" fill="#fff9ed" stroke="currentColor" stroke-width="1.8"/>
+    <path d="M-44-25H44M-44-7H44" stroke="currentColor" stroke-opacity=".23" stroke-width="2.3"/>
+    <path d="M-62-56Q-60-61-48-64Q0-72 48-64Q60-61 62-56L58-46Q0-55-58-46Z" fill="#abe6fa" fill-opacity=".39" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M-36-61L-30-50M-12-63L-9-51M12-63L9-51M36-61L30-50" stroke="#fff" opacity=".75" stroke-width="1.5"/>
+    <path d="M-62-55Q-62-61-48-64Q0-72 48-64Q62-61 62-55L61-51Q52-57 44-58Q0-64-44-58Q-52-57-61-51Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M-53-61Q0-71 53-61" fill="none" stroke="#fff8de" stroke-width="1.7" stroke-linecap="round" opacity=".75"/>
+    <path class="tw-snow-roof" d="M-56-61Q0-74 56-61" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
   </g>
+  ${Object.entries(SHELTER_TRIM).map(([id, trim]) => `<g id="twp_shelter_${id}" stroke-linecap="round" stroke-linejoin="round">
+    <circle r="11.5" fill="#fff9e7" stroke="${trim.rim}" stroke-width="1.8"/>${trim.emblem}
+  </g>`).join('')}
   <g id="twp_animal_shelter">
     <ellipse cx="0" cy="4" rx="70" ry="13" fill="rgba(60,70,50,0.2)"/>
     <!-- 干爽的木地板与背墙（容量 2 只小动物） -->
@@ -193,6 +206,39 @@ function transitSymbols(): string {
   </g>`;
 }
 
+/** The posts, seat and feet use the same horizontal plank and contact height as the two actor slots. */
+function benchSymbols(north: boolean): string {
+  const { solid, surfaceY, seats } = townBenchLayout(north);
+  const half = solid.w / 2;
+  const post = half - 4;
+  const bottom = solid.y + solid.h;
+  const legs = bottom - surfaceY - 2;
+  const rear = north ? 6 : -5;
+  const back = `<g data-bench-part="backrest" transform="translate(0 ${rear})">
+    ${[-1, 1].map(sign => `<path d="M${post * sign} -20V${legs - rear}" stroke="#536579" stroke-width="3.4" stroke-linecap="round"/>`).join('')}
+    ${[-21, -11].map((y, i) => `<g transform="translate(0 ${y})">
+      <rect x="${-half + 1}" width="${solid.w - 2}" height="8.6" rx="2.4" fill="${i ? '#eb9342' : '#f4a757'}" stroke="#995127" stroke-width="1.5"/>
+      <path d="M${-post + 4} 1.8H${post - 4}" stroke="#ffcf87" stroke-width="1.3" stroke-linecap="round"/>
+      ${[-post, post].map(x => `<circle cx="${x}" cy="4.4" r="1.2" fill="#f6f0df" stroke="#936044" stroke-width=".7"/>`).join('')}
+    </g>`).join('')}
+  </g>`;
+  return `<g id="${north ? 'twp_bench_north' : 'twp_bench'}">
+    <ellipse cy="${bottom - 1}" rx="${half + 1}" ry="5" fill="#493244" opacity=".17"/>
+    <g transform="translate(0 ${surfaceY})">
+      ${north ? '' : back}
+      ${[-post, post].map(x => `<path d="M${x} 5V${legs}" stroke="#536579" stroke-width="4.1" stroke-linecap="round"/>
+        <path d="M${x - 2} ${legs}h4" stroke="#344762" stroke-width="2.5" stroke-linecap="round"/>`).join('')}
+      <g data-bench-part="seat" stroke="#995127" stroke-linejoin="round">
+        <path d="M${-half} 5h${solid.w}v3q0 1-2 1H${-half + 2}q-2 0-2-1Z" fill="#d47633" stroke-width="1.6"/>
+        <path d="M${-post} -5H${post}L${half} 5H${-half}Z" fill="#ffbb66" stroke-width="1.7"/>
+        <path d="M${-half + 2} 0H${half - 2}" stroke="#c27036" stroke-width="1.3"/>
+        <path d="M${-half + 3} 3H${half - 3}" stroke="#ffdfa1" stroke-width="1.4"/>
+      </g>
+      ${seats.map(x => `<path d="M${x - 6} -2h12" stroke="#ffd692" stroke-width="1.3" stroke-linecap="round"/>`).join('')}
+    </g>
+  </g>${north ? `<g id="twp_bench_back" transform="translate(0 ${surfaceY})">${back}</g>` : ''}`;
+}
+
 const SYMBOLS_CORE = `
   <g id="twp_bed_round">
     <ellipse cx="0" cy="1" rx="33" ry="13" fill="#C9B79A" stroke="#8D7B62" stroke-width="1.8"/>
@@ -202,15 +248,12 @@ const SYMBOLS_CORE = `
   <g id="twp_bed_long">
     <rect x="-38" y="-12" width="76" height="14" rx="7" fill="#C9B799" stroke="#8D7B62" stroke-width="1.8"/>
     <rect x="-34" y="-13" width="68" height="8" rx="4" fill="#8B6B4A"/>
+  </g>
+  <g id="twp_bed_long_stems">
     <path d="M-30 -13v-7M-10 -13v-9M10 -13v-8M30 -13v-7" stroke="#4ADE80" stroke-width="1.8"/>
   </g>
-  <g id="twp_bench">
-    <ellipse cx="0" cy="2" rx="34" ry="6" fill="rgba(60,60,70,0.2)"/>
-    <rect x="-32" y="-27" width="64" height="9" rx="3" fill="#D97706" stroke="#92400E" stroke-width="1.4"/>
-    <rect x="-32" y="-15" width="64" height="9" rx="3" fill="#F59E0B" stroke="#92400E" stroke-width="1.4"/>
-    <rect x="-34" y="-7" width="68" height="7" rx="2.5" fill="#D97706" stroke="#92400E" stroke-width="1.4"/>
-    <path d="M-29 -8V3M29 -8V3M-29 -24V-8M29 -24V-8" stroke="#64748B" stroke-width="3.4" stroke-linecap="round"/>
-  </g>
+  ${benchSymbols(false)}
+  ${benchSymbols(true)}
   <g id="twp_lamp_post">
     <ellipse cx="0" cy="1" rx="13" ry="5" fill="rgba(60,60,70,0.24)"/>
     <path d="M-7 0H7L5 -7H-5Z" fill="#475569"/>
@@ -321,23 +364,27 @@ function signArrows(p: TownPropDef): string {
 /** 长花坛：在同一个石槽上换花色 */
 function longBedMarkup(p: TownPropDef): string {
   const colors = FLOWER_COLORS[(p.variant ?? 0) % 4];
-  return `<use href="#twp_bed_long"/>${[-30, -18, -6, 6, 18, 30].map((x, i) => petalFlower(x, -22 - (i % 2) * 2, 4.8, colors[i % 3], '#FDE047')).join('')}`;
+  return `<use href="#twp_bed_long"/><g data-flower-stems="30" data-soil-y="-9"><use href="#twp_bed_long_stems"/>
+    ${[-30, -18, -6, 6, 18, 30].map((x, i) => petalFlower(x, -22 - (i % 2) * 2, 4.8, colors[i % 3], '#FDE047')).join('')}</g>`;
 }
 
 /** 圆花坛：换花色 */
 function roundBedMarkup(p: TownPropDef): string {
   const colors = FLOWER_COLORS[(p.variant ?? 0) % 4];
   return `<ellipse cx="0" cy="1" rx="33" ry="13" fill="#C9B79A" stroke="#8D7B62" stroke-width="1.8"/><ellipse cx="0" cy="-2" rx="29" ry="10" fill="#8B6B4A"/>
-    ${[-21, -10, 1, 12, 21].map((x, i) => `<path d="M${x} -8V1" stroke="#4ADE80" stroke-width="1.8"/>${petalFlower(x, -11 - (i % 2) * 2, 5, colors[i % 3], '#FDE047')}`).join('')}`;
+    <g data-flower-stems="21" data-soil-y="0">${[-21, -10, 1, 12, 21].map((x, i) => `<path d="M${x} -8V1" stroke="#4ADE80" stroke-width="1.8"/>${petalFlower(x, -11 - (i % 2) * 2, 5, colors[i % 3], '#FDE047')}`).join('')}</g>`;
 }
 
 /** 营业牌的立柱与牌面；营业状态文字由场景按营业表写入 [data-sign-text] */
 function storeSignMarkup(): string {
+  // 短柱让牌面低于后排长椅上的人脸。文字和牌面一起下移，原脚点与触控区域不变。
   return `<ellipse cx="0" cy="1" rx="12" ry="4" fill="rgba(60,60,70,0.22)"/>
-    <rect x="-3" y="-70" width="6" height="70" rx="2" fill="#8B5A2B"/>
-    <rect x="-52" y="-104" width="104" height="42" rx="7" fill="#FFFDF7" stroke="#B45309" stroke-width="2.4"/>
-    <rect x="-52" y="-104" width="104" height="13" rx="6" fill="#FBBF24"/>
-    <g class="tw-store-sign-text" data-sign-text="true"></g>`;
+    <rect x="-3" y="-47" width="6" height="47" rx="2" fill="#8B5A2B"/>
+    <g transform="translate(0 23)">
+      <rect x="-52" y="-104" width="104" height="42" rx="7" fill="#FFFDF7" stroke="#B45309" stroke-width="2.4"/>
+      <rect x="-52" y="-104" width="104" height="13" rx="6" fill="#FBBF24"/>
+      <g class="tw-store-sign-text" data-sign-text="true"></g>
+    </g>`;
 }
 
 /** 门牌文字里的 XML 特殊字符转义（住户名与单元号来自数据表，按文本写入而不是当标记解析） */
@@ -359,10 +406,56 @@ function routeBoardMarkup(p: TownPropDef): string {
         <text x="-5" y="${y + 4.2}" font-size="5" font-weight="700" fill="#64748B" font-family="var(--font-cute)" data-artwork-text="true">${xmlText(r.zh)}</text>`;
     })
     .join('');
-  return `<use href="#twp_route_board"/><g class="twp-route-board" data-route-board="${p.busStopId ?? ''}">
+  return `<use href="#twp_route_board"/><g class="twp-route-board" data-route-board="${p.busStopId ?? ''}" transform="translate(${BUS_BOARD_FACE_OFFSET_X} 0)">
     <rect x="-24" y="-97" width="48" height="42" rx="5" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.8"/>
     <path d="M-19 -97H19Q24 -97 24 -92V-86H-24V-92Q-24 -97 -19 -97Z" fill="#1D4ED8"/>
     <text x="0" y="-89" text-anchor="middle" font-size="6.6" font-weight="900" fill="#FFFFFF" font-family="var(--font-cute)" data-artwork-text="true">BUS ROUTES</text>${lines}
+  </g>`;
+}
+
+/** Station identity lives on the eave and sign, not on a second tappable object. */
+const SHELTER_TRIM: Record<ShelterMotif, { paint: string; rim: string; emblem: string }> = {
+  stars: { paint: '#9c92e9', rim: '#5c4c9a', emblem:
+    `${starPath(-1, 0, 9, '#ffdd61', '#915222')}${starPath(7, -6, 3, '#fffbe8', '#906abb')}<circle cx="-2" cy="-1" r="1.8" fill="#fff"/>` },
+  fruit: { paint: '#f89965', rim: '#ad5037', emblem: `
+    <path d="M-6 0Q-7-13 2-5Q9-12 7 0" fill="#68ba6a" stroke="#336b42"/>
+    <circle cx="-5" cy="-1" r="4.4" fill="#ff6563" stroke="#aa3944"/><circle cx="5" cy="-1" r="4.2" fill="#ffd35c" stroke="#bc6633"/>
+    <circle cy="-4" r="4.4" fill="#94cf55" stroke="#4c864b"/>
+    <path d="M-10 0H10L7 8H-7Z" stroke="#90532c" stroke-width="1.5" fill="#ffcb71"/>
+    <path d="M-8 4H8M-5 1L-4 7M0 1V7M5 1L4 7" stroke="#ae672e" fill="none"/>` },
+  fountain: { paint: '#65cbdf', rim: '#3176a9', emblem: `
+    <path d="M-9-2Q-6-10 0 4Q6-10 9-2M0 3V-4" stroke="#247aae" stroke-width="2.2" fill="none"/>
+    <path d="M-10 2Q-7 10 0 8Q8 10 10 2Z" fill="#85dcfa" stroke="#316696" stroke-width="1.6"/>
+    ${starPath(0, -6, 4, '#ffe85a', '#ab7236')}` },
+  clock: { paint: '#efbd62', rim: '#975529', emblem: `<g transform="scale(1.13)">${townClockBadge}</g>` },
+  leaves: { paint: '#74cd95', rim: '#307859', emblem: `
+    <path d="M-1 6Q-12 5-10-6Q1-5-1 6M0 6Q0-7 10-8Q13 4 0 6Z" fill="#79c94a" stroke="#2f7d46" stroke-width="1.6"/>
+    <path d="M0 8L-7-3M0 7L7-4" fill="none" stroke="#fff4b5" stroke-width="1.7"/>` },
+  brick: { paint: '#77b4ed', rim: '#365f9b', emblem: `
+    <rect x="-9" y="-7.5" width="18" height="15" rx="2" fill="#598fdf" stroke="#2a5891" stroke-width="1.6"/>
+    <path d="M-8-2.5H8M-8 2.5H8M0-7V-3M-5-2V2M5-2V2M0 3V7" fill="none" stroke="#ebfaff" stroke-width="1.4"/>` },
+  lattice: { paint: '#e7a968', rim: '#814b36', emblem: `
+    <rect x="-8" y="-8" width="16" height="16" rx="2" fill="#975434" stroke="#643928" stroke-width="1.6"/>
+    <path d="M-7-7L7 7M-7 7L7-7M0-7L7 0L0 7L-7 0Z" fill="none" stroke="#ffdf9c" stroke-width="1.65"/>` },
+  wheel: { paint: '#ef8061', rim: '#98425a', emblem: `
+    <circle r="9.4" fill="#354661" stroke="#f6b44f" stroke-width="1.1"/><circle r="6" fill="#81a0bd" stroke="#adcfe5"/>
+    <path d="M0-5V5M-4-3L4 3M4-3L-4 3" stroke="#f9f7dd" stroke-width="2"/>
+    <circle r="2.3" fill="#ffbd41" stroke="#704540"/>` },
+};
+
+function busShelterMarkup(p: TownPropDef): string {
+  const stop = TOWN_BUS_STOPS.find(s => s.id === p.busStopId);
+  const service = BUS_STOP_SEEDS.find(s => s.id === p.busStopId);
+  if (!stop || !service) throw new Error('Missing bus shelter stop ' + p.id);
+  const { paint, rim } = SHELTER_TRIM[stop.shelterMotif];
+  const crest = '#twp_shelter_' + stop.shelterMotif;
+  return `<g data-shelter-motif="${stop.shelterMotif}" color="${rim}" fill="${paint}">
+    <use href="#twp_bus_shelter"/>
+    <use href="${crest}" x="-48" y="-55"/><use href="${crest}" x="48" y="-55"/>
+    <g text-anchor="middle" font-family="var(--font-cute)" font-weight="900" fill="${rim}">
+      <text y="-15.8" font-size="8.3" data-artwork-text="true">${xmlText(service.en)}</text>
+      <text y="-8.6" font-size="5.9" data-artwork-text="true">${xmlText(service.zh)}</text>
+    </g>
   </g>`;
 }
 
@@ -391,7 +484,7 @@ function doorplateMarkup(p: TownPropDef): string {
     return `<g class="tw-doorplate" transform="translate(0 -88)"><rect x="-21" y="-13" width="42" height="26" rx="4" fill="#FDE68A" stroke="#B45309" stroke-width="1.8"/><rect x="-17" y="-9" width="34" height="18" rx="2.5" fill="none" stroke="#D6A24A" stroke-width="0.8"/><text x="0" y="4" text-anchor="middle" font-size="7.6" font-weight="900" fill="#7C2D12" font-family="var(--font-cute)" data-artwork-text="true">${text}</text></g>`;
   }
   const cy = p.variant === 1 ? -104 : -66;
-  return `<g class="tw-doorplate" transform="translate(0 ${cy})"><rect x="-23" y="-15" width="46" height="30" rx="4" fill="#FFFDF7" stroke="#3B82F6" stroke-width="1.8"/><text x="0" y="-2" text-anchor="middle" font-size="10.5" font-weight="900" fill="#1E3A8A" font-family="var(--font-cute)" data-artwork-text="true">${text}</text><text x="0" y="9" text-anchor="middle" font-size="5.6" font-weight="700" fill="#64748B" font-family="var(--font-cute)" data-artwork-text="true">UNIT</text></g>`;
+  return `<g class="tw-doorplate" transform="translate(0 ${cy})"><rect x="-13" y="-15" width="26" height="30" rx="4" fill="#FFFDF7" stroke="#3B82F6" stroke-width="1.5"/><text x="0" y="-2" text-anchor="middle" font-size="9.6" font-weight="900" fill="#1E3A8A" font-family="var(--font-cute)" data-artwork-text="true">${text}</text><text x="0" y="9" text-anchor="middle" font-size="5.6" font-weight="700" fill="#64748B" font-family="var(--font-cute)" data-artwork-text="true">UNIT</text></g>`;
 }
 
 /**
@@ -408,14 +501,14 @@ export function renderTownPropInner(p: TownPropDef): string {
     case 'town.shrub':
       return `<use href="#twp_shrub_${(p.variant ?? 0) % 4}"/>`;
     case 'town.planter':
-      return `<use href="#twp_planter_${(p.variant ?? 0) % 4}"/>`;
+      return `<use href="#twp_planter_${(p.variant ?? 0) % 4}"/><g data-flower-stems="11" data-soil-y="-13"><use href="#twp_planter_stems_${(p.variant ?? 0) % 4}"/></g>`;
     case 'town.flowerbed.round':
       return roundBedMarkup(p);
     case 'town.flowerbed.long':
       return longBedMarkup(p);
     case 'town.bench':
-      // rot 180 = 椅背朝南的候车椅（48 号）：同一张母版绕脚点转半圈，座位与接近点在 benchSeatAnchors 里换边
-      return p.rot === 180 ? '<use href="#twp_bench" transform="rotate(180)"/>' : '<use href="#twp_bench"/>';
+      // The north-facing bench has an upright seat. Its near backrest sorts in front of the seated passengers.
+      return p.rot === 180 ? '<use href="#twp_bench_north"/>' : '<use href="#twp_bench"/>';
     case 'town.street_lamp':
       return '<use href="#twp_lamp_post"/>';
     case 'town.bin':
@@ -437,7 +530,7 @@ export function renderTownPropInner(p: TownPropDef): string {
       const columns = Math.ceil(units.length / 2);
       return '<use href="#twp_mailbox_bank"/>' + units.map((id, i) => {
         const x = -38 + (i % columns + .5) * 76 / columns;
-        return `<use href="#twp_mailbox_cell" x="${f1(x)}" y="${i < columns ? -26.5 : -13.5}" data-mailbox-unit="${xmlText(id)}"/>`;
+        return `<use href="#twp_mailbox_cell" transform="translate(${f1(x)} ${i < columns ? -26.5 : -13.5}) scale(${Math.min(1, 76 / columns / 19)} 1)" data-mailbox-unit="${xmlText(id)}"/>`;
       }).join('');
     }
     case 'town.bus_stop':
@@ -445,7 +538,7 @@ export function renderTownPropInner(p: TownPropDef): string {
     case 'town.bus_route_board':
       return routeBoardMarkup(p);
     case 'town.bus_shelter':
-      return '<use href="#twp_bus_shelter"/>';
+      return busShelterMarkup(p);
     case 'town.animal_shelter':
       return '<use href="#twp_animal_shelter"/>';
     case 'park.mushroom_lamp':
@@ -459,6 +552,7 @@ export function renderTownPropInner(p: TownPropDef): string {
       // 水面灯只有灯光层里的灯体与光晕（townParkLightLayerMarkup），y 排序层里不画
       return '';
     case 'town.pond':
+      return `<g data-pond-fish="">${streetArt.fish}</g>`;
     case 'town.grass_cluster':
       return '';
   }
@@ -477,9 +571,13 @@ export function townPropBounds(p: TownPropDef): { offsetX: number; offsetY: numb
       return { offsetX: -36, offsetY: -34, width: 72, height: 38 };
     case 'town.flowerbed.long':
       return { offsetX: -42, offsetY: -34, width: 84, height: 38 };
-    case 'town.bench':
-      // 候车椅（rot 180）的椅背在脚点南侧，可见范围随之下移
-      return p.rot === 180 ? { offsetX: -38, offsetY: -5, width: 76, height: 36 } : { offsetX: -38, offsetY: -32, width: 76, height: 36 };
+    case 'town.bench': {
+      const { surfaceY, solid } = townBenchLayout(p.rot === 180);
+      const offsetY = Math.floor(surfaceY) - (p.rot === 180 ? 16 : 28);
+      return { offsetX: solid.x - 4, offsetY, width: solid.w + 8, height: solid.y + solid.h + 4 - offsetY };
+    }
+    case 'town.pond':
+      return { offsetX: -42, offsetY: -28, width: 84, height: 56 };
     case 'town.street_lamp':
       return { offsetX: -16, offsetY: -110, width: 44, height: 114 };
     case 'town.bin':
@@ -498,7 +596,7 @@ export function townPropBounds(p: TownPropDef): { offsetX: number; offsetY: numb
     case 'town.bus_stop':
       return { offsetX: -24, offsetY: -106, width: 48, height: 110 };
     case 'town.bus_route_board':
-      return { offsetX: -27, offsetY: -100, width: 54, height: 104 };
+      return { offsetX: BUS_BOARD_FACE_OFFSET_X - 27, offsetY: -100, width: 54, height: 104 };
     case 'town.bus_shelter':
       return { offsetX: -64, offsetY: -72, width: 128, height: 78 };
     case 'town.animal_shelter':
@@ -511,13 +609,44 @@ export function townPropBounds(p: TownPropDef): { offsetX: number; offsetY: numb
       return { offsetX: -68, offsetY: -146, width: 136, height: 148 };
     case 'town.doorplate':
       // 门上的牌画在脚点上方 88；公寓侧墙的上排 / 下排分别在 104 / 66
-      return p.variant === 0 ? { offsetX: -27, offsetY: -105, width: 54, height: 34 } : { offsetX: -29, offsetY: (p.variant === 1 ? -104 : -66) - 19, width: 58, height: 38 };
+      return p.variant === 0 ? { offsetX: -27, offsetY: -105, width: 54, height: 34 } : { offsetX: -14, offsetY: (p.variant === 1 ? -104 : -66) - 17, width: 28, height: 34 };
     default:
       return null;
   }
 }
 
 // ───────────────────── 灯光层 ─────────────────────
+
+type ArtRect = { x: number; y: number; width: number; height: number };
+
+/** Batch nearby artwork once, using the union of its painted extents. Only SceneRenderer
+ * decides visibility. The group never clips a halo, a façade or an interactive hit target. */
+export function townArtGroups<T>(items: readonly T[], extent: (item: T) => ArtRect) {
+  const groups = new Map<string, { bounds: ArtRect; items: T[] }>();
+  const span = 3 * TOWN_CAMERA_VIEW_H;
+  for (const item of items) {
+    const rect = extent(item);
+    const key = Math.floor((rect.x + rect.width / 2) / span) + '/' + Math.floor((rect.y + rect.height / 2) / span);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { bounds: { ...rect }, items: [item] });
+      continue;
+    }
+    const b = group.bounds;
+    const right = Math.max(b.x + b.width, rect.x + rect.width);
+    const bottom = Math.max(b.y + b.height, rect.y + rect.height);
+    b.x = Math.min(b.x, rect.x);
+    b.y = Math.min(b.y, rect.y);
+    b.width = right - b.x;
+    b.height = bottom - b.y;
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}
+
+function lightGroup({ x, y, width, height }: ArtRect, art: string): string {
+  return art ? `<g data-light-area="${x} ${y} ${width} ${height}">${art}</g>` : '';
+}
 
 export interface WindowLight {
   readonly x: number;
@@ -530,9 +659,9 @@ export interface WindowLight {
 }
 
 /** 全部会亮的窗（世界坐标）：来自立面渲染器登记的窗户，未开放建筑不亮 */
-export function townWindowLights(): readonly WindowLight[] {
+export function townWindowLights(buildings = TOWN_BUILDINGS): readonly WindowLight[] {
   const out: WindowLight[] = [];
-  for (const b of TOWN_BUILDINGS) {
+  for (const b of buildings) {
     const art = townFacadeArt(b);
     if (art.light === 'unlit') continue;
     for (const w of art.windows) out.push({ x: w.x + 5, y: w.y + 5, w: w.w - 10, h: w.h - 10, light: art.light, ...(w.group ? { group: w.group } : {}) });
@@ -547,11 +676,27 @@ export function townWindowLights(): readonly WindowLight[] {
  * 分组只是让上层能按户控制 / 审计，灯亮不代表有人在家。
  */
 export function townLightLayerMarkup(): string {
-  const lamps = townProps().byKind('town.street_lamp');
-  const glows = lamps.map((l) => `<ellipse class="tw-lamp-glow" cx="${l.x}" cy="${l.y - 4}" rx="132" ry="78" fill="url(#twp_glow)"/><use class="tw-lamp-glow" href="#twp_lamp_lit" x="${l.x}" y="${l.y}"/>`).join('');
+  // The pool reaches y + 74 and the bulb reaches y - 108, above the lamp pool.
+  const lamps = townArtGroups(townProps().byKind('town.street_lamp'), l => ({
+    x: l.x - 132, y: l.y - 108, width: 264, height: 182,
+  }));
+  const glows = lamps.map(({ bounds, items }) => lightGroup(bounds, items.map(l =>
+    `<ellipse class="tw-lamp-glow" cx="${l.x}" cy="${l.y - 4}" rx="132" ry="78" fill="url(#twp_glow)"/><use class="tw-lamp-glow" href="#twp_lamp_lit" x="${l.x}" y="${l.y}"/>`).join(''))).join('');
+  const facades = townArtGroups(TOWN_BUILDINGS.filter(b => !b.comingSoon), b => ({
+    x: b.x, y: b.top, width: b.width, height: b.height,
+  }));
+  const windows = facades.map(({ bounds, items }) => lightGroup(bounds, facadeLights(items))).join('');
+  const { building, depot } = BUS_COMPANY_SOFT_RESERVE;
+  // Include the garage light pool that reaches past the east and south edges of the yard.
+  const company = lightGroup({ x: building.x, y: depot.y,
+    width: depot.x + depot.w + 76 - building.x, height: depot.h + 54 }, busCompanyLightMarkup());
+  return glows + windows + company;
+}
+
+function facadeLights(buildings: typeof TOWN_BUILDINGS): string {
   const groups = new Map<BuildingLightKind, string[]>();
   const units = new Map<string, string[]>();
-  for (const w of townWindowLights()) {
+  for (const w of townWindowLights(buildings)) {
     const rect = `<rect x="${f1(w.x)}" y="${f1(w.y)}" width="${f1(w.w)}" height="${f1(w.h)}" rx="3"/>`;
     if (w.light === 'residential' && w.group) {
       const list = units.get(w.group) ?? [];
@@ -566,20 +711,20 @@ export function townLightLayerMarkup(): string {
   const unitGroups = [...units]
     .map(([unit, rects]) => `<g class="tw-win-unit" data-unit="${unit}" data-window-group="win_${unit.replace(/^home_/, '')}">${rects.join('')}</g>`)
     .join('');
-  // 住宅组始终存在：既有小屋的窗灯在前，每户各自成组跟在后面
+  // 小屋的窗灯在前，每户各自成组跟在后面。
   const residential = groups.get('residential') ?? [];
   groups.delete('residential');
   const windows =
     [...groups]
       .map(([kind, rects]) => `<g class="tw-win-lit" data-light="${kind}" fill="#FFE9A8">${rects.join('')}</g>`)
-      .join('') + `<g class="tw-win-lit" data-light="residential" fill="#FFE9A8">${residential.join('')}${unitGroups}</g>`;
+      .join('') + (residential.length || unitGroups ? `<g class="tw-win-lit" data-light="residential" fill="#FFE9A8">${residential.join('')}${unitGroups}</g>` : '');
   // 门口灯：入口上方的安全照明，入夜后常亮（住宅每一扇门都有一盏；营业与开闭店无关）
   const doorLamp = (x: number, base: number, doorH: number): string =>
     `<ellipse class="tw-door-glow" cx="${x}" cy="${base - doorH - 12}" rx="30" ry="16" fill="url(#twp_glow)"/>`;
-  const doorLamps = TOWN_BUILDINGS.filter((b) => !b.comingSoon)
+  const doorLamps = buildings
     .flatMap((b) => (b.homes?.length ? b.doors.map((d) => doorLamp(d.spec.x, b.top + b.height, d.spec.height)) : [doorLamp(b.door.x, b.top + b.height, b.door.height)]))
     .join('');
-  return `${glows}${doorLamps}${windows}`;
+  return doorLamps + windows;
 }
 
 /**
@@ -593,13 +738,23 @@ export function townLightLayerMarkup(): string {
  * 位置全部取落位后的实例（parkLampLightPos），和 y 排序层里的灯是同一份坐标。
  */
 export function townParkLightLayerMarkup(): string {
+  const groups = townArtGroups(townProps().all.filter(isParkLamp), p => {
+    const at = parkLampLightPos(p);
+    // Covers the star light at y - 54, the four bulb offsets and water-level glows.
+    return { x: at.x - 48, y: at.y - 68, width: 96, height: 98 };
+  });
+  const art = groups.map(({ bounds, items }) => lightGroup(bounds, parkLights(items))).join('');
+  return `<g class="tw-park-lights" pointer-events="none">${art}</g>`;
+}
+
+function parkLights(lamps: readonly TownPropDef[]): string {
   const glows: string[] = [];
   const bodies: string[] = [];
   const ellipse = (kind: string, id: string, x: number, y: number, rx: number, ry: number, fill: string): string =>
     `<ellipse class="tw-park-glow" data-park-kind="${kind}" data-park-lamp="${id}" cx="${f1(x)}" cy="${f1(y)}" rx="${rx}" ry="${ry}" fill="url(#${fill})"/>`;
   const dot = (kind: string, id: string, x: number, y: number, r: number, fill: string): string =>
     `<circle class="tw-park-glow" data-park-kind="${kind}" data-park-lamp="${id}" cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="url(#${fill})"/>`;
-  for (const p of townProps().all.filter(isParkLamp)) {
+  for (const p of lamps) {
     const at = parkLampLightPos(p);
     const v = p.variant ?? 0;
     switch (p.kind) {
@@ -623,7 +778,7 @@ export function townParkLightLayerMarkup(): string {
         break;
     }
   }
-  return `<g class="tw-park-lights" pointer-events="none">${glows.join('')}${bodies.join('')}</g>`;
+  return glows.join('') + bodies.join('');
 }
 
 /** 隔离符号里的 id（场景挂载时给整份 defs 加一次前缀） */

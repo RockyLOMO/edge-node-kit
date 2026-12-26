@@ -23,6 +23,10 @@ import { SLOTS, type NpcUniform } from '../../../src/core/types';
 import { renderCharacter4DirInner, renderCharacterSVG, steeringWheelOf } from '../../../src/renderers/actor/character';
 import { PALM_OFFSET, resolveLimbPose, type HandAnchor, type LimbPose } from '../../../src/renderers/actor/limbs';
 import { humanActorArtKey } from '../../../src/ui/scene/actor/worldActorNode';
+import { BUS_CABIN_MAP, BUS_DRIVER_SEAT } from '../../../src/core/scene/bus_company/busCabinMap';
+import { BUS_VIEW_POSES, BUS_BODY } from '../../../src/core/scene/bus_company/busViewPose';
+import { WORLD_ACTOR_SCALE } from '../../../src/ui/scene/actor/worldActorNode';
+import { humanPresetLook } from '../../../src/core/actor/humanLooks';
 import { loadContent } from '../../helpers';
 
 const content = loadContent();
@@ -174,6 +178,36 @@ describe('48 号 §7：公交制服', () => {
 });
 
 describe('48 号 §11：司机握方向盘与刷卡手势', () => {
+  it('车厢向右坐，驾驶员双手在身体前方握住同一只侧立的方向盘', () => {
+    const facing = BUS_DRIVER_SEAT.facing;
+    const driver = humanPresetLook(content, 'citizen_adult_man_2')!;
+    expect(facing).toBe('right');
+    const east = BUS_VIEW_POSES[0];
+    expect(east.facing).toBe(facing);
+    expect(east.driver!.x).toBeGreaterThan(east.door.x + east.door.width / 2);
+    expect(east.windows.every(w => w.x < east.door.x - east.door.width / 2)).toBe(true);
+    expect(BUS_CABIN_MAP.seats.every(s => s.facing === facing)).toBe(true);
+    const opts = { facing, pose: 'sit', bodyProfile: driver.bodyProfile, gesture: 'steer', uniform: 'bus_driver' } as const;
+    const pose = resolveLimbPose({ ...opts, bodyType: driver.look.appearance.bodyType ?? 'boy' });
+    const wheel = steeringWheelOf(pose)!;
+    expect(wheel.cx).toBeGreaterThan(180);
+    // At full town scale the driver's palms and wheel still fit inside the cab window.
+    for (const hand of [pose.hands.left, pose.hands.right]) {
+      expect(east.driver!.x + (hand.palm.x - 160) * WORLD_ACTOR_SCALE).toBeLessThan(BUS_BODY.cabPane.end);
+      expect(east.driver!.y + (hand.palm.y - 145) * WORLD_ACTOR_SCALE).toBeLessThan(east.ground - BUS_BODY.paneBottom);
+    }
+    expect(wheel.ry).toBeGreaterThan(wheel.rx);
+    expect(pose.hands.left.palm.x).toBeGreaterThan(pose.hands.left.arm.shoulder.x);
+    expect(pose.hands.right.palm.x).toBeGreaterThan(pose.hands.right.arm.shoulder.x);
+    const svg = renderCharacterSVG(driver.look, content, opts);
+    expect(svg).toContain('is-seated-side');
+    expect(svg.match(/data-gesture-prop="steering_wheel"/g)).toHaveLength(1);
+    for (const seat of BUS_CABIN_MAP.seats) {
+      const rider = renderCharacterSVG(look(), content, { facing: seat.facing, pose: 'sit' });
+      expect(rider).toContain('is-seated-side');
+      expect(rider).not.toContain('is-seated-front');
+    }
+  });
   it('steer：两只手都由肩到握点生成，掌心正好落在方向盘的左右握点上；方向盘围着两个掌心画', () => {
     for (const bodyType of ['girl', 'boy'] as const) {
       for (const pose of ['stand', 'sit'] as const) {
@@ -263,6 +297,28 @@ describe('48 号 §11：司机握方向盘与刷卡手势', () => {
       for (const facing of ['up', 'left', 'right'] as const) {
         expect(() => renderCharacterSVG(look(), content, { gesture, facing, pose: 'sit' }), `${gesture}/${facing}`).not.toThrow();
       }
+    }
+  });
+
+  it('steer 侧视（公交司机朝右/朝左）：双手与轮圈收进同一 data-gesture="steer" 组，全图仍恰好两只 layer-hand', () => {
+    for (const facing of ['right', 'left'] as const) {
+      const svg = renderCharacterSVG(look(), content, { pose: 'sit', facing, gesture: 'steer', uniform: 'bus_driver' });
+      expect(svg.match(/class="layer-hand"/g), facing).toHaveLength(2);
+      expect(svg.match(/data-gesture-prop="steering_wheel"/g), facing).toHaveLength(1);
+      const start = svg.indexOf('<g class="layer-gesture" data-gesture="steer">');
+      expect(start, facing).toBeGreaterThanOrEqual(0);
+      const wheelIdx = svg.indexOf('data-gesture-prop="steering_wheel"', start);
+      const p1 = svg.indexOf('class="layer-hand"', start);
+      const p2 = svg.indexOf('class="layer-hand"', p1 + 1);
+      const f1 = svg.indexOf('class="layer-hand-fingers"', wheelIdx);
+      const f2 = svg.indexOf('class="layer-hand-fingers"', f1 + 1);
+      expect(p1, facing).toBeGreaterThan(start);
+      expect(p2, facing).toBeGreaterThan(p1);
+      expect(wheelIdx, facing).toBeGreaterThan(p2);
+      expect(f1, facing).toBeGreaterThan(wheelIdx);
+      expect(f2, facing).toBeGreaterThan(f1);
+      expect(svg.slice(p1, svg.indexOf('>', p1))).toContain('data-grip="steering"');
+      expect(svg.slice(p2, svg.indexOf('>', p2))).toContain('data-grip="steering"');
     }
   });
 });

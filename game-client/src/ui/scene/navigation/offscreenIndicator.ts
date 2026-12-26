@@ -94,6 +94,7 @@ export class OffscreenPlayerIndicator {
   readonly el: HTMLElement;
   private lastTransform = '';
   private lastArrow = '';
+  private lastEdge?: OffscreenIndicatorPose['edge'];
   private lastMoving = false;
   private avatarEl: HTMLElement;
   private arrowEl: HTMLElement;
@@ -135,7 +136,10 @@ export class OffscreenPlayerIndicator {
       this.lastMoving = input.isMoving;
       this.el.classList.toggle('is-moving', input.isMoving);
     }
-    this.el.dataset.edge = pose.edge;
+    if (pose.edge !== this.lastEdge) {
+      this.lastEdge = pose.edge;
+      this.el.dataset.edge = pose.edge;
+    }
     const tf = `translate3d(${pose.x}px, ${pose.y}px, 0) translate(-50%, -50%)`;
     if (tf !== this.lastTransform) {
       this.lastTransform = tf;

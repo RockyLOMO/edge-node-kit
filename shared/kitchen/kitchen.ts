@@ -41,6 +41,7 @@ import {
   type PhysicalInventoryState,
   type StackLocation,
 } from '../inventory/inventory.ts';
+import { HUMAN_NPC_IDS } from '../actor/residents.ts';
 import { isBakeryTopping } from './bakeryFlour.ts';
 import { bakeryFlourSources } from './bakerySources.ts';
 import { validKitchenSteps } from './kitchenRecipes.ts';
@@ -56,18 +57,12 @@ function isKitchenId(value: unknown): value is string {
 }
 
 /**
- * 66 号 §6.5 合法用餐联系人：手机联系人（STAR_PHONE_CONTACTS）里同时属于真实居民名册与
- * 人类联系人的对象。shared 不反向依赖 game，这里按同一份名册固定校验；宠物、旧动物别名
- * （mimi / bear / kitty / fox / sheep 等）与非联系人居民一律拒绝。
+ * 合法用餐联系人（66 号 §6.5 机制，74 号 §2A–B / A12 名册收口）：权威实名人类居民名册 HUMAN_NPC_IDS
+ * （25 人，含 chloe 与 6 位新邻居）。与手机普通短信联系人池、岗位与来客随机池相互独立；shared 不反向
+ * 依赖 game，前后端共用同一份名册。旧动物别名（mimi / bear / kitty / fox / sheep 等）、宠物/动物 ID、
+ * 未知与格式非法 ID 一律拒绝，不在本层做别名归一。
  */
-const KITCHEN_MEAL_CONTACTS: ReadonlySet<string> = new Set([
-  'claire',
-  'leo',
-  'ethan',
-  'anna',
-  'lily',
-  'princess',
-]);
+const KITCHEN_MEAL_CONTACTS: ReadonlySet<string> = new Set<string>(HUMAN_NPC_IDS);
 
 function isKitchenMealContact(value: unknown): value is string {
   return typeof value === 'string' && KITCHEN_MEAL_CONTACTS.has(value);

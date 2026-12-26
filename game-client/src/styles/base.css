@@ -2346,20 +2346,22 @@ body:has(.auth) .resource-download {
 .wardrobe-right {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  max-height: min(636px, 76dvh);
   min-width: 0;
 }
-.wardrobe-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.wardrobe-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .wb-tab {
   min-height: 48px;
-  padding: 6px 14px;
+  padding: 4px;
   border-radius: 16px;
   border: 2px solid #fbcfe8;
   background: #fff7fb;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 3px;
   cursor: pointer;
 }
 .wb-tab.active {
@@ -2373,8 +2375,70 @@ body:has(.auth) .resource-download {
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 10px;
   max-height: 360px;
+  min-height: 120px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
+}
+.wb-item-wrap { min-width: 0; }
+.wb-item-wrap > .wb-item { width: 100%; height: 100%; }
+.wb-pager { display: flex; align-items: center; gap: 12px; justify-content: center; }
+.wb-pager-info { font-variant-numeric: tabular-nums; font-weight: 800; }
+.wb-colors {
+  position: absolute;
+  inset: 5px auto auto 5px;
+  border-radius: 14px;
+  padding: 2px 4px;
+  background: #f5efff;
+  color: #62348e;
+  font-size: 11px;
+  font-weight: 800;
+}
+.wb-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 20px;
+  background: #fff5fa;
+}
+.wb-swatch-dot {
+  box-sizing: border-box;
+  cursor: pointer;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #e5d1e6;
+  background: white;
+}
+.wb-swatch-dot > i {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border: 4px solid;
+  border-radius: 50%;
+  box-shadow: inset 0 -5px #5d324418;
+}
+.wb-swatch-dot[aria-pressed="true"] { border-color: #c23277; box-shadow: 0 0 0 2px #e977ac; }
+.wb-swatch-dot:focus-visible, .btq-swatch:focus-visible { outline: 3px dashed #633098; outline-offset: 1px; }
+.wb-swatch-dot[data-owned="true"], .btq-swatch[data-owned="true"] { position: relative; }
+.wb-swatch-dot[data-owned="true"]::after, .btq-swatch[data-owned="true"]::after {
+  content: '✓';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font: 900 13px/16px sans-serif;
+  background: #187965;
+  color: white;
 }
 .wb-item {
   position: relative;

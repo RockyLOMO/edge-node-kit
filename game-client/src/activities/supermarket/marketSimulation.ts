@@ -308,8 +308,12 @@ export class MarketSimulation {
       footsteps: { layer: () => this.footprints ?? null, visible: (x, y) => this.opts.runtime.isWorldPointOnScreen(x, 64, y) },
       resolveResidentLook: opts.resolveResidentLook,
       actorProfile: HOME_INDOOR_PROFILE,
-      attrsFor: (id) =>
-        worldNpcs.hasLease(id) && !STAFF_ATTR[id] ? { 'data-market-npc': 'work_customer', 'data-market-work-customer': id } : (STAFF_ATTR[id] ?? {}),
+      attrsFor: (id): Readonly<Record<string, string>> => {
+        if (STAFF_ATTR[id]) return STAFF_ATTR[id];
+        if (worldNpcs.hasLease(id)) return { 'data-market-npc': 'work_customer', 'data-market-work-customer': id };
+        const route = worldNpcs.marketRouteOf(id);
+        return route ? { 'data-market-npc': 'shopper', 'data-market-route': route } : {};
+      },
       onTap: (id) => opts.onNpcTap?.(id, this.npcLayer.viewOf(id)!),
     });
     if (typeof MutationObserver !== 'undefined') {

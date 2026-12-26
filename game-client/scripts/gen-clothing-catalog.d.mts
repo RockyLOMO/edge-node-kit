@@ -18,7 +18,7 @@ export type Plan55Group =
   | 'hair'
   | 'handheld';
 
-/** 146 个基础设计之一：不按配色展开的那一条（发型、手持物 palettes 为空） */
+/** 不按配色展开的基础设计（发型、手持物 palettes 为空） */
 export interface Plan55BaseDesign {
   group: Plan55Group;
   id: string;
@@ -27,7 +27,7 @@ export interface Plan55BaseDesign {
   garmentKind: GarmentKind;
   en: string;
   zh: string;
-  /** 默认售价（§5.15）；免费初始款的 P01 目录项价格是 0 */
+  /** 默认售价（§5.15）；免费代表色价格为 0 */
   price: number;
   palettes: readonly ClothingPaletteId[];
   tuckInBoot?: boolean;
@@ -37,7 +37,7 @@ export interface Plan55BaseDesign {
 
 /** items.json 里的一条 55 号目录项 */
 export interface Plan55CatalogItem extends Plan55BaseDesign {
-  /** 首配色没有后缀，其余是 _p02 … _p12 */
+  /** 首配色没有后缀，其余是 _p02 … _p20 */
   id: string;
   paletteId: ClothingPaletteId;
   /** 价格 0 且 grantPolicy 是 free_all / starter_choice */
@@ -60,7 +60,7 @@ export interface Plan55CatalogItem extends Plan55BaseDesign {
 
 export interface Plan55CatalogResult {
   baseDesigns: Plan55BaseDesign[];
-  /** 928 个可配色目录项：衣装鞋袜 800 + 头饰 128 */
+  /** 可配色目录项，含衣装鞋袜和头饰 */
   items: Plan55CatalogItem[];
   hairStyles: Plan55CatalogItem[];
   hairColors: Plan55CatalogItem[];

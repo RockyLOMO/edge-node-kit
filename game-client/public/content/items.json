@@ -25350,6 +25350,7023 @@
       "assetId": "item.dress_dance_set_p08"
     },
     {
+      "id": "top_petal_collar",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P01",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "pink",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar"
+    },
+    {
+      "id": "top_petal_collar_p13",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P13",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "green",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p13"
+    },
+    {
+      "id": "top_petal_collar_p14",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P14",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "blue",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p14"
+    },
+    {
+      "id": "top_petal_collar_p15",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P15",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "red",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p15"
+    },
+    {
+      "id": "top_petal_collar_p16",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P16",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "orange",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p16"
+    },
+    {
+      "id": "top_petal_collar_p17",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P17",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "green",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p17"
+    },
+    {
+      "id": "top_petal_collar_p18",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P18",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "purple",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p18"
+    },
+    {
+      "id": "top_petal_collar_p19",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P19",
+      "starterAvailable": true,
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 0,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "blue",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p19"
+    },
+    {
+      "id": "top_petal_collar_p20",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_petal_collar",
+      "paletteId": "P20",
+      "en": "petal collar blouse",
+      "zh": "花瓣翻领衫",
+      "price": 10,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "shirt",
+        "short",
+        "flower"
+      ],
+      "tags": [
+        "brown",
+        "flower",
+        "pet"
+      ],
+      "assetId": "item.top_petal_collar_p20"
+    },
+    {
+      "id": "top_baker_double",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P01",
+      "starterAvailable": true,
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 0,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.top_baker_double"
+    },
+    {
+      "id": "top_baker_double_p13",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P13",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_baker_double_p13"
+    },
+    {
+      "id": "top_baker_double_p14",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P14",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_baker_double_p14"
+    },
+    {
+      "id": "top_baker_double_p15",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P15",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.top_baker_double_p15"
+    },
+    {
+      "id": "top_baker_double_p16",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P16",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.top_baker_double_p16"
+    },
+    {
+      "id": "top_baker_double_p17",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P17",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_baker_double_p17"
+    },
+    {
+      "id": "top_baker_double_p18",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P18",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.top_baker_double_p18"
+    },
+    {
+      "id": "top_baker_double_p19",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P19",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_baker_double_p19"
+    },
+    {
+      "id": "top_baker_double_p20",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_baker_double",
+      "paletteId": "P20",
+      "en": "baker shirt",
+      "zh": "双排扣烘焙衫",
+      "price": 10,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.top_baker_double_p20"
+    },
+    {
+      "id": "top_box_polo",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P01",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.top_box_polo"
+    },
+    {
+      "id": "top_box_polo_p13",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P13",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_box_polo_p13"
+    },
+    {
+      "id": "top_box_polo_p14",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P14",
+      "starterAvailable": true,
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 0,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_box_polo_p14"
+    },
+    {
+      "id": "top_box_polo_p15",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P15",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.top_box_polo_p15"
+    },
+    {
+      "id": "top_box_polo_p16",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P16",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.top_box_polo_p16"
+    },
+    {
+      "id": "top_box_polo_p17",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P17",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_box_polo_p17"
+    },
+    {
+      "id": "top_box_polo_p18",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P18",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.top_box_polo_p18"
+    },
+    {
+      "id": "top_box_polo_p19",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P19",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_box_polo_p19"
+    },
+    {
+      "id": "top_box_polo_p20",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_box_polo",
+      "paletteId": "P20",
+      "en": "boxy polo shirt",
+      "zh": "方肩翻领衫",
+      "price": 10,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.top_box_polo_p20"
+    },
+    {
+      "id": "top_bow_shirt",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P01",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "pink",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt"
+    },
+    {
+      "id": "top_bow_shirt_p13",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P13",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "green",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p13"
+    },
+    {
+      "id": "top_bow_shirt_p14",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P14",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "blue",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p14"
+    },
+    {
+      "id": "top_bow_shirt_p15",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P15",
+      "starterAvailable": true,
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 0,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "red",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p15"
+    },
+    {
+      "id": "top_bow_shirt_p16",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P16",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "orange",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p16"
+    },
+    {
+      "id": "top_bow_shirt_p17",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P17",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "green",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p17"
+    },
+    {
+      "id": "top_bow_shirt_p18",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P18",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "purple",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p18"
+    },
+    {
+      "id": "top_bow_shirt_p19",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P19",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "blue",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p19"
+    },
+    {
+      "id": "top_bow_shirt_p20",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_bow_shirt",
+      "paletteId": "P20",
+      "en": "bow tie shirt",
+      "zh": "收袖领结衫",
+      "price": 10,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "shirt",
+        "long",
+        "bow"
+      ],
+      "tags": [
+        "brown",
+        "bow"
+      ],
+      "assetId": "item.top_bow_shirt_p20"
+    },
+    {
+      "id": "top_picnic",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P01",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.top_picnic"
+    },
+    {
+      "id": "top_picnic_p13",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P13",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_picnic_p13"
+    },
+    {
+      "id": "top_picnic_p14",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P14",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_picnic_p14"
+    },
+    {
+      "id": "top_picnic_p15",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P15",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.top_picnic_p15"
+    },
+    {
+      "id": "top_picnic_p16",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P16",
+      "starterAvailable": true,
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 0,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.top_picnic_p16"
+    },
+    {
+      "id": "top_picnic_p17",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P17",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_picnic_p17"
+    },
+    {
+      "id": "top_picnic_p18",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P18",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.top_picnic_p18"
+    },
+    {
+      "id": "top_picnic_p19",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P19",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_picnic_p19"
+    },
+    {
+      "id": "top_picnic_p20",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_picnic",
+      "paletteId": "P20",
+      "en": "gingham blouse",
+      "zh": "格纹泡袖衫",
+      "price": 10,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "shirt",
+        "short"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.top_picnic_p20"
+    },
+    {
+      "id": "top_smock",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P01",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.top_smock"
+    },
+    {
+      "id": "top_smock_p13",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P13",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_smock_p13"
+    },
+    {
+      "id": "top_smock_p14",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P14",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_smock_p14"
+    },
+    {
+      "id": "top_smock_p15",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P15",
+      "starterAvailable": true,
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 0,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.top_smock_p15"
+    },
+    {
+      "id": "top_smock_p16",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P16",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.top_smock_p16"
+    },
+    {
+      "id": "top_smock_p17",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P17",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.top_smock_p17"
+    },
+    {
+      "id": "top_smock_p18",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P18",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.top_smock_p18"
+    },
+    {
+      "id": "top_smock_p19",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P19",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.top_smock_p19"
+    },
+    {
+      "id": "top_smock_p20",
+      "slot": "top",
+      "garmentKind": "top",
+      "geometryId": "top_smock",
+      "paletteId": "P20",
+      "en": "gathered smock",
+      "zh": "褶口罩衫",
+      "price": 10,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "shirt",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.top_smock_p20"
+    },
+    {
+      "id": "bottom_cargo",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P01",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.bottom_cargo"
+    },
+    {
+      "id": "bottom_cargo_p13",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P13",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.bottom_cargo_p13"
+    },
+    {
+      "id": "bottom_cargo_p14",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P14",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.bottom_cargo_p14"
+    },
+    {
+      "id": "bottom_cargo_p15",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P15",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.bottom_cargo_p15"
+    },
+    {
+      "id": "bottom_cargo_p16",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P16",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.bottom_cargo_p16"
+    },
+    {
+      "id": "bottom_cargo_p17",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P17",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.bottom_cargo_p17"
+    },
+    {
+      "id": "bottom_cargo_p18",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P18",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.bottom_cargo_p18"
+    },
+    {
+      "id": "bottom_cargo_p19",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P19",
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 14,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.bottom_cargo_p19"
+    },
+    {
+      "id": "bottom_cargo_p20",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_cargo",
+      "paletteId": "P20",
+      "starterAvailable": true,
+      "en": "pocket trousers",
+      "zh": "立体侧袋裤",
+      "price": 0,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "explorer"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.bottom_cargo_p20"
+    },
+    {
+      "id": "bottom_turnup",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P01",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.bottom_turnup"
+    },
+    {
+      "id": "bottom_turnup_p13",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P13",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.bottom_turnup_p13"
+    },
+    {
+      "id": "bottom_turnup_p14",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P14",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.bottom_turnup_p14"
+    },
+    {
+      "id": "bottom_turnup_p15",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P15",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.bottom_turnup_p15"
+    },
+    {
+      "id": "bottom_turnup_p16",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P16",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.bottom_turnup_p16"
+    },
+    {
+      "id": "bottom_turnup_p17",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P17",
+      "starterAvailable": true,
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 0,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.bottom_turnup_p17"
+    },
+    {
+      "id": "bottom_turnup_p18",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P18",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.bottom_turnup_p18"
+    },
+    {
+      "id": "bottom_turnup_p19",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P19",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.bottom_turnup_p19"
+    },
+    {
+      "id": "bottom_turnup_p20",
+      "slot": "bottom",
+      "garmentKind": "bottom",
+      "geometryId": "bottom_turnup",
+      "paletteId": "P20",
+      "en": "turn-up trousers",
+      "zh": "卷边直裤",
+      "price": 14,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "tuckInBoot": true,
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "school"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.bottom_turnup_p20"
+    },
+    {
+      "id": "dress_leaf_wrap",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P01",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.dress_leaf_wrap"
+    },
+    {
+      "id": "dress_leaf_wrap_p13",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P13",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_leaf_wrap_p13"
+    },
+    {
+      "id": "dress_leaf_wrap_p14",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P14",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_leaf_wrap_p14"
+    },
+    {
+      "id": "dress_leaf_wrap_p15",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P15",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.dress_leaf_wrap_p15"
+    },
+    {
+      "id": "dress_leaf_wrap_p16",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P16",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.dress_leaf_wrap_p16"
+    },
+    {
+      "id": "dress_leaf_wrap_p17",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P17",
+      "starterAvailable": true,
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 0,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_leaf_wrap_p17"
+    },
+    {
+      "id": "dress_leaf_wrap_p18",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P18",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.dress_leaf_wrap_p18"
+    },
+    {
+      "id": "dress_leaf_wrap_p19",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P19",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_leaf_wrap_p19"
+    },
+    {
+      "id": "dress_leaf_wrap_p20",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_leaf_wrap",
+      "paletteId": "P20",
+      "en": "leaf wrap dress",
+      "zh": "叶片围裹裙",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.dress_leaf_wrap_p20"
+    },
+    {
+      "id": "dress_moon_tier",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P01",
+      "starterAvailable": true,
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 0,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.dress_moon_tier"
+    },
+    {
+      "id": "dress_moon_tier_p13",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P13",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_moon_tier_p13"
+    },
+    {
+      "id": "dress_moon_tier_p14",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P14",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_moon_tier_p14"
+    },
+    {
+      "id": "dress_moon_tier_p15",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P15",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.dress_moon_tier_p15"
+    },
+    {
+      "id": "dress_moon_tier_p16",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P16",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.dress_moon_tier_p16"
+    },
+    {
+      "id": "dress_moon_tier_p17",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P17",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_moon_tier_p17"
+    },
+    {
+      "id": "dress_moon_tier_p18",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P18",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.dress_moon_tier_p18"
+    },
+    {
+      "id": "dress_moon_tier_p19",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P19",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_moon_tier_p19"
+    },
+    {
+      "id": "dress_moon_tier_p20",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_moon_tier",
+      "paletteId": "P20",
+      "en": "moon dress",
+      "zh": "月牙层裙",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "princess"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "dress",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.dress_moon_tier_p20"
+    },
+    {
+      "id": "dress_split_bow",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P01",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "pink",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow"
+    },
+    {
+      "id": "dress_split_bow_p13",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P13",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "green",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p13"
+    },
+    {
+      "id": "dress_split_bow_p14",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P14",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "blue",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p14"
+    },
+    {
+      "id": "dress_split_bow_p15",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P15",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "red",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p15"
+    },
+    {
+      "id": "dress_split_bow_p16",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P16",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "orange",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p16"
+    },
+    {
+      "id": "dress_split_bow_p17",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P17",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "green",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p17"
+    },
+    {
+      "id": "dress_split_bow_p18",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P18",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "purple",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p18"
+    },
+    {
+      "id": "dress_split_bow_p19",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P19",
+      "starterAvailable": true,
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 0,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "blue",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p19"
+    },
+    {
+      "id": "dress_split_bow_p20",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_split_bow",
+      "paletteId": "P20",
+      "en": "two-tone bow dress",
+      "zh": "撞色偏襟裙",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "dress",
+        "bow"
+      ],
+      "tags": [
+        "brown",
+        "bow"
+      ],
+      "assetId": "item.dress_split_bow_p20"
+    },
+    {
+      "id": "outerwear_pond",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P01",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_pond"
+    },
+    {
+      "id": "outerwear_pond_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P13",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_pond_p13"
+    },
+    {
+      "id": "outerwear_pond_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P14",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_pond_p14"
+    },
+    {
+      "id": "outerwear_pond_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P15",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_pond_p15"
+    },
+    {
+      "id": "outerwear_pond_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P16",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_pond_p16"
+    },
+    {
+      "id": "outerwear_pond_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P17",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_pond_p17"
+    },
+    {
+      "id": "outerwear_pond_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P18",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_pond_p18"
+    },
+    {
+      "id": "outerwear_pond_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P19",
+      "starterAvailable": true,
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 0,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_pond_p19"
+    },
+    {
+      "id": "outerwear_pond_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_pond",
+      "paletteId": "P20",
+      "en": "pond raincoat",
+      "zh": "湖畔兜帽风衣",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "explorer"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_pond_p20"
+    },
+    {
+      "id": "outerwear_star_lapel",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P01",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "pink",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel"
+    },
+    {
+      "id": "outerwear_star_lapel_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P13",
+      "starterAvailable": true,
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 0,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "green",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p13"
+    },
+    {
+      "id": "outerwear_star_lapel_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P14",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "blue",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p14"
+    },
+    {
+      "id": "outerwear_star_lapel_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P15",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "red",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p15"
+    },
+    {
+      "id": "outerwear_star_lapel_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P16",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "orange",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p16"
+    },
+    {
+      "id": "outerwear_star_lapel_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P17",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "green",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p17"
+    },
+    {
+      "id": "outerwear_star_lapel_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P18",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "purple",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p18"
+    },
+    {
+      "id": "outerwear_star_lapel_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P19",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "blue",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p19"
+    },
+    {
+      "id": "outerwear_star_lapel_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_star_lapel",
+      "paletteId": "P20",
+      "en": "star blazer",
+      "zh": "星章西装",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "school",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long",
+        "star"
+      ],
+      "tags": [
+        "brown",
+        "star"
+      ],
+      "assetId": "item.outerwear_star_lapel_p20"
+    },
+    {
+      "id": "outerwear_mint_crop",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P01",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_mint_crop"
+    },
+    {
+      "id": "outerwear_mint_crop_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P13",
+      "starterAvailable": true,
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 0,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_mint_crop_p13"
+    },
+    {
+      "id": "outerwear_mint_crop_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P14",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_mint_crop_p14"
+    },
+    {
+      "id": "outerwear_mint_crop_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P15",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_mint_crop_p15"
+    },
+    {
+      "id": "outerwear_mint_crop_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P16",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_mint_crop_p16"
+    },
+    {
+      "id": "outerwear_mint_crop_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P17",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_mint_crop_p17"
+    },
+    {
+      "id": "outerwear_mint_crop_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P18",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_mint_crop_p18"
+    },
+    {
+      "id": "outerwear_mint_crop_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P19",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_mint_crop_p19"
+    },
+    {
+      "id": "outerwear_mint_crop_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_mint_crop",
+      "paletteId": "P20",
+      "en": "cropped jacket",
+      "zh": "短款翻领外套",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_mint_crop_p20"
+    },
+    {
+      "id": "outerwear_ribbon",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P01",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_ribbon"
+    },
+    {
+      "id": "outerwear_ribbon_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P13",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_ribbon_p13"
+    },
+    {
+      "id": "outerwear_ribbon_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P14",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_ribbon_p14"
+    },
+    {
+      "id": "outerwear_ribbon_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P15",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_ribbon_p15"
+    },
+    {
+      "id": "outerwear_ribbon_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P16",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_ribbon_p16"
+    },
+    {
+      "id": "outerwear_ribbon_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P17",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_ribbon_p17"
+    },
+    {
+      "id": "outerwear_ribbon_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P18",
+      "starterAvailable": true,
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 0,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_ribbon_p18"
+    },
+    {
+      "id": "outerwear_ribbon_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P19",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_ribbon_p19"
+    },
+    {
+      "id": "outerwear_ribbon_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_ribbon",
+      "paletteId": "P20",
+      "en": "ribbon cardigan",
+      "zh": "丝带开衫",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_ribbon_p20"
+    },
+    {
+      "id": "outerwear_stand",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P01",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_stand"
+    },
+    {
+      "id": "outerwear_stand_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P13",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_stand_p13"
+    },
+    {
+      "id": "outerwear_stand_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P14",
+      "starterAvailable": true,
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 0,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_stand_p14"
+    },
+    {
+      "id": "outerwear_stand_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P15",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_stand_p15"
+    },
+    {
+      "id": "outerwear_stand_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P16",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_stand_p16"
+    },
+    {
+      "id": "outerwear_stand_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P17",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_stand_p17"
+    },
+    {
+      "id": "outerwear_stand_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P18",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_stand_p18"
+    },
+    {
+      "id": "outerwear_stand_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P19",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_stand_p19"
+    },
+    {
+      "id": "outerwear_stand_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_stand",
+      "paletteId": "P20",
+      "en": "high collar jacket",
+      "zh": "立领夹克",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "street",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_stand_p20"
+    },
+    {
+      "id": "outerwear_shawl",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P01",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_shawl"
+    },
+    {
+      "id": "outerwear_shawl_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P13",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_shawl_p13"
+    },
+    {
+      "id": "outerwear_shawl_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P14",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_shawl_p14"
+    },
+    {
+      "id": "outerwear_shawl_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P15",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_shawl_p15"
+    },
+    {
+      "id": "outerwear_shawl_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P16",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_shawl_p16"
+    },
+    {
+      "id": "outerwear_shawl_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P17",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_shawl_p17"
+    },
+    {
+      "id": "outerwear_shawl_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P18",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_shawl_p18"
+    },
+    {
+      "id": "outerwear_shawl_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P19",
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_shawl_p19"
+    },
+    {
+      "id": "outerwear_shawl_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_shawl",
+      "paletteId": "P20",
+      "starterAvailable": true,
+      "en": "shawl collar coat",
+      "zh": "披肩领外搭",
+      "price": 0,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_shawl_p20"
+    },
+    {
+      "id": "outerwear_orchard",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P01",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_orchard"
+    },
+    {
+      "id": "outerwear_orchard_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P13",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_orchard_p13"
+    },
+    {
+      "id": "outerwear_orchard_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P14",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_orchard_p14"
+    },
+    {
+      "id": "outerwear_orchard_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P15",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_orchard_p15"
+    },
+    {
+      "id": "outerwear_orchard_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P16",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_orchard_p16"
+    },
+    {
+      "id": "outerwear_orchard_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P17",
+      "starterAvailable": true,
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 0,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_orchard_p17"
+    },
+    {
+      "id": "outerwear_orchard_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P18",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_orchard_p18"
+    },
+    {
+      "id": "outerwear_orchard_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P19",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_orchard_p19"
+    },
+    {
+      "id": "outerwear_orchard_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_orchard",
+      "paletteId": "P20",
+      "en": "orchard cardigan",
+      "zh": "果园长款开衫",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_orchard_p20"
+    },
+    {
+      "id": "dress_bloom_bell",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P01",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "dress"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.dress_bloom_bell"
+    },
+    {
+      "id": "dress_bloom_bell_p13",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P13",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "dress"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_bloom_bell_p13"
+    },
+    {
+      "id": "dress_bloom_bell_p14",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P14",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "dress"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_bloom_bell_p14"
+    },
+    {
+      "id": "dress_bloom_bell_p15",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P15",
+      "starterAvailable": true,
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 0,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "dress"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.dress_bloom_bell_p15"
+    },
+    {
+      "id": "dress_bloom_bell_p16",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P16",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "dress"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.dress_bloom_bell_p16"
+    },
+    {
+      "id": "dress_bloom_bell_p17",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P17",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "dress"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_bloom_bell_p17"
+    },
+    {
+      "id": "dress_bloom_bell_p18",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P18",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "dress"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.dress_bloom_bell_p18"
+    },
+    {
+      "id": "dress_bloom_bell_p19",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P19",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "dress"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_bloom_bell_p19"
+    },
+    {
+      "id": "dress_bloom_bell_p20",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_bloom_bell",
+      "paletteId": "P20",
+      "en": "flower bell dress",
+      "zh": "花苞裙",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "party",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "dress"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.dress_bloom_bell_p20"
+    },
+    {
+      "id": "outerwear_sketch",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P01",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_sketch"
+    },
+    {
+      "id": "outerwear_sketch_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P13",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_sketch_p13"
+    },
+    {
+      "id": "outerwear_sketch_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P14",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_sketch_p14"
+    },
+    {
+      "id": "outerwear_sketch_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P15",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_sketch_p15"
+    },
+    {
+      "id": "outerwear_sketch_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P16",
+      "starterAvailable": true,
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 0,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_sketch_p16"
+    },
+    {
+      "id": "outerwear_sketch_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P17",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_sketch_p17"
+    },
+    {
+      "id": "outerwear_sketch_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P18",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_sketch_p18"
+    },
+    {
+      "id": "outerwear_sketch_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P19",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_sketch_p19"
+    },
+    {
+      "id": "outerwear_sketch_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_sketch",
+      "paletteId": "P20",
+      "en": "sketching vest",
+      "zh": "多袋画画马甲",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "explorer",
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_sketch_p20"
+    },
+    {
+      "id": "outerwear_route",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P01",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_route"
+    },
+    {
+      "id": "outerwear_route_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P13",
+      "starterAvailable": true,
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 0,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_route_p13"
+    },
+    {
+      "id": "outerwear_route_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P14",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_route_p14"
+    },
+    {
+      "id": "outerwear_route_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P15",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_route_p15"
+    },
+    {
+      "id": "outerwear_route_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P16",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_route_p16"
+    },
+    {
+      "id": "outerwear_route_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P17",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_route_p17"
+    },
+    {
+      "id": "outerwear_route_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P18",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_route_p18"
+    },
+    {
+      "id": "outerwear_route_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P19",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_route_p19"
+    },
+    {
+      "id": "outerwear_route_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_route",
+      "paletteId": "P20",
+      "en": "raglan track jacket",
+      "zh": "插肩运动衣",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "sport",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_route_p20"
+    },
+    {
+      "id": "dress_button_a",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P01",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "dress"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.dress_button_a"
+    },
+    {
+      "id": "dress_button_a_p13",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P13",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "dress"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_button_a_p13"
+    },
+    {
+      "id": "dress_button_a_p14",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P14",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "dress"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_button_a_p14"
+    },
+    {
+      "id": "dress_button_a_p15",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P15",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "dress"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.dress_button_a_p15"
+    },
+    {
+      "id": "dress_button_a_p16",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P16",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "dress"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.dress_button_a_p16"
+    },
+    {
+      "id": "dress_button_a_p17",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P17",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "dress"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_button_a_p17"
+    },
+    {
+      "id": "dress_button_a_p18",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P18",
+      "starterAvailable": true,
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 0,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "dress"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.dress_button_a_p18"
+    },
+    {
+      "id": "dress_button_a_p19",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P19",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "dress"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_button_a_p19"
+    },
+    {
+      "id": "dress_button_a_p20",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_button_a",
+      "paletteId": "P20",
+      "en": "button dress",
+      "zh": "大扣 A 字裙",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "dress"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.dress_button_a_p20"
+    },
+    {
+      "id": "outerwear_kite",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P01",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "long"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.outerwear_kite"
+    },
+    {
+      "id": "outerwear_kite_p13",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P13",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_kite_p13"
+    },
+    {
+      "id": "outerwear_kite_p14",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P14",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_kite_p14"
+    },
+    {
+      "id": "outerwear_kite_p15",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P15",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "long"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.outerwear_kite_p15"
+    },
+    {
+      "id": "outerwear_kite_p16",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P16",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "long"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.outerwear_kite_p16"
+    },
+    {
+      "id": "outerwear_kite_p17",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P17",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "long"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.outerwear_kite_p17"
+    },
+    {
+      "id": "outerwear_kite_p18",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P18",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "long"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.outerwear_kite_p18"
+    },
+    {
+      "id": "outerwear_kite_p19",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P19",
+      "starterAvailable": true,
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 0,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "long"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.outerwear_kite_p19"
+    },
+    {
+      "id": "outerwear_kite_p20",
+      "slot": "outerwear",
+      "garmentKind": "outerwear",
+      "geometryId": "outerwear_kite",
+      "paletteId": "P20",
+      "en": "kite coat",
+      "zh": "风筝斜摆风衣",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "rainy",
+        "street"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "long"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.outerwear_kite_p20"
+    },
+    {
+      "id": "dress_picnic_check",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P01",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#F65B9A",
+      "accent": "#FFE1EF",
+      "shade": "#A83267",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Strawberry",
+      "paletteZh": "草莓",
+      "words": [
+        "pink",
+        "dress"
+      ],
+      "tags": [
+        "pink"
+      ],
+      "assetId": "item.dress_picnic_check"
+    },
+    {
+      "id": "dress_picnic_check_p13",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P13",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#75C9B4",
+      "accent": "#FFF2CC",
+      "shade": "#337B71",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Mint",
+      "paletteZh": "薄荷",
+      "words": [
+        "green",
+        "dress"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_picnic_check_p13"
+    },
+    {
+      "id": "dress_picnic_check_p14",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P14",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#405884",
+      "accent": "#D0E3FA",
+      "shade": "#253552",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Navy",
+      "paletteZh": "海军蓝",
+      "words": [
+        "blue",
+        "dress"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_picnic_check_p14"
+    },
+    {
+      "id": "dress_picnic_check_p15",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P15",
+      "starterAvailable": true,
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 0,
+      "color": "#DE6278",
+      "accent": "#FFE1DF",
+      "shade": "#8B354C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "free_all",
+      "paletteEn": "Strawberry Red",
+      "paletteZh": "草莓红",
+      "words": [
+        "red",
+        "dress"
+      ],
+      "tags": [
+        "red"
+      ],
+      "assetId": "item.dress_picnic_check_p15"
+    },
+    {
+      "id": "dress_picnic_check_p16",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P16",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#F4B961",
+      "accent": "#FFF0C8",
+      "shade": "#A05A32",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Apricot",
+      "paletteZh": "杏黄",
+      "words": [
+        "orange",
+        "dress"
+      ],
+      "tags": [
+        "orange"
+      ],
+      "assetId": "item.dress_picnic_check_p16"
+    },
+    {
+      "id": "dress_picnic_check_p17",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P17",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#90B77A",
+      "accent": "#E4F1C9",
+      "shade": "#45664C",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Sage",
+      "paletteZh": "鼠尾草",
+      "words": [
+        "green",
+        "dress"
+      ],
+      "tags": [
+        "green"
+      ],
+      "assetId": "item.dress_picnic_check_p17"
+    },
+    {
+      "id": "dress_picnic_check_p18",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P18",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#9C84D6",
+      "accent": "#EBDCF6",
+      "shade": "#55457D",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Violet",
+      "paletteZh": "紫罗兰",
+      "words": [
+        "purple",
+        "dress"
+      ],
+      "tags": [
+        "purple"
+      ],
+      "assetId": "item.dress_picnic_check_p18"
+    },
+    {
+      "id": "dress_picnic_check_p19",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P19",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#66B2D8",
+      "accent": "#E3F5FB",
+      "shade": "#305D87",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Lake Blue",
+      "paletteZh": "湖蓝",
+      "words": [
+        "blue",
+        "dress"
+      ],
+      "tags": [
+        "blue"
+      ],
+      "assetId": "item.dress_picnic_check_p19"
+    },
+    {
+      "id": "dress_picnic_check_p20",
+      "slot": "dress",
+      "garmentKind": "dress",
+      "geometryId": "dress_picnic_check",
+      "paletteId": "P20",
+      "en": "picnic dress",
+      "zh": "方领野餐裙",
+      "price": 18,
+      "color": "#B97A4E",
+      "accent": "#F5D8AB",
+      "shade": "#704532",
+      "recommendedFor": [
+        "boy",
+        "girl"
+      ],
+      "outfitTags": [
+        "everyday",
+        "party"
+      ],
+      "grantPolicy": "paid",
+      "paletteEn": "Caramel",
+      "paletteZh": "焦糖",
+      "words": [
+        "brown",
+        "dress"
+      ],
+      "tags": [
+        "brown"
+      ],
+      "assetId": "item.dress_picnic_check_p20"
+    },
+    {
       "id": "shoes_high_canvas",
       "slot": "shoes",
       "garmentKind": "shoes",

@@ -2,7 +2,7 @@
 /**
  * 71 号 TestHub TestAgent：每台执行机一个常驻进程（node agent.mjs config.json）。
  *
- * - 每 3s 独立上报 /v1/agent/health（与任务执行互不阻塞，附内存与工作目录所在盘展示字段）；拉取 /v1/agent/pull；
+ * - 每 4s 独立上报 /v1/agent/health（与任务执行互不阻塞，附内存与工作目录所在盘展示字段）；拉取 /v1/agent/pull；
  * - Hub 给几个 offer 就跑几个（单实例机器 Hub 仍只发单个 offer）；accept 确认后才 prepare，spawn 成功才发 started；
  * - 运行中每 5s 独立 renew，拒绝或连续失败 45s 终止本次子进程树；
  * - done 只回传脱敏有界摘要，失败附脱敏多行 outputTail 并在 done 前尽力上传失败证据（总预算 20s）；
@@ -32,7 +32,8 @@ import { dirname, parse, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const HEALTH_INTERVAL_MS = 3_000;
+const HEALTH_INTERVAL_MS = 4_000;
+const DISK_SAMPLE_INTERVAL_MS = 30_000;
 const HEALTH_TIMEOUT_MS = 2_500;
 const RENEW_INTERVAL_MS = 5_000;
 const RENEW_TIMEOUT_MS = 4_000;
@@ -840,6 +841,13 @@ export async function runAgent(config,elevated,deps = {}) {
   const repoMap = new Map(Object.entries(config.repos));
   const sessionId = randomUUID();
   const cpuCount = Math.max(1, Number(availableParallelism()) || 1);
+  const cpuModel = (() => {
+    try {
+      const list = cpus();
+      const raw = list && list[0] && typeof list[0].model === 'string' ? list[0].model : '';
+      return raw.split('').filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127).join('').replace(/\s+/g, ' ').trim().slice(0, 160);
+    } catch { return ''; }
+  })();
   const shutdownController = new AbortController();
   const healthAbort = new AbortController();
   const diskRoot = parse(resolve(config.dir)).root;
@@ -912,6 +920,8 @@ export async function runAgent(config,elevated,deps = {}) {
     }
   });
 
+  let diskSampleCache = null;
+  let diskSampleAtMs = 0;
   function sampleCpu() {
     const current = safeCpuSnapshot();
     const pct = cpuPercentBetween(prevCpu, current);
@@ -927,6 +937,7 @@ export async function runAgent(config,elevated,deps = {}) {
         sessionId,
         cpuPercent: sampleCpu(),
         cpus: cpuCount, elevated, visualShards:true,
+        ...(cpuModel ? { cpuModel } : {}),
         ...(config.labels ? { labels: config.labels } : {}),
         busy: runner.jobs.size > 0,
       };
@@ -935,10 +946,17 @@ export async function runAgent(config,elevated,deps = {}) {
         body.totalMemMb = Math.round(totalmem() / 1048576);
       } catch { /* 内存采集失败不影响 health */ }
       try {
-        const st = statfsSync(diskRoot);
-        body.diskFreeBytes = Math.round(Number(st.bavail) * Number(st.bsize));
-        body.diskTotalBytes = Math.round(Number(st.blocks) * Number(st.bsize));
-        body.diskDrive = process.platform === 'win32' ? diskRoot.slice(0, 2) : '/';
+        const nowMs = Date.now();
+        if (!diskSampleCache || nowMs - diskSampleAtMs >= DISK_SAMPLE_INTERVAL_MS) {
+          const st = statfsSync(diskRoot);
+          diskSampleCache = {
+            diskFreeBytes: Math.round(Number(st.bavail) * Number(st.bsize)),
+            diskTotalBytes: Math.round(Number(st.blocks) * Number(st.bsize)),
+            diskDrive: process.platform === 'win32' ? diskRoot.slice(0, 2) : '/',
+          };
+          diskSampleAtMs = nowMs;
+        }
+        Object.assign(body, diskSampleCache);
       } catch { /* statfsSync 失败不带磁盘字段 */ }
       if (!gpuInfoCache) { try { await gpuReady; } catch { /* GPU 读取失败不影响 health */ } }
       if (gpuInfoCache) body.gpu = gpuInfoCache;

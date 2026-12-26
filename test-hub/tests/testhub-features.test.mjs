@@ -58,9 +58,10 @@ test('GPU 型号分类（独显/集显/虚拟/未知）与清洗、Hub health �
   const hub = new HubEngine({ dir });
   onClose(() => hub.close());
   const s1 = randomUUID();
-  await hub.handle('pc-gpu', 'health', { sessionId: s1, cpuPercent: 12, cpus: 24, busy: false, gpu: { model: 'NVIDIA GeForce RTX 3080', kind: 'discrete' } });
+  await hub.handle('pc-gpu', 'health', { sessionId: s1, cpuPercent: 12, cpus: 24, cpuModel: '  Intel(R)   Core(TM) i7-13700K  ', busy: false, gpu: { model: 'NVIDIA GeForce RTX 3080', kind: 'discrete' } });
   const n1 = hub.nodes().find((n) => n.machineId === 'pc-gpu');
   assert.equal(n1.cpus, 24);
+  assert.equal(n1.cpuModel, 'Intel(R) Core(TM) i7-13700K');
   assert.deepEqual(n1.gpu, { model: 'NVIDIA GeForce RTX 3080', kind: 'discrete' });
 
   // 非法 gpu 结构不进入快照
@@ -69,6 +70,7 @@ test('GPU 型号分类（独显/集显/虚拟/未知）与清洗、Hub health �
   const n2 = hub.nodes().find((n) => n.machineId === 'pc-bad');
   assert.equal(n2.gpu, null);
   assert.equal(n2.cpus, null);
+  assert.equal(n2.cpuModel, null);
 
   // pull 软窗口过滤：600s 长任务在 60s 窗口下不派发且不标 blocked，窗口放开后仍可正常派发
   // （独立 engine 避免同实例其他空闲机参与全局择优）

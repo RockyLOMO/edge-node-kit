@@ -70,22 +70,23 @@ if($Url){
     [IO.File]::Replace($temp,$config,$config+'.prev')
 }
 if($task -and $task.State -eq 'Running'){
-    if($Role -eq 'Hub'){
-        # Hub 重启前记录本实例精确 PID（命令行同时匹配 server.json 与 server.mjs），停止后等待退出，避免 IgnoreNew 挡住新实例
-        $oldHubPids=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
+    if($Role -eq 'Hub' -or $Role -eq 'Agent'){
+        # 重启前记录本实例精确 PID（命令行同时匹配本角色配置文件路径与入口脚本名），停止后等退出再强杀残留，杜绝 IgnoreNew 或双实例互顶 session
+        $entryMarker = if($Role -eq 'Hub'){ 'server.mjs' } else { 'agent.mjs' }
+        $oldPids=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
             $cl=[string]$_.CommandLine
-            $cl -and $cl.Contains($config) -and $cl.Contains('server.mjs')
+            $cl -and $cl.Contains($config) -and $cl.Contains($entryMarker)
         } | ForEach-Object { [int]$_.ProcessId })
         Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop
         $deadline=(Get-Date).AddSeconds(20)
         do {
-            $alive=@($oldHubPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+            $alive=@($oldPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
             if($alive.Count -eq 0){ break }
             Start-Sleep -Milliseconds 500
         } while((Get-Date) -lt $deadline)
         foreach($p in $alive){
             $proc=Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue
-            if($proc -and ([string]$proc.CommandLine).Contains($config) -and ([string]$proc.CommandLine).Contains('server.mjs')){
+            if($proc -and ([string]$proc.CommandLine).Contains($config) -and ([string]$proc.CommandLine).Contains($entryMarker)){
                 Stop-Process -Id $p -Force -ErrorAction SilentlyContinue
             }
         }

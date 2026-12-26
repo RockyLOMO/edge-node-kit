@@ -170,8 +170,15 @@
       <div id="nodes-grid" class="node-groups">
         <section id="physical-group" class="node-group node-group-physical" aria-labelledby="physical-group-title">
           <div class="node-group-head">
-            <h3 id="physical-group-title" class="node-group-title">物理机（0 台 · 在线 0）</h3>
-            <span class="node-group-hint">本地与机房物理测试机</span>
+            <div class="node-group-head-left">
+              <h3 id="physical-group-title" class="node-group-title">物理机（0 台 · 在线 0）</h3>
+              <span class="node-group-hint">本地与机房物理测试机 · 节点设置勾选多实例，并发上限与 CPU 预算点右侧「多实例预算」</span>
+            </div>
+            <div class="ga-head-actions">
+              <button type="button" id="btn-cpu-budget-settings" class="btn btn-sm btn-outline">
+                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>多实例预算</span>
+              </button>
+            </div>
           </div>
           <div id="physical-nodes-grid" class="nodes-grid"></div>
           <div id="physical-nodes-empty" class="empty-inline node-group-empty" hidden>暂无物理机节点</div>
@@ -289,7 +296,7 @@
             <table class="ga-runs-table">
               <thead>
                 <tr>
-                  <th scope="col">槽位</th>
+                  <th scope="col">套件</th>
                   <th scope="col">运行</th>
                   <th scope="col">状态</th>
                   <th scope="col">创建时间</th>
@@ -309,7 +316,7 @@
             <table class="ga-runs-table">
               <thead>
                 <tr>
-                  <th scope="col">槽位</th>
+                  <th scope="col">套件</th>
                   <th scope="col">运行</th>
                   <th scope="col">结果</th>
                   <th scope="col">完成时间</th>

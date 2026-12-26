@@ -21,7 +21,11 @@ const MAX_FILES = 200_000;
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const MANIFEST_TIMEOUT_MS = 20_000;
 const BLOB_TIMEOUT_MS = 60_000;
+const PACK_TIMEOUT_MS = 120_000;
 const DOWNLOAD_CONCURRENCY = 8;
+const PACK_CONCURRENCY = 4;
+const PACK_BATCH_MAX_FILES = 256;
+const PACK_BATCH_MAX_BYTES = 24 * 1024 * 1024;
 const SAFE_REPO_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const HEX40_RE = /^[0-9a-f]{40}$/;
 
@@ -175,6 +179,124 @@ async function mapLimit(items, limit, fn) {
   await Promise.all(workers);
 }
 
+function writeBlobAtomically(blobPath, buf) {
+  const blobsDir = dirname(blobPath);
+  mkdirSync(blobsDir, { recursive: true });
+  const tmpPath = join(blobsDir, `.tmp-${blobPath.slice(-12)}-${process.pid}-${randomBytes(6).toString('hex')}`);
+  let fd = null;
+  try {
+    fd = openSync(tmpPath, 'wx');
+    writeAllSync(fd, buf);
+    closeSync(fd);
+    fd = null;
+    try {
+      renameSync(tmpPath, blobPath);
+    } catch (error) {
+      if (existsSync(blobPath)) {
+        try { unlinkSync(tmpPath); } catch { /* ignore */ }
+      } else {
+        throw error;
+      }
+    }
+  } finally {
+    if (fd !== null) { try { closeSync(fd); } catch { /* ignore */ } }
+    try { if (existsSync(tmpPath)) unlinkSync(tmpPath); } catch { /* ignore */ }
+  }
+}
+
+class StreamByteReader {
+  constructor(body, signal) {
+    this.reader = body.getReader();
+    this.buf = Buffer.alloc(0);
+    this.pos = 0;
+    this.eof = false;
+    this.signal = signal;
+  }
+
+  async fill(target) {
+    while (this.buf.length - this.pos < target && !this.eof) {
+      if (this.signal?.aborted) throw new Error('audio sync aborted');
+      const { value, done } = await this.reader.read();
+      if (done) { this.eof = true; break; }
+      if (!value || !value.byteLength) continue;
+      const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+      this.buf = this.pos >= this.buf.length ? chunk : Buffer.concat([this.buf.subarray(this.pos), chunk]);
+      this.pos = 0;
+    }
+    return this.buf.length - this.pos;
+  }
+
+  async readExact(n) {
+    const avail = await this.fill(n);
+    if (avail === 0 && n > 0) return null;
+    if (avail < n) throw new Error('audio pack stream truncated');
+    const out = Buffer.from(this.buf.subarray(this.pos, this.pos + n));
+    this.pos += n;
+    if (this.pos >= this.buf.length) { this.buf = Buffer.alloc(0); this.pos = 0; }
+    return out;
+  }
+
+  async cancel() {
+    try { await this.reader.cancel(); } catch { /* ignore */ }
+    try { this.reader.releaseLock(); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * 批量拉取一组音频 blob（单请求 HTTP 流式读回多帧，每帧 sha1 与 manifest size 强校验通过后才落盘）。
+ * 返回 'ok' 或 'unsupported'（旧 Hub 返回 404/405 时由调用方回退逐 blob 接口）；401/403 等鉴权错误直接抛出不吞。
+ */
+async function downloadPackBatch({ base, token, repo, sha, items, blobsDir, signal, fetchImpl }) {
+  const res = await fetchImpl(`${base}/v1/assets/audio-pack`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/octet-stream' },
+    body: JSON.stringify({ repo, sha, oids: items.map((i) => i.sha1) }),
+    redirect: 'manual',
+    signal: combineSignal(signal, PACK_TIMEOUT_MS),
+  });
+  if (res.status === 404 || res.status === 405) {
+    try { if (res.body) await res.body.cancel(); } catch { /* ignore */ }
+    return 'unsupported';
+  }
+  if (res.status >= 300 && res.status < 400) throw new Error(`audio pack redirect refused (${res.status})`);
+  if (!res.ok || !res.body) {
+    const err = new Error(`audio pack HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const expected = new Map(items.map((i) => [i.sha1, i.size]));
+  const done = new Set();
+  const reader = new StreamByteReader(res.body, signal);
+  try {
+    for (;;) {
+      if (signal?.aborted) throw new Error('audio sync aborted');
+      const lenBuf = await reader.readExact(4);
+      if (lenBuf === null) break; // 完整帧边界上的 EOF
+      const headerLen = lenBuf.readUInt32LE(0);
+      if (headerLen < 10 || headerLen > 512) throw new Error('audio pack frame header length invalid');
+      const headerBytes = await reader.readExact(headerLen);
+      if (!headerBytes) throw new Error('audio pack header missing');
+      let h;
+      try { h = JSON.parse(headerBytes.toString('utf8')); } catch { throw new Error('audio pack header json invalid'); }
+      if (!h || typeof h !== 'object' || typeof h.oid !== 'string') throw new Error('audio pack header shape invalid');
+      const oid = h.oid.toLowerCase();
+      if (!expected.has(oid) || done.has(oid) || h.size !== expected.get(oid)) throw new Error('audio pack frame unexpected or duplicate');
+      const size = expected.get(oid);
+      const data = await reader.readExact(size);
+      if (!data) throw new Error('audio pack data missing');
+      const digest = createHash('sha1').update(Buffer.from(`blob ${size}\0`, 'utf8')).update(data).digest('hex');
+      if (digest !== oid) throw new Error('audio pack blob sha1 mismatch');
+      writeBlobAtomically(join(blobsDir, oid), data);
+      done.add(oid);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  if (done.size !== expected.size) throw new Error('audio pack incomplete');
+  return done.size;
+}
+
 function hasCompleteTree(treeDir, files) {
   if (!existsSync(treeDir)) return false;
   for (const item of files) {
@@ -229,12 +351,64 @@ async function doEnsure({ config, repo, sha, signal, fetchImpl, concurrency }) {
     return { treeDir, count: manifest.files.length, fetched: 0, bytes: 0 };
   }
 
-  const missing = manifest.files.filter((item) => {
+  const byOid = new Map();
+  for (const item of manifest.files) {
+    if (!byOid.has(item.sha1)) byOid.set(item.sha1, item);
+  }
+  const uniqueMissing = [];
+  for (const item of byOid.values()) {
     const blobPath = join(blobsDir, item.sha1);
-    try { return !existsSync(blobPath) || statSync(blobPath).size !== item.size; } catch { return true; }
-  });
+    let ok = false;
+    try { ok = existsSync(blobPath) && statSync(blobPath).size === item.size; } catch { ok = false; }
+    if (!ok) uniqueMissing.push(item);
+  }
+
+  // 先走批量帧流（一次持久 cat-file --batch 回多帧，4 路并发），把 2 万+ 次请求压到几十次
+  const batches = [];
+  let cur = [];
+  let curBytes = 0;
+  for (const item of uniqueMissing) {
+    if (cur.length >= PACK_BATCH_MAX_FILES || (cur.length > 0 && curBytes + item.size > PACK_BATCH_MAX_BYTES)) {
+      batches.push(cur);
+      cur = [];
+      curBytes = 0;
+    }
+    cur.push(item);
+    curBytes += item.size;
+  }
+  if (cur.length) batches.push(cur);
+
+  let packSupported = true;
+  let packFetchedCount = 0;
   let fetchedBytes = 0;
-  await mapLimit(missing, concurrency, async (item) => {
+  if (batches.length) {
+    await mapLimit(batches, PACK_CONCURRENCY, async (batch) => {
+      if (signal?.aborted) throw new Error('audio sync aborted');
+      if (!packSupported) return;
+      try {
+        const r = await downloadPackBatch({ base, token, repo, sha, items: batch, blobsDir, signal, fetchImpl });
+        if (r === 'unsupported') packSupported = false;
+        else if (typeof r === 'number') {
+          packFetchedCount += r;
+          fetchedBytes += batch.reduce((s, i) => s + i.size, 0);
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (error && (error.status === 401 || error.status === 403)) throw error;
+        // 单批网络/流中途异常不致命：本批未落盘的部分交给下方逐 blob 兜底补齐
+      }
+    });
+  }
+
+  // 兜底：旧 Hub 无批量路由、或某批中途断流时，仅对仍缺失的 blob 走原逐文件接口（已完成的不重下）
+  const remaining = [];
+  for (const item of uniqueMissing) {
+    const blobPath = join(blobsDir, item.sha1);
+    let ok = false;
+    try { ok = existsSync(blobPath) && statSync(blobPath).size === item.size; } catch { ok = false; }
+    if (!ok) remaining.push(item);
+  }
+  await mapLimit(remaining, concurrency, async (item) => {
     if (signal?.aborted) throw new Error('audio sync aborted');
     await downloadBlob({ base, token, repo, sha, item, blobsDir, signal, fetchImpl });
     fetchedBytes += item.size;
@@ -260,7 +434,7 @@ async function doEnsure({ config, repo, sha, signal, fetchImpl, concurrency }) {
   if (!hasCompleteTree(treeDir, manifest.files)) {
     throw new Error('shared audio tree incomplete after sync');
   }
-  return { treeDir, count: manifest.files.length, fetched: missing.length, bytes: fetchedBytes };
+  return { treeDir, count: manifest.files.length, fetched: packFetchedCount + remaining.length, bytes: fetchedBytes };
 }
 
 export function ensureSharedAudio({ config, repo = 'xiaowang', sha, signal = null, fetchImpl = globalThis.fetch, concurrency = DOWNLOAD_CONCURRENCY } = {}) {

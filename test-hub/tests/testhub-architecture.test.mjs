@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -544,4 +544,19 @@ test('DASH 看板安全守卫：禁表单/WS/SSE/浏览器存储，写请求仅�
   }
 
   assert.deepEqual(violations, [], `DASH 违反「看板安全与写请求收口」约束：\n${violations.join('\n')}`);
+});
+
+test('DASH 看板脚本不引用未声明标识符（TS2304 / TS2552 / TDZ 门禁，防止 ReferenceError 打断轮询渲染）', { timeout: 180_000 }, (t) => {
+  const tsc = path.join(REPO_ROOT, 'game-client', 'node_modules', 'typescript', 'bin', 'tsc');
+  if (!fs.existsSync(tsc)) {
+    t.skip('game-client/node_modules 未安装 typescript（先 npm ci）');
+    return;
+  }
+  const result = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--checkJs', '--target', 'es2023', '--module', 'nodenext',
+    '--moduleResolution', 'nodenext', '--skipLibCheck', '--lib', 'es2023,dom', path.join(REPO_ROOT, 'test-hub', 'dashboard.js')],
+  { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+  assert.equal(result.error, undefined, `tsc 启动失败：${result.error?.message}`);
+  const out = `${result.stdout || ''}${result.stderr || ''}`;
+  const bad = out.split(/\r?\n/).filter((line) => /error TS(2304|2552|2448|2454)\b/.test(line));
+  assert.deepEqual(bad, [], `dashboard.js 存在未声明标识符或 TDZ 引用（运行时会抛 ReferenceError）：\n${bad.join('\n')}`);
 });

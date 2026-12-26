@@ -8,7 +8,7 @@
  *
  * 任何来自 API 的字符串都不能成为任意命令、选项、路径、git URL 或 shell 文本。
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync,
@@ -736,6 +736,133 @@ export async function audioBlobBuffer(config, repo, sha, oid, { signal = null } 
   const buf = await runGitBuffer(info.path, ['cat-file', 'blob', cleanOid], { signal });
   if (buf.length !== expectedSize) throw new Error('audio blob size mismatch');
   return buf;
+}
+
+export const AUDIO_PACK_MAX_OIDS = 256;
+const AUDIO_PACK_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+
+/**
+ * 批量音频包白名单校验：所有 oid 必须属于该 commit 音频目录树；去重后返回 [{ oid, size }]。
+ * 任一 oid 不在音频树内、超数量或超单批总字节上限时返回 null（路由层据此返回 400，绝不启动 git 子进程）。
+ */
+export async function audioBlobPackItems(config, repo, sha, oids) {
+  const cleanSha = String(sha || '').toLowerCase();
+  if (!REPO_RE.test(String(repo || '')) || !SHA_RE.test(cleanSha)) return null;
+  if (!Array.isArray(oids) || oids.length < 1 || oids.length > AUDIO_PACK_MAX_OIDS) return null;
+  const entry = await loadAudioTree(config, repo, cleanSha);
+  const seen = new Set();
+  const items = [];
+  let total = 0;
+  for (const raw of oids) {
+    if (typeof raw !== 'string' || !/^[0-9a-fA-F]{40}$/.test(raw)) return null;
+    const oid = raw.toLowerCase();
+    if (seen.has(oid)) continue;
+    const size = entry.oidSizes.get(oid);
+    if (size === undefined) return null; // 白名单外对象（例如源码或非音频 blob）直接整批拒绝
+    seen.add(oid);
+    items.push({ oid, size });
+    total += size;
+    if (total > AUDIO_PACK_MAX_TOTAL_BYTES) return null;
+  }
+  return items.length ? items : null;
+}
+
+/**
+ * 单批一次 `git cat-file --batch` 持久进程流式读取多个 blob，产出紧凑二进制帧序列：
+ *   [4 字节 LE JSON 头长度][JSON {"oid","size"}][size 字节原始内容]
+ * 严格按 stdin->stdout 一问一答推进（无管道写满死锁），退出/报错/中止时在 finally 里杀掉子进程，绝不残留孤儿 git。
+ */
+export async function* audioBlobPackFrames(config, repo, sha, items, { signal = null } = {}) {
+  throwIfAborted(signal);
+  if (!Array.isArray(items) || !items.length || items.length > AUDIO_PACK_MAX_OIDS) throw new Error('invalid audio pack items');
+  const info = parseServerRepo(config, repo);
+  const child = spawn('git', ['-C', info.path, 'cat-file', '--batch'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+    env: gitEnv({ isolated: false }),
+  });
+  child.stderr.on('data', () => {}); // 持续排空 stderr，防止管道缓冲写满
+  child.on('error', (err) => {
+    try { child.stdout.destroy(err); } catch { /* ignore */ }
+    try { child.stdin.destroy(); } catch { /* ignore */ }
+  });
+  const onAbort = () => {
+    try { child.stdin.destroy(); } catch { /* ignore */ }
+    try { child.kill('SIGKILL'); } catch { /* ignore */ }
+  };
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+  const it = child.stdout[Symbol.asyncIterator]();
+  let buf = Buffer.alloc(0);
+  let pos = 0;
+
+  const ensure = async (n) => {
+    while (buf.length - pos < n) {
+      throwIfAborted(signal);
+      const { value, done } = await it.next();
+      if (done) throw new Error('audio pack git cat-file closed early');
+      const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
+      if (!chunk.length) continue;
+      buf = pos >= buf.length ? chunk : Buffer.concat([buf.subarray(pos), chunk]);
+      pos = 0;
+    }
+  };
+  const readLine = async () => {
+    for (;;) {
+      const nl = buf.indexOf(10, pos);
+      if (nl >= 0) {
+        if (nl - pos > 256) throw new Error('audio pack cat-file header too long');
+        const line = buf.toString('utf8', pos, nl).replace(/\r$/, '');
+        pos = nl + 1;
+        return line;
+      }
+      await ensure((buf.length - pos) + 1);
+    }
+  };
+  const readExact = async (n) => {
+    await ensure(n);
+    const out = Buffer.from(buf.subarray(pos, pos + n));
+    pos += n;
+    if (pos >= buf.length) { buf = Buffer.alloc(0); pos = 0; }
+    return out;
+  };
+
+  try {
+    for (const item of items) {
+      throwIfAborted(signal);
+      if (!child.stdin.write(item.oid + '\n')) {
+        await new Promise((resolve, reject) => {
+          const cleanup = () => { child.stdin.off('drain', onDrain); child.stdin.off('error', onErr); };
+          const onDrain = () => { cleanup(); resolve(); };
+          const onErr = (e) => { cleanup(); reject(e); };
+          child.stdin.once('drain', onDrain);
+          child.stdin.once('error', onErr);
+        });
+      }
+      const line = await readLine();
+      const m = /^([0-9a-f]{40}) blob (\d+)$/.exec(line);
+      if (!m || m[1] !== item.oid || Number(m[2]) !== item.size || item.size > AUDIO_FILE_MAX_BYTES) {
+        throw new Error('audio pack cat-file header mismatch');
+      }
+      const data = await readExact(item.size);
+      const lf = await readExact(1);
+      if (lf[0] !== 10) throw new Error('audio pack cat-file missing frame separator');
+      const header = Buffer.from(JSON.stringify({ oid: item.oid, size: item.size }), 'utf8');
+      const frame = Buffer.allocUnsafe(4 + header.length + data.length);
+      frame.writeUInt32LE(header.length, 0);
+      header.copy(frame, 4);
+      data.copy(frame, 4 + header.length);
+      yield frame;
+    }
+  } finally {
+    if (signal) signal.removeEventListener('abort', onAbort);
+    try { child.stdin.end(); } catch { /* ignore */ }
+    if (child.exitCode === null && child.signalCode === null) {
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+    }
+    try { child.stdout.destroy(); } catch { /* ignore */ }
+    try { child.stderr.destroy(); } catch { /* ignore */ }
+  }
 }
 
 function ensureAudioLink(checkoutDir, audioTreeDir) {

@@ -116,7 +116,7 @@ export class HubEngine {
       const policy=this.policyOf(m.machineId);
       return {...m,...policy,...(this.coolingDown(m.machineId)?{available:false,freeSlots:0,reason:'prepare-backoff'}:{}),...(!policy.enabled?{available:false,freeSlots:0,reason:'disabled'}:{}),elevated:s?.elevated===true,visualShards:s?.visualShards===true,labels:s?.labels??[],cpuPercent:s?.machineCpuPercent,
         freeMemMb:s?.freeMemMb??null,totalMemMb:s?.totalMemMb??null,diskFreeBytes:s?.diskFreeBytes??null,diskTotalBytes:s?.diskTotalBytes??null,diskDrive:s?.diskDrive??null,
-        cpus:s?.cpus??null,gpu:s?.gpu??null,
+        cpus:s?.cpus??null,cpuModel:s?.cpuModel??null,gpu:s?.gpu??null,
         targetSlots:s?.targetSlots??null,multiInstance:s?.multiInstance===true,online:m.snapshotAgeMs!==null && m.snapshotAgeMs<=this.ledger.policy.lease.dispatchStaleMs};
     });
   }
@@ -243,6 +243,7 @@ export class HubEngine {
         ...(Number.isFinite(body.diskTotalBytes)&&body.diskTotalBytes>=0?{diskTotalBytes:body.diskTotalBytes}:{}) ,
         ...(typeof body.diskDrive==='string'&&(/^[A-Za-z]:[\\/]?$/.test(body.diskDrive)||body.diskDrive==='/')?{diskDrive:body.diskDrive}:{}) ,
         ...(Number.isInteger(body.cpus)&&body.cpus>=1&&body.cpus<=4096?{cpus:body.cpus}:{}) ,
+        ...(typeof body.cpuModel==='string'&&body.cpuModel.trim().length>0?{cpuModel:body.cpuModel.split('').filter((ch)=>ch.charCodeAt(0)>=32&&ch.charCodeAt(0)!==127).join('').replace(/\s+/g,' ').trim().slice(0,160)}:{}) ,
         ...(body.gpu&&typeof body.gpu==='object'&&!Array.isArray(body.gpu)&&typeof body.gpu.model==='string'&&body.gpu.model.trim().length>0
           ?{gpu:{model:body.gpu.model.replace(/[\x00-\x1f\x7f]/g,'').replace(/\s+/g,' ').trim().slice(0,160),kind:['discrete','integrated','virtual','unknown'].includes(body.gpu.kind)?body.gpu.kind:'unknown'}}
           :{}),

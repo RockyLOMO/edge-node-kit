@@ -71,8 +71,8 @@ function Register-TestHubAction([string]$mode, $trigger) {
     }
 }
 if ($Role -eq 'Agent') {
-    # Explicit mode wins; otherwise keep an existing Interactive registration and default new installs to S4U.
-    $mode = if ($PSBoundParameters.ContainsKey('AgentLogonType')) { $AgentLogonType } elseif ($existing -and $existing.Principal.LogonType -eq 'Interactive') { 'Interactive' } else { 'S4U' }
+    # 统一默认 S4U（后台 session 0 无窗口、管理员 Highest）；只有显式传 -AgentLogonType Interactive 才用交互桌面模式
+    $mode = if ($PSBoundParameters.ContainsKey('AgentLogonType')) { $AgentLogonType } else { 'S4U' }
     $trigger = if ($mode -eq 'Interactive') { New-ScheduledTaskTrigger -AtLogOn -User $identity } else { New-ScheduledTaskTrigger -AtStartup }
     Register-TestHubAction $mode $trigger
 } else {

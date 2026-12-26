@@ -1,6 +1,7 @@
-# GitHub Actions 接入 TestHub（已实施，现行说明见 README）
+# GitHub Actions 接入 TestHub（历史 WSS 方案存档，B1 已退役取代）
 
-> 状态：2026-12-25 已实施并部署。本文保留方案设计与参数权衡供追溯；**现行运行规则以 [testhub/README.md](README.md) 与 AGENTS.md 为准**。当前实现要点：独立私有 runner 仓 `RockyLOMO/testhub-runner`（`main` 只含 `testhub-agent.yml`，不含任何生产部署 workflow）、workflow `run-name: TestHub GA ${{ inputs.slot }}`、Hub 在 `runTick` 按 `maxConcurrentRuns`/`slots` 空闲情况自动 `workflow_dispatch`、云 runner 带 `gh-runner` 标签通过 **Socket.IO**（外部 `path` 为 `/testhub/v1/agent/io/`）接入统一账本、管理页按物理机/GA 分组只读展示参数并列出运行中/已完成的 GA runs。
+> **历史退役声明（2026-12-26）**：本文描述的旧 WSS 薄云 runner 方案（`RockyLOMO/testhub-runner`、`testhub-agent.yml`、`gh-01..` 槽位、`gh-runner` 标签、GA TestAgent 经 Socket.IO 连 Hub 领单、看板 WSS 槽位卡片）**已于 2026-12-26 B1 原生公开 CI 全面退役并停用，Hub 已清理旧 WSS 槽位持久化记录，前端不再保留旧槽位兼容展示**。
+> **现行唯一 GA 方式为 B1 原生公开 CI**：公开仓 `RockyLOMO/edge-node-kit`（PUBLIC）`main` 存放公开镜像代码与 `.github/workflows/test.yml`（`max-parallel: 5`、`permissions: contents: read`、action pin 完整 SHA、音频走自身 Release + `actions/cache`、Playwright 多分片共享一次构建产物）；GA 不连 TestHub，Hub 只经 GitHub 官方 API `workflow_dispatch` 单向触发并从公开 Job 日志回收硬件与测试结果入库。现行约束见 [test-hub/README.md](README.md)、[AGENTS.md](../AGENTS.md) 与[开发手册「GA 测试与公开仓约束」](../docs/game/development/开发手册.md#ga-测试与公开仓约束)。下文仅作历史追溯，勿按此部署旧 WSS runner。
 
 ## 1. 已核实的代码与网络事实（方案前提）
 

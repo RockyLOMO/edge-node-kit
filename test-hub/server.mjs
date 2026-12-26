@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acquireCoordinator } from '../tools/testing/scheduler-ledger.mjs';
-import { audioBlobBuffer, audioManifestFor, branchHead, makeBundle, plan } from './checkout.mjs';
+import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, branchHead, makeBundle, plan } from './checkout.mjs';
 import { splitVisualItems } from './visual.mjs';
 import { isDynamicVisualSpec } from '../game-client/tests/dynamic-visual/selection.mjs';
 import { groupPlan, domainCommand } from './domain.mjs';
@@ -1927,6 +1927,66 @@ export async function start(inputConfig, deps = {}) {
         'x-content-type-options': 'nosniff',
       });
       return res.end(buf);
+    }
+
+    // 批量音频包（一次持久 cat-file --batch 流式输出多个白名单 blob 帧；客户端断开或结束即杀子进程）
+    if (pathname === '/v1/assets/audio-pack') {
+      if (method !== 'POST') return methodNotAllowed('POST');
+      const machineId = requireAgent(req, cfg.credentials);
+      const body = await parseJsonBody(req);
+      const keys = Object.keys(body);
+      if (keys.some((k) => k !== 'repo' && k !== 'sha' && k !== 'oids')) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'unknown audio pack field');
+      }
+      const repo = typeof body.repo === 'string' ? body.repo : '';
+      const sha = typeof body.sha === 'string' ? body.sha.toLowerCase() : '';
+      if (!REPO_RE.test(repo) || !SHA_RE.test(sha) || !Array.isArray(body.oids)) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'invalid audio pack request');
+      }
+      const oids = body.oids.map((o) => (typeof o === 'string' ? o.toLowerCase() : ''));
+      if (!oids.length || oids.length > 256 || oids.some((o) => !/^[0-9a-f]{40}$/.test(o))) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'invalid audio pack oids');
+      }
+      if (!hasOwn(cfg.checkoutConfig.repos, repo) || !agentHasAssignment(engine, machineId, repo, sha)) {
+        throw new HttpError(403, 'FORBIDDEN', 'audio asset not assigned');
+      }
+      const items = await audioBlobPackItems(cfg.checkoutConfig, repo, sha, oids);
+      if (!items) throw new HttpError(400, 'INVALID_REQUEST', 'oid outside audio tree');
+
+      const ac = new AbortController();
+      const onDisconnect = () => { if (!res.writableEnded) ac.abort(); };
+      req.once('aborted', onDisconnect);
+      res.once('close', onDisconnect);
+      const frames = audioBlobPackFrames(cfg.checkoutConfig, repo, sha, items, { signal: ac.signal });
+      try {
+        let step = await frames.next(); // 先取首帧：若 git 启动即失败，尚未 writeHead，走统一 JSON 错误
+        if (step.done || res.destroyed || res.writableEnded) return;
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'cache-control': 'private, max-age=31536000, immutable',
+          'x-content-type-options': 'nosniff',
+        });
+        while (!step.done) {
+          if (!res.write(step.value)) {
+            await new Promise((resolve, reject) => {
+              const cleanup = () => { res.off('drain', onDrain); res.off('close', onClose); };
+              const onDrain = () => { cleanup(); resolve(); };
+              const onClose = () => { cleanup(); reject(new Error('audio pack client closed')); };
+              res.once('drain', onDrain);
+              res.once('close', onClose);
+            });
+          }
+          if (res.destroyed || res.writableEnded || ac.signal.aborted) break;
+          step = await frames.next();
+        }
+        if (!res.destroyed && !res.writableEnded) res.end();
+      } finally {
+        ac.abort();
+        try { await frames.return(undefined); } catch { /* ignore */ }
+        req.off('aborted', onDisconnect);
+        res.off('close', onDisconnect);
+      }
+      return;
     }
 
     return notFound();

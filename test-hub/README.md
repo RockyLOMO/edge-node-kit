@@ -61,7 +61,7 @@ TestHub 运行在 AnZhi，只做调度、分发和结果存储。三台测试机
 
 ### 错误日志自动上报（复用 game 同一套实现，只保留 24h）
 
-- **共享底层（禁止复制第二套）**：栈帧提取 `extractStackFrames` 与限流器 `createClientErrorLimiter` 唯一实现位于 `tools/diagnostics/client-error-core.mjs`（类型声明同目录 `.d.mts`），game 前端 `clientErrors.ts`、game 服务端 `gm/clientError.ts`、TestHub `error-log.mjs` 与看板 `dashboard.js`（动态 import `./client-error-core.mjs`）全部直接复用。TestHub 的查询同样复用 `scripts/diagnostics.mjs`（`classifyRecord` 把 `event === 'testhub_error'` 归为 `server_error`）。
+- **共享底层（禁止复制第二套）**：栈帧提取 `extractStackFrames` 与限流器 `createClientErrorLimiter` 唯一实现位于 `shared/gm/client-error-core.mjs`（类型声明同目录 `.d.mts`），game 前端 `clientErrors.ts`、game 服务端 `gm/clientError.ts`、TestHub `error-log.mjs` 与看板 `dashboard.js`（动态 import `./client-error-core.mjs`）全部直接复用。TestHub 的查询同样复用 `scripts/diagnostics.mjs`（`classifyRecord` 把 `event === 'testhub_error'` 归为 `server_error`）。
 - **模块 `test-hub/error-log.mjs`（Hub 与 TestAgent 共用）**：写入 Pino 同构 JSONL（`time` ISO、`level: 50`、`event: 'testhub_error'`、`traceId`、`source`、`stage`、`code`、`machineId`、`unitId`、`msg`、`err: { message, stack }`），按 UTC 小时切分文件 `<dir>/logs/testhub-error-YYYY-MM-DD-HH.jsonl`。15 秒按 `(stage, code, msg)` 去重、脱敏 Bearer 与已知 token、限流；**严格只保留 24 小时**：每次跨小时首次写入时删除所有文件小时早于 `now - 24h` 的日志文件（与账本 30 天保留期分开）。
 - **自动触发点**：
   - TestAgent（`test-hub/testagent/agent.mjs`）：`prepare` 失败、`command-prepare` 失败、测试非零退出（`stage: 'test-failed'`）、`offer` 未捕获异常、Socket 通道异常均自动写本机 JSONL 并经 `POST /v1/agent/error-log`（Bearer agent token、带 `x-b3-traceid`、8s 超时、失败静默）上传 Hub。Hub 端 `ingestFromAgent` 用鉴权 `machineId` 强制覆盖上报的 `machineId`。

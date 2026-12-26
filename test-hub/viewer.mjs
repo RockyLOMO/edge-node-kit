@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {loadConfig} from './cli.mjs';
 import {withLoopbackNoProxy} from '../tools/playwright/no-proxy.mjs';
 
-export const assets=new Map([['/', ['dashboard.html','text/html']],['/dashboard.css',['dashboard.css','text/css']],['/dashboard.js',['dashboard.js','text/javascript']],['/client-error-core.mjs',['../tools/diagnostics/client-error-core.mjs','text/javascript']]]);
+export const assets=new Map([['/', ['dashboard.html','text/html']],['/dashboard.css',['dashboard.css','text/css']],['/dashboard.js',['dashboard.js','text/javascript']],['/client-error-core.mjs',['../shared/gm/client-error-core.mjs','text/javascript']]]);
 const WRITE_PATH_RE=/^\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|ga-config)$/;
 
 async function readBodyLimited(req,maxBytes=32768){

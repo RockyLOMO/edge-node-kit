@@ -15,7 +15,7 @@ import {
   type ClientErrorSurface,
   type ClientErrorType,
 } from '../../../../../shared/gm/clientError';
-import { extractStackFrames as extractStackFramesCore } from '../../../../../tools/diagnostics/client-error-core.mjs';
+import { extractStackFrames as extractStackFramesCore } from '../../../../../shared/gm/client-error-core.mjs';
 import { buildRelease, postDiagnostics, reportScene } from './lowFps';
 
 type Scene = ClientErrorReport['scene'];
@@ -178,7 +178,7 @@ function validPos(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= FRAME_POS_MAX;
 }
 
-/** 从 Error.stack 提取同源构建产物文件名与行列（复用 tools/diagnostics/client-error-core.mjs 单一实现）。 */
+/** 从 Error.stack 提取同源构建产物文件名与行列（复用 shared/gm/client-error-core.mjs 单一实现）。 */
 export function extractStackFrames(err: unknown, origin: string): ClientErrorFrame[] {
   return extractStackFramesCore(err, origin, {
     maxFrames: CLIENT_ERROR_MAX_FRAMES,

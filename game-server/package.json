@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "node --watch src/main.ts",
     "start": "node dist/game-server/src/main.js",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node scripts/build.mjs",
     "typecheck": "node ../tools/testing/command.mjs server-typecheck",
     "test": "node ../tools/testing/command.mjs server-unit",
     "admin:reset-password": "node src/cli.ts reset-password",

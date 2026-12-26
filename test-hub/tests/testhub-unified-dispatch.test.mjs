@@ -704,9 +704,9 @@ test('GA workflow test.yml 模板防串池与防扩范围守卫（显式 files �
   assert.ok(!yml.includes('example.invalid') && !yml.includes('TESTHUB_TOKEN'));
 });
 
-test('tools/diagnostics/client-error-core.mjs 纯模块被 game 客户端与服务端共同复用（单一实现检查）', () => {
+test('shared/gm/client-error-core.mjs 纯模块被 game 客户端与服务端共同复用（单一实现检查）', () => {
   const clientSrc = readFileSync(new URL('../../game-client/src/ui/scene/platform/clientErrors.ts', import.meta.url), 'utf8');
   const serverSrc = readFileSync(new URL('../../game-server/src/gm/clientError.ts', import.meta.url), 'utf8');
-  assert.ok(clientSrc.includes('tools/diagnostics/client-error-core.mjs'));
-  assert.ok(serverSrc.includes('tools/diagnostics/client-error-core.mjs'));
+  assert.ok(clientSrc.includes('shared/gm/client-error-core.mjs'));
+  assert.ok(serverSrc.includes('shared/gm/client-error-core.mjs'));
 });

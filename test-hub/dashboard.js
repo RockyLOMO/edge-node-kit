@@ -16,7 +16,7 @@
   const ACTIVE_COLLAPSED_COUNT = 12;
   const FAIL_COLLAPSED_COUNT = 8;
 
-  // ---------- 页面错误自动上报（复用 tools/diagnostics/client-error-core.mjs 的帧提取与限流思路；不带凭据、失败静默） ----------
+  // ---------- 页面错误自动上报（复用 shared/gm/client-error-core.mjs 的帧提取与限流思路；不带凭据、失败静默） ----------
   const ERROR_CORE_MODULE_URL = './client-error-core.mjs';
   const pageErrorState = { corePromise: null, recent: new Map(), countMinute: -1, countInMinute: 0 };
 

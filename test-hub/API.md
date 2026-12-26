@@ -261,7 +261,7 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 
 ## 10. 错误日志自动上报（复用 game 同一套 TraceId + JSONL + 限流/帧解析实现）
 
-TestHub 与 TestAgent 的报错自动落本地 JSONL 并上传 Hub，与 game 复用 `tools/diagnostics/client-error-core.mjs`（`extractStackFrames` 栈帧提取与 `createClientErrorLimiter` 限流器单一实现，game 前端 `clientErrors.ts` 与服务端 `gm/clientError.ts` 同样引用该文件），**不写第二套查询器**。
+TestHub 与 TestAgent 的报错自动落本地 JSONL 并上传 Hub，与 game 复用 `shared/gm/client-error-core.mjs`（`extractStackFrames` 栈帧提取与 `createClientErrorLimiter` 限流器单一实现，game 前端 `clientErrors.ts` 与服务端 `gm/clientError.ts` 同样引用该文件），**不写第二套查询器**。
 
 - **保留时长硬约束：只存 24 小时**。按 UTC 小时切分文件 `testhub-error-YYYY-MM-DD-HH.jsonl`，存放在 Hub `<dir>/logs/`（以及 TestAgent 本机 `<dir>/logs/`）；每次写入跨小时窗口时自动删除所有早于 `当前时间 - 24h` 的小时文件。与批次账本 30 天保留期互不相干。
 - **JSONL 字段**：与 game-server Pino 日志同构：`time`（ISO）、`level: 50`、`event: "testhub_error"`、`traceId`、`source`（`hub` / `testagent` / `dashboard`）、`msg`、`stage`、`code`（可空）、`machineId`、`unitId`（可空）、`err: { message, stack }`；15 秒窗口按 `(stage, code, msg)` 去重，令牌与 Bearer 头脱敏，URL query 清洗不写入。

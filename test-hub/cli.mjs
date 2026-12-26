@@ -563,7 +563,9 @@ async function apiRequest(config, { method = 'GET', route, body, timeoutMs = HTT
 
 const isTerminalStatus = (status) => TERMINAL_SET.has(String(status ?? '').toLowerCase());
 const hasAlerts = (summary) => Array.isArray(summary?.alerts) && summary.alerts.length > 0;
+const NON_PASSING_UNIT_STATES = new Set(['failed', 'fail', 'error', 'failed-alone', 'blocked', 'cancelled', 'canceled']);
 const isFailedUnit = (unit) => isPlainObject(unit) && FAILED_UNIT_STATES.has(String(unit.state ?? '').toLowerCase());
+const isNonPassingUnit = (unit) => isPlainObject(unit) && NON_PASSING_UNIT_STATES.has(String(unit.state ?? '').toLowerCase());
 
 function stopReason(summary) {
   const status = String(summary?.status ?? '').toLowerCase();
@@ -656,11 +658,16 @@ export function compactSummary(summary) {
   if (machines.length) out.machines = machines;
 
   if (Array.isArray(summary.units)) {
-    const failed = summary.units.filter(isFailedUnit);
+    const failed = summary.units.filter(isNonPassingUnit);
     if (failed.length) {
       out.failures = failed.slice(0, MAX_FAILURES_SHOWN).map((unit) => {
-        const item = { file: typeof unit.file === 'string' && unit.file ? unit.file : (unit.unitId ?? null), error: formatErrorDetail(unit.error) };
+        const item = {
+          file: typeof unit.file === 'string' && unit.file ? unit.file : (unit.unitId ?? null),
+          state: String(unit.state ?? 'failed'),
+          error: formatErrorDetail(unit.error),
+        };
         if (typeof unit.branch === 'string' && unit.branch) item.branch = unit.branch;
+        if (typeof unit.machineKind === 'string' && unit.machineKind) item.machineKind = unit.machineKind;
         return item;
       });
       if (failed.length > MAX_FAILURES_SHOWN) out.failuresTotal = failed.length;
@@ -703,7 +710,7 @@ async function runWait(request, config, deps) {
   if (!explicitAfter) {
     // 首次订阅补发当前已知的失败，之后只关注新失败和终态
     last = await apiRequest(config, { method: 'GET', route: jobRoute }, fetchImpl);
-    const initialStop = stopReason(last) ?? (last.units?.some(isFailedUnit) ? 'failure' : null);
+    const initialStop = stopReason(last) ?? (last.units?.some(isNonPassingUnit) ? 'failure' : null);
     if (initialStop) {
       return {
         code: initialStop === 'passed' ? EXIT_OK : EXIT_FAILED,

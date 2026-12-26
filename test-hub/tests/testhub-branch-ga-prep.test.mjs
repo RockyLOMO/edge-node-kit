@@ -179,7 +179,7 @@ test('GA 工作区与音频准备 gaWorkspaceSync：精确 SHA 代码快照推 d
       return new Response(JSON.stringify({ content: Buffer.from(r.out + '\n').toString('base64'), encoding: 'base64' }), { status: 200 });
     }
     if (u.pathname.endsWith('/releases/tags/assets-audio') && method === 'GET') {
-      return new Response(JSON.stringify({ id: 777, tag_name: 'assets-audio', uploads_url: 'https://api.github.test/repos/Owner/pub/releases/777/assets{?name,label}' }), { status: 200 });
+      return new Response(JSON.stringify({ id: 777, tag_name: 'assets-audio', upload_url: 'https://api.github.test/repos/Owner/pub/releases/777/assets{?name,label}' }), { status: 200 });
     }
     if (u.pathname.endsWith('/releases/777/assets') && method === 'GET') {
       return new Response(JSON.stringify([...assets.values()].map((a) => ({ id: a.id, name: a.name, size: a.size, state: 'uploaded' }))), { status: 200 });

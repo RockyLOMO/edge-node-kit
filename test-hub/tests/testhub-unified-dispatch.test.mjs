@@ -156,6 +156,7 @@ test('GA dispatch 分组切块不混 suite、shards 不超文件数且 ≤5，�
   const liveUnits = projectGaDispatchUnits(d, runEntry, rows);
   assert.equal(liveUnits[0].state, 'failed');
   assert.equal(liveUnits[0].error, 'boom assert');
+  assert.deepEqual(liveUnits[0].progress, { total: 5, passed: 4, failed: 1, skipped: 0 }, '失败 GA 单元也带测试计数 progress');
   assert.equal(liveUnits[1].state, 'running');
   assert.equal(liveUnits[0].machineId, 'ga-ci');
   assert.equal(liveUnits[0].machineKind, 'ga');

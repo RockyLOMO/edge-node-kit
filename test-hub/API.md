@@ -36,11 +36,11 @@
 3. **实时结果通知（HTTP 长轮询，由服务端挂起）**：把 `watch` 挂为后台任务，或直接调用 `GET /v1/jobs/<id>/wait?after=<cursor>&timeout=...`。
    - Hub 服务端持有该长轮询连接不返回，直到**出现新的失败/阻塞/取消单元**或**整批到达终态**时立即响应——agent 无需定时来问。
    - `cli.mjs watch <id> [--after <cursor>]` 内部用 `timeout=480` 长轮询：480 秒空等超时后由 CLI 静默携带最新 `cursor` 续等，**不退出、不输出、不打扰模型**；只有新增失败/阻塞/取消或批次终态时才退出进程，从而唤醒作为后台任务宿主的主模型。瞬时网络错误自动退避重连。
-   - **`watch` / `status` / `result` 默认精简输出**（省主模型上下文）：非 `--full` 时只输出 `{ id, repo, traceId, status, done, safeToWait, cursor, total, counts, machines, failures, alerts, etaSeconds, ...extra }`，其中 `failures` 为 `[{ file, error, branch }]`（最多前若干条，超出带 `failuresTotal`）；`submit` 默认返回同样精简摘要并附 `submitted: true`；需要全部 `units` 明细时加 `--full` 或直接调 HTTP 接口。
+   - **`watch` / `status` / `result` 默认精简输出**（省主模型上下文）：非 `--full` 时只输出 `{ id, repo, traceId, status, done, safeToWait, cursor, total, counts, machines, failures, alerts, etaSeconds, ...extra }`，其中 `failures` 包含 `failed` **以及 `blocked`、`cancelled`** 单元，每项为 `{ file, state, error, branch?, machineKind? }`（最多前 20 条，超出带 `failuresTotal`）——被失败/阻塞事件唤醒时直接在输出里就能看到原因，无需再发请求；`submit` 默认返回同样精简摘要并附 `submitted: true`；需要全部 `units` 明细时加 `--full` 或直接调 HTTP 接口。
    - 收到唤醒（`watch` 退出或 `wait` 返回非空增量）后：失败可先 `report` / `logs` / `evidence` 定位并重跑，整批结束调用 `result` 领取报告与增量核对。
 4. **重跑失败**：`POST /v1/jobs` 传 `retryFailedFrom: "<原批id>"`（或 `cli.mjs submit --repo ... --branch ... --retry-failed-from <原批id>`），只重跑原批 `failed` / `blocked` / `cancelled` 单元。
 
-CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参数或接口错误，`124` 单次 `wait` 超时（`watch` 内部已处理 124 续等，不会把 124 暴露给模型）。
+CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0` 且 `reason: "event"`，需看输出中的 `failures` 与 `status`），`1` 批次终态有失败/阻塞/取消（或初次 `watch` 即发现未通过单元），`2` 参数或接口错误，`124` 单次 `wait` 超时（`watch` 内部已处理 124 续等，不会把 124 暴露给模型）。
 
 ---
 
@@ -277,7 +277,7 @@ CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参�
 - **GA 镜像基线**：`test.yml` 固定 `runs-on: ubuntu-24.04`，避免 `ubuntu-latest` 滚动换版造成 git/coreutils 漂移。
 - **GA 实测硬件多配置摘要**：`/v1/viewer-status`、`/api/status` 中的 `githubCi` 除原有 `hostSummary`（最近单条硬件，保留兼容）外，新增 `hostSummaries` 数组：按 `cpuModel | cpus | memTotalMb | gpu.model` 去重保留**最近最多 10 组不同硬件配置**，按最近观测时间倒序，每项含 `{ cpuModel, cpus, memTotalMb, gpu, at, jobName, sampleJobs }`。看板 GA 概览用药丸标签展示权重 / `maxParallel` / 目标 / `ref` / Token 状态，并渲染最多 10 张紧凑硬件卡（CPU 去 `(R)/(TM)` 与频率尾缀、GPU 显示短标签，完整原文在鼠标悬停 `title` 中）。
 - **看板批次详情与 GA run 关联展示**：详情元信息网格包含 `批次 ID`、`分支 / 提交`、`创建时间`、`执行耗时`、`批次进度`（精简单行）；GA 执行机器卡标题显示 `GA 节点 #1..N`（悬停可见原始 runner 名），下方为短 CPU 型号、线程、内存和 GPU 短标签。已关联到统一批次的 GA run 的 `ciJobs` 与节点硬件优先从 Hub 的 pinned run 缓存（`ghCiReader.getRun(runId)`）读取，即使该 run 已掉出最近 20 条 GitHub 列表快照，批次详情也不会丢 Job 明细。
-- **服务端 git HTTPS 离线吊销容错**：Hub 与 TestAgent 的 git 子进程统一带 `-c http.schannelCheckRevoke=false`（只跳过 Windows schannel 在线 CRL/OCSP 吊销查询，避免内网环境下 `CRYPT_E_REVOCATION_OFFLINE` 导致 fetch 失败；证书链 SSL 校验保持开启，绝不设 `sslVerify=false`）。
+- **服务端 git HTTPS 后端统一 OpenSSL**：Hub 与 TestAgent 的 git 网络子进程在 Windows 下统一带 `-c http.sslBackend=openssl` 与 `-c http.schannelCheckRevoke=false`（统一 PortableGit 2.56.1 的 schannel 在吊销服务器不可达时仍会报 `CRYPT_E_REVOCATION_OFFLINE`，改走 OpenSSL 配合包内 CA bundle 验证证书链；绝不设 `sslVerify=false`）。
 - **看板默认选中与耗时**：页面加载/刷新选中左侧列表可见第一条（最新一条）；详情头部展示「执行耗时」（GA 取各 Job `startedAt` 最小值到 `completedAt` 最大值，运行中按当前时间计并标注「进行中」）。
 
 ---

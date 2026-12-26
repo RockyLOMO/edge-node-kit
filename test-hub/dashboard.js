@@ -2489,11 +2489,12 @@
         const dur = t0 ? fmtDurMs(Math.max(0, (t1 || Date.now()) - t0)) : '—';
         const linkCell = makeExternalLinkBtn(j.htmlUrl || job.externalUrl, 'Job ↗') || el('span', '', '—');
         const h = j.host;
-        const subHw = h ? `内存：${ubFmtMem(h.memTotalMb)}${h.gpu && h.gpu.model ? ` · GPU：${h.gpu.model}` : ''}` : (j.runnerName ? `Runner：${j.runnerName}` : '等待 Job 日志环境信息');
+        const subHw = h ? `${ubFmtMem(h.memTotalMb)} 内存 · ${shortGpuLabel(h.gpu && h.gpu.model, h.gpu && h.gpu.kind)}` : (j.runnerName ? `Runner：${j.runnerName}` : '等待 Job 日志环境信息');
+        const hwMain = h ? `${shortCpuModel(h.cpuModel)}${num(h.cpus) !== null ? ` · ${num(h.cpus)} 线程` : ''}` : '待日志回收 CPU';
         return [
           ubHwCell(str(j.name || `Job ${j.id}`), `Job #${j.id}`),
           statusNode,
-          ubHwCell(h ? ubNodeCpuText(h) : '待日志回收 CPU', subHw),
+          ubHwCell(hwMain, subHw),
           fileText,
           dur,
           linkCell,

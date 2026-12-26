@@ -275,8 +275,13 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     if (failedRows.length) {
       const err = [...new Set(failedRows.map((r) => String(r.error || 'test failed')))].join(' | ').slice(0, 2000);
       const dur = rows.reduce((s, r) => s + (Number.isFinite(Number(r.durationMs)) ? Number(r.durationMs) : 0), 0);
+      const starts = rows.map((r) => Number(r.startedAt)).filter((v) => Number.isFinite(v) && v > 0);
+      const t0 = starts.length ? Math.min(...starts) : null;
       const t1 = Math.max(...rows.map((r) => Number(r.finishedAt) || 0)) || null;
-      return { ...base, state: 'failed', error: err, started: true, durationMs: dur || null, startedAt: toMsOrNull(rows[0].startedAt) ?? t1, finishedAt: t1 };
+      const sumOrF = (key) => rows.some((r) => Number.isFinite(Number(r[key]))) ? rows.reduce((s, r) => s + (Number(r[key]) || 0), 0) : null;
+      const totalF = sumOrF('totalCount');
+      const prog = totalF !== null ? { total: totalF, passed: sumOrF('passedCount') ?? 0, failed: sumOrF('failedCount') ?? 0, skipped: 0 } : undefined;
+      return { ...base, state: 'failed', error: err, started: true, durationMs: dur || null, startedAt: t0 ?? (toMsOrNull(rows[0].startedAt) ?? t1), finishedAt: t1, ...(prog ? { progress: prog } : {}) };
     }
 
     if (!allHarvested) {

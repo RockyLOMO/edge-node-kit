@@ -181,6 +181,7 @@ export function runGitAuth(args, { cwd, token = '', askpassDir, timeoutMs = 120_
   const fullArgs = [
     '-c', 'credential.helper=',
     '-c', 'http.schannelCheckRevoke=false',
+    ...(process.platform === 'win32' ? ['-c', 'http.sslBackend=openssl'] : []),
     '-c', 'http.extraHeader=',
     ...(cwd ? ['-C', cwd] : []),
     ...args,

@@ -340,15 +340,21 @@ export function createGaWorkspaceSync({
   }
 
   function uploadsBaseFor(cfg, release) {
-    const raw = typeof release?.uploads_url === 'string' ? release.uploads_url.replace(/\{.*\}$/, '') : '';
-    const expectedOrigin = cfg.apiBase === 'https://api.github.com' ? 'https://uploads.github.com' : new URL(cfg.apiBase).origin;
+    // GitHub Release REST 字段是 upload_url（单数，形如 https://uploads.github.com/.../assets{?name,label}）；
+    // POST 资产上传必须发往 uploads.github.com（发往 api.github.com 同路径会 404）。
+    const field = typeof release?.upload_url === 'string' ? release.upload_url
+      : (typeof release?.uploads_url === 'string' ? release.uploads_url : '');
+    const raw = field.replace(/\{.*\}$/, '');
+    const isDefaultApi = cfg.apiBase === 'https://api.github.com';
+    const expectedOrigin = isDefaultApi ? 'https://uploads.github.com' : new URL(cfg.apiBase).origin;
     if (raw) {
       try {
         const u = new URL(raw);
         if (u.origin === expectedOrigin) return raw;
       } catch { /* fallback below */ }
     }
-    return `${cfg.apiBase}${repoApiBase(cfg)}/releases/${release.id}/assets`;
+    const baseOrigin = isDefaultApi ? 'https://uploads.github.com' : cfg.apiBase;
+    return `${baseOrigin}${repoApiBase(cfg)}/releases/${release.id}/assets`;
   }
 
   async function uploadAudioAsset(cfg, release, assetName, tarPath, sizeBytes) {

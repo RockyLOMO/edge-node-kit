@@ -337,5 +337,145 @@ test('GA hostSummaries 保留最近 ≤10 组不同硬件配置且去重按时�
   const gitAuthSrc = readFileSync(new URL('../git-auth.mjs', import.meta.url), 'utf8');
   const checkoutSrc = readFileSync(new URL('../checkout.mjs', import.meta.url), 'utf8');
   assert.ok(gitAuthSrc.includes('http.schannelCheckRevoke=false') && checkoutSrc.includes('http.schannelCheckRevoke=false'));
+  assert.ok(gitAuthSrc.includes('http.sslBackend=openssl') && checkoutSrc.includes('http.sslBackend=openssl'), 'Windows git HTTPS 用 OpenSSL 后端规避 schannel CRL 离线故障');
   assert.ok(!gitAuthSrc.includes('sslVerify=false') && !checkoutSrc.includes('sslVerify=false'), '绝不禁用 SSL 证书验证');
+});
+
+test('音频上传地址用 upload_url 与 uploads.github.com 默认域；watch 唤醒摘要含 blocked 错误详情', async () => {
+  const { createGaWorkspaceSync } = await import('../ga-workspace-sync.mjs');
+  const { runCli, EXIT_OK } = await import('../cli.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const { computeAudioPackInfo } = await import('../scripts/sync-public-mirror.mjs');
+
+  const dir = mkdtempSync(join(tmpdir(), 'upload-url-'));
+  try {
+    const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
+    git('init', '-b', 'main');
+    git('config', 'user.name', 'T');
+    git('config', 'user.email', 't@e');
+    const write = (rel, body) => { const p = join(dir, ...rel.split('/')); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+    write('package.json', '{"name":"f","version":"1.0.0"}\n');
+    write('package-lock.json', '{}\n');
+    write('.node-version', '22\n');
+    write('.gitignore', 'node_modules/\n');
+    write('game-client/public/assets/audio/a.wav', Buffer.from('RIFF-audio-v2'));
+    write('game-client/x.mjs', '1\n');
+    write('game-server/x.mjs', '1\n');
+    write('shared/x.mjs', '1\n');
+    write('tools/x.mjs', '1\n');
+    write('test-hub/x.mjs', '1\n');
+    const tplPath = existsSync(new URL('../runner/test.yml', import.meta.url))
+      ? new URL('../runner/test.yml', import.meta.url)
+      : new URL('../../.github/workflows/test.yml', import.meta.url);
+    write('test-hub/runner/test.yml', readFileSync(tplPath, 'utf8'));
+    write('docs/game/reports/plan57-entity-audit.json', '{}\n');
+    write('docs/game/reports/assets/plan55-base-geometry-gate.json', '{}\n');
+    write('docs/game/reports/PLAN-55-BASE-GEOMETRY-GATE.md', '#\n');
+    write('docs/game/reports/PLAN-57-ENTITY-AUDIT.md', '#\n');
+    write('scripts/diagnostics.mjs', '//\n');
+    git('add', '-A');
+    git('commit', '-m', 'init');
+    const sha = git('rev-parse', 'HEAD');
+
+    const info = computeAudioPackInfo(dir).info;
+    const assets = [];
+    const uploadsOrigins = [];
+    const methodOf = (o) => String(o?.method || 'GET').toUpperCase();
+    const baseFetch = async (url, opts = {}) => {
+      const u = String(url);
+      const method = methodOf(opts);
+      if (u.includes('/git/ref/heads/') && method === 'GET') return new Response('{}', { status: 200 });
+      if (u.includes('/contents/.ci-audio-pack.json')) {
+        return new Response(JSON.stringify({ content: Buffer.from(JSON.stringify({ version: 1, packHash: '0'.repeat(64) })).toString('base64') }), { status: 200 });
+      }
+      if (u.includes('/releases/tags/assets-audio')) {
+        return new Response(JSON.stringify({ id: 99, tag_name: 'assets-audio', upload_url: 'https://uploads.github.com/repos/O/R/releases/99/assets{?name,label}' }), { status: 200 });
+      }
+      if (u.includes('/releases/99/assets') && method === 'GET') return new Response(JSON.stringify(assets), { status: 200 });
+      if (u.startsWith('https://uploads.github.com/repos/O/R/releases/99/assets') && method === 'POST') {
+        uploadsOrigins.push(new URL(u).origin);
+        for await (const _c of opts.body) { /* drain stream */ }
+        const name = new URL(u).searchParams.get('name');
+        const item = { id: assets.length + 1, name, size: 1, state: 'uploaded' };
+        assets.push(item);
+        return new Response(JSON.stringify(item), { status: 201 });
+      }
+      throw new Error('unexpected fetch ' + method + ' ' + u);
+    };
+
+    const bareDir = mkdtempSync(join(tmpdir(), 'pub-bare-'));
+    try {
+      execFileSync('git', ['init', '--bare', '-b', 'main', bareDir]);
+      execFileSync('git', ['remote', 'add', 'pub', bareDir], { cwd: dir });
+      execFileSync('git', ['push', 'pub', 'main'], { cwd: dir });
+
+      const ws = createGaWorkspaceSync({
+        repoPathFor: () => dir,
+        config: () => ({ token: 'test-token-1234567890', owner: 'O', repo: 'R', apiBase: 'https://api.github.com', ref: 'main', publicRepoUrl: bareDir }),
+        fetchImpl: baseFetch,
+        workDir: join(bareDir, 'ws'),
+      });
+      const r = await ws.ensureReady({ repo: 'xiaowang', sha, baseRef: 'main' });
+      assert.ok(r.asset.startsWith('audio-pack-') && r.asset.endsWith('.tar.gz'));
+      assert.deepEqual(uploadsOrigins, ['https://uploads.github.com'], '带 upload_url 时上传发往 uploads.github.com');
+      assert.equal(info.packHash, r.packHash);
+
+      // 无 upload_url 字段时也回退 uploads.github.com 而非 api.github.com
+      write('game-client/public/assets/audio/a.wav', Buffer.from('RIFF-audio-v3'));
+      git('add', '-A');
+      git('commit', '-m', 'audio3');
+      const sha2 = git('rev-parse', 'HEAD');
+      let fallbackUploadUrl = '';
+      const ws2 = createGaWorkspaceSync({
+        repoPathFor: () => dir,
+        config: () => ({ token: 'test-token-1234567890', owner: 'O', repo: 'R', apiBase: 'https://api.github.com', ref: 'main', publicRepoUrl: bareDir }),
+        fetchImpl: async (url, opts = {}) => {
+          const u = String(url);
+          if (u.includes('/releases/tags/assets-audio')) return new Response(JSON.stringify({ id: 99 }), { status: 200 });
+          if (u.includes('/releases/99/assets') && methodOf(opts) === 'GET') return new Response(JSON.stringify(assets), { status: 200 });
+          if (u.startsWith('https://uploads.github.com/') && methodOf(opts) === 'POST') {
+            fallbackUploadUrl = u;
+            for await (const _c of opts.body) { /* drain */ }
+            const name = new URL(u).searchParams.get('name');
+            assets.push({ id: assets.length + 1, name, size: 1, state: 'uploaded' });
+            return new Response(JSON.stringify({ id: 9, name }), { status: 201 });
+          }
+          return baseFetch(url, opts);
+        },
+        workDir: join(bareDir, 'ws2'),
+      });
+      await ws2.ensureReady({ repo: 'xiaowang', sha: sha2, baseRef: 'main' });
+      assert.ok(fallbackUploadUrl.startsWith('https://uploads.github.com/repos/O/R/releases/99/assets?name='), '无 upload_url 时回退 uploads.github.com：' + fallbackUploadUrl);
+    } finally {
+      rmSync(bareDir, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  let out = '';
+  const cfgDir = mkdtempSync(join(tmpdir(), 'watch-blocked-'));
+  try {
+    const cfgFile = join(cfgDir, 'cli.json');
+    writeFileSync(cfgFile, JSON.stringify({ url: 'http://127.0.0.1:1', adminToken: 't'.repeat(20) }), 'utf8');
+    let calls = 0;
+    const code = await runCli(['watch', 'job-b1', '--after', 'c0'], {
+      env: { TESTHUB_CONFIG: cfgFile }, stdout: (s) => { out += s; }, stderr: () => {}, sleep: async () => {},
+      fetch: async () => {
+        calls += 1;
+        return Response.json({
+          id: 'job-b1', status: 'running', cursor: calls === 1 ? 'c0' : 'c1', counts: { blocked: 1 }, safeToWait: true,
+          units: [{ file: 'a.spec.ts', state: 'blocked', error: 'GA 分支/音频准备失败：HTTP 404' }],
+        });
+      },
+    });
+    assert.equal(code, EXIT_OK, '事件唤醒退出码保持 0（既有契约）');
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.reason, 'event');
+    assert.equal(parsed.failures.length, 1, 'blocked 单元必须出现在唤醒 failures 列表');
+    assert.equal(parsed.failures[0].state, 'blocked');
+    assert.ok(parsed.failures[0].error.includes('HTTP 404'));
+  } finally {
+    rmSync(cfgDir, { recursive: true, force: true });
+  }
 });

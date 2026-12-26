@@ -349,7 +349,7 @@ function runGitProcess(fullArgs, { timeout = GIT_TIMEOUT_MS, signal = null, isol
   return new Promise((resolvePromise, rejectPromise) => {
     let child;
     try {
-      child = spawn(gitBinary(), ['-c', 'http.schannelCheckRevoke=false', ...fullArgs], {
+      child = spawn(gitBinary(), ['-c', 'http.schannelCheckRevoke=false', ...(process.platform === 'win32' ? ['-c', 'http.sslBackend=openssl'] : []), ...fullArgs], {
         windowsHide: true,
         env: gitEnv({ isolated }),
         stdio: ['pipe', 'pipe', 'pipe'],

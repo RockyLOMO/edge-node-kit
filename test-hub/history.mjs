@@ -80,6 +80,7 @@ export class HubHistory {
       CREATE INDEX IF NOT EXISTS idx_unit_runs_time ON unit_runs(finished_at DESC);
       CREATE INDEX IF NOT EXISTS idx_unit_runs_status ON unit_runs(status, finished_at DESC);
       CREATE INDEX IF NOT EXISTS idx_unit_runs_kind ON unit_runs(kind, finished_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_unit_runs_job_id ON unit_runs(job_id);
     `);
     try { this.#db.exec('ALTER TABLE unit_runs ADD COLUMN external_url TEXT'); } catch { /* 列已存在 */ }
   }
@@ -117,10 +118,11 @@ export class HubHistory {
   }
 
   /** 统一搜索：支持机器 ID（物理机或 GA 槽位）、机器类别（physical/ga）、状态、测试类型与文件/单测关键字子串过滤。 */
-  queryUnitRuns({ machineId = '', machineKind = '', status = '', kind = '', q = '', limit = 100, offset = 0 } = {}) {
+  queryUnitRuns({ machineId = '', machineKind = '', status = '', kind = '', q = '', jobId = '', limit = 100, offset = 0 } = {}) {
     if (this.#closed) return { total: 0, items: [] };
     const where = [];
     const params = [];
+    if (jobId) { where.push('job_id = ?'); params.push(String(jobId).slice(0, 200)); }
     if (machineId && machineId !== 'all') { where.push('machine_id = ?'); params.push(String(machineId)); }
     if (machineKind === 'physical' || machineKind === 'ga') { where.push('machine_kind = ?'); params.push(machineKind); }
     if (status && status !== 'all') { where.push('status = ?'); params.push(String(status)); }
@@ -143,6 +145,55 @@ export class HubHistory {
       LIMIT ? OFFSET ?
     `).all(...params, lim, off);
     return { total, items: rows.map(rowToRunItem) };
+  }
+
+  /** 按批次键 job_id 聚合全部已落库批次（物理批号或 GA 的 ghci:<runId>），供统一批次列表使用（调用方做短时缓存）。 */
+  queryUnitBatchSummaries() {
+    if (this.#closed) return { items: [] };
+    const batchRows = this.#db.prepare(`
+      SELECT job_id AS jobId,
+             COUNT(*) AS total,
+             SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) AS passed,
+             SUM(CASE WHEN status IN ('failed','blocked') THEN 1 ELSE 0 END) AS failed,
+             SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
+             SUM(CASE WHEN status NOT IN ('passed','failed','blocked','cancelled') THEN 1 ELSE 0 END) AS active,
+             MIN(started_at) AS startedAt,
+             MAX(COALESCE(finished_at, started_at)) AS finishedAt,
+             MAX(CASE WHEN machine_kind = 'ga' THEN 1 ELSE 0 END) AS hasGa,
+             MAX(external_url) AS externalUrl,
+             MAX(branch) AS branch,
+             MAX(sha) AS sha,
+             MAX(kind) AS sampleKind
+      FROM unit_runs
+      WHERE job_id <> ''
+      GROUP BY job_id
+    `).all();
+    const byJob = new Map(batchRows.map((r) => [String(r.jobId), { ...r, machines: [] }]));
+    const mRows = this.#db.prepare(`
+      SELECT job_id AS jobId, machine_id AS machineId, machine_kind AS machineKind, MAX(gpu_model) AS gpuModel, COUNT(*) AS count
+      FROM unit_runs
+      WHERE job_id <> ''
+      GROUP BY job_id, machine_id
+    `).all();
+    for (const m of mRows) {
+      const b = byJob.get(String(m.jobId));
+      if (b) b.machines.push({ machineId: String(m.machineId), machineKind: String(m.machineKind), gpuModel: m.gpuModel ?? null, count: Number(m.count) || 0 });
+    }
+    return { items: [...byJob.values()] };
+  }
+
+  /** 按文件/错误关键字命中单元所在的批次 ID 集合（整合「测试执行记录搜索」到批次列表）。 */
+  searchBatchIdsByKeyword(q) {
+    if (this.#closed) return new Set();
+    const kw = String(q ?? '').trim().slice(0, 120);
+    if (!kw) return new Set();
+    const like = `%${kw.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')}%`;
+    const rows = this.#db.prepare(`
+      SELECT DISTINCT job_id AS jobId FROM unit_runs
+      WHERE job_id <> '' AND (file LIKE ? ESCAPE '\\' OR files LIKE ? ESCAPE '\\' OR IFNULL(error, '') LIKE ? ESCAPE '\\')
+      LIMIT 2000
+    `).all(like, like, like);
+    return new Set(rows.map((r) => String(r.jobId)));
   }
 
   /** 主会话每 2 秒调用：采样限每机每分钟一次，日常清理按天一次，收口只处理到期的终态批次。 */

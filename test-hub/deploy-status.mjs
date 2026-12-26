@@ -45,7 +45,8 @@ export function createDeployStatusReader({
 } = {}) {
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : (url, opts) => globalThis.fetch(url, opts);
 
-  const items = new Map(); // key -> projected run
+  const items = new Map(); // key -> projected run (最近一次 run，无论成功失败/进行中)
+  const lastSuccess = new Map(); // key -> { headSha, updatedAt, runNumber }
   const etags = new Map();
   let fetchedAt = null;
   let lastAttemptAt = null;
@@ -74,13 +75,16 @@ export function createDeployStatusReader({
       fetchedAt,
       stale: configured ? stale : false,
       errorCode: configured ? errorCode : null,
-      items: targets.map((t) => ({ ...(items.get(t.key) ?? projectRun(t.key, t.label, t.workflowId, null)) })),
+      items: targets.map((t) => ({
+        ...(items.get(t.key) ?? projectRun(t.key, t.label, t.workflowId, null)),
+        lastSuccess: lastSuccess.get(t.key) ?? null,
+      })),
     };
   }
 
   async function fetchOne(cfg, target) {
     const url = `${cfg.apiBase}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`
-      + `/actions/workflows/${encodeURIComponent(target.workflowId)}/runs?per_page=5&page=1`;
+      + `/actions/workflows/${encodeURIComponent(target.workflowId)}/runs?per_page=10&page=1`;
     const headers = {
       accept: 'application/vnd.github+json',
       'x-github-api-version': GITHUB_API_VERSION,
@@ -97,7 +101,13 @@ export function createDeployStatusReader({
       const list = body && Array.isArray(body.workflow_runs) ? body.workflow_runs : [];
       const etag = response.headers && typeof response.headers.get === 'function' ? response.headers.get('etag') : null;
       if (etag) etags.set(target.key, String(etag));
-      return { ok: true, item: projectRun(target.key, target.label, target.workflowId, list[0] ?? null) };
+      const okRun = list.find((r) => r && r.status === 'completed' && r.conclusion === 'success') ?? null;
+      const ls = okRun ? {
+        headSha: okRun.head_sha ? String(okRun.head_sha) : null,
+        updatedAt: okRun.updated_at ? String(okRun.updated_at) : null,
+        runNumber: Number(okRun.run_number) || null,
+      } : null;
+      return { ok: true, item: projectRun(target.key, target.label, target.workflowId, list[0] ?? null), lastSuccess: ls };
     }
     if (status === 404) {
       // workflow 尚未 push 到主仓或还没有任何运行记录：正常显示「尚未运行/未上线」
@@ -114,6 +124,10 @@ export function createDeployStatusReader({
       const results = await Promise.all(targets.map(async (t) => ({ target: t, result: await fetchOne(cfg, t) })));
       for (const { target, result } of results) {
         if (!result.unchanged && result.item) items.set(target.key, result.item);
+        if (!result.unchanged && Object.hasOwn(result, 'lastSuccess')) {
+          if (result.lastSuccess) lastSuccess.set(target.key, result.lastSuccess);
+          else lastSuccess.delete(target.key);
+        }
       }
       fetchedAt = nowImpl();
       stale = false;
@@ -164,4 +178,47 @@ export function createDeployStatusReader({
   }
 
   return { getSnapshot, refresh, invalidate: refresh };
+}
+
+/**
+ * 读取当前实际运行的 game-server /release.json（Hub 同机部署时默认打本机 127.0.0.1:4180，避免把最近一次失败的 workflow SHA 当成线上版本）。
+ * 与部署记录一致：TTL 懒刷新、single-flight、短超时、任何错误静默保留旧值、绝不阻断 getSnapshot()。
+ */
+export function createGameReleaseReader({ url = 'http://127.0.0.1:4180/release.json', fetchImpl, ttlMs = 30_000, timeoutMs = 3_000, nowImpl = () => Date.now() } = {}) {
+  const doFetch = typeof fetchImpl === 'function' ? fetchImpl : (u, opts) => globalThis.fetch(u, opts);
+  let version = null;
+  let appVersion = null;
+  let fetchedAt = null;
+  let lastAttemptAt = null;
+  let inflight = null;
+
+  function getSnapshot() {
+    const now = nowImpl();
+    if ((lastAttemptAt === null || now - lastAttemptAt >= ttlMs) && !inflight) {
+      lastAttemptAt = now;
+      inflight = (async () => {
+        try {
+          const res = await doFetch(url, {
+            method: 'GET',
+            headers: { accept: 'application/json' },
+            cache: 'no-store',
+            redirect: 'error',
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (res && res.status === 200 && typeof res.json === 'function') {
+            const body = await res.json();
+            version = body && typeof body.version === 'string' && body.version.length <= 80 ? body.version : null;
+            appVersion = body && typeof body.appVersion === 'string' && body.appVersion.length <= 80 ? body.appVersion : null;
+            fetchedAt = nowImpl();
+          }
+        } catch { /* 本地游戏服务重启中或尚未就绪：保留上次已知版本，不影响看板 */ } finally {
+          inflight = null;
+        }
+      })();
+      inflight.catch(() => { inflight = null; });
+    }
+    return { version, appVersion, fetchedAt };
+  }
+
+  return { getSnapshot, refresh: () => { lastAttemptAt = null; return getSnapshot(); } };
 }

@@ -307,7 +307,7 @@ describe('43 号 §14.2：运行层的门闸（被叫住 / 借调后走实际位
 
 describe('43 号 §11.4 / §14.4：门牌状态与敲门冷却', () => {
   beforeAll(() => {
-    worldNpcs.prewarm(RESIDENT_IDS);
+    worldNpcs.prewarm(RESIDENT_IDS, 60_000);
   });
 
   /** Leo 在超市在岗的时段里按 LEO_CIRCUIT 每分钟在店内巡一圈，巡圈里走动的那几秒门牌是「在路上」（2026-12-21 超市门和布局调整后 10:30:00 整正好落在走动里）；
@@ -366,7 +366,7 @@ describe('43 号 §11.4 / §14.4：门牌状态与敲门冷却', () => {
 
 describe('43 号 §14.4：只读定位镜头（requestLocateResident）', () => {
   beforeAll(() => {
-    worldNpcs.prewarm(RESIDENT_IDS);
+    worldNpcs.prewarm(RESIDENT_IDS, 60_000);
   });
 
   it('居民在当前地图：通知场景把镜头移到他此刻的真实位置；在别的地图 / 在家 / 没准备好：只报告，不移镜头', () => {
@@ -408,7 +408,7 @@ describe('43 号 §14.4：只读定位镜头（requestLocateResident）', () => 
     expect(requestLocateResident(game, 'nobody', t)).toEqual({ ok: false, reason: 'offline', whereEn: 'Not in town', whereZh: '不是小镇居民' });
     worldNpcs.reset();
     expect(requestLocateResident(game, 'claire', t)).toEqual({ ok: false, reason: 'offline', whereEn: 'Not ready yet', whereZh: '还没有准备好' });
-    worldNpcs.prewarm(RESIDENT_IDS);
+    worldNpcs.prewarm(RESIDENT_IDS, 60_000);
     expect(requestLocateResident(game, 'claire', t)).toMatchObject({ ok: false, reason: 'elsewhere' });
   });
 });

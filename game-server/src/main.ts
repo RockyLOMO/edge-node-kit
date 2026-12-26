@@ -3,13 +3,17 @@
  * 用法：node src/main.ts（或构建后的 dist/game-server/src/main.js）
  */
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { openDb } from './db.ts';
+import { createDailyLogStream } from './gm/log-stream.ts';
 
 const config = loadConfig();
 const db = openDb(config.dbFile);
-const app = await buildApp({ config, db, logger: true });
+const logDir = config.logDir ?? join(config.dataDir, 'logs');
+const logStream = createDailyLogStream(logDir);
+const app = await buildApp({ config, db, logger: true, logStream });
 
 let closing = false;
 async function shutdown(signal: string): Promise<void> {
@@ -19,7 +23,8 @@ async function shutdown(signal: string): Promise<void> {
   try {
     await app.close();
   } finally {
-    process.exit(0);
+    logStream.end(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1500).unref();
   }
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));
@@ -31,6 +36,7 @@ try {
   app.log.info(
     {
       db: config.dbFile,
+      logDir,
       api: ['/api/v1', ...(config.basePath ? [`${config.basePath}/api/v1`] : [])],
       static: config.staticDir && existsSync(config.staticDir) ? config.staticDir : null,
     },

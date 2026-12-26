@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inheritedClock, type ClockState, type WorldClockSnapshot } from '../../../../shared/gm/gmClock';
-import { DEFAULT_GAME_SETTINGS } from '../../../../shared/gm/gameSettings';
+import { DEFAULT_GAME_SETTINGS, isLowFpsThreshold } from '../../../../shared/gm/gameSettings';
 import { worldClock, WorldClockService } from '../../../src/core/scene/clock/worldClock';
 import { WorldClockSync } from '../../../src/core/gm/gmClock';
 import { ServerWallClock, VisibleScopeClock } from '../../../src/core/service/serviceClocks';
 import { SceneScope } from '../../../src/ui/scope';
 import { isRenderDiagnosticsEnabled } from '../../../src/ui/scene/rendering/renderDiagnostics';
 import { mountGameFps } from '../../../src/ui/scene/platform/gameFps';
-import { LowFpsEpisodes, reportScene } from '../../../src/ui/scene/platform/lowFps';
+import { LowFpsEpisodes, buildRelease, reportScene } from '../../../src/ui/scene/platform/lowFps';
 import type { Game } from '../../../src/game';
 
 const real = Date.UTC(2026, 11, 22, 12);
@@ -40,6 +40,58 @@ describe('游戏世界时钟', () => {
     expect(episodes.observe('home', 40, 20, 500, 75_503)).toBeNull();
     for (let i = 1; i < 119; i++) expect(episodes.observe('home', 40, 15, 500, 75_503 + i * 500)).toBeNull();
     expect(episodes.observe('home', 40, 15, 500, 135_003)?.durationMs).toBe(59_500);
+  });
+
+  it('A-01 补强：40/38 FPS 精确窗口、2999/3000ms、持续低帧 2 分钟只报一次、恢复后 59999/60000ms 冷却与 10/60 阈值', () => {
+    // 阈值 10/60 合法，9/61 非法
+    expect(isLowFpsThreshold(10)).toBe(true);
+    expect(isLowFpsThreshold(60)).toBe(true);
+    expect(isLowFpsThreshold(9)).toBe(false);
+    expect(isLowFpsThreshold(61)).toBe(false);
+
+    // 6 个 500ms 窗口各 19 帧 = 38 FPS（严格低于 40）→ 第 6 个窗口触发一次，avgFps = 38
+    const ep38 = new LowFpsEpisodes();
+    for (let i = 1; i <= 5; i++) expect(ep38.observe('home', 40, 19, 500, i * 500)).toBeNull();
+    const r38 = ep38.observe('home', 40, 19, 500, 3000);
+    expect(r38).not.toBeNull();
+    expect(r38!.avgFps).toBeCloseTo(38, 6);
+    expect(r38!.minFps).toBeCloseTo(38, 6);
+    // 任一窗口 20 帧即 40 FPS 清空累计，不触发
+    const ep40 = new LowFpsEpisodes();
+    for (let i = 1; i <= 5; i++) ep40.observe('home', 40, 19, 500, i * 500);
+    expect(ep40.observe('home', 40, 20, 500, 3000)).toBeNull();
+
+    // 累计 2999 ms 不报，达到 ≥3000 ms 才报（每窗口 elapsedMs 均 >= 500 且 < 3500 的完整窗口）
+    const epB = new LowFpsEpisodes();
+    for (const [i, wMs] of [500, 500, 500, 500, 999].entries()) {
+      expect(epB.observe('home', 40, 10, wMs, (i + 1) * 600)).toBeNull();
+    }
+    expect(epB.observe('home', 40, 10, 500, 3600)).not.toBeNull();
+
+    // 持续低帧连续 2 分钟只报 1 次（未恢复不重复报）
+    const epC = new LowFpsEpisodes();
+    const reports: unknown[] = [];
+    for (let i = 1; i <= 240; i++) {
+      const r = epC.observe('home', 40, 10, 500, i * 500);
+      if (r) reports.push(r);
+    }
+    expect(reports).toHaveLength(1);
+
+    // 恢复后 59999 ms 仍不报，60000 ms 恰好允许再报（首报 t=3000，nextAllowed = 63000）
+    const epD = new LowFpsEpisodes();
+    let firstReport: unknown = null;
+    for (let i = 1; i <= 6; i++) {
+      const r = epD.observe('home', 40, 10, 500, i * 500);
+      if (r) firstReport = r;
+    }
+    expect(firstReport).not.toBeNull(); // 6×500ms = 3000ms 首报 now=3000
+    expect(epD.observe('home', 40, 40, 500, 3500)).toBeNull(); // 恢复窗口 >= 阈值重新武装
+    for (let now = 4000; now <= 62000; now += 500) {
+      expect(epD.observe('home', 40, 10, 500, now)).toBeNull();
+    }
+    expect(epD.observe('home', 40, 10, 500, 62_999)).toBeNull(); // 距首报 59999 ms
+    const afterCooldown = epD.observe('home', 40, 10, 500, 63_000); // 距首报 60000 ms
+    expect(afterCooldown).not.toBeNull();
   });
 
   it('切图、无效输入和改阈值不会拼接低帧，按完整窗口加权，场景名限定在白名单', () => {
@@ -159,7 +211,7 @@ describe('游戏世界时钟', () => {
       expect(init).toMatchObject({ method: 'POST', mode: 'same-origin', credentials: 'same-origin',
         redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
         headers: { 'content-type': 'application/json', 'x-dreamtown-request': '1' } });
-      expect(JSON.parse(init.body)).toEqual({ scene: 'home', avgFps: 20, minFps: 20, durationMs: 3000, threshold: 30 });
+      expect(JSON.parse(init.body)).toEqual({ scene: 'home', avgFps: 20, minFps: 20, durationMs: 3000, threshold: 30, release: buildRelease() });
       advance(3500);
       scope.dispose();
       const next = new SceneScope();

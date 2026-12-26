@@ -7,7 +7,7 @@ import { ORIENTATION_PAUSE_EVENT } from '../../platform/orientationGuard';
 import type { FrameTimingInfo, ManagedRaf, SceneScope } from '../../scope';
 import type { ShellScene } from '../../shell';
 import { COMPACT_MAX_SAMPLES, computeAvgFps } from '../rendering/renderDiagnostics';
-import { FPS_WINDOW_MS, LowFpsEpisodes, postLowFps, reportScene } from './lowFps';
+import { FPS_WINDOW_MS, LowFpsEpisodes, buildRelease, postLowFps, reportScene } from './lowFps';
 
 const EMPTY = 'FPS —';
 const episodes = new LowFpsEpisodes();
@@ -82,7 +82,7 @@ export function mountGameFps(scope: SceneScope, game: Game, sceneId: ShellScene)
     }
     if (reporting && canReport() && !worldClock.syncing) {
       const report = episodes.observe(scene, threshold, intervals.length, elapsed, now);
-      if (report) void postLowFps(game.account.api.root, report);
+      if (report) void postLowFps(game.account.api.root, { ...report, release: buildRelease() });
     } else {
       episodes.interrupt();
     }

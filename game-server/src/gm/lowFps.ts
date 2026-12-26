@@ -9,6 +9,7 @@ import {
 import type { Auth } from '../auth/auth.ts';
 import { validationFailed } from '../errors.ts';
 import type { GmClock } from './gmClock.ts';
+import { isValidRelease } from '../../../shared/gm/clientError.ts';
 
 const REPORT_KEYS = ['scene', 'avgFps', 'minFps', 'durationMs', 'threshold'] as const;
 const MAX_DURATION_MS = 120_000;
@@ -48,8 +49,9 @@ export function createLowFpsRateLimiter(): LowFpsRateLimiter {
 
 /** 严格白名单与类型/范围校验，不走 schema 以免 Fastify/AJV 自动转换字符串数字或剥离字段。 */
 function parseLowFpsReport(body: unknown): LowFpsReport {
-  if (!hasKeys(body, REPORT_KEYS)) throw validationFailed();
-  const { scene, avgFps, minFps, durationMs, threshold } = body;
+  if (!hasKeys(body, REPORT_KEYS, ['release'])) throw validationFailed();
+  const { scene, avgFps, minFps, durationMs, threshold, release } = body;
+  if (Object.hasOwn(body, 'release') && !isValidRelease(release)) throw validationFailed();
   if (typeof scene !== 'string' || !(LOW_FPS_SCENES as readonly string[]).includes(scene)) throw validationFailed();
   if (typeof avgFps !== 'number' || !Number.isFinite(avgFps)
       || typeof minFps !== 'number' || !Number.isFinite(minFps)) throw validationFailed();
@@ -57,7 +59,7 @@ function parseLowFpsReport(body: unknown): LowFpsReport {
   if (minFps < 0 || minFps > avgFps || avgFps >= threshold) throw validationFailed();
   if (typeof durationMs !== 'number' || !Number.isInteger(durationMs)
       || durationMs < GAME_SETTINGS_CONSTRAINTS.lowFpsDurationMs || durationMs > MAX_DURATION_MS) throw validationFailed();
-  return { scene: scene as LowFpsReport['scene'], avgFps, minFps, durationMs, threshold };
+  return { scene: scene as LowFpsReport['scene'], avgFps, minFps, durationMs, threshold, ...(Object.hasOwn(body, 'release') ? { release: release as string } : {}) };
 }
 
 export interface LowFpsRouteDeps {
@@ -84,8 +86,10 @@ export function lowFpsRoutes(app: FastifyInstance, deps: LowFpsRouteDeps): void 
     if (!limiter.hit(userId, realNowMs)) return reply.status(204).send();
 
     const { scene, avgFps, minFps, durationMs, threshold } = report;
-    // 只写白名单场景与指标，绝不展开请求体，也不携带 userId/IP/会话等身份信息。
-    logger.warn({ event: 'low_fps', scene, avgFps, minFps, durationMs, threshold }, 'low_fps');
+    const release = report.release ?? 'unknown';
+    const severity = avgFps < 25 ? 'severe' : 'low';
+    // 只写白名单场景与指标，绝不展开请求体，也不携带 userId/IP/会话等身份信息；severity 仅写日志时按 avgFps<25 推算。
+    logger.warn({ event: 'low_fps', scene, avgFps, minFps, durationMs, threshold, release, severity }, 'low_fps');
     return reply.status(204).send();
   });
 }

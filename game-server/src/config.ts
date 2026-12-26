@@ -54,6 +54,8 @@ export interface ServerConfig {
   /** 限流：每个 IP 每 15 分钟能尝试多少次接管 */
   takeoverPerQuarterHour: number;
   logLevel: string;
+  /** JSONL 日志目录（可选覆盖 LOG_DIR；默认 dataDir/logs，main.ts 按 UTC 日期写 game-server-YYYY-MM-DD.jsonl） */
+  logDir?: string;
   isProduction: boolean;
   gmRoles: ReadonlyMap<string, GmRole>;
   sessionCookieName: string;
@@ -106,6 +108,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     registerPerHour: intOf(env.REGISTER_PER_HOUR, 5, 1, 10_000, 'REGISTER_PER_HOUR'),
     takeoverPerQuarterHour: intOf(env.TAKEOVER_PER_QUARTER_HOUR, 10, 1, 10_000, 'TAKEOVER_PER_QUARTER_HOUR'),
     logLevel: env.LOG_LEVEL || 'info',
+    logDir: env.LOG_DIR ? fromCwd(env.LOG_DIR) : resolve(dataDir, 'logs'),
     isProduction: env.NODE_ENV === 'production',
     gmRoles,
     sessionCookieName,

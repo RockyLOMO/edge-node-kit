@@ -69,6 +69,8 @@ export interface LowFpsReport {
   minFps: number;
   durationMs: number;
   threshold: number;
+  /** 浏览器实际加载的构建版本（40 位小写 hex 或 unknown）；旧客户端五字段请求可不带。 */
+  release?: string;
 }
 
 const DEFAULT_DIAGNOSTICS = Object.freeze({ press: true, collision: true, fps: true, lowFpsReport: true, lowFpsThreshold: 40 });

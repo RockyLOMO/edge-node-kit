@@ -938,6 +938,7 @@ export async function runAgent(config,elevated,deps = {}) {
         cpuPercent: sampleCpu(),
         cpus: cpuCount, elevated, visualShards:true,
         ...(cpuModel ? { cpuModel } : {}),
+        ...(typeof config.dir === 'string' && config.dir ? { workDir: config.dir } : {}),
         ...(config.labels ? { labels: config.labels } : {}),
         busy: runner.jobs.size > 0,
       };

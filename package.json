@@ -20,6 +20,7 @@
     "browser:check": "node tools/testing/command.mjs browser-check",
     "browser:install": "node tools/playwright/install-browser.mjs",
     "docs:check": "node scripts/check-docs.mjs",
+    "diagnostics": "node scripts/diagnostics.mjs",
     "verify": "node tools/testing/distribute.mjs",
     "verify:plan": "node tools/testing/distribute.mjs --dry-run",
     "verify:job": "node tools/testing/jobs.mjs",

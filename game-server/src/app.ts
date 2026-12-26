@@ -12,6 +12,7 @@ import type { ServerConfig } from './config.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 import { createLowFpsRateLimiter, lowFpsRoutes } from './gm/lowFps.ts';
+import { createClientErrorLimiter, clientErrorRoutes } from './gm/clientError.ts';
 import { GmClock } from './gm/gmClock.ts';
 import { gmRoutes } from './gm/gmRoutes.ts';
 import { Auth, authRoutes } from './auth/auth.ts';
@@ -30,6 +31,8 @@ export interface AppDeps {
   db: Db;
   /** 是否输出请求日志（测试里关掉） */
   logger?: boolean;
+  /** logger=true 时的自定义写入流（如按天滚动的 JSONL 文件流；缺省写 stdout） */
+  logStream?: NodeJS.WritableStream;
   /** 可选时钟注入（供服务端银行计息与跨日零花钱测试确定性推进时间） */
   nowMs?: () => number;
   /** 可选天气代理依赖注入（供测试模拟定位/上游响应/缓存合并） */
@@ -78,30 +81,32 @@ async function sendVoiceClip(request: FastifyRequest, reply: FastifyReply, stati
     .send(chunk);
 }
 
-export async function buildApp({ config, db, logger = false, nowMs, weatherOptions, chatOptions, ttsOptions }: AppDeps): Promise<FastifyInstance> {
-  const app = Fastify({
-    logger: logger
-      ? {
-          level: config.logLevel,
-          redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
-          hooks: {
-            // 仅在无 traceId 绑定时附加当前 ALS traceId，避免与 request.log 的 requestIdLogLabel 重复键。
-            logMethod(this: { bindings?: () => Record<string, unknown> }, inputArgs: unknown[], method: (...args: unknown[]) => unknown) {
-              const traceId = currentTraceId();
-              const bound = typeof this.bindings === 'function' ? this.bindings() : {};
-              if (traceId && !bound.traceId) {
-                const first = inputArgs[0];
-                if (first && typeof first === 'object' && !(first instanceof Error) && !Array.isArray(first)) {
-                  inputArgs[0] = { traceId, ...(first as Record<string, unknown>) };
-                } else {
-                  inputArgs.unshift({ traceId });
-                }
+export async function buildApp({ config, db, logger = false, logStream, nowMs, weatherOptions, chatOptions, ttsOptions }: AppDeps): Promise<FastifyInstance> {
+  const loggerOptions = logger
+    ? {
+        level: config.logLevel,
+        redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+        hooks: {
+          // 仅在无 traceId 绑定时附加当前 ALS traceId，避免与 request.log 的 requestIdLogLabel 重复键。
+          logMethod(this: { bindings?: () => Record<string, unknown> }, inputArgs: unknown[], method: (...args: unknown[]) => unknown) {
+            const traceId = currentTraceId();
+            const bound = typeof this.bindings === 'function' ? this.bindings() : {};
+            if (traceId && !bound.traceId) {
+              const first = inputArgs[0];
+              if (first && typeof first === 'object' && !(first instanceof Error) && !Array.isArray(first)) {
+                inputArgs[0] = { traceId, ...(first as Record<string, unknown>) };
+              } else {
+                inputArgs.unshift({ traceId });
               }
-              return method.apply(this, inputArgs);
-            },
+            }
+            return method.apply(this, inputArgs);
           },
-        }
-      : false,
+        },
+        ...(logStream ? { stream: logStream } : {}),
+      }
+    : false;
+  const app = Fastify({
+    logger: loggerOptions as never,
     requestIdHeader: false,
     logController: new LogController({ requestIdLogLabel: 'traceId' }),
     genReqId: (req) => normalizeTraceId(req.headers['x-b3-traceid']) ?? newTraceId(),
@@ -114,6 +119,8 @@ export async function buildApp({ config, db, logger = false, nowMs, weatherOptio
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
+      // 5xx AppError 原先直接回包不落日志，导致用户拿到的 x-b3-traceid 查不到任何服务端记录；这里补记 error（4xx 属预期业务拒绝保持安静）。
+      if (error.status >= 500) request.log.error({ err: error, code: error.code, status: error.status }, 'app error');
       return reply.status(error.status).send({ error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } });
     }
     const fe = error as { validation?: unknown; statusCode?: number; code?: string; message?: string };
@@ -154,6 +161,7 @@ export async function buildApp({ config, db, logger = false, nowMs, weatherOptio
   const auth = new Auth(db, config);
   const gm = new GmClock(db, config, nowMs, () => app.log.error('Invalid stored GM settings'));
   const lowFpsLimiter = createLowFpsRateLimiter();
+  const clientErrorLimiter = createClientErrorLimiter();
   const economy = new EconomyService(db, { nowMs, readWorldClock: (userId, realNowMs) => gm.read(userId, realNowMs) });
   const phone = new PhoneService(db, economy, {
     nowMs,
@@ -175,6 +183,7 @@ export async function buildApp({ config, db, logger = false, nowMs, weatherOptio
     authRoutes(scope as FastifyInstance, auth);
     playRoutes(scope as FastifyInstance, auth, play);
     lowFpsRoutes(scope as FastifyInstance, { auth, gm, limiter: lowFpsLimiter, logger: app.log, nowMs });
+    clientErrorRoutes(scope as FastifyInstance, { auth, limiter: clientErrorLimiter, logger: app.log, nowMs });
     gmRoutes(scope as FastifyInstance, auth, gm);
     economyRoutes(scope as FastifyInstance, auth, economy);
     phoneRoutes(scope as FastifyInstance, auth, phone);

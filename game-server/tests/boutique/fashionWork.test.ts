@@ -561,15 +561,20 @@ describe('70 号 T8 / T9 服务端工单权威事务', () => {
     }), 'COMMAND_REJECTED', 409);
     expect(wrongStep.details?.reason).toBe('FASHION_STEP_OUT_OF_ORDER');
 
+    const req = job.requirements;
+    if (req.kind !== 'guide') throw new Error('expected guide requirements');
+    // 条件由库存可解性挑选（可能恰好是白色裙子），错误证据必须按实际条件反选，不能写死某件裙子
+    const badItem = FASHION_BOUTIQUE_CATALOG.find((entry) =>
+      entry.slot !== req.condition.slot || !entry.tags.includes(req.condition.color),
+    );
+    if (!badItem) throw new Error('expected catalog item outside guide condition');
     const wrongEvidence = expectAppError(() => executeFashionCommand({
       ...base, commandId: nextId('adv'),
-      command: { kind: 'advance_fashion_work', jobId: job.jobId, fromStage: 'issued', stepId: 'choose_item', sequence: 1, evidence: ['dress_white'] },
+      command: { kind: 'advance_fashion_work', jobId: job.jobId, fromStage: 'issued', stepId: 'choose_item', sequence: 1, evidence: [badItem.id] },
     }), 'COMMAND_REJECTED', 400);
     expect(wrongEvidence.details?.reason).toBe('FASHION_STEP_REJECTED');
     expect(activeFashionJob(db, USER, 'c1', T0 + 1000)).toMatchObject({ stage: 'issued', sequence: 0 });
 
-    const req = job.requirements;
-    if (req.kind !== 'guide') throw new Error('expected guide requirements');
     const goodItem = FASHION_BOUTIQUE_CATALOG.find((item) => item.slot === req.condition.slot && item.tags.includes(req.condition.color))!.id;
     const step1 = executeFashionCommand({
       ...base, commandId: nextId('adv'),

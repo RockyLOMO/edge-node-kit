@@ -682,7 +682,7 @@ it('低帧上报校验白名单与数值边界，按开关、当前阈值与每�
   const valid = { scene: 'home', avgFps: 28.5, minFps: 12, durationMs: 3200, threshold };
   const lowFpsCalls = () => warn.mock.calls.filter(call => call[1] === 'low_fps');
   const expectedArgs = (payloads: { event: string; scene: string; avgFps: number; minFps: number; durationMs: number; threshold: number }[]) =>
-    payloads.map(payload => [payload, 'low_fps']);
+    payloads.map(({ event, ...rest }) => [{ event, ...rest, release: 'unknown', severity: rest.avgFps < 25 ? 'severe' : 'low' }, 'low_fps']);
 
   try {
     // 未登录 401，CSRF 沿用既有校验
@@ -765,7 +765,7 @@ it('低帧上报校验白名单与数值边界，按开关、当前阈值与每�
     for (const call of lowFpsCalls()) {
       expect(call).toHaveLength(2);
       expect(Object.keys((call as unknown[])[0] as Record<string, unknown>).sort())
-        .toEqual(['avgFps', 'durationMs', 'event', 'minFps', 'scene', 'threshold']);
+        .toEqual(['avgFps', 'durationMs', 'event', 'minFps', 'release', 'scene', 'severity', 'threshold']);
     }
 
     // 冷却是按用户而非全局：普通已登录用户在相同时刻可上报，且边界 minFps=0、durationMs=120000 通过
@@ -787,6 +787,73 @@ it('低帧上报校验白名单与数值边界，按开关、当前阈值与每�
     expect((await post({ ...valid, scene: 'kitchen' }, { cookie })).statusCode).toBe(204);
     expect((await post(peerBody, { cookie: peer.cookie })).statusCode).toBe(204);
     expect(lowFpsCalls()).toEqual(expectedArgs(expectedPayloads));
+  } finally {
+    warn.mockRestore();
+    await w.context().cleanup();
+  }
+});
+
+it('A-02 低帧 release 旧五字段/合法/非法校验、24.9/25 severity 分界与跨前缀共享冷却', async () => {
+  const w = await setup();
+  const { cookie } = await w.player('fps-rel-check', 'admin');
+  const app = w.context().app;
+  const warn = vi.spyOn(app.log, 'warn');
+  const threshold = DEFAULT_GAME_SETTINGS.diagnostics.lowFpsThreshold;
+  const pRoot = api + '/diagnostics/low-fps';
+  const pSub = '/xiaowang/api/v1/diagnostics/low-fps';
+  const post = (path: string, body: unknown) => send(app, 'POST', path, body, { cookie });
+  const calls = () => warn.mock.calls.filter((c) => c[1] === 'low_fps');
+  let now = local(19);
+  w.setNow(now);
+
+  try {
+    // 1) 五字段旧包仍可用：落 release='unknown'，severity 按 avgFps 推算
+    expect((await post(pRoot, { scene: 'kitchen', avgFps: 30, minFps: 12, durationMs: 3000, threshold })).statusCode).toBe(204);
+    expect(calls()).toHaveLength(1);
+    expect((calls()[0][0] as Record<string, unknown>)).toMatchObject({ event: 'low_fps', release: 'unknown', severity: 'low' });
+
+    // 2) 合法 40 位小写 hex release 透传落日志
+    now += 60_000; w.setNow(now);
+    const sha = 'b'.repeat(40);
+    expect((await post(pRoot, { scene: 'kitchen', avgFps: 30, minFps: 12, durationMs: 3000, threshold, release: sha })).statusCode).toBe(204);
+    expect(calls()).toHaveLength(2);
+    expect((calls()[1][0] as Record<string, unknown>).release).toBe(sha);
+
+    // 3) 非法 release / 额外身份字段一律 400 且不写日志（每次推进 61s 排除冷却干扰）
+    for (const badRel of ['a'.repeat(39), 'A'.repeat(40), 'Unknown', 'b'.repeat(41), '', 'abcd', 123, null, true]) {
+      now += 61_000; w.setNow(now);
+      const r = await post(pRoot, { scene: 'kitchen', avgFps: 30, minFps: 12, durationMs: 3000, threshold, release: badRel });
+      expect(r.statusCode, `release=${String(badRel)} should 400`).toBe(400);
+    }
+    now += 61_000; w.setNow(now);
+    expect((await post(pRoot, { scene: 'kitchen', avgFps: 30, minFps: 12, durationMs: 3000, threshold, userId: 'nope' })).statusCode).toBe(400);
+    expect(calls()).toHaveLength(2);
+
+    // 4) 24.9 → severe，25 → low（25 是分类线不触发第二次请求，仍受阈值 40 与冷却约束）
+    now += 61_000; w.setNow(now);
+    expect((await post(pRoot, { scene: 'home', avgFps: 24.9, minFps: 10, durationMs: 3000, threshold: 40 })).statusCode).toBe(204);
+    expect((calls().at(-1)![0] as Record<string, unknown>).severity).toBe('severe');
+    now += 61_000; w.setNow(now);
+    expect((await post(pRoot, { scene: 'home', avgFps: 25, minFps: 10, durationMs: 3000, threshold: 40 })).statusCode).toBe(204);
+    expect((calls().at(-1)![0] as Record<string, unknown>).severity).toBe('low');
+    expect(calls()).toHaveLength(4);
+
+    // 5) 跨前缀共享冷却：/api/v1 报了后 /xiaowang/api/v1 60 秒内静默 204 不重复写日志，满 60 秒后正常写
+    now += 61_000; w.setNow(now);
+    expect((await post(pRoot, { scene: 'town', avgFps: 22, minFps: 8, durationMs: 3000, threshold })).statusCode).toBe(204);
+    expect(calls()).toHaveLength(5);
+    now += 30_000; w.setNow(now);
+    expect((await post(pSub, { scene: 'bank', avgFps: 20, minFps: 8, durationMs: 3000, threshold })).statusCode).toBe(204);
+    expect(calls()).toHaveLength(5);
+    now += 30_000; w.setNow(now); // 刚好距上次写日志满 60s
+    expect((await post(pSub, { scene: 'bank', avgFps: 20, minFps: 8, durationMs: 3000, threshold })).statusCode).toBe(204);
+    expect(calls()).toHaveLength(6);
+
+    for (const c of calls()) {
+      expect(c).toHaveLength(2);
+      const keys = Object.keys(c[0] as Record<string, unknown>);
+      for (const k of ['userId', 'ip', 'cookie', 'user', 'session']) expect(keys).not.toContain(k);
+    }
   } finally {
     warn.mockRestore();
     await w.context().cleanup();

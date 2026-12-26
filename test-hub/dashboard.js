@@ -5,9 +5,10 @@
   const FETCH_TIMEOUT_MS = 10000;
   const STATUS_ENDPOINT = './api/status';
   const RUNS_ENDPOINT = './api/runs';
+  const BATCHES_ENDPOINT = './api/batches';
   const RUNS_PAGE_SIZE = 30;
   // 管理页写请求唯一收口：仅允许设置弹框内的白名单管理路径，且令牌只在内存中短暂存在
-  const SETTINGS_WRITE_PATH_RE = /^\.\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|cpu-budget|ga-config|gh-ci\/runs)$/;
+  const SETTINGS_WRITE_PATH_RE = /^\.\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|ga-config|gh-ci\/runs)$/;
   const MAX_BATCH_ITEMS = 150;
   const DEFAULT_UNIT_LIMIT = 200;
   const EXPAND_ALL_CAP = 200;
@@ -683,7 +684,7 @@
     const filterBtn = makeFilterMachineButton(root);
     const runsBtn = el('button', 'btn btn-xs btn-outline node-act-btn', '测试记录');
     runsBtn.type = 'button';
-    runsBtn.title = '在下方统一测试记录里搜索这台机器（含 GA 与历史）';
+    runsBtn.title = '在左侧统一批次列表中筛选这台机器执行过的批次';
     runsBtn.addEventListener('click', () => openRunsForMachine(root.dataset.machineId || ''));
     const setBtn = el('button', 'btn btn-xs btn-outline node-act-btn');
     setBtn.type = 'button';
@@ -803,6 +804,8 @@
     gaRunLine.append(gaRunText, gaRunLink);
     const budgetLine = el('div', 'node-sub-line node-budget');
     subtype.append(subtypeHead, remarkLine, cpuModelLine, gpu.line, multiLine, slotsLine, gaLine, gaRunLine, budgetLine);
+    const workDirLine = el('div', 'node-sub-line node-work-dir');
+    subtype.appendChild(workDirLine);
 
     const { actions, filterBtn } = buildNodeActions(root);
     root.dataset.machineId = key;
@@ -811,7 +814,7 @@
       root, dot, name, onlineBadge, policyBadge, cpuVal, meterFill, cpuSub,
       runVal: sRun.val, resVal: sRes.val, freeVal: sFree.val, memVal: sMem.val, diskVal: sDisk.val, diskLab: sDisk.lab,
       labelsLine, reason, delivery, actions, filterBtn,
-      subtype, kindBadge, remarkLine, cpuModelLine, gpuLine: gpu.line, gpuText: gpu.text, gpuBadge: gpu.badge, multiLine, slotsLine, budgetLine, gaLine, gaRunLine, gaRunText, gaRunLink,
+      subtype, kindBadge, remarkLine, cpuModelLine, gpuLine: gpu.line, gpuText: gpu.text, gpuBadge: gpu.badge, multiLine, slotsLine, budgetLine, workDirLine, gaLine, gaRunLine, gaRunText, gaRunLink,
     };
   }
 
@@ -923,6 +926,7 @@
       setHidden(item.multiLine, true);
       setHidden(item.slotsLine, true);
       setHidden(item.budgetLine, true);
+      setHidden(item.workDirLine, true);
 
       setHidden(item.gaLine, false);
       const taskLimit = node.targetSlots ?? (ctx.github ? ctx.github.runnerConcurrency : undefined) ?? 1;
@@ -952,14 +956,19 @@
       setHidden(item.slotsLine, false);
       setText(item.slotsLine, `并发槽位：当前占用 ${runCount + resCount} · 可用 ${freeText} · 目标 ${targetText}`);
 
-      const hasBudget = Boolean(ctx.cpuBudget && typeof ctx.cpuBudget === 'object');
+      const nb = (node.cpuBudget && typeof node.cpuBudget === 'object') ? node.cpuBudget : ctx.cpuBudget;
+      const hasBudget = Boolean(nb && typeof nb === 'object');
       setHidden(item.budgetLine, !hasBudget);
       if (hasBudget) {
-        setText(item.budgetLine, `全局多实例 CPU 预算：目标 ${dashVal(ctx.cpuBudget.targetPercent)}% · 硬顶 ${dashVal(ctx.cpuBudget.hardCapPercent)}% · 实例上限 ${dashVal(ctx.cpuBudget.maxInstances)} · 内存准入 ${dashVal(ctx.cpuBudget.minFreeMemMbPerInstance)} MB（集群级参考）`);
-        item.budgetLine.title = `预算总开关：${ctx.cpuBudget.enabled === false ? '关闭' : '开启'}`;
+        setText(item.budgetLine, `本机 CPU 预算${node.cpuBudgetCustom ? '（本机自定义）' : '（默认）'}：目标 ${dashVal(nb.targetPercent)}% · 硬顶 ${dashVal(nb.hardCapPercent)}% · 实例上限 ${dashVal(nb.maxInstances)} · 内存准入 ${dashVal(nb.minFreeMemMbPerInstance)} MB`);
+        item.budgetLine.title = `本机 CPU 预算总开关：${nb.enabled === false ? '关闭' : '开启'}（在节点「设置」中按机调整）`;
       } else {
         item.budgetLine.title = '';
       }
+      const wd = node.workDir ? str(node.workDir).trim() : '';
+      setHidden(item.workDirLine, !wd);
+      setText(item.workDirLine, wd ? `跑测试目录：${wd}` : '');
+      item.workDirLine.title = wd ? `TestAgent 工作目录：${wd}` : '';
     }
   }
 
@@ -1202,11 +1211,22 @@
   let batchView = null;
   const batchEmptyNode = el('div', 'batch-empty', '没有符合筛选条件的批次');
 
+  const ubState = { batches: [], loaded: false, loading: false, sig: '', q: '', machineKind: 'all', timer: null };
+  const ubDetailState = { batchId: '', items: [], loading: false, loadedAt: 0, error: '' };
+
   function getJobsArray() {
     const d = state.data;
-    if (!d || !d.jobs) return [];
-    const list = Array.isArray(d.jobs) ? d.jobs : (typeof d.jobs === 'object' ? Object.values(d.jobs) : []);
-    return list.filter((j) => j && typeof j === 'object' && j.id !== null && j.id !== undefined);
+    const base = d && d.jobs ? (Array.isArray(d.jobs) ? d.jobs : (typeof d.jobs === 'object' ? Object.values(d.jobs) : [])) : [];
+    const cleanBase = base.filter((j) => j && typeof j === 'object' && j.id !== null && j.id !== undefined);
+    if (ubState.loaded) {
+      if (!str(ubState.q).trim()) {
+        const ids = new Set(ubState.batches.map((j) => str(j.id)));
+        const extra = cleanBase.filter((j) => !ids.has(str(j.id)));
+        if (extra.length) return [...ubState.batches, ...extra];
+      }
+      return ubState.batches;
+    }
+    return cleanBase;
   }
 
   function sortedJobsDesc() {
@@ -1219,6 +1239,7 @@
   function jobMatchesSearch(job, queryLower) {
     if (!queryLower) return true;
     if (str(job.id).toLowerCase().includes(queryLower)) return true;
+    if (str(job.title).toLowerCase().includes(queryLower)) return true;
     if (str(job.repo).toLowerCase().includes(queryLower)) return true;
     if (str(job.parentId).toLowerCase().includes(queryLower)) return true;
     for (const inp of inputsOf(job)) {
@@ -1229,8 +1250,13 @@
 
   function filteredJobsList(sortedJobs) {
     const q = state.jobSearch.trim().toLowerCase().replace(/^#/, '');
+    const mk = str(ubState.machineKind || 'all');
+    const serverSearchedQ = Boolean(q) && ubState.loaded && str(ubState.q).trim().toLowerCase() === q;
     return sortedJobs.filter((j) => {
       if (state.jobStatusFilter !== 'all' && str(j.status) !== state.jobStatusFilter) return false;
+      if (mk === 'physical' && j.source === 'ga-ci') return false;
+      if (mk === 'ga' && j.source !== 'ga-ci') return false;
+      if (serverSearchedQ) return true;
       return jobMatchesSearch(j, q);
     });
   }
@@ -1281,14 +1307,17 @@
         const nc = normalizeCounts(j);
         const inputs = inputsOf(j);
         const first = inputs[0] || { branch: '', sha: '' };
-        setClass(item.root, `batch-item${selectedId && key === selectedId ? ' is-selected' : ''}`);
+        setClass(item.root, `batch-item${j.source === 'ga-ci' ? ' is-ga' : ''}${selectedId && key === selectedId ? ' is-selected' : ''}`);
         setAttr(item.root, 'aria-current', selectedId && key === selectedId ? 'true' : 'false');
-        item.root.title = `批号：${key}`;
-        setText(item.short, shortId(key));
+        const isGaBatch = j.source === 'ga-ci';
+        item.root.title = isGaBatch ? `GA 批次：${str(j.title || key)}\n批号：${key}` : `批号：${key}`;
+        setText(item.short, isGaBatch ? (j.runNumber ? `GA #${j.runNumber}` : `GA ·${key.slice(-5)}`) : shortId(key));
         setText(item.badge, meta.label);
         setClass(item.badge, `status-badge ${meta.cls}`);
-        setText(item.branch, first.branch || str(j.repo || '—'));
-        setText(item.sha, first.sha ? `@${shortSha(first.sha)}${inputs.length > 1 ? ` +${inputs.length - 1}` : ''}` : (inputs.length > 1 ? `共 ${inputs.length} 个输入` : ''));
+        setText(item.branch, isGaBatch ? (str(j.title) || first.branch || 'GitHub Actions') : (first.branch || str(j.repo || '—')));
+        setText(item.sha, isGaBatch
+          ? `${first.branch || ''}${first.sha ? ` @${shortSha(first.sha)}` : ''}`
+          : (first.sha ? `@${shortSha(first.sha)}${inputs.length > 1 ? ` +${inputs.length - 1}` : ''}` : (inputs.length > 1 ? `共 ${inputs.length} 个输入` : '')));
         setText(item.time, fmtClock(num(j.submittedAt)));
         setText(item.frac, `${nc.done}/${nc.total}`);
         setHidden(item.alertDot, visibleAlertsOf(j).length === 0);
@@ -2177,6 +2206,7 @@
 
   // ---------- 主渲染与连接状态 ----------
   function renderJobsArea() {
+    setHidden(els.unifiedBatchDetail, true);
     if (!state.loadedOnce) {
       setHidden(els.initialLoading, state.failures > 0);
       setHidden(els.initialError, state.failures === 0);
@@ -2208,22 +2238,317 @@
       currentWaitingId = null;
       setHidden(els.jobsEmpty, false);
       setHidden(els.jobContent, true);
+      setHidden(els.unifiedBatchDetail, true);
       if (sortedJobs.length === 0) {
         setText(els.jobsEmptyTitle, '暂无测试批次');
-        setText(els.jobsEmptyDesc, 'TestHub 当前没有可展示的批次记录，新提交后会自动出现在这里。');
-        setHidden(els.btnClearJobFilter, true);
+        setText(els.jobsEmptyDesc, 'TestHub 当前没有匹配的批次（物理机与 GA 统一按批次展示，含单任务批次）。可清空搜索词或切回最新批次。');
+        setHidden(els.btnClearJobFilter, sortedJobs.length !== 0 || (!state.jobSearch && ubState.machineKind === 'all'));
       } else {
         setText(els.jobsEmptyTitle, '所选批次不在当前返回列表中');
-        setText(els.jobsEmptyDesc, '该批次可能已过期清理，或暂未包含在本次状态快照中。可切回最新批次继续查看。');
+        setText(els.jobsEmptyDesc, '该批次可能已被当前搜索条件过滤，或暂未返回。可切回最新批次继续查看。');
         setHidden(els.btnClearJobFilter, false);
       }
       setText(els.batchCountLabel, String(sortedJobs.length));
       return;
     }
 
+    if (chosen.source === 'ga-ci' || chosen.historyOnly === true) {
+      currentJob = null;
+      lastDetailJobId = null;
+      currentWaitingId = null;
+      setHidden(els.jobsEmpty, true);
+      setHidden(els.jobContent, true);
+      setHidden(els.unifiedBatchDetail, false);
+      renderUnifiedBatchDetail(chosen);
+      return;
+    }
+
     setHidden(els.jobsEmpty, true);
+    setHidden(els.unifiedBatchDetail, true);
     setHidden(els.jobContent, false);
     renderSelectedJob(chosen);
+  }
+
+  function ubBatchSig(items) {
+    return items.map((b) => {
+      const nc = normalizeCounts(b);
+      const jobSig = Array.isArray(b.ciJobs) ? b.ciJobs.map((j) => `${j.status}:${j.conclusion || ''}`).join(',') : '';
+      return `${b.id}|${b.status}|${b.paused ? 1 : 0}|${nc.done}|${nc.total}|${b.nodes ? b.nodes.length : 0}|${jobSig}`;
+    }).join('\n');
+  }
+
+  async function fetchUnifiedBatches(forceRender = false) {
+    if (ubState.loading) {
+      if (forceRender) ubState.rerenderAfter = true;
+      return;
+    }
+    ubState.loading = true;
+    const params = new URLSearchParams({ limit: '200' });
+    if (ubState.machineKind === 'physical' || ubState.machineKind === 'ga') params.set('machineKind', ubState.machineKind);
+    if (str(ubState.q).trim()) params.set('q', str(ubState.q).trim());
+    try {
+      const resp = await fetch(`${BATCHES_ENDPOINT}?${params.toString()}`, {
+        method: 'GET', cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' },
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const payload = await resp.json();
+      if (!payload || !Array.isArray(payload.items)) throw new Error('批次响应格式不正确');
+      ubState.batches = payload.items;
+      const sig = ubBatchSig(ubState.batches);
+      const changed = forceRender || ubState.rerenderAfter || !ubState.loaded || sig !== ubState.sig;
+      ubState.rerenderAfter = false;
+      ubState.sig = sig;
+      ubState.loaded = true;
+      if (changed && state.loadedOnce) renderJobsArea();
+    } catch {
+      ubState.rerenderAfter = false;
+      if (!ubState.loaded && state.loadedOnce) renderJobsArea();
+    } finally {
+      ubState.loading = false;
+    }
+  }
+
+  function scheduleUnifiedBatchSearch() {
+    if (ubState.timer) clearTimeout(ubState.timer);
+    ubState.timer = setTimeout(() => {
+      ubState.timer = null;
+      ubState.q = str(state.jobSearch).trim();
+      void fetchUnifiedBatches(true);
+    }, 300);
+  }
+
+  function ensureUnifiedBatchRuns(batchId, force = false) {
+    const id = str(batchId);
+    if (!id || ubDetailState.loading) return;
+    if (!force && ubDetailState.batchId === id && Date.now() - ubDetailState.loadedAt < 5000) return;
+    const isSame = ubDetailState.batchId === id;
+    ubDetailState.loading = true;
+    ubDetailState.error = '';
+    if (!isSame) {
+      ubDetailState.batchId = id;
+      ubDetailState.items = [];
+      ubDetailState.loadedAt = 0;
+    }
+    fetch(`${RUNS_ENDPOINT}?${new URLSearchParams({ batch: id, limit: '500' }).toString()}`, {
+      method: 'GET', cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' },
+    })
+      .then(async (resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.json();
+      })
+      .then((payload) => {
+        ubDetailState.items = payload && Array.isArray(payload.items) ? payload.items : [];
+        ubDetailState.loadedAt = Date.now();
+      })
+      .catch((err) => {
+        ubDetailState.error = str(err && err.message, '明细加载失败');
+        ubDetailState.loadedAt = Date.now() - 2500;
+      })
+      .finally(() => {
+        ubDetailState.loading = false;
+        if (state.loadedOnce && str(state.selectedJobId || '') === id) renderJobsArea();
+      });
+  }
+
+  function ubCiJobStatus(j) {
+    const st = str(j && j.status);
+    if (st !== 'completed') return (st === 'queued' || st === 'requested' || st === 'waiting') ? 'queued' : 'running';
+    const c = str(j && j.conclusion);
+    if (c === 'success') return 'passed';
+    if (c === 'cancelled' || c === 'skipped') return 'cancelled';
+    return 'failed';
+  }
+
+  function ubFmtMem(mb) {
+    const n = num(mb);
+    if (n === null || n <= 0) return '—';
+    return n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${Math.round(n)} MB`;
+  }
+
+  function ubNodeCpuText(h) {
+    if (!h) return '待上报';
+    const cpu = str(h.cpuModel || '').trim() || 'CPU 未知';
+    const th = num(h.cpus);
+    return th !== null ? `${cpu} · ${th} 线程` : cpu;
+  }
+
+  function ubRenderTable(headers, rows) {
+    const wrapEl = el('div', 'ub-table-wrap');
+    const table = el('table', 'ub-table');
+    const thead = el('thead');
+    const hr = el('tr');
+    for (const h of headers) hr.appendChild(el('th', '', h));
+    thead.appendChild(hr);
+    const tbody = el('tbody');
+    for (const cells of rows) {
+      const tr = el('tr');
+      for (const c of cells) {
+        const td = el('td');
+        if (c && typeof c === 'object' && c.nodeType) td.appendChild(c);
+        else setText(td, c === null || c === undefined || c === '' ? '—' : String(c));
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.append(thead, tbody);
+    wrapEl.appendChild(table);
+    return wrapEl;
+  }
+
+  function ubHwCell(cpuText, subText) {
+    const box = el('div');
+    box.append(el('div', 'ub-cell-main', cpuText || '—'));
+    if (subText) box.append(el('div', 'ub-cell-sub', subText));
+    return box;
+  }
+
+  function renderUnifiedBatchDetail(job) {
+    if (!els.unifiedBatchDetail) return;
+    ensureUnifiedBatchRuns(job.id, false);
+    const isGa = job.source === 'ga-ci';
+    const meta = jobStatusMeta(job.status, job.paused);
+    const nc = normalizeCounts(job);
+    const first = inputsOf(job)[0] || { branch: '', sha: '' };
+
+    const headLeft = el('div', 'ub-head-left');
+    headLeft.append(
+      el('span', `status-badge ${meta.cls}`, meta.label),
+      el('span', 'badge-chip', isGa ? 'GA 云节点批次' : '物理机历史批次'),
+      el('h3', 'ub-title', str(job.title || (isGa ? 'GitHub Actions 批次' : '物理测试批次'))),
+    );
+    const headActions = el('div', 'ub-head-actions');
+    const refreshBtn = el('button', 'btn btn-sm btn-outline', ubDetailState.loading ? '加载明细中…' : '刷新明细');
+    refreshBtn.type = 'button';
+    refreshBtn.disabled = ubDetailState.loading;
+    refreshBtn.addEventListener('click', () => ensureUnifiedBatchRuns(job.id, true));
+    headActions.appendChild(refreshBtn);
+    const runLink = makeExternalLinkBtn(job.externalUrl, '在 GitHub 查看 Run ↗');
+    if (runLink) headActions.appendChild(runLink);
+
+    const head = el('div', 'ub-head', undefined);
+    head.append(headLeft, headActions);
+
+    const ciJobs = Array.isArray(job.ciJobs) ? job.ciJobs : [];
+    const jDone = ciJobs.filter((j) => j.status === 'completed').length;
+    const progressText = isGa
+      ? (ciJobs.length ? `Job 完成 ${jDone}/${ciJobs.length}` : 'Job 待同步') + (nc.total > 0 ? ` · 已入库文件通过 ${nc.passed} · 失败 ${nc.failed} · 共 ${nc.total}` : '')
+      : `完成 ${nc.done}/${nc.total}（通过 ${nc.passed} · 失败 ${nc.failed} · 取消 ${nc.cancelled}）`;
+
+    const metaGrid = el('div', 'ub-meta-grid');
+    metaGrid.append(
+      el('div', '', `批次 ID：${job.id}`),
+      el('div', '', `分支 / 提交：${first.branch || '—'}${first.sha ? ` @${shortSha(first.sha)}` : ''}`),
+      el('div', '', `创建时间：${num(job.submittedAt) ? fmtFullTime(num(job.submittedAt)) : '—'}`),
+      el('div', '', `批次进度：${progressText}`),
+    );
+
+    const children = [head, metaGrid];
+
+    // 执行机器硬件概览
+    const nodesSec = el('section', 'ub-section');
+    const nodesHead = el('div', 'ub-section-head');
+    nodesHead.appendChild(el('h4', 'ub-section-title', '执行机器（抽象执行节点 · CPU / 内存）'));
+    nodesSec.appendChild(nodesHead);
+    const nodeWrap = el('div', 'ub-nodes');
+    const nodes = Array.isArray(job.nodes) ? job.nodes : [];
+    if (nodes.length) {
+      for (const n of nodes.slice(0, 12)) {
+        const chip = el('div', 'ub-node-chip');
+        chip.append(
+          el('div', 'ub-node-top', isGa ? str(n.runnerName || n.machineId || 'GitHub Runner') : str(n.machineId)),
+          el('div', 'ub-node-sub', `CPU：${ubNodeCpuText(n)}`),
+          el('div', 'ub-node-sub', `内存：${ubFmtMem(n.memTotalMb)}${n.gpuModel ? ` · GPU：${n.gpuModel}` : ''}`),
+        );
+        nodeWrap.appendChild(chip);
+      }
+    } else {
+      nodeWrap.appendChild(el('div', 'ub-node-sub', isGa ? 'Runner 启动并输出环境信息后自动显示 CPU / 内存（也可看下方各 Job 明细）' : '暂无节点硬件信息'));
+    }
+    nodesSec.appendChild(nodeWrap);
+    children.push(nodesSec);
+
+    const batchItems = ubDetailState.batchId === str(job.id) ? ubDetailState.items : [];
+    const fileItems = batchItems.filter((it) => !it.isJobEntry);
+
+    // GA 批次：逐 Job 显示执行机器 CPU / 内存与状态
+    if (isGa && ciJobs.length) {
+      const jobSec = el('section', 'ub-section');
+      const jh = el('div', 'ub-section-head');
+      jh.append(el('h4', 'ub-section-title', `批次内执行任务 · GitHub Jobs（${ciJobs.length}）`));
+      jobSec.appendChild(jh);
+      const rows = ciJobs.map((j) => {
+        const jm = jobStatusMeta(ubCiJobStatus(j));
+        const statusNode = el('span', `status-badge ${jm.cls}`, jm.label);
+        const jFiles = fileItems.filter((it) => Number(it.githubJobId) === Number(j.id));
+        let fileText = '—';
+        if (jFiles.length) {
+          const p = jFiles.filter((x) => x.status === 'passed').length;
+          const f = jFiles.filter((x) => x.status === 'failed' || x.status === 'blocked').length;
+          fileText = `通过 ${p} · 失败 ${f}（共 ${jFiles.length}）`;
+        } else if (num(j.importedFiles)) {
+          fileText = `已回收 ${j.importedFiles} 文件`;
+        } else if (j.status === 'completed') {
+          fileText = '无文件级报告（构建/准备等步骤）';
+        }
+        const t0 = Date.parse(str(j.startedAt || '')) || 0;
+        const t1 = Date.parse(str(j.completedAt || '')) || 0;
+        const dur = t0 ? fmtDurMs(Math.max(0, (t1 || Date.now()) - t0)) : '—';
+        const linkCell = makeExternalLinkBtn(j.htmlUrl || job.externalUrl, 'Job ↗') || el('span', '', '—');
+        const h = j.host;
+        const subHw = h ? `内存：${ubFmtMem(h.memTotalMb)}${h.gpu && h.gpu.model ? ` · GPU：${h.gpu.model}` : ''}` : (j.runnerName ? `Runner：${j.runnerName}` : '等待 Job 日志环境信息');
+        return [
+          ubHwCell(str(j.name || `Job ${j.id}`), `Job #${j.id}`),
+          statusNode,
+          ubHwCell(h ? ubNodeCpuText(h) : '待日志回收 CPU', subHw),
+          fileText,
+          dur,
+          linkCell,
+        ];
+      });
+      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '耗时', '外链'], rows));
+      children.push(jobSec);
+    }
+
+    // 统一文件/单元执行记录表（与搜索整合：搜索文件或错误关键字命中的批次在这里看到具体命中记录）
+    const fileSec = el('section', 'ub-section');
+    const fh = el('div', 'ub-section-head');
+    fh.append(
+      el('h4', 'ub-section-title', `文件 / 单元执行记录（${fileItems.length}${batchItems.length !== fileItems.length ? ` / 共 ${batchItems.length} 行` : ''}）`),
+      el('span', 'muted-xs', ubDetailState.loading ? '正在更新…' : (ubDetailState.error ? `刷新异常：${ubDetailState.error}（展示上次结果）` : '保留 30 天，实时在跑单元同步显示')),
+    );
+    fileSec.appendChild(fh);
+    const shown = fileItems.slice(0, 200);
+    if (shown.length) {
+      const rows = shown.map((it) => {
+        const im = jobStatusMeta(str(it.status));
+        const parts = splitPath(str(it.file || ''));
+        const tc = num(it.totalCount);
+        const pc = num(it.passedCount);
+        const caseText = tc !== null ? `${pc ?? '—'}/${tc}` : '—';
+        const hwSub = [
+          it.memTotalMb ? `内存 ${ubFmtMem(it.memTotalMb)}` : '',
+          it.gpuModel ? `GPU ${it.gpuModel}` : '',
+          str(it.machineId),
+        ].filter(Boolean).join(' · ');
+        const errNode = it.error ? el('span', 'ub-error', str(it.error).slice(0, 160)) : el('span', '', '—');
+        if (it.error) errNode.title = str(it.error);
+        return [
+          ubHwCell(parts.base || str(it.file), parts.dir),
+          el('span', `status-badge ${im.cls}`, im.label),
+          caseText,
+          ubHwCell(ubNodeCpuText(it.cpuModel ? it : null), hwSub),
+          fmtDurMs(num(it.durationMs)),
+          errNode,
+          makeExternalLinkBtn(it.externalUrl, '日志 ↗') || el('span', '', '—'),
+        ];
+      });
+      fileSec.appendChild(ubRenderTable(['文件 / 单元', '状态', '用例 通过/总', '执行机器（CPU · 内存）', '耗时', '错误摘要', '日志'], rows));
+      if (fileItems.length > shown.length) fileSec.appendChild(el('p', 'muted-xs', `仅展示前 ${shown.length} 条（共 ${fileItems.length} 条），可用左侧搜索缩小范围。`));
+    } else if (!ubDetailState.loading) {
+      fileSec.appendChild(el('div', 'empty-box empty-in-card', isGa ? '该批次暂无已入库的文件级结果（GA Job 完成后由 Hub 回收公开日志自动入库）。' : '该历史批次暂无文件级记录（可能已超 30 天保留期）。'));
+    }
+    children.push(fileSec);
+    els.unifiedBatchDetail.replaceChildren(...children);
   }
 
   function renderOfflineAndStaleBanners() {
@@ -2357,7 +2682,7 @@
         if (!Array.isArray(payload.nodes)) payload.nodes = [];
         if (!Array.isArray(payload.jobs)) payload.jobs = [];
         // 可选字段（旧版 Hub 可能缺失）：缺失或非对象一律安全置为 null，不阻断 machines/jobs 渲染
-        for (const key of ['cpuBudget', 'github', 'githubRuns', 'githubCi', 'deployments', 'hubInfo']) {
+        for (const key of ['cpuBudget', 'github', 'githubRuns', 'githubCi', 'deployments', 'hubInfo', 'gameRelease']) {
           const v = payload[key];
           if (v !== undefined && v !== null && (typeof v !== 'object' || Array.isArray(v))) payload[key] = null;
         }
@@ -2368,6 +2693,7 @@
         state.failures = 0;
         state.lastError = '';
         renderAll();
+        void fetchUnifiedBatches();
         if (runsState.loaded && els.runsAutoRefresh && els.runsAutoRefresh.checked && !document.hidden) {
           void fetchRuns({ silent: true });
         }
@@ -2454,15 +2780,31 @@
     }
     setText(els.deploySyncNote, note);
 
+    // 上半部始终展示最近一次 workflow run 状态；下半部两张卡统一展示「当前运行版本 + 版本时间」
+    const gameLive = data.gameRelease && typeof data.gameRelease === 'object' ? data.gameRelease : null;
     const hub = data.hubInfo && typeof data.hubInfo === 'object' ? data.hubInfo : null;
-    const ver = hub && hub.version ? str(hub.version) : 'dev/未标记';
+
+    const gameLastOk = gameItem && gameItem.lastSuccess && typeof gameItem.lastSuccess === 'object' ? gameItem.lastSuccess : null;
+    const gameRunningSha = gameLive && gameLive.version ? str(gameLive.version) : (gameLastOk && gameLastOk.headSha ? str(gameLastOk.headSha) : '');
+    const gameMatchedTime = gameRunningSha && gameLastOk && gameLastOk.headSha === gameRunningSha
+      ? toTimeMs(gameLastOk.updatedAt)
+      : (gameItem && gameItem.conclusion === 'success' && gameItem.headSha === gameRunningSha ? toTimeMs(gameItem.updatedAt) : null);
+    setText(els.deployGameLiveVersion, gameRunningSha ? gameRunningSha.slice(0, 12) : '—');
+    els.deployGameLiveVersion.title = gameRunningSha
+      ? `当前实际运行版本：${gameRunningSha}${gameLive && gameLive.appVersion ? `（appVersion ${gameLive.appVersion}）` : ''}`
+      : '尚未探测到当前运行版本';
+    setText(els.deployGameLiveTime, gameMatchedTime !== null ? fmtFullTime(gameMatchedTime) : '—');
+    els.deployGameLiveTime.title = gameMatchedTime !== null ? '该当前版本对应的成功部署完成时间' : '未匹配到该版本对应的部署完成时间';
+
+    const hubVer = hub && hub.version ? str(hub.version) : (hubItem && hubItem.headSha ? str(hubItem.headSha) : '');
+    const hubVerMs = hub ? (toTimeMs(hub.deployedAt) ?? toTimeMs(hub.startedAt)) : null;
+    setText(els.deployHubLiveVersion, hubVer ? (hubVer === 'dev/未标记' ? hubVer : hubVer.slice(0, 12)) : '—');
+    els.deployHubLiveVersion.title = hubVer ? `当前运行 Hub 版本：${hubVer}` : '尚未探测到当前运行 Hub 版本';
+    setText(els.deployHubLiveTime, hubVerMs !== null ? fmtFullTime(hubVerMs) : '—');
     const startedMs = hub ? toTimeMs(hub.startedAt) : null;
-    const depAtMs = hub ? toTimeMs(hub.deployedAt) : null;
-    const parts = [`当前运行 Hub：版本 ${ver}`];
-    if (depAtMs !== null) parts.push(`包构建 ${fmtFullTime(depAtMs)}`);
-    parts.push(`进程启动 ${startedMs !== null ? fmtFullTime(startedMs) : '—'}`);
-    if (startedMs !== null) parts.push(`（已运行 ${fmtSpanMs(Math.max(0, Date.now() - startedMs))}）`);
-    setText(els.hubRuntimeInfo, parts.join(' · '));
+    els.deployHubLiveTime.title = startedMs !== null
+      ? `包构建时间：${fmtFullTime(toTimeMs(hub.deployedAt))} · 进程启动：${fmtFullTime(startedMs)} · 已运行 ${fmtSpanMs(Math.max(0, Date.now() - startedMs))}`
+      : '当前 Hub 版本时间';
   }
 
   // ---------- 设置弹框（节点 / GA 池共用骨架，单写入口 settingsWrite） ----------
@@ -2670,8 +3012,12 @@
     const labelsInput = makeTextInput(origLabels.join(', '), { placeholder: 'multi-instance（英文逗号分隔）', maxLength: 600 });
     bodyNodes.push(makeModalField('标签（新增/删除按差量生效）', labelsInput, '物理机多实例标签为 multi-instance。节点重启上报后标签会自动合并。'));
 
+    let useDefaultBudgetChk = null;
+    let budgetInputs = null;
+    let initBudgetVals = null;
+    let origCustomBudget = null;
     if (!isGa) {
-      const multiChk = makeModalCheck('启用物理机多实例并发（multi-instance）', origLabels.includes('multi-instance'), '勾选后自动把 multi-instance 同步进上方标签；实际并发受「多实例预算」总开关、实例上限、CPU 目标/硬顶与可用内存准入约束。');
+      const multiChk = makeModalCheck('启用物理机多实例并发（multi-instance）', origLabels.includes('multi-instance'), '勾选后自动把 multi-instance 同步进上方标签；实际并发受本机 CPU 预算、实例上限、CPU 目标/硬顶与可用内存准入约束。');
       multiChk.checkbox.addEventListener('change', () => {
         const parts = labelsInput.value.split(/[,，\s]+/).map((s) => s.trim()).filter((s) => s && s !== 'multi-instance');
         if (multiChk.checkbox.checked) parts.push('multi-instance');
@@ -2681,6 +3027,65 @@
         multiChk.checkbox.checked = labelsInput.value.split(/[,，\s]+/).includes('multi-instance');
       });
       bodyNodes.push(multiChk.wrap);
+
+      const wd = node && node.workDir ? str(node.workDir).trim() : '';
+      const workDirInput = makeTextInput(wd || '待 TestAgent 上报（升级 TestAgent 后自动显示）', { maxLength: 300 });
+      workDirInput.readOnly = true;
+      workDirInput.classList.add('input-readonly');
+      bodyNodes.push(makeModalField('跑测试目录（TestAgent 工作目录）', workDirInput, 'TestAgent 实际上报的工作目录（agent.json 的 dir，例如 D:\\.runtime\\testhub\\work）；如需修改请在机器本地改 agent.json 后重启 TestAgent。'));
+
+      const curB = (node && node.cpuBudget && typeof node.cpuBudget === 'object') ? node.cpuBudget : ((state.data && state.data.cpuBudget) || {});
+      origCustomBudget = node && node.cpuBudgetCustom && typeof node.cpuBudgetCustom === 'object' ? { ...node.cpuBudgetCustom } : null;
+      initBudgetVals = {
+        targetPercent: Number(curB.targetPercent ?? 65),
+        hardCapPercent: Number(curB.hardCapPercent ?? 70),
+        maxInstances: Number(curB.maxInstances ?? 3),
+        deadbandPercent: Number(curB.deadbandPercent ?? 10),
+        minExpandIntervalMs: Number(curB.minExpandIntervalMs ?? 15000),
+        minFreeMemMbPerInstance: Number(curB.minFreeMemMbPerInstance ?? 2048),
+      };
+      const bTarget = makeTextInput(String(initBudgetVals.targetPercent), { maxLength: 4, inputMode: 'numeric' });
+      const bHardCap = makeTextInput(String(initBudgetVals.hardCapPercent), { maxLength: 4, inputMode: 'numeric' });
+      const bMaxInst = makeTextInput(String(initBudgetVals.maxInstances), { maxLength: 2, inputMode: 'numeric' });
+      const bDeadband = makeTextInput(String(initBudgetVals.deadbandPercent), { maxLength: 4, inputMode: 'numeric' });
+      const bExpandMs = makeTextInput(String(initBudgetVals.minExpandIntervalMs), { maxLength: 6, inputMode: 'numeric' });
+      const bMemMb = makeTextInput(String(initBudgetVals.minFreeMemMbPerInstance), { maxLength: 6, inputMode: 'numeric' });
+      budgetInputs = { bTarget, bHardCap, bMaxInst, bDeadband, bExpandMs, bMemMb };
+
+      const bGrid = el('div', 'modal-grid-2');
+      bGrid.append(
+        makeModalField('本机目标 CPU 百分比（20..70）', bTarget, '整机 CPU 达到该目标就不再向上加并发路数'),
+        makeModalField('本机 CPU 硬顶百分比（20..70）', bHardCap, '达到硬顶完全停领新单；平台 OS 硬顶最高 70%'),
+        makeModalField('本机最大实例数（1..8）', bMaxInst, '仅勾选 multi-instance 后生效'),
+      );
+      const bAdvGrid = el('div', 'modal-grid-2');
+      bAdvGrid.append(
+        makeModalField('目标死区百分比（0..30）', bDeadband, '低于（目标 - 死区）才平滑补 1 路'),
+        makeModalField('最小扩路间隔（毫秒，0..120000）', bExpandMs, '默认 15000（15 秒）'),
+        makeModalField('扩路最小可用内存（MB，512..32768）', bMemMb, '可用内存低于该值不向上扩路'),
+      );
+      const bAdv = el('details', 'modal-adv');
+      bAdv.append(el('summary', '', '高级 CPU 预算参数（死区 / 扩路间隔 / 内存准入）'), bAdvGrid);
+
+      const defChk = makeModalCheck('跟随默认 CPU 预算（清除本机自定义覆盖）', origCustomBudget === null, '默认预算取 Hub 全局默认值（看板不单独提供全局修改入口）；取消勾选即可为本台物理机单独设置。');
+      useDefaultBudgetChk = defChk.checkbox;
+      const syncBudgetDisabled = () => {
+        const dis = useDefaultBudgetChk.checked;
+        for (const inp of Object.values(budgetInputs)) inp.disabled = dis;
+      };
+      useDefaultBudgetChk.addEventListener('change', syncBudgetDisabled);
+      for (const inp of Object.values(budgetInputs)) {
+        inp.addEventListener('input', () => {
+          if (!useDefaultBudgetChk.checked) return;
+          useDefaultBudgetChk.checked = false;
+          syncBudgetDisabled();
+        });
+      }
+      syncBudgetDisabled();
+      bodyNodes.push(
+        el('div', 'ub-section-title', '本机多实例 CPU 预算（按机器独立设置）'),
+        defChk.wrap, bGrid, bAdv,
+      );
     }
 
     openSettingsShell(`节点设置 · ${machineId}`, bodyNodes, () => {
@@ -2704,6 +3109,36 @@
           if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 8) throw new Error('单槽任务并发必须是 1..8 的整数');
           const nextC = Number(raw);
           if (origOverride !== nextC || !node) policyBody.runnerConcurrency = nextC;
+        }
+      }
+      if (!isGa && budgetInputs && useDefaultBudgetChk && initBudgetVals) {
+        const readInt = (input, min, max, label) => {
+          const raw = str(input.value).trim();
+          if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) throw new Error(`${label} 必须是 ${min}..${max} 的整数`);
+          return Number(raw);
+        };
+        if (useDefaultBudgetChk.checked) {
+          if (origCustomBudget !== null) policyBody.cpuBudget = null;
+        } else {
+          const nextB = {
+            targetPercent: readInt(budgetInputs.bTarget, 20, 70, '目标 CPU'),
+            hardCapPercent: readInt(budgetInputs.bHardCap, 20, 70, 'CPU 硬顶'),
+            maxInstances: readInt(budgetInputs.bMaxInst, 1, 8, '单机最大实例数'),
+            deadbandPercent: readInt(budgetInputs.bDeadband, 0, 30, '目标死区'),
+            minExpandIntervalMs: readInt(budgetInputs.bExpandMs, 0, 120000, '最小扩路间隔'),
+            minFreeMemMbPerInstance: readInt(budgetInputs.bMemMb, 512, 32768, '扩路最小可用内存'),
+          };
+          if (nextB.targetPercent > nextB.hardCapPercent) throw new Error('目标 CPU 百分比不能高于 CPU 硬顶百分比');
+          if (nextB.deadbandPercent > nextB.targetPercent - 10) throw new Error(`目标死区不能超过 ${Math.max(0, nextB.targetPercent - 10)}`);
+          const cmp = { ...initBudgetVals, ...(origCustomBudget || {}) };
+          const changed = Object.keys(nextB).some((k) => Number(nextB[k]) !== Number(cmp[k]));
+          if (changed || origCustomBudget === null) {
+            if (changed || origCustomBudget !== null || JSON.stringify(nextB) !== JSON.stringify(initBudgetVals)) {
+              policyBody.cpuBudget = nextB;
+            } else if (origCustomBudget !== null) {
+              policyBody.cpuBudget = nextB;
+            }
+          }
         }
       }
       if (Object.keys(policyBody).length) requests.push({ path: `${basePath}/policy`, body: policyBody });
@@ -2814,66 +3249,6 @@
         if (!same) body[key] = a;
       }
       return Object.keys(body).length ? [{ path: './v1/ga-config', body }] : [];
-    });
-  }
-
-  function openCpuBudgetSettings() {
-    const cur = state.data && state.data.cpuBudget && typeof state.data.cpuBudget === 'object' ? state.data.cpuBudget : {};
-    const b = {
-      enabled: cur.enabled !== false,
-      targetPercent: Number(cur.targetPercent ?? 65),
-      hardCapPercent: Number(cur.hardCapPercent ?? 70),
-      maxInstances: Number(cur.maxInstances ?? 3),
-      deadbandPercent: Number(cur.deadbandPercent ?? 10),
-      minExpandIntervalMs: Number(cur.minExpandIntervalMs ?? 15000),
-      minFreeMemMbPerInstance: Number(cur.minFreeMemMbPerInstance ?? 2048),
-    };
-    const enabledChk = makeModalCheck('启用全局多实例 CPU 预算总开关', b.enabled, '关闭时所有物理机强制退回单实例（即使勾了 multi-instance 也不并发）；开启后仍要求机器带 multi-instance 标签。');
-
-    const targetInput = makeTextInput(String(b.targetPercent), { maxLength: 4, inputMode: 'numeric' });
-    const hardCapInput = makeTextInput(String(b.hardCapPercent), { maxLength: 4, inputMode: 'numeric' });
-    const maxInstInput = makeTextInput(String(b.maxInstances), { maxLength: 2, inputMode: 'numeric' });
-    const deadbandInput = makeTextInput(String(b.deadbandPercent), { maxLength: 4, inputMode: 'numeric' });
-    const expandMsInput = makeTextInput(String(b.minExpandIntervalMs), { maxLength: 6, inputMode: 'numeric' });
-    const memMbInput = makeTextInput(String(b.minFreeMemMbPerInstance), { maxLength: 6, inputMode: 'numeric' });
-
-    const grid = el('div', 'modal-grid-2');
-    grid.append(
-      makeModalField('目标 CPU 百分比（20..70）', targetInput, '整机 CPU 达到目标值就不再向上加并发路数'),
-      makeModalField('CPU 硬顶百分比（20..70，≤目标）', hardCapInput, '达到硬顶完全停领新单；同时作为受管租约 OS 硬顶（平台最高 70%）'),
-      makeModalField('单机最大实例数（1..8，默认 3）', maxInstInput, '勾选 multi-instance 的物理机允许同时跑的最大测试实例数'),
-      makeModalField('目标死区百分比（0..30）', deadbandInput, '低于（目标 - 死区）才平滑补 1 路，避免来回抖动'),
-      makeModalField('最小扩路间隔（毫秒，0..120000）', expandMsInput, '两次加路之间的最小间隔（默认 15000 = 15 秒）'),
-      makeModalField('扩路最小可用内存（MB，512..32768）', memMbInput, '可用内存低于该值不向上扩路（不会强杀在跑任务）'),
-    );
-
-    openSettingsShell('全局多实例 CPU 预算', [
-      el('p', 'modal-section-note', '作用于所有物理机（Hub 统一调度），保存后立即热生效并落盘 cpu-budget.json，无需重启 Hub 或 TestAgent。'),
-      enabledChk.wrap,
-      grid,
-    ], () => {
-      const readInt = (input, min, max, label) => {
-        const raw = str(input.value).trim();
-        if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) throw new Error(`${label} 必须是 ${min}..${max} 的整数`);
-        return Number(raw);
-      };
-      const targetPercent = readInt(targetInput, 20, 70, '目标 CPU');
-      const hardCapPercent = readInt(hardCapInput, 20, 70, 'CPU 硬顶');
-      const maxInstances = readInt(maxInstInput, 1, 8, '单机最大实例数');
-      const deadbandPercent = readInt(deadbandInput, 0, 30, '目标死区');
-      const minExpandIntervalMs = readInt(expandMsInput, 0, 120000, '最小扩路间隔');
-      const minFreeMemMbPerInstance = readInt(memMbInput, 512, 32768, '扩路最小可用内存');
-      if (targetPercent > hardCapPercent) throw new Error('目标 CPU 百分比不能高于 CPU 硬顶百分比');
-      if (deadbandPercent > targetPercent - 10) throw new Error(`目标死区不能超过 ${Math.max(0, targetPercent - 10)}（需保证目标下沿不低于 10% 边界）`);
-
-      const full = { enabled: enabledChk.checkbox.checked, targetPercent, hardCapPercent, maxInstances, deadbandPercent, minExpandIntervalMs, minFreeMemMbPerInstance };
-      const body = {};
-      for (const key of Object.keys(full)) {
-        const unchanged = key === 'enabled' ? full[key] === b.enabled : Number(full[key]) === Number(cur[key] ?? b[key]);
-        if (!unchanged) body[key] = full[key];
-      }
-      if (!Object.keys(body).length) return [];
-      return [{ path: './v1/cpu-budget', body, successMessage: '全局多实例 CPU 预算已保存并立即生效' }];
     });
   }
 
@@ -3163,17 +3538,16 @@
 
   function openRunsForMachine(machineId) {
     if (!machineId) return;
-    runsState.machineKind = machineId === 'ga-ci' ? 'ga' : 'all';
-    runsState.machine = machineId;
-    runsState.status = 'all';
-    runsState.offset = 0;
-    if (els.runsMachineKind) els.runsMachineKind.value = runsState.machineKind;
-    if (els.runsStatus) els.runsStatus.value = 'all';
-    runsMachineSig = '';
-    renderRunsMachineOptions();
-    if (els.runsMachine) els.runsMachine.value = machineId;
-    if (els.runsSearchSection) els.runsSearchSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    void fetchRuns();
+    state.jobSearch = machineId;
+    if (els.jobSearch) els.jobSearch.value = machineId;
+    ubState.q = machineId;
+    if (machineId === 'ga-ci') {
+      ubState.machineKind = 'ga';
+      if (els.jobMachineKindFilter) els.jobMachineKindFilter.value = 'ga';
+    }
+    void fetchUnifiedBatches();
+    renderBatchList(sortedJobsDesc(), str(state.selectedJobId || ''));
+    try { els.batchPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ignore */ }
   }
 
   // ---------- 交互绑定 ----------
@@ -3247,12 +3621,16 @@
       els.jobSearch.value = '';
       state.jobStatusFilter = 'all';
       els.jobStatusFilter.value = 'all';
+      ubState.q = '';
+      ubState.machineKind = 'all';
+      if (els.jobMachineKindFilter) els.jobMachineKindFilter.value = 'all';
+      void fetchUnifiedBatches();
       followLatestNow();
     });
 
     els.jobSearch.addEventListener('input', () => {
       state.jobSearch = els.jobSearch.value;
-      renderBatchList(sortedJobsDesc(), currentJob ? str(currentJob.id) : null);
+      scheduleUnifiedBatchSearch();
     });
     els.jobSearch.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
@@ -3271,8 +3649,15 @@
 
     els.jobStatusFilter.addEventListener('change', () => {
       state.jobStatusFilter = els.jobStatusFilter.value;
-      renderBatchList(sortedJobsDesc(), currentJob ? str(currentJob.id) : null);
+      renderBatchList(sortedJobsDesc(), currentJob ? str(currentJob.id) : str(state.selectedJobId || ''));
     });
+
+    if (els.jobMachineKindFilter) {
+      els.jobMachineKindFilter.addEventListener('change', () => {
+        ubState.machineKind = str(els.jobMachineKindFilter.value || 'all');
+        void fetchUnifiedBatches(true);
+      });
+    }
 
     const toggleBatchBody = () => {
       state.batchListCollapsed = !state.batchListCollapsed;
@@ -3337,7 +3722,6 @@
 
     // 设置弹框与统一搜索事件
     if (els.btnGaPoolSettings) els.btnGaPoolSettings.addEventListener('click', () => openGaPoolSettings());
-    if (els.btnCpuBudgetSettings) els.btnCpuBudgetSettings.addEventListener('click', () => openCpuBudgetSettings());
     if (els.btnGaRun) els.btnGaRun.addEventListener('click', () => openGaRunTrigger());
     els.settingsClose.addEventListener('click', closeSettingsModal);
     els.settingsCancel.addEventListener('click', closeSettingsModal);
@@ -3437,10 +3821,10 @@
       'ga-group', 'ga-group-title', 'ga-pool-summary', 'ga-nodes-grid', 'ga-nodes-empty',
       'ga-runs-section', 'ga-runs-unconfigured', 'ga-runs-sync', 'ga-runs-stale', 'ga-runs-error',
       'ga-active-heading', 'ga-active-tbody', 'ga-completed-heading', 'ga-completed-tbody',
-      'batch-panel', 'batch-panel-body', 'btn-toggle-batches', 'job-search', 'job-status-filter',
+      'batch-panel', 'batch-panel-body', 'btn-toggle-batches', 'job-search', 'job-status-filter', 'job-machine-kind-filter',
       'btn-follow-latest', 'batch-count-label', 'batch-filter-note', 'batch-list', 'batch-list-footer',
       'initial-loading', 'initial-error', 'initial-error-msg', 'jobs-empty', 'jobs-empty-title',
-      'jobs-empty-desc', 'btn-clear-job-filter', 'job-content', 'job-status-badge', 'job-id',
+      'jobs-empty-desc', 'btn-clear-job-filter', 'job-content', 'unified-batch-detail', 'job-status-badge', 'job-id',
       'btn-copy-job', 'follow-badge', 'job-parent-wrap', 'btn-parent-job', 'job-waiting-wrap', 'btn-waiting-job', 'job-safewait',
       'job-repo', 'job-inputs', 'job-alerts', 'kpi-done', 'kpi-total', 'kpi-done-sub',
       'kpi-eta', 'kpi-eta-sub', 'kpi-active', 'kpi-active-sub', 'kpi-submitted', 'kpi-submitted-sub',
@@ -3453,7 +3837,8 @@
       'units-list', 'units-filtered-empty', 'units-footer', 'toast',
       'deploy-sync-note', 'deploy-card-game-server', 'deploy-game-badge', 'deploy-game-time', 'deploy-game-ago',
       'deploy-game-wf', 'deploy-game-link', 'deploy-card-test-hub', 'deploy-hub-badge', 'deploy-hub-time',
-      'deploy-hub-ago', 'deploy-hub-wf', 'deploy-hub-link', 'hub-runtime-info', 'btn-ga-pool-settings', 'btn-ga-run', 'btn-cpu-budget-settings',
+      'deploy-hub-ago', 'deploy-hub-wf', 'deploy-hub-link', 'btn-ga-pool-settings', 'btn-ga-run',
+      'deploy-game-live-version', 'deploy-game-live-time', 'deploy-hub-live-version', 'deploy-hub-live-time',
       'runs-search-section', 'runs-total-tag', 'runs-machine-kind', 'runs-machine', 'runs-status', 'runs-kind',
       'runs-query', 'btn-runs-search', 'btn-runs-reset', 'runs-meta', 'runs-auto-refresh', 'runs-error',
       'runs-tbody', 'runs-empty', 'btn-runs-prev', 'btn-runs-next', 'runs-page-label',
@@ -3481,7 +3866,7 @@
     renderRunsKindOptions();
     updateClockUI();
     setInterval(updateClockUI, 1000);
-    void fetchRuns({ silent: true });
+    void fetchUnifiedBatches();
     poll();
   }
 

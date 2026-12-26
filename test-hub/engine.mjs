@@ -4,6 +4,7 @@ import { sha256Hex } from '../tools/testing/scheduler-policy.mjs';
 import { medianOf } from './shard-balance.mjs';
 import { recordCaseDurations } from './case-durations.mjs';
 import { computeMachineSlots, normalizeCpuBudget } from './cpu-budget.mjs';
+import { isFpsGpuUnit } from './gpu-perf.mjs';
 const end = new Set(TERMINAL_UNIT_STATES);
 const stale = {ok:false,code:'STALE_LEASE'};
 const isGameE2e = (unit) => (unit?.spec?.kind ?? unit?.kind) === 'game-e2e';
@@ -50,7 +51,7 @@ export class HubEngine {
     this.liveProgress=new Map();
     this.prepareBackoff=new Map();
     this.medians=new Map();
-    this.ledger=new SchedulerLedger({dir,now,requestPaused:paused,unitOrder:hubUnitOrder,unitMachineFilter:(unit,mid)=>policyOf(mid).enabled&&
+    this.ledger=new SchedulerLedger({dir,now,requestPaused:paused,unitOrder:hubUnitOrder,unitMachineFilter:(unit,mid)=>policyOf(mid).enabled&&this.isFpsAllowedMachine(unit,mid)&&
       (!unit.spec?.visual||this.ledger.getMachine(mid)?.snapshot?.visualShards===true),estimateOf:(unit,view)=>{
       // 用历史成功样本的中位数（按 visual:<file> 或 repo 内的 kind:<kind> 分组）作为执行时长估计；没有样本才回落 standardSeconds。
       // 旧代码永远用 unit.standardSeconds（厨房分片为 75s，实测 1100–2300s），导致 F 完成时间预测严重失真。
@@ -60,7 +61,13 @@ export class HubEngine {
       const files=Math.max(1,(unit?.spec?.files ?? unit?.files)?.length||1);
       const base=median!==undefined?median*(isVisualUnit(unit)?1:files):(unit.standardSeconds ?? unit?.spec?.seconds);
       const {snapshot}=this.ledger.getMachine(view.machineId);
-      return base / (snapshot?.multiInstance===true?1:Math.max(.1,1-(snapshot?.machineCpuPercent ?? 100)/100));
+      const rawEstimate=base / (snapshot?.multiInstance===true?1:Math.max(.1,1-(snapshot?.machineCpuPercent ?? 100)/100));
+      // FPS/渲染性能 E2E：物理机内部优先有独显（discrete）的机器，其次集显；estimate 越大 predictFinishSeconds 的 F 越靠后
+      if(isFpsGpuUnit(unit)){
+        const gk=snapshot?.gpu?.kind;
+        if(gk!=='discrete')return rawEstimate*(gk==='integrated'?2.5:3);
+      }
+      return rawEstimate;
     }}).load({resumeGrants:true});
     for(const m of Object.values(this.ledger.state.machines)){
       if(m && Array.isArray(m.snapshot?.labels))this.agentLabels.set(m.machineId,[...m.snapshot.labels]);
@@ -71,6 +78,17 @@ export class HubEngine {
     const agent=this.agentLabels.get(machineId)??[];
     const extra=this.extraLabelsOf(machineId)??[];
     return [...new Set([...agent,...extra])];
+  }
+  isFpsAllowedMachine(unit,mid){
+    if(!isFpsGpuUnit(unit))return true;
+    // FPS/帧率性能测试只分配物理节点（不派 GA 云槽位 / ga-ci / gh-runner 标签 / 虚拟无显卡环境）
+    if(mid==='ga-ci'||(this.isGaMachineOf&&this.isGaMachineOf(mid)===true))return false;
+    const m=this.ledger.getMachine(mid);
+    if(!m)return false;
+    const labels=[...(Array.isArray(m.snapshot?.labels)?m.snapshot.labels:[]),...this.labelsFor(mid)];
+    if(labels.includes('gh-runner'))return false;
+    if(m.snapshot?.gpu?.kind==='virtual')return false;
+    return true;
   }
   syncMachineLabels(machineId){
     const m=this.ledger.getMachine(machineId);
@@ -116,7 +134,7 @@ export class HubEngine {
       const policy=this.policyOf(m.machineId);
       return {...m,...policy,...(this.coolingDown(m.machineId)?{available:false,freeSlots:0,reason:'prepare-backoff'}:{}),...(!policy.enabled?{available:false,freeSlots:0,reason:'disabled'}:{}),elevated:s?.elevated===true,visualShards:s?.visualShards===true,labels:s?.labels??[],cpuPercent:s?.machineCpuPercent,
         freeMemMb:s?.freeMemMb??null,totalMemMb:s?.totalMemMb??null,diskFreeBytes:s?.diskFreeBytes??null,diskTotalBytes:s?.diskTotalBytes??null,diskDrive:s?.diskDrive??null,
-        cpus:s?.cpus??null,cpuModel:s?.cpuModel??null,gpu:s?.gpu??null,
+        cpus:s?.cpus??null,cpuModel:s?.cpuModel??null,workDir:s?.workDir??null,gpu:s?.gpu??null,
         targetSlots:s?.targetSlots??null,multiInstance:s?.multiInstance===true,online:m.snapshotAgeMs!==null && m.snapshotAgeMs<=this.ledger.policy.lease.dispatchStaleMs};
     });
   }
@@ -226,7 +244,7 @@ export class HubEngine {
         slots={multiInstance:multi,targetSlots:target,freeSlots,shouldRecordExpand:false};
       }else{
         slots=computeMachineSlots({
-          labels,budget:this.cpuBudgetOf(),cpuPercent,
+          labels,budget:this.cpuBudgetOf(machineId),cpuPercent,
           freeMemMb:Number.isFinite(body.freeMemMb)?body.freeMemMb:null,
           activeCount:m.running.length+m.reserved.length,nowMs:this.now(),
           lastExpandAtMs:this.lastExpandAt.get(machineId)??null,
@@ -244,6 +262,7 @@ export class HubEngine {
         ...(typeof body.diskDrive==='string'&&(/^[A-Za-z]:[\\/]?$/.test(body.diskDrive)||body.diskDrive==='/')?{diskDrive:body.diskDrive}:{}) ,
         ...(Number.isInteger(body.cpus)&&body.cpus>=1&&body.cpus<=4096?{cpus:body.cpus}:{}) ,
         ...(typeof body.cpuModel==='string'&&body.cpuModel.trim().length>0?{cpuModel:body.cpuModel.split('').filter((ch)=>ch.charCodeAt(0)>=32&&ch.charCodeAt(0)!==127).join('').replace(/\s+/g,' ').trim().slice(0,160)}:{}) ,
+        ...(typeof body.workDir==='string'&&/^([A-Za-z]:[\\/]|\/)/.test(body.workDir.trim())?{workDir:body.workDir.split('').filter((ch)=>ch.charCodeAt(0)>=32&&ch.charCodeAt(0)!==127).join('').trim().slice(0,260)}:{}) ,
         ...(body.gpu&&typeof body.gpu==='object'&&!Array.isArray(body.gpu)&&typeof body.gpu.model==='string'&&body.gpu.model.trim().length>0
           ?{gpu:{model:body.gpu.model.replace(/[\x00-\x1f\x7f]/g,'').replace(/\s+/g,' ').trim().slice(0,160),kind:['discrete','integrated','virtual','unknown'].includes(body.gpu.kind)?body.gpu.kind:'unknown'}}
           :{}),
@@ -259,7 +278,7 @@ export class HubEngine {
       const maxOffers=multi?Math.min(free,8):1;
       const maxUnitSeconds=Number.isFinite(body.maxUnitSeconds)&&body.maxUnitSeconds>0?Math.floor(body.maxUnitSeconds):null;
       const rawOffers=l.offerUnits({machineId,sessionId,freeSlots:maxOffers,maxOffers,...(maxUnitSeconds?{maxUnitSeconds}:{})}).offers;
-      const cpuHardCapPercent=multi?normalizeCpuBudget(this.cpuBudgetOf()).hardCapPercent:undefined;
+      const cpuHardCapPercent=multi?normalizeCpuBudget(this.cpuBudgetOf(machineId)).hardCapPercent:undefined;
       const list=rawOffers.map((o)=>{
         const unit=l.getUnit(o.ledgerUnitId);
         return {...unit.spec,delivery:this.policyOf(machineId).delivery,ledgerUnitId:o.ledgerUnitId,epoch:o.epoch,attempt:o.attempt,token:o.leaseToken,repo:l.state.requests[o.requestId].repo,

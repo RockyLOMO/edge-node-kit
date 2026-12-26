@@ -48,6 +48,7 @@ import type { ClockObservation, WorldClockSnapshot } from '../../../shared/gm/gm
 import type { GmAuditPage, GmClockWrite, GmOverview, GmSettingsView, GmSettingsWrite, GmWriteReceipt } from '../../../shared/gm/adminProtocol';
 import { commandShopPolicy } from '../../../shared/clock/worldSchedule';
 import type { ShopVisitDto, ShopVisitRequest } from '../../../shared/protocol';
+import { apiGroupForPath, reportApiStatus, reportApiTimeout } from '../ui/scene/platform/clientErrors';
 
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
@@ -130,7 +131,8 @@ export class ApiClient {
     }
     const controller = new AbortController();
     const timeout = customTimeoutMs ?? (large ? this.largeTimeoutMs : this.timeoutMs);
-    const timer = setTimeout(() => controller.abort(), timeout);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout);
     const owner = this.clockOwner?.();
     let response: Response;
     let text: string;
@@ -149,13 +151,16 @@ export class ApiClient {
         cache: 'no-store',
       });
       text = await response.text();
-    } catch {
+    } catch (err) {
+      // 明确由本请求超时计时器触发的中止记 timeout（无响应不编造 sourceTraceId）；普通断网/网络错误静默为 NetworkError
+      if (timedOut) reportApiTimeout(apiGroupForPath(path), err);
       throw new NetworkError();
     } finally {
       clearTimeout(timer);
     }
     if (response.status === 204) return undefined as T;
     if (!response.ok) {
+      if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), apiGroupForPath(path));
       let parsed: ApiErrorBody | undefined;
       try {
         parsed = JSON.parse(text) as ApiErrorBody;
@@ -395,7 +400,8 @@ export class ApiClient {
     const controller = new AbortController();
     const onAbort = (): void => controller.abort();
     signal?.addEventListener('abort', onAbort);
-    const connectTimer = setTimeout(() => controller.abort(), 20_000);
+    let connectTimedOut = false;
+    const connectTimer = setTimeout(() => { connectTimedOut = true; controller.abort(); }, 20_000);
     let response: Response;
     try {
       response = await this.fetchImpl(new URL(`saves/${encodeURIComponent(characterId)}/phone/chat/${encodeURIComponent(npcId)}`, this.root).href, {
@@ -408,12 +414,14 @@ export class ApiClient {
       });
     } catch {
       signal?.removeEventListener('abort', onAbort);
+      if (connectTimedOut && !signal?.aborted) reportApiTimeout('phone');
       throw signal?.aborted ? new DOMException('Aborted', 'AbortError') : new NetworkError();
     }
     // 连接阶段结束就不计时了；之后的 abort 要一直传到读流结束，否则「停止」按不下去
     clearTimeout(connectTimer);
     try {
       if (!response.ok) {
+        if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), 'phone');
         const body = await response.text().catch(() => '');
         let parsed: ApiErrorBody | undefined;
         try {
@@ -470,7 +478,8 @@ export class ApiClient {
   async putPhoto(characterId: string, sha256: string, blob: Blob): Promise<PhotoUploadResult> {
     const url = this.photoUrl(characterId, sha256);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.largeTimeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, this.largeTimeoutMs);
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
@@ -481,12 +490,14 @@ export class ApiClient {
         body: blob,
         signal: controller.signal,
       });
-    } catch {
+    } catch (err) {
+      if (timedOut) reportApiTimeout('photo', err);
       throw new NetworkError();
     } finally {
       clearTimeout(timer);
     }
     if (!response.ok) {
+      if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), 'photo');
       const text = await response.text().catch(() => '');
       let parsed: ApiErrorBody | undefined;
       try {
@@ -502,7 +513,8 @@ export class ApiClient {
   async getPhoto(characterId: string, sha256: string): Promise<Blob> {
     const url = this.photoUrl(characterId, sha256);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.largeTimeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, this.largeTimeoutMs);
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
@@ -511,12 +523,16 @@ export class ApiClient {
         signal: controller.signal,
         cache: 'no-store',
       });
-    } catch {
+    } catch (err) {
+      if (timedOut) reportApiTimeout('photo', err);
       throw new NetworkError();
     } finally {
       clearTimeout(timer);
     }
-    if (!response.ok) throw new ApiError('NOT_FOUND', response.status, '照片图片取不回来');
+    if (!response.ok) {
+      if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), 'photo');
+      throw new ApiError('NOT_FOUND', response.status, '照片图片取不回来');
+    }
     return response.blob();
   }
 }

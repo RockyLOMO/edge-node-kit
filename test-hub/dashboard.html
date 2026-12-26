@@ -131,6 +131,16 @@
             <span id="deploy-game-wf" class="deploy-wf mono">deploy-game.yml</span>
             <a id="deploy-game-link" class="ga-link" target="_blank" rel="noopener noreferrer" hidden>查看工作流 ↗</a>
           </div>
+          <div class="deploy-live-bar">
+            <div class="deploy-live-cell">
+              <span class="deploy-live-label">当前版本</span>
+              <span id="deploy-game-live-version" class="deploy-live-value mono">—</span>
+            </div>
+            <div class="deploy-live-cell deploy-live-time">
+              <span class="deploy-live-label">时间</span>
+              <span id="deploy-game-live-time" class="deploy-live-value mono">—</span>
+            </div>
+          </div>
         </article>
 
         <article class="deploy-card" id="deploy-card-test-hub">
@@ -146,7 +156,16 @@
             <span id="deploy-hub-wf" class="deploy-wf mono">deploy-test-hub.yml</span>
             <a id="deploy-hub-link" class="ga-link" target="_blank" rel="noopener noreferrer" hidden>查看工作流 ↗</a>
           </div>
-          <div id="hub-runtime-info" class="deploy-runtime-line">当前运行 Hub：—</div>
+          <div class="deploy-live-bar">
+            <div class="deploy-live-cell">
+              <span class="deploy-live-label">当前版本</span>
+              <span id="deploy-hub-live-version" class="deploy-live-value mono">—</span>
+            </div>
+            <div class="deploy-live-cell deploy-live-time">
+              <span class="deploy-live-label">时间</span>
+              <span id="deploy-hub-live-time" class="deploy-live-value mono">—</span>
+            </div>
+          </div>
         </article>
       </div>
     </section>
@@ -172,12 +191,7 @@
           <div class="node-group-head">
             <div class="node-group-head-left">
               <h3 id="physical-group-title" class="node-group-title">物理机（0 台 · 在线 0）</h3>
-              <span class="node-group-hint">本地与机房物理测试机 · 节点设置勾选多实例，并发上限与 CPU 预算点右侧「多实例预算」</span>
-            </div>
-            <div class="ga-head-actions">
-              <button type="button" id="btn-cpu-budget-settings" class="btn btn-sm btn-outline">
-                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>多实例预算</span>
-              </button>
+              <span class="node-group-hint">本地与机房物理测试机 · 在每台机器的「设置」中单独勾选多实例、设置该机 CPU 预算并查看跑测试目录</span>
             </div>
           </div>
           <div id="physical-nodes-grid" class="nodes-grid"></div>
@@ -205,7 +219,7 @@
       <div id="nodes-empty" class="empty-box" hidden>服务端未返回节点信息</div>
     </section>
 
-    <section id="runs-search-section" class="card runs-search-card" aria-labelledby="runs-search-heading">
+    <section id="runs-search-section" class="card runs-search-card" aria-labelledby="runs-search-heading" hidden>
       <div class="card-head runs-search-head">
         <div class="runs-search-title-group">
           <h2 id="runs-search-heading" class="card-title">测试执行记录搜索</h2>
@@ -274,7 +288,7 @@
       </div>
     </section>
 
-    <section id="ga-runs-section" class="card ga-runs-card" aria-labelledby="ga-runs-heading">
+    <section id="ga-runs-section" class="card ga-runs-card" aria-labelledby="ga-runs-heading" hidden>
       <div class="card-head ga-runs-head">
         <div class="ga-runs-title-group">
           <h2 id="ga-runs-heading" class="card-title ga-runs-title">GitHub Actions 运行记录</h2>
@@ -344,7 +358,7 @@
           <div id="batch-filters" class="batch-filters">
             <label class="search-box">
               <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-              <input id="job-search" type="search" placeholder="搜索批号、分支、SHA…" autocomplete="off" aria-label="搜索批号、分支或提交 SHA">
+              <input id="job-search" type="search" placeholder="搜索批号、GA 标题、分支、文件、错误…" autocomplete="off" aria-label="搜索批号、GA 标题、分支、文件或错误关键字">
             </label>
             <select id="job-status-filter" class="select" aria-label="按状态筛选批次">
               <option value="all">全部状态</option>
@@ -354,6 +368,11 @@
               <option value="failed">失败</option>
               <option value="blocked">已阻塞</option>
               <option value="cancelled">已取消</option>
+            </select>
+            <select id="job-machine-kind-filter" class="select" aria-label="按执行节点类型筛选批次">
+              <option value="all">全部节点</option>
+              <option value="physical">物理机批次</option>
+              <option value="ga">GA 云节点批次</option>
             </select>
             <div class="batch-filter-actions">
               <button type="button" id="btn-follow-latest" class="link-btn" aria-pressed="true">跟随最新中</button>
@@ -545,6 +564,7 @@
             <div id="units-footer" class="units-footer" hidden></div>
           </section>
         </div>
+        <div id="unified-batch-detail" class="card ub-detail" hidden></div>
       </div>
     </div>
   </main>

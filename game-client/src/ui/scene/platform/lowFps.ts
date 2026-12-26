@@ -60,14 +60,33 @@ export class LowFpsEpisodes {
   }
 }
 
-/** Best effort only. No gameplay side effects, response processing, retry queue or persistence. */
-export async function postLowFps(apiRoot: string, report: LowFpsReport): Promise<void> {
+declare const __MOTION_COMMIT_SHA__: string | undefined;
+
+/** 浏览器实际加载构建的版本：40 位小写 hex（来自 git 或 GITHUB_SHA 注入），缺失统一 'unknown'。 */
+export function buildRelease(): string {
+  const raw = (typeof __MOTION_COMMIT_SHA__ !== 'undefined' ? __MOTION_COMMIT_SHA__ : '').trim().toLowerCase();
+  return /^[0-9a-f]{40}$/.test(raw) ? raw : 'unknown';
+}
+
+/** Best effort only. 同源 POST 统一收口（低帧与异常共用，低帧保持原有不带 abort timer 行为）。 */
+export async function postDiagnostics(apiRoot: string, relPath: string, payload: unknown, timeoutMs = 0): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await fetch(new URL('diagnostics/low-fps', apiRoot), {
+    const controller = timeoutMs > 0 ? new AbortController() : null;
+    if (controller) timer = setTimeout(() => controller.abort(), timeoutMs);
+    await fetch(new URL(relPath, apiRoot), {
       method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
       referrerPolicy: 'no-referrer', cache: 'no-store',
       headers: { 'content-type': 'application/json', [CSRF_HEADER]: CSRF_VALUE },
-      body: JSON.stringify(report),
+      body: JSON.stringify(payload),
+      ...(controller ? { signal: controller.signal } : {}),
     });
-  } catch { /* An unreachable diagnostics endpoint must not change the game session. */ }
+  } catch { /* An unreachable diagnostics endpoint must not change the game session. */ } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/** Best effort only. No gameplay side effects, response processing, retry queue or persistence. */
+export async function postLowFps(apiRoot: string, report: LowFpsReport): Promise<void> {
+  return postDiagnostics(apiRoot, 'diagnostics/low-fps', report);
 }

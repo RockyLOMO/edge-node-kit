@@ -7,9 +7,11 @@ import type { GmOverview, GmScope } from '../../../shared/gm/adminProtocol';
 import { box, button, field, hours, icon, input, labels, modes, note, panorama, seconds, shops, world } from './ui';
 import { editor, type EditorContext, type Tab } from './settings';
 import { audit } from './audit';
+import { captureClientError, installClientErrors } from '../ui/scene/platform/clientErrors';
 
-const root = document.getElementById('gm')!;
 const api = new ApiClient(new URL('../', location.href).href);
+installClientErrors({ apiRoot: api.root, surface: 'gm' });
+const root = document.getElementById('gm')!;
 const routes = { home: '运行概览', settings: '游戏设置', audit: '操作审计' };
 type Route = keyof typeof routes;
 const roleNames = { viewer: '查看员', operator: '操作员', admin: '管理员' };
@@ -235,7 +237,10 @@ async function connect() {
         h('b', {}, session.user.username), roleNames[o.role], button('退出', logout, 'link', 'logout'))), feedback, content));
     await go(readHash(), {}, true);
   } catch (e) {
-    if (!expired(e)) root.replaceChildren(box('gate', box('panel', note(message(e)), button('重新连接', connect))));
+    if (!expired(e)) {
+      captureClientError('boot', e);
+      root.replaceChildren(box('gate', box('panel', note(message(e)), button('重新连接', connect))));
+    }
   }
 }
 window.addEventListener('hashchange', () => { if (readHash() !== page) void go(readHash(), {}, true); });

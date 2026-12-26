@@ -26,6 +26,7 @@ import { ResourceLoader } from './ui/platform/preload';
 import { downloadStatus } from './ui/platform/download-status';
 import { keepKeys, packFingerprint, packTasks } from './ui/platform/preload-pack';
 import { changeMap } from './ui/scene/save/mapTransition';
+import { captureClientError, installClientErrors, setClientErrorScene } from './ui/scene/platform/clientErrors';
 import type { SceneId } from './core/types';
 import { worldClock } from './core/scene/clock/worldClock';
 try {
@@ -34,6 +35,8 @@ try {
 } catch { /* 存储被禁用时无需清理。 */ }
 
 const app = document.getElementById('app') as HTMLElement;
+// 73 号：在 new Game 前安装异常采集（API 根路径与 Game 内 new ApiClient(base) 完全一致）
+const clientErrors = installClientErrors({ apiRoot: new URL('api/v1/', new URL('.', location.href)).href, surface: 'game' });
 const game = new Game();
 const rest = new RestTimer(game);
 const phonePoller = new StarPhonePoller(game);
@@ -84,6 +87,7 @@ function fatal(message: string, detail: string): void {
 }
 
 function show(scene: Scene, sceneId: ShellScene | null): void {
+  setClientErrorScene(sceneId ?? 'other');
   const keepVoice = sceneId !== null && sceneId !== 'parent' && sceneId !== 'english' && game.shouldPreserveVoiceOnTransition();
   hudOff?.();
   hudOff = null;
@@ -251,8 +255,9 @@ async function handleRoute(path: string, parts: string[]): Promise<void> {
     if (cross) {
       if (!await changeMap(game, sceneId, prepare, valid)) return;
     } else await prepare();
-  } catch {
+  } catch (routeErr) {
     if (valid()) {
+      captureClientError('route', routeErr);
       restoreRoute(displayedPath);
       toast('这个场景暂时没有加载成功，请稍后再试。', 'gentle');
     }
@@ -288,6 +293,7 @@ async function boot(): Promise<void> {
     }
     await game.init((done, total) => loading.setProgress({ done, total, failed: 0, bytesDone: 0, bytesTotal: 0 }));
   } catch (e) {
+    captureClientError('boot', e);
     loading.hide();
     fatal('游戏内容没有加载成功。', e instanceof Error ? e.message : String(e));
     return;
@@ -331,7 +337,8 @@ async function boot(): Promise<void> {
   game.hooks = {
     journal: (entries) => presentJournal(game, entries),
     prepareVoice: (voiceId) => startPack(voiceId),
-    storageError: () => {
+    storageError: (err) => {
+      captureClientError('storage', err);
       const now = Date.now();
       if (!game.account.ready || now - lastStorageNotice < 10_000) return;
       lastStorageNotice = now;
@@ -364,6 +371,7 @@ async function boot(): Promise<void> {
   });
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) {
+      clientErrors.uninstall();
       window.clearInterval(updateTimer);
       stopWaiting?.();
       offline.dispose();
@@ -375,10 +383,15 @@ async function boot(): Promise<void> {
   });
   startRouter(() => {
     const { path, parts } = parseHash();
-    void handleRoute(path, parts);
+    void handleRoute(path, parts).catch((e) => { captureClientError('route', e); });
   });
   const { path, parts } = parseHash();
-  await handleRoute(path, parts);
+  try {
+    await handleRoute(path, parts);
+  } catch (e) {
+    captureClientError('route', e);
+    throw e;
+  }
 }
 
 void boot();

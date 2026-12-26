@@ -2254,7 +2254,7 @@
 
     // 通用层：物理、GA、历史批次统一走同一套 renderSelectedJob（#jobContent）；
     // 个性化层：通用层下方按批次类型补充 GitHub Jobs 表、实测硬件卡、Run 外链等（#job-personalized）。
-    if (!Array.isArray(chosen.units) || chosen.units.length === 0) ensureUnifiedBatchRuns(chosen.id, false);
+    if (!Array.isArray(chosen.units) || chosen.units.length === 0 || (Array.isArray(chosen.ciJobs) && chosen.ciJobs.length > 0)) ensureUnifiedBatchRuns(chosen.id, false);
     const batchItems = ubDetailState.batchId === str(chosen.id) ? ubDetailState.items : [];
     const viewJob = detailJobView(chosen, batchItems);
     setHidden(els.jobsEmpty, true);
@@ -2581,7 +2581,7 @@
         } else if (num(j.importedFiles)) {
           fileText = `已回收 ${j.importedFiles} 文件`;
         } else if (j.status === 'completed') {
-          fileText = '无文件级报告（构建/准备等步骤）';
+          fileText = j.name === 'prepare' || j.name === 'game-build' ? '无文件级报告（准备/构建任务）' : '无文件级结果（可能被跳过或无输出）';
         }
         const t0 = Date.parse(str(j.startedAt || '')) || 0;
         const t1 = Date.parse(str(j.completedAt || '')) || 0;

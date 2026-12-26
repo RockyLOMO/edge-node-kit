@@ -107,6 +107,8 @@ export async function buildApp({ config, db, logger = false, logStream, nowMs, w
     : false;
   const app = Fastify({
     logger: loggerOptions as never,
+    // 默认每请求 info 日志会把 2 万+ 音频 mp3 请求全写进 JSONL；关掉默认请求日志，5xx 统一在下方 setErrorHandler 落 error（带 traceId 与堆栈）。
+    disableRequestLogging: true,
     requestIdHeader: false,
     logController: new LogController({ requestIdLogLabel: 'traceId' }),
     genReqId: (req) => normalizeTraceId(req.headers['x-b3-traceid']) ?? newTraceId(),

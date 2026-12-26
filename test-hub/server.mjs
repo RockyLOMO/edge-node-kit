@@ -2338,7 +2338,7 @@ export async function start(inputConfig, deps = {}) {
         url: typeof inputConfig?.gameReleaseUrl === 'string' && inputConfig.gameReleaseUrl
           ? inputConfig.gameReleaseUrl
           : (process.env.GAME_RELEASE_URL || 'http://127.0.0.1:4180/release.json'),
-        fetchImpl: typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch,
+        fetchImpl: typeof deps.gameReleaseFetchImpl === 'function' ? deps.gameReleaseFetchImpl : undefined,
       });
       history = new HubHistory({ dir: cfg.dir, ledger: engine.ledger });
       const required = ['tick', 'close', 'nodes', 'list', 'summary', 'submit', 'handle'];

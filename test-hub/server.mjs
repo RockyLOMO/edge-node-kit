@@ -5,7 +5,7 @@ import { serveMirror } from './mirror.mjs';
  */
 import { assets } from './viewer.mjs';
 import { timingSafeEqual, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createReadStream, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { isAbsolute, join, resolve } from 'node:path';
 import { cpus as osCpus, totalmem as osTotalmem, freemem as osFreemem } from 'node:os';
@@ -768,6 +768,7 @@ export async function start(inputConfig, deps = {}) {
   let tickTimer = null;
   let prevAnzhiCpuTimes = null;
   let anzhiCpuPercent = null;
+  let anzhiDiskCache = { at: 0, value: null };
   let closing = false;
   let closePromise = null;
 
@@ -1084,10 +1085,29 @@ export async function start(inputConfig, deps = {}) {
       cpuModel: cleanCpuModelText(list[0]?.model),
       freeMemMb: Math.round(osFreemem() / 1048576),
       totalMemMb: Math.round(osTotalmem() / 1048576),
+      ...anzhiDriveDiskInfo('D:\\'),
       uptimeSeconds: Math.round(process.uptime()),
       hubVersion: hubBuildInfo.version ? String(hubBuildInfo.version).slice(0, 12) : null,
       note: '仅展示 AnZhi 宿主机运行状况，不接入物理机测试节点、不参与派单',
     };
+  }
+
+  // D 盘存储纯展示（与物理机 diskDrive/diskFreeBytes/diskTotalBytes 同字段同字节单位，5s 本地缓存，绝不参与调度）
+  function anzhiDriveDiskInfo(drive) {
+    const now = Date.now();
+    if (anzhiDiskCache.value && now - anzhiDiskCache.at < 5000) return anzhiDiskCache.value;
+    let value = { diskDrive: drive, diskFreeBytes: null, diskTotalBytes: null };
+    try {
+      const st = statfsSync(drive);
+      const bsize = Number(st.bsize) || 0;
+      const blocks = Number(st.blocks) || 0;
+      const availBlocks = Number.isFinite(Number(st.bavail)) ? Number(st.bavail) : Number(st.bfree);
+      const total = Math.max(0, Math.round(blocks * bsize));
+      const free = Math.max(0, Math.round(availBlocks * bsize));
+      if (total > 0) value = { diskDrive: drive, diskFreeBytes: free, diskTotalBytes: total };
+    } catch { /* 非 Windows 或无 D 盘时保留 null 值 */ }
+    anzhiDiskCache = { at: now, value };
+    return value;
   }
 
   function cleanCpuModelText(v) {

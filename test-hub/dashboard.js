@@ -1001,8 +1001,14 @@
     setText(item.freeVal, '—');
     const memFreeMb = num(node.freeMemMb), memTotalMb = num(node.totalMemMb);
     setText(item.memVal, `${memFreeMb === null ? '—' : (memFreeMb / 1024).toFixed(1)}G / ${memTotalMb === null ? '—' : (memTotalMb / 1024).toFixed(1)}G`);
-    setText(item.diskLab, '内存 可用/总量');
-    setText(item.diskVal, node.hubVersion ? `Hub ${str(node.hubVersion)}` : 'Hub');
+    item.memVal.title = memFreeMb !== null ? `内存可用 ${Math.round(memFreeMb)} MB` : '';
+    const diskFreeB = num(node.diskFreeBytes), diskTotalB = num(node.diskTotalBytes);
+    const fmtDiskGb = (b) => b === null ? '—' : (b >= 10737418240 ? String(Math.round(b / 1073741824)) : (b / 1073741824).toFixed(1)) + 'G';
+    setText(item.diskVal, diskFreeB === null && diskTotalB === null ? '—' : `${fmtDiskGb(diskFreeB)} / ${fmtDiskGb(diskTotalB)}`);
+    const diskDriveRaw = str(node.diskDrive).trim() || 'D:';
+    setText(item.diskLab, `${diskDriveRaw.replace(/[\\/]+$/, '')} 盘 剩余/总量`);
+    const diskUsedPct = diskFreeB !== null && diskTotalB !== null && diskTotalB > 0 ? Math.round((1 - diskFreeB / diskTotalB) * 100) : null;
+    item.diskVal.title = diskFreeB !== null ? `${diskDriveRaw} 可用 ${Math.round(diskFreeB / 1048576)} MB${diskUsedPct !== null ? `（已用 ${diskUsedPct}%）` : ''}` : '';
 
     setText(item.reason, str(node.note, '仅展示运行状况，不接入测试节点'));
     item.reason.title = str(node.note, '');
@@ -1016,7 +1022,8 @@
     setHidden(item.gaLine, true);
     setHidden(item.gaRunLine, true);
     setHidden(item.budgetLine, true);
-    setHidden(item.workDirLine, true);
+    setHidden(item.workDirLine, false);
+    setText(item.workDirLine, node.hubVersion ? `Hub 版本 ${str(node.hubVersion)}` : 'Hub 宿主机');
     setHidden(item.gpuLine, true);
     const cpuModelRaw = node.cpuModel && str(node.cpuModel).trim() ? str(node.cpuModel).trim() : '';
     setText(item.cpuModelLine, cpuModelRaw ? `CPU：${cpuModelRaw}` : 'CPU：待采样');

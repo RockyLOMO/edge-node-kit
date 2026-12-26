@@ -668,6 +668,12 @@ test('本地 viewer 与 Hub 看板：错误上报无需 admin token、GA 设置�
   // Hub 直接提供的 /api/status（Basic 登录）与静态模块都带 AnZhi 纯展示信息，且不进 nodes
   const hubStatus = await (await fetch(base + '/api/status', { headers: { authorization: viewerBasic } })).json();
   assert.ok(hubStatus.anzhiServer && hubStatus.anzhiServer.displayOnly === true && hubStatus.anzhiServer.label === 'AnZhi Server');
+  assert.equal(hubStatus.anzhiServer.diskDrive, 'D:\\');
+  assert.ok('diskFreeBytes' in hubStatus.anzhiServer && 'diskTotalBytes' in hubStatus.anzhiServer, 'AnZhi 卡返回 D 盘磁盘字段');
+  if (process.platform === 'win32') {
+    assert.ok(Number.isFinite(hubStatus.anzhiServer.diskTotalBytes) && hubStatus.anzhiServer.diskTotalBytes > 0, 'Windows 有 D 盘时 diskTotalBytes > 0');
+    assert.ok(Number.isFinite(hubStatus.anzhiServer.diskFreeBytes) && hubStatus.anzhiServer.diskFreeBytes >= 0 && hubStatus.anzhiServer.diskFreeBytes <= hubStatus.anzhiServer.diskTotalBytes);
+  }
   assert.ok(Array.isArray(hubStatus.nodes) && hubStatus.nodes.every((n) => n.displayOnly !== true));
   assert.equal(hubStatus.github.weight, 100);
   assert.ok(!('githubRuns' in hubStatus));

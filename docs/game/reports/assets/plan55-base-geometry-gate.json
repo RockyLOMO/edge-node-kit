@@ -3,8 +3,8 @@
   "totalGroups": 118,
   "totalSkus": 960,
   "phaseStatesTotal": 90624,
-  "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
-  "manifestDigest": "8052079b48b4ded28e8a25d007985899822a0d5c86e67c704e51e9dfe8512bc2",
+  "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+  "manifestDigest": "307e50f2f2d6188c35bbbef362503a325a27a58ab77462ff8346d4c21f4ee07c",
   "records": [
     {
       "geometryGroupId": "dress_galaxy_ball",
@@ -50,7 +50,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -93,7 +93,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -136,7 +136,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -183,7 +183,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -226,7 +226,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -269,7 +269,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -316,7 +316,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -359,7 +359,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -402,7 +402,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -445,7 +445,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -488,7 +488,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -531,7 +531,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -578,7 +578,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -621,7 +621,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -664,7 +664,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -707,7 +707,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -750,7 +750,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -793,7 +793,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -836,7 +836,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -879,7 +879,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -922,7 +922,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -965,7 +965,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1008,7 +1008,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1051,7 +1051,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1094,7 +1094,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1137,7 +1137,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1180,7 +1180,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1223,7 +1223,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1266,7 +1266,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1309,7 +1309,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1352,7 +1352,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1395,7 +1395,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1438,7 +1438,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1481,7 +1481,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1524,7 +1524,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1567,7 +1567,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1610,7 +1610,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1653,7 +1653,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1696,7 +1696,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1739,7 +1739,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1782,7 +1782,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1825,7 +1825,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1868,7 +1868,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1911,7 +1911,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1954,7 +1954,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1997,7 +1997,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2040,7 +2040,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2083,7 +2083,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2126,7 +2126,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2169,7 +2169,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2212,7 +2212,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2255,7 +2255,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2298,7 +2298,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2341,7 +2341,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2384,7 +2384,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2427,7 +2427,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2470,7 +2470,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2513,7 +2513,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2556,7 +2556,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2599,7 +2599,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2642,7 +2642,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2685,7 +2685,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2728,7 +2728,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2771,7 +2771,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2814,7 +2814,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2857,7 +2857,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2900,7 +2900,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2943,7 +2943,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2986,7 +2986,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3029,7 +3029,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3072,7 +3072,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3115,7 +3115,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3158,7 +3158,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3201,7 +3201,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3244,7 +3244,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3287,7 +3287,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3330,7 +3330,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3373,7 +3373,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3416,7 +3416,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3459,7 +3459,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3502,7 +3502,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3545,7 +3545,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3588,7 +3588,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3631,7 +3631,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3674,7 +3674,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3717,7 +3717,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3760,7 +3760,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3803,7 +3803,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3846,7 +3846,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3889,7 +3889,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3932,7 +3932,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3975,7 +3975,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4018,7 +4018,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4061,7 +4061,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4104,7 +4104,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4147,7 +4147,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4190,7 +4190,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4233,7 +4233,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4276,7 +4276,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4319,7 +4319,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4362,7 +4362,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4405,7 +4405,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4448,7 +4448,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4491,7 +4491,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4534,7 +4534,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4577,7 +4577,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4620,7 +4620,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4663,7 +4663,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4706,7 +4706,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4749,7 +4749,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4792,7 +4792,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4835,7 +4835,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4878,7 +4878,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4921,7 +4921,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4964,7 +4964,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -5007,7 +5007,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -5050,7 +5050,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -5093,7 +5093,7 @@
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "f9f5db0f073ac29f41c6acc48ff195b176b36081c0a20d8c9747581b2aad1462",
+      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     }
   ]

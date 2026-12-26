@@ -21,7 +21,7 @@ TestHub 运行在 AnZhi，只做调度、分发和结果存储。三台测试机
 
 - **Socket.IO 唯一控制通道（仅物理机 TestAgent ↔ Hub）**：`health`/`pull`/`accept`/`started`/`renew`/`done` 六个控制操作只通过 Socket.IO 传输（Engine.IO 路径 `/v1/agent/io/`，公网客户端 `path` 为 `/testhub/v1/agent/io/`、Hub 服务端 `path` 为 `/v1/agent/io`，`transports: ['websocket']`），统一经 `test-hub/socket.mjs` 封装（`agent-protocol.mjs` 定义事件与 ACK 外壳）。六个 HTTP POST 控制入口已删除（返回 404）。HTTPS 通道保留：证据上传 `/v1/agent/evidence`、bundle 下载 `/v1/bundle/`、物理机共享音频按需接口 `/v1/assets/*`，以及错误日志上报 `/v1/agent/error-log`（需 agent Bearer 凭据）。
 - **机器两类展示与 AnZhi 纯展示卡**：
-  - **AnZhi Server（纯展示，排物理机第一位）**：看板物理机网格第一张卡展示 AnZhi 宿主机自身状况（`/api/status`、`/v1/viewer-status` 的顶层 `anzhiServer` 字段：`displayOnly: true`，CPU 使用率与型号、可用/总内存、Hub 版本）。它只是排版放在第一位，不进 `nodes` 数组、不计入物理机数量/容量/权重、不参与派单，也没有设置/启停按钮。
+  - **AnZhi Server（纯展示，排物理机第一位）**：看板物理机网格第一张卡展示 AnZhi 宿主机自身状况（`/api/status`、`/v1/viewer-status` 的顶层 `anzhiServer` 字段：`displayOnly: true`，CPU 使用率与型号、可用/总内存、D 盘存储 `diskDrive`/`diskFreeBytes`/`diskTotalBytes` 剩余/总量、Hub 版本）。它只是排版放在第一位，不进 `nodes` 数组、不计入物理机数量/容量/权重、不参与派单，也没有设置/启停按钮。
   - **物理机**：`/v1/nodes` 与 `/api/status` 节点带 `machineKind: 'physical'`、`cpus`（逻辑线程数）、`cpuModel`（CPU 型号，TestAgent 随 health 上报，Hub 清洗去控制字符截断 160 字）、`weight`（池间分配权重，默认 5）与 `gpu: { model, kind }`（`kind` 为 `discrete` 独显 / `integrated` 集显 / `virtual` 虚拟显卡 / `unknown`）。节点卡片显示 CPU 型号与线程数、GPU 型号与分类徽标、备注名（始终以 `machineId` 为主键）与操作按钮（批次内筛选、测试记录、设置）。TestAgent 空闲为省电轻载：health 每 4s 一次（`os.cpus()` 差值零外部采样）、磁盘 `statfs` 30s 缓存、pull 空转间隔 1.5s。
   - **GA（GitHub Actions 原生公开 CI）**：GA 区展示 `githubCi` 快照（`test-hub/gh-ci-runs.mjs`）与权重配置：当前 GA `weight`（默认 100）、公开仓与 workflow/ref、最近实测硬件行（`githubCi.hostSummary` 的 CPU 型号、线程数、内存、GPU）。GA 执行的实时单元与终态结果并入对应统一批次卡与 `units`。
 - **设置弹框（可编辑，管理令牌只存内存）**：

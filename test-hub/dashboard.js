@@ -16,7 +16,7 @@
   const ACTIVE_COLLAPSED_COUNT = 12;
   const FAIL_COLLAPSED_COUNT = 8;
 
-  // ---------- 页面错误自动上报（复用 shared/gm/client-error-core.mjs 的帧提取与限流思路；不带凭据、失败静默） ----------
+  // ---------- 页面错误自动上报（复用 tools/diagnostics/client-error-core.mjs 的帧提取与限流思路；不带凭据、失败静默） ----------
   const ERROR_CORE_MODULE_URL = './client-error-core.mjs';
   const pageErrorState = { corePromise: null, recent: new Map(), countMinute: -1, countInMinute: 0 };
 
@@ -1040,42 +1040,14 @@
       return;
     }
     const w = github.weight !== undefined && github.weight !== null ? github.weight : 100;
-    const mp = Number.isInteger(github.maxParallel) ? github.maxParallel : 5;
-    const chips = el('div', 'ga-pool-chips');
-    chips.append(
-      el('span', 'ga-pill', `权重 ${w}`),
-      el('span', 'ga-pill', `并发 ≤ ${mp}`),
-      el('span', 'ga-pill ga-pill-mono', `${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)}`),
-      el('span', 'ga-pill ga-pill-mono', `ref ${dashVal(github.ref)}`),
-      el('span', `ga-pill ${github.hasToken === true ? 'ga-pill-ok' : 'ga-pill-warn'}`, github.hasToken === true ? 'Token 已配置' : 'Token 未配置'),
-    );
-    const hwBlock = el('div', 'ga-pool-hw');
+    const line1 = el('div', 'ga-pool-line ga-pool-trigger',
+      `权重 ${w}（默认 100，0 为不按权重派 GA） · 目标：${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)} · ref ${dashVal(github.ref)} · Token ${github.hasToken === true ? '已配置' : '未配置'}`);
     const ci = state.data && state.data.githubCi && typeof state.data.githubCi === 'object' ? state.data.githubCi : null;
-    const list = ci && Array.isArray(ci.hostSummaries) && ci.hostSummaries.length
-      ? ci.hostSummaries.slice(0, 10)
-      : (ci && ci.hostSummary && typeof ci.hostSummary === 'object' ? [ci.hostSummary] : []);
-    hwBlock.appendChild(el('div', 'ga-pool-hw-head', list.length
-      ? `实测硬件（最近 ${list.length} 组不同配置）`
-      : '实测硬件（近 10 组不同配置，分配 GA 任务后自动回收显示）'));
-    if (list.length) {
-      const grid = el('div', 'ga-pool-hw-grid');
-      list.forEach((h, idx) => {
-        if (!h || typeof h !== 'object') return;
-        const card = el('div', 'ga-pool-hw-item');
-        card.title = `${str(h.cpuModel || '')} · ${str(h.gpu && h.gpu.model || '')}${num(h.sampleJobs) ? ` · 样本 Job ${num(h.sampleJobs)}` : ''}（#${idx + 1}）`;
-        const subParts = [];
-        if (num(h.cpus) !== null) subParts.push(`${num(h.cpus)} 线程`);
-        if (num(h.memTotalMb) !== null) subParts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
-        card.append(
-          el('div', 'ga-pool-hw-cpu', shortCpuModel(h.cpuModel)),
-          el('div', 'ga-pool-hw-sub', subParts.join(' · ') || '规格待同步'),
-          el('div', 'ga-pool-hw-gpu', shortGpuLabel(h.gpu && h.gpu.model, h.gpu && h.gpu.kind)),
-        );
-        grid.appendChild(card);
-      });
-      if (grid.childNodes.length) hwBlock.appendChild(grid);
-    }
-    if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(chips, hwBlock);
+    const hs = ci && ci.hostSummary && typeof ci.hostSummary === 'object' ? ci.hostSummary : null;
+    const hostLine = (hs && (hs.cpuModel || (hs.gpu && hs.gpu.model)))
+      ? el('div', 'ga-pool-line ga-pool-host', `实测硬件：${ciHostText(hs)}`)
+      : el('div', 'ga-pool-line ga-pool-host ga-pool-muted', '实测硬件：分配 GA 任务后自动回收显示 CPU 与显卡');
+    if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(line1, hostLine);
   }
 
   function renderNodes(data) {
@@ -1144,29 +1116,23 @@
     setText(els.nodesEmpty, '服务端未返回节点信息');
   }
 
-  // CPU 型号短标签（去 (R)/(TM) 与 @ 频率尾缀，完整原文放 title）
-  function shortCpuModel(model) {
-    const raw = str(model || '').trim();
-    if (!raw) return 'CPU 未知';
-    return raw.replace(/\(R\)|\(TM\)/g, '').replace(/\s*CPU\s*@\s*[\d.]+\s*GHz/i, '').replace(/\s{2,}/g, ' ').trim() || raw;
-  }
-
-  // GPU 短标签（把冗长的「未检测到独立显卡（CPU/虚拟环境）」收敛成简洁标签，完整原文放 title）
-  function shortGpuLabel(gpuModel, gpuKind) {
-    const model = str(gpuModel || '').trim();
-    const kind = str(gpuKind || '');
-    if (!model) return 'GPU 待回收';
-    if (kind === 'virtual' || /未检测到独立显卡|虚拟|^none$|unknown/i.test(model)) return '无独显（虚拟环境）';
-    return `GPU ${shortCpuModel(model)}`;
+  function ciHostText(h) {
+    if (!h || typeof h !== 'object') return '';
+    const parts = [];
+    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(`CPU ${str(h.cpuModel).trim()}`);
+    if (num(h.cpus) !== null) parts.push(`${num(h.cpus)} 线程`);
+    if (num(h.memTotalMb) !== null) parts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
+    if (h.gpu && h.gpu.model) parts.push(`GPU ${str(h.gpu.model)}`);
+    return parts.join(' · ');
   }
 
   function ciHostText(h) {
     if (!h || typeof h !== 'object') return '';
     const parts = [];
-    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(shortCpuModel(h.cpuModel));
+    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(`CPU ${str(h.cpuModel).trim()}`);
     if (num(h.cpus) !== null) parts.push(`${num(h.cpus)} 线程`);
-    if (num(h.memTotalMb) !== null) parts.push(`${(num(h.memTotalMb) / 1024).toFixed(1)}G 内存`);
-    parts.push(shortGpuLabel(h.gpu && h.gpu.model, h.gpu && h.gpu.kind));
+    if (num(h.memTotalMb) !== null) parts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
+    if (h.gpu && h.gpu.model) parts.push(`GPU ${str(h.gpu.model)}`);
     return parts.join(' · ');
   }
 
@@ -1317,32 +1283,6 @@
     setText(els.btnFollowLatest, state.followLatest ? '跟随最新中' : '切回最新批次');
     els.btnFollowLatest.disabled = state.followLatest;
     setAttr(els.btnFollowLatest, 'aria-pressed', state.followLatest ? 'true' : 'false');
-  }
-
-  // 批次执行耗时：优先按实际 Job / 测试单元最早开始到最晚结束计算；运行中显示截至当前的已执行时长
-  function batchExecDurationText(job, nowMs = Date.now()) {
-    const ciJobs = Array.isArray(job && job.ciJobs) ? job.ciJobs : [];
-    const units = Array.isArray(job && job.units) ? job.units : [];
-    const starts = [];
-    const ends = [];
-    for (const j of ciJobs) {
-      const s = Date.parse(str(j && j.startedAt || ''));
-      const e = Date.parse(str(j && j.completedAt || ''));
-      if (Number.isFinite(s) && s > 0) starts.push(s);
-      if (Number.isFinite(e) && e > 0) ends.push(e);
-    }
-    for (const u of units) {
-      const s = num(u && u.startedAt);
-      const e = num(u && u.finishedAt);
-      if (s !== null && s > 0) starts.push(s);
-      if (e !== null && e > 0) ends.push(e);
-    }
-    const t0 = starts.length ? Math.min(...starts) : num(job && job.submittedAt);
-    if (t0 === null || t0 === undefined || !Number.isFinite(t0) || t0 <= 0) return '—';
-    const terminal = ['passed', 'failed', 'blocked', 'cancelled'].includes(str(job && job.status));
-    const end = terminal ? (num(job && job.finishedAt) || (ends.length ? Math.max(...ends) : nowMs)) : nowMs;
-    const text = fmtDurMs(Math.max(0, end - t0));
-    return terminal ? text : `${text}（进行中）`;
   }
 
   function selectJob(id, notify) {
@@ -2211,11 +2151,9 @@
     setHidden(els.initialError, true);
 
     const sortedJobs = sortedJobsDesc();
-    const listTop = filteredJobsList(sortedJobs)[0] || null;
     let chosen = null;
     if (state.followLatest) {
-      // 跟随最新 = 左侧批次列表当前筛选下可见的第一条（最新一条），不再跳到下方某个 running/queued 批次
-      chosen = listTop;
+      chosen = sortedJobs.find((j) => j.status === 'running' || j.status === 'queued') || sortedJobs[0] || null;
       state.selectedJobId = chosen ? str(chosen.id) : null;
     } else {
       chosen = sortedJobs.find((j) => str(j.id) === str(state.selectedJobId)) || null;
@@ -2422,7 +2360,7 @@
     const ciJobs = Array.isArray(job.ciJobs) ? job.ciJobs : [];
     const jDone = ciJobs.filter((j) => j.status === 'completed').length;
     const progressText = isGa
-      ? (ciJobs.length ? `Job ${jDone}/${ciJobs.length}` : 'Job 待同步') + (nc.total > 0 ? ` · 通过 ${nc.passed} · 失败 ${nc.failed}${nc.passed + nc.failed !== nc.total ? ` · 共 ${nc.total}` : ''}` : '')
+      ? (ciJobs.length ? `Job 完成 ${jDone}/${ciJobs.length}` : 'Job 待同步') + (nc.total > 0 ? ` · 已入库文件通过 ${nc.passed} · 失败 ${nc.failed} · 共 ${nc.total}` : '')
       : `完成 ${nc.done}/${nc.total}（通过 ${nc.passed} · 失败 ${nc.failed} · 取消 ${nc.cancelled}）`;
 
     const metaGrid = el('div', 'ub-meta-grid');
@@ -2430,7 +2368,6 @@
       el('div', '', `批次 ID：${job.id}`),
       el('div', '', `分支 / 提交：${first.branch || '—'}${first.sha ? ` @${shortSha(first.sha)}` : ''}`),
       el('div', '', `创建时间：${num(job.submittedAt) ? fmtFullTime(num(job.submittedAt)) : '—'}`),
-      el('div', 'ub-duration-meta', `执行耗时：${batchExecDurationText(job)}`),
       el('div', '', `批次进度：${progressText}`),
     );
 
@@ -2444,17 +2381,15 @@
     const nodeWrap = el('div', 'ub-nodes');
     const nodes = Array.isArray(job.nodes) ? job.nodes : [];
     if (nodes.length) {
-      nodes.slice(0, 12).forEach((n, idx) => {
+      for (const n of nodes.slice(0, 12)) {
         const chip = el('div', 'ub-node-chip');
-        const title = isGa ? `GA 节点 #${idx + 1}` : str(n.machineId);
-        chip.title = isGa ? str(n.runnerName || n.machineId || '') : str(n.machineId);
         chip.append(
-          el('div', 'ub-node-top', title),
-          el('div', 'ub-node-sub', shortCpuModel(n.cpuModel) + (num(n.cpus) !== null ? ` · ${num(n.cpus)} 线程` : '')),
-          el('div', 'ub-node-sub', `${ubFmtMem(n.memTotalMb)} 内存 · ${shortGpuLabel(n.gpuModel)}`),
+          el('div', 'ub-node-top', isGa ? str(n.runnerName || n.machineId || 'GitHub Runner') : str(n.machineId)),
+          el('div', 'ub-node-sub', `CPU：${ubNodeCpuText(n)}`),
+          el('div', 'ub-node-sub', `内存：${ubFmtMem(n.memTotalMb)}${n.gpuModel ? ` · GPU：${n.gpuModel}` : ''}`),
         );
         nodeWrap.appendChild(chip);
-      });
+      }
     } else {
       nodeWrap.appendChild(el('div', 'ub-node-sub', isGa ? 'Runner 启动并输出环境信息后自动显示 CPU / 内存（也可看下方各 Job 明细）' : '暂无节点硬件信息'));
     }
@@ -3082,7 +3017,6 @@
   function openGaPoolSettings() {
     const gh = state.data && state.data.github && typeof state.data.github === 'object' ? state.data.github : {};
     const weightInput = makeTextInput(String(Number.isInteger(gh.weight) ? gh.weight : 100), { maxLength: 6, inputMode: 'numeric' });
-    const maxParallelInput = makeTextInput(String(Number.isInteger(gh.maxParallel) ? gh.maxParallel : 5), { maxLength: 2, inputMode: 'numeric' });
     const ownerInput = makeTextInput(gh.owner || 'RockyLOMO', { maxLength: 39 });
     const repoInput = makeTextInput(gh.repo || 'edge-node-kit', { maxLength: 100 });
     const wfInput = makeTextInput(gh.workflowId || 'test.yml', { maxLength: 100 });
@@ -3091,7 +3025,6 @@
     const grid = el('div', 'modal-grid-2');
     grid.append(
       makeModalField('GA 调度权重 weight（0..100000，默认 100）', weightInput, '物理机权重默认 5、GA 权重默认 100；服务端按权重分配可上 GA 的任务（FPS 固有走物理机，优先非必须）。设为 0 表示权重分配不派 GA。'),
-      makeModalField('GA 最大并发 maxParallel（1..5，默认 5）', maxParallelInput, 'GA 全局并发预算上限：单次 GA 运行的 matrix 分片数取 min(maxParallel, 文件数)；所有 Hub 触发的 GA 运行固定在同一 ref 的 concurrency 组串行排队，跨批次总并发也不会超过该预算。'),
       makeModalField('运行分支 ref', refInput, '公开仓上运行原生 CI 的分支，默认 main'),
       makeModalField('GitHub Owner', ownerInput),
       makeModalField('公开测试仓库名', repoInput),
@@ -3105,9 +3038,6 @@
       const rawW = str(weightInput.value).trim();
       if (!/^\d+$/.test(rawW) || Number(rawW) > 100000) throw new Error('GA 权重必须是 0..100000 的整数');
       const weight = Number(rawW);
-      const rawMp = str(maxParallelInput.value).trim();
-      if (!/^[1-5]$/.test(rawMp)) throw new Error('GA 最大并发 maxParallel 必须是 1..5 的整数');
-      const maxParallel = Number(rawMp);
       const owner = str(ownerInput.value).trim();
       const repo = str(repoInput.value).trim();
       const workflowId = str(wfInput.value).trim();
@@ -3117,10 +3047,9 @@
       if (!/^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/.test(workflowId)) throw new Error('Workflow 文件名格式非法（如 test.yml）');
       if (!/^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/.test(ref) || ref.includes('..')) throw new Error('运行分支 ref 格式非法');
 
-      const full = { weight, maxParallel, owner, repo, workflowId, ref };
+      const full = { weight, owner, repo, workflowId, ref };
       const current = {
         weight: Number.isInteger(gh.weight) ? gh.weight : 100,
-        maxParallel: Number.isInteger(gh.maxParallel) ? gh.maxParallel : 5,
         owner: str(gh.owner || 'RockyLOMO'),
         repo: str(gh.repo || 'edge-node-kit'),
         workflowId: str(gh.workflowId || 'test.yml'),

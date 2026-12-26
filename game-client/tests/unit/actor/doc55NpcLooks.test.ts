@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { readJson, loadContent } from '../../helpers';
-import { CITIZEN_PRESETS, SIX_CITIZEN_PRESET_IDS } from '../../../src/core/actor/humanLooks';
+import { CITIZEN_PRESETS, SIX_CITIZEN_PRESET_IDS, resolveEffectiveNpcLook } from '../../../src/core/actor/humanLooks';
+import { isHumanNpc } from '../../../src/core/actor/humanNpcs';
+import { validResidentStyle } from '../../../src/core/actor/residentStyle';
+import { splitPaletteSuffix } from '../../../src/renderers/actor/clothingPalettes';
+import { isFreeToUse } from '../../../../shared/actor/clothing';
+import { humanActorArtKey } from '../../../src/ui/scene/actor/worldActorNode';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
 import { renderCharacter4DirInner, renderCharacterSVG } from '../../../src/renderers/actor/character';
 import type { ItemDef, Look, NpcDef } from '../../../src/core/types';
 
 const content = loadContent();
 const raw = readJson('content/npcs.json') as { npcs: NpcDef[] };
-const humans = raw.npcs.filter((n) => n.species === 'human');
+const humans = raw.npcs.filter(isHumanNpc);
 const itemOf = (id: string): ItemDef => {
   const item = content.item(id);
   expect(item, `${id} must exist in the catalogue`).toBeDefined();
@@ -24,6 +29,55 @@ function assertWearable(outfit: Look['outfit'], slot: keyof Look['outfit'], labe
 }
 
 describe('55 号 §7：NPC 基础装（npcs.json + 匿名来客预设）', () => {
+  it('74 号 25 位实名居民的 300 对组合都有两项以上非配色差异', () => {
+    expect(humans).toHaveLength(25);
+    expect(new Set(humans.map(n => n.bodyProfile)).size).toBe(6);
+    const shapes = humans.map(n => {
+      const { appearance, outfit } = n.look;
+      expect(validResidentStyle(appearance.styling), n.id).toBe(true);
+      for (const id of Object.values(outfit)) {
+        if (!id.endsWith('_none')) expect(isFreeToUse(itemOf(id)), n.id + '/' + id).toBe(true);
+      }
+      for (const facing of ['down', 'left', 'right', 'up'] as const) {
+        const svg = renderCharacterSVG(n.look, content, { facing, still: true, bodyProfile: n.bodyProfile });
+        expect(svg, n.id + '/' + facing).not.toMatch(/NaN|undefined|Infinity/);
+        if (facing === 'down' && appearance.styling?.face) expect(svg).toContain('resident-head-detail');
+      }
+      const garment = [outfit.top, outfit.dress, outfit.bottom, outfit.outerwear]
+        .map(id => splitPaletteSuffix(id ?? '').baseId).join('/');
+      return [outfit.hairStyle, appearance.styling?.face, garment,
+        [appearance.styling?.accessory, splitPaletteSuffix(outfit.crown ?? '').baseId].join('/')];
+    });
+    let count = 0;
+    for (let i = 0; i < shapes.length; i++) for (let j = i + 1; j < shapes.length; j++) {
+      const differences = shapes[i].filter((v, k) => shapes[j][k] !== v).length;
+      expect(differences, `${humans[i].id} / ${humans[j].id}`).toBeGreaterThanOrEqual(2);
+      count++;
+    }
+    expect(count).toBe(300);
+  });
+
+  it('雨果和布朗的外套不同，临时染发不会摘掉半月镜或写回基础形象', () => {
+    const hugo = resolveEffectiveNpcLook(content, 'hugo', null, 0)!.look;
+    const brown = resolveEffectiveNpcLook(content, 'brown', null, 0)!.look;
+    expect(hugo.outfit).toMatchObject({ outerwear: 'outerwear_stand_p14', bottom: 'bottom_turnup_p17' });
+    expect(brown.outfit.outerwear).toBe('outerwear_shawl_p20');
+    const styled = resolveEffectiveNpcLook(content, 'hugo', null, 0, { hairColor: 'hairc_brown' })!.look;
+    expect(styled.appearance.styling?.hair).toBeUndefined();
+    expect(styled.appearance.styling?.face).toBe('half-moon');
+    expect(hugo.appearance.styling).toMatchObject({ hair: 'snow', face: 'half-moon' });
+  });
+
+  it('同一服装下的发束、脸部细节、配饰分别使世界人物的美术缓存失效', () => {
+    const base = humans[0].look;
+    const key = (styling: Look['appearance']['styling']) => humanActorArtKey({
+      look: { ...base, appearance: { ...base.appearance, styling } },
+    });
+    const keys = [key(undefined), key({ hair: 'snow' }), key({ face: 'square' }), key({ accessory: 'bow' })];
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(key({ face: 'square' })).toBe(keys[2]);
+  });
+
   it('every human NPC keeps its uniform assignment', () => {
     const uniforms: Record<string, string | undefined> = Object.fromEntries(raw.npcs.map((n) => [n.id, n.uniform]));
     expect(uniforms.leo).toBe('supermarket');

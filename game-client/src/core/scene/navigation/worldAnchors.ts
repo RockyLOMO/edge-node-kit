@@ -19,7 +19,7 @@ import { BUS_COMPANY_ANCHORS, BUS_COMPANY_PORTALS, BUS_COMPANY_PROP_MAP, BUS_COM
 import type { EntityGeometryRegistry } from '../entityRegistry';
 import { TOWN_BUILDINGS } from '../town/townLayout';
 import { townAnchors, type TownAnchorDef } from '../town/townProps';
-import { HOME_MAP_ID, homeAnchorOf, homeBuiltInRegistry } from '../home/homeEntities';
+import { HOME_DINING_TABLE_ID, HOME_MAP_ID, homeAnchorOf, homeBuiltInRegistry, homeChairsFor } from '../home/homeEntities';
 
 export interface WorldAnchor {
   readonly mapId: string;
@@ -164,17 +164,7 @@ export const BUS_COMPANY_SEAT_ANCHORS: Readonly<Record<string, { seat: IndoorAnc
 
 // ───────────────────── 66 号 §6.5：小屋访客（受邀用餐）的真实站位与座位 ─────────────────────
 
-/**
- * 小屋访客站位 / 座位全部从已有实体注册表派生（homeEntities 按 homeLayout + worldEntityDefs 建的 extendedHome 注册表），
- * 不手写第二份坐标：
- * - home_entry_meal：前门门槛实体（home:front-door-threshold:0）的门内站位锚点 approach（720,186），
- *   和 mapRegistry 的 home_front_door 门户 approach 同一点；朝向取小屋进门落点（HOME_ENTRY_ARRIVAL）的 down（面朝屋内）。
- * - home_table_meal：高餐桌实体（home_dining）的正面站位锚点 front（1024,316，和 homeObjects 的 dining stand 同一点）：
- *   座位被占 / 没有座位时的真实落脚点，也是访客路线的终点校验锚点。
- * - home_table_meal_approach：右餐椅实体（home_chair_r）的 approach 锚点（1090,312），入座前站的真实站位。
- * - home_table_meal_seat_1 / _seat_2：左 / 右餐椅实体（home_chair_l / home_chair_r，右椅镜像后座面朝 left）的 seat 锚点，
- *   沿用现有 SeatInfo（benchId = home_table_meal）的 `${benchId}_approach` / `${benchId}_seat_${n}` 约定。
- */
+/** Each calibrated chair owns its seat, reservation and the stand where its occupant sits and rises. */
 const HOME_BUILT_IN = homeBuiltInRegistry();
 function homeBuiltInAnchor(instanceId: string, anchorId: string) {
   const anchor = homeAnchorOf(HOME_BUILT_IN, instanceId, anchorId);
@@ -182,23 +172,25 @@ function homeBuiltInAnchor(instanceId: string, anchorId: string) {
   return anchor;
 }
 const HOME_FRONT_DOOR_APPROACH = homeBuiltInAnchor(`${HOME_MAP_ID}:front-door-threshold:0`, 'approach');
-const HOME_DINING_FRONT = homeBuiltInAnchor('home_dining', 'front');
-const HOME_CHAIR_R_APPROACH = homeBuiltInAnchor('home_chair_r', 'approach');
-const HOME_CHAIR_L_SEAT = homeBuiltInAnchor('home_chair_l', 'seat');
-const HOME_CHAIR_R_SEAT = homeBuiltInAnchor('home_chair_r', 'seat');
+const HOME_DINING_FRONT = homeBuiltInAnchor(HOME_DINING_TABLE_ID, 'front');
+export const HOME_DINING_SEATS = homeChairsFor(HOME_DINING_TABLE_ID).map(({ instanceId, owner }) => {
+  const seat = homeBuiltInAnchor(instanceId, 'seat');
+  const approach = homeBuiltInAnchor(instanceId, 'approach');
+  if (!seat.facing) throw new Error(`Incomplete dining seat: ${instanceId}`);
+  return {
+    instanceId, owner,
+    seat: { ...seat.point, facing: seat.facing }, approach: { ...approach.point, facing: approach.facing },
+    approachId: `${instanceId}_approach`, seatId: `${instanceId}_seat_1`,
+    reservation: { benchId: instanceId, seat: 1, fallback: 'home_table_meal' } as const,
+  };
+});
 
-/** 小屋访客站位（进门玄关 / 餐桌 / 餐椅前） */
 export const HOME_NPC_ANCHORS: Readonly<Record<string, IndoorAnchorSpec>> = {
-  home_entry_meal: { x: HOME_FRONT_DOOR_APPROACH.point.x, y: HOME_FRONT_DOOR_APPROACH.point.y, facing: 'down' },
-  home_table_meal: { x: HOME_DINING_FRONT.point.x, y: HOME_DINING_FRONT.point.y, facing: HOME_DINING_FRONT.facing ?? 'up' },
-  home_table_meal_approach: { x: HOME_CHAIR_R_APPROACH.point.x, y: HOME_CHAIR_R_APPROACH.point.y, facing: HOME_CHAIR_R_APPROACH.facing ?? 'up' },
+  home_entry_meal: { ...HOME_FRONT_DOOR_APPROACH.point, facing: 'down' },
+  home_table_meal: { ...HOME_DINING_FRONT.point, facing: HOME_DINING_FRONT.facing ?? 'up' },
+  ...Object.fromEntries(HOME_DINING_SEATS.map(chair => [chair.approachId, chair.approach])),
 };
-
-/** 小屋餐桌座位（坐下后的脚点）：左 / 右餐椅实体的 seat 锚点；approach 是右餐椅前的入座站位 */
-export const HOME_TABLE_MEAL_SEATS: Readonly<Record<string, { seat: IndoorAnchorSpec; approach: string }>> = {
-  home_table_meal_seat_1: { seat: { x: HOME_CHAIR_L_SEAT.point.x, y: HOME_CHAIR_L_SEAT.point.y, facing: HOME_CHAIR_L_SEAT.facing ?? 'right' }, approach: 'home_table_meal_approach' },
-  home_table_meal_seat_2: { seat: { x: HOME_CHAIR_R_SEAT.point.x, y: HOME_CHAIR_R_SEAT.point.y, facing: HOME_CHAIR_R_SEAT.facing ?? 'left' }, approach: 'home_table_meal_approach' },
-};
+const HOME_TABLE_MEAL_SEATS = Object.fromEntries(HOME_DINING_SEATS.map(chair => [chair.seatId, chair]));
 
 /**
  * 57 号 R3 / R6：从实体注册表读某个实例某个锚点的世界点（站位 / 座位 / 门槛）。场景走近设施、入座、过门都用它，

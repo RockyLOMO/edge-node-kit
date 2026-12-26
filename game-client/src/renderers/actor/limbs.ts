@@ -198,6 +198,9 @@ const ACTIONS:Record<ArmAction,Recipe>={
   sit:{grip:'relaxed',target:[-13,54,26],angles:{twist:-54}},
   sitFloor:{grip:'relaxed',target:[-19,58,23],angles:{twist:-58}},
   wave:{hand:'left',grip:'open',target:[42,-25,9],angles:{twist:18,curl:0}},
+  scoop:{hand:'right',grip:'grip',target:[-7,37,48],angles:{twist:-34,curl:.8}},
+  taste:{hand:'right',grip:'grip',target:[-12,-13,33],angles:{twist:-10,curl:.8}},
+  water:{hand:'right',grip:'grip',target:[42,-40,29],angles:{twist:-12,curl:.84}},
   jump:{grip:'open',angles:{swing:28,abduction:64,flex:42,yaw:-40,twist:28,curl:.1}},
   twirl:{grip:'open',angles:{swing:6,abduction:68,flex:14,yaw:-24,twist:-25,curl:.1}},
   small:{grip:'support',target:[14,41,38],angles:{twist:62}},
@@ -263,7 +266,12 @@ function intentFor(input:LimbPoseInput,side:AnatomicalSide,key:PoseKey):Intent {
   const held=input.carry?.[side];
   const prop=input.prop!=='none'?input.prop:undefined;
   const gesture=input.gesture!=='none'?input.gesture:undefined;
-  const eligible=(id:ArmAction)=>!ACTIONS[id].hand||ACTIONS[id].hand===side;
+  const eligible=(id:ArmAction)=>{
+    // A side-facing seated actor uses the visible hand. Occupied hands keep their original grips.
+    if (key==='sit' && (id==='scoop'||id==='taste'||id==='wave') &&
+        (input.facing==='left'||input.facing==='right')) return input.facing===side;
+    return !ACTIONS[id].hand||ACTIONS[id].hand===side;
+  };
   const conflict=gesture&&!ACTIONS[gesture].hand&&(input.carry?.left||input.carry?.right);
   const action=prop&&eligible(prop)?prop:held??(gesture&&!conflict&&eligible(gesture)?gesture:eligible(key)?key:'stand');
   return {...ACTIONS[action],action};

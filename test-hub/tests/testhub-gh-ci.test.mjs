@@ -181,23 +181,13 @@ test('gh-ci-runs：GitHub 触发与日志 302 回收硬件/结果、去 token、
   const trig = await reader.trigger({ suite: 'playwright', shards: 2, ref: 'main' });
   assert.equal(trig.ok, true);
   assert.equal(dispatchCount, 1);
-  assert.deepEqual(lastDispatchBody, { ref: 'main', inputs: { suite: 'playwright', files: '', shards: '2', checkout_ref: '', tag: '' } });
+  assert.deepEqual(lastDispatchBody, { ref: 'main', inputs: { suite: 'playwright', files: '', shards: '2' } });
 
-  const sha40 = 'a'.repeat(40);
-  await reader.trigger({ suite: 'game-unit', shards: 3, ref: 'main', files: 'game-client/tests/unit/a.test.ts', checkoutRef: 'dispatch/' + sha40, tag: 'd1234567890abcdef12345678' });
-  assert.equal(lastDispatchBody.inputs.checkout_ref, 'dispatch/' + sha40);
-  assert.equal(lastDispatchBody.inputs.tag, 'd1234567890abcdef12345678');
-  assert.equal(lastDispatchBody.ref, 'main', 'workflow_dispatch ref 固定公开仓 baseRef（保持 concurrency.group 预算约束）');
-  await assert.rejects(reader.trigger({ checkoutRef: 'main' }), (e) => e.status === 400);
-  await assert.rejects(reader.trigger({ checkoutRef: 'dispatch/NOTHEX' }), (e) => e.status === 400);
-  await assert.rejects(reader.trigger({ tag: 'bad tag with spaces' }), (e) => e.status === 400);
-
-  const dispatchBeforeInvalid = dispatchCount;
   await assert.rejects(reader.trigger({ suite: 'rm-rf' }), (e) => e.status === 400);
   await assert.rejects(reader.trigger({ suite: 'unit', shards: 999 }), (e) => e.status === 400);
   await assert.rejects(reader.trigger({ suite: 'unit', files: '../secret' }), (e) => e.status === 400);
   await assert.rejects(reader.trigger({ suite: 'unit', ref: 'main;rm' }), (e) => e.status === 400);
-  assert.equal(dispatchCount, dispatchBeforeInvalid, '非法参数在本地直接拒绝，不发出网络请求');
+  assert.equal(dispatchCount, 1, '非法参数在本地直接拒绝，不发出网络请求');
 });
 
 test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅暴露安全设置与 weight，不回显 token', async (t) => {
@@ -250,13 +240,6 @@ test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅�
   assert.equal(putR.status, 200);
   assert.equal((await putR.json()).config.weight, 42);
   assert.equal((await req('POST', '/v1/ga-config', bearer, { weight: -5 })).status, 400);
-  assert.equal(cfgBody.config.maxParallel, 5);
-  const mpR = await req('POST', '/v1/ga-config', bearer, { maxParallel: 3 });
-  assert.equal(mpR.status, 200);
-  assert.equal((await mpR.json()).config.maxParallel, 3);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 0 })).status, 400);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 6 })).status, 400);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 2.5 })).status, 400);
   assert.equal((await req('POST', '/v1/ga-config', 'Bearer ' + agentToken, { weight: 1 })).status, 401);
 
   assert.equal((await req('POST', '/v1/gh-dispatch', bearer, {})).status, 404);

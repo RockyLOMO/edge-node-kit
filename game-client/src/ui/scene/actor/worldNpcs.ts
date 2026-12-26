@@ -1,5 +1,5 @@
 /**
- * 会话级居民运行服务（WorldNpcService）：17 位实名居民 + 超市 / 银行匿名来客的时间线、
+ * 会话级居民运行服务（WorldNpcService）：25 位实名居民（含超市顾客）与银行来客的时间线、
  * 现实时间投影、暂停 / 招手 / 让路 / 借调，以及按需（空闲分片）编译时间线。
  *
  * 43 号 R01–R03 / R07–R09 的落点：
@@ -10,8 +10,8 @@
  * - 查询（timelineOf / placement / schedulePlacement）不触发同步编译：没编译好之前返回 null，
  *   由空闲队列或显式 prewarm / ensureResident 编译；
  * - 座位先到先得：被玩家或别的居民占了的人改站到 fallback（真实锚点），同一段日程里不会突然跳上座位；
- * - 17 位居民住在 43 号新增的住宅里：出门从自家门淡入，回家走到自家门口淡出进屋（在家 = 时间线上带 homeUnitId 的
- *   offstage 段，逻辑位置，没有室内地图）；公寓六户共用一扇门：出门按单元号错峰，进屋按到达先后排队——
+ * - 25 位居民住在 43 号新增的住宅里：出门从自家门淡入，回家走到自家门口淡出进屋（在家 = 时间线上带 homeUnitId 的
+ *   offstage 段，逻辑位置，没有室内地图）；公寓十四户共用一扇门：出门按单元号错峰，进屋按到达先后排队——
  *   时间线由两遍编译排好队，走实际位置的人另有运行层的门闸（npcActual.SharedDoorGate）兜底；
  * - 匿名来客按「日期 + 进店时刻」编号，跨日自动清理；退出登录 / 切换角色时 reset()。
  * - 统一的人员申请 requestParticipant（59 号 §4.1）：地点 + 任务 + 角色借员工 / 居民顾客，或要一位访客（不在名册里的临时人物，
@@ -22,10 +22,15 @@
  *   disturb 过的人（npcActual 接入）才在动态层里，站在柜台边的路人是可以穿过去的。时间线本身不因此改变一个字节。
  * 这里不做渲染：场景通过 npcProjection 的 SceneNpcLayer 订阅当前地图上的投影。
  */
-import type { FacingDir } from '../../../core/types';
+import { canJoinResidentPool } from '../../../core/actor/humanNpcs';
+import { BUS_FLEET_SEEDS, boardingDoor, type BusAtDoor, type BusId, type BusRouteId, type BusStopId, type TransitParticipantPort } from '../../../core/scene/bus_company/busContracts';
+import { busStopAnchors48, type BusStopAnchors48 } from '../../../core/scene/town/townProps';
+import { TransitDoorPassage } from '../../../core/scene/transit/transitDoor';
+import type { FacingDir, NpcDef } from '../../../core/types';
 import type { NavGrid, Vec2 } from '../../../core/home/roomNav';
 import {
   PORTAL_FADE_SEC,
+  TOWN_MAP,
   clearNpcCollision,
   compileResidentTimelines,
   compileVisitor,
@@ -36,6 +41,7 @@ import {
   setLandmarkScheduler,
   worldRoutePlanner,
   npcActorId,
+  npcGridOf,
   npcSegmentAllowed,
   type NpcPlacement,
   type NpcTimeline,
@@ -43,8 +49,11 @@ import {
 } from '../../../core/scene/actor/npcRuntime';
 import {
   advanceNpcContact,
+  canNpcLand,
   actualPlacement,
   createNpcActual,
+  landNpcActor,
+  releaseNpcActor,
   DOOR_ENTRY_COOLDOWN_MS,
   scheduledDestination,
   setDestination,
@@ -61,9 +70,10 @@ import { createActorMotion, type ActorYieldRequest, type MotionCollisionContext 
 import { findYieldRoute, routeBlockingDirection } from '../../../core/scene/navigation/actorRoutes';
 import { Rng } from '../../../core/rng';
 import { marketVisitorStops, planMarketVisit, type MarketVisitPlan, type MarketVisitor } from '../../../core/scene/supermarket/marketVisitorPlan';
-import { MARKET_SHELF_CAPACITY, canBorrowMarketTrolley, MarketTrolleyLease, MARKET_YIELD_DISTANCE, MARKET_YIELD_LOOK_AHEAD, MARKET_YIELD_RETRY_MS, marketRestockStations, marketRestockStop, marketShelfStaffAnchor, marketShelfStationOfBrowseAnchor, marketShouldYield, takeMarketShelfItem, createClerkCargo, clerkCargoUnits, loadClerkCargoFromWarehouse, placeOneClerkCargoItem, returnClerkCargoToWarehouse, MARKET_CLERK_LOAD_CAPACITY, MARKET_CLERK_PLACE_INTERVAL_MS, MARKET_TROLLEY_RESTOCK_LIMIT_SECONDS, type MarketShelfStationId } from '../../../core/scene/supermarket/marketNpcWork';
+import { MARKET_SHELF_CAPACITY, canBorrowMarketTrolley, MarketTrolleyLease, MARKET_YIELD_DISTANCE, MARKET_YIELD_LOOK_AHEAD, MARKET_YIELD_RETRY_MS, marketRestockStations, marketRestockStop, marketShelfStaffAnchor, marketShelfStationOfBrowseAnchor, marketShelfSkus, marketShouldYield, takeMarketShelfItem, createClerkCargo, clerkCargoUnits, loadClerkCargoFromWarehouse, placeOneClerkCargoItem, returnClerkCargoToWarehouse, MARKET_CLERK_LOAD_CAPACITY, MARKET_CLERK_PLACE_INTERVAL_MS, MARKET_TROLLEY_RESTOCK_LIMIT_SECONDS, type MarketShelfStationId } from '../../../core/scene/supermarket/marketNpcWork';
 import { cartGlidePoint } from '../../../core/scene/supermarket/cartGlide';
 import { rackSlotLocalX } from '../../../core/scene/supermarket/marketCartSlots';
+import type { MarketCartPool } from '../../../core/scene/supermarket/marketCartPool';
 import type { OccupancyManager } from '../../../core/scene/navigation/spatialAnchors';
 import { MARKET_CART_FORWARD_REACH, type MarketDoorActor, type MarketDoors } from '../../../core/scene/supermarket/marketDoors';
 import { MARKET_GATE_OPENINGS, MARKET_STAFF_TROLLEY_PROBE, MARKET_STATION_LAYOUT } from '../../../core/scene/supermarket/marketLayout';
@@ -74,8 +84,8 @@ import { currentGateRevision } from '../../../core/scene/mapRegistry';
 import { HOME_DOORS } from '../../../core/scene/town/townHomes';
 import {
   BANK_VISITORS,
-  MARKET_VISITORS,
   RESIDENT_SCHEDULES,
+  RIDER_WAIT_SECONDS,
   scheduleForHours,
   npcProfileFor,
   type NpcActivityId,
@@ -107,28 +117,20 @@ export const ACTUAL_TTL_MS = 3000;
 const VISITOR_CACHE_MAX = 64;
 
 export const VISITOR_TEMPLATES: Readonly<Record<string, VisitorTemplate>> = {
-  supermarket: MARKET_VISITORS,
   bank: BANK_VISITORS,
 };
 
 /** 匿名来客的实例 ID：按「日期 + 进店时刻」确定，同一天同一时刻的来客是同一个人，隔天不串号 */
-interface VisitIdentity { visitSeq: number; slot: number; generation: number }
-
-export function visitorId(mapId: string, dateKey: string, startMinute: number, identity?: VisitIdentity): string {
-  const prefix = `visitor:${mapId}:${dateKey}:${startMinute}`;
-  return identity ? `${prefix}:${identity.visitSeq}:${identity.slot}:${identity.generation}` : prefix;
+export function visitorId(mapId: string, dateKey: string, startMinute: number): string {
+  return `visitor:${mapId}:${dateKey}:${startMinute}`;
 }
 
-export function parseVisitorId(id: string): { mapId: string; dateKey: string; minute: number; identity?: VisitIdentity } | null {
+export function parseVisitorId(id: string): { mapId: string; dateKey: string; minute: number } | null {
   const parts = id.split(':');
-  if ((parts.length !== 4 && parts.length !== 7) || parts[0] !== 'visitor' || !parts[3]) return null;
+  if (parts.length !== 4 || parts[0] !== 'visitor' || !Object.hasOwn(VISITOR_TEMPLATES, parts[1]) || !parts[2] || !parts[3]) return null;
   const minute = Number(parts[3]);
   if (!Number.isInteger(minute) || minute < 0 || minute >= 1440) return null;
-  if (parts.length === 4) return { mapId: parts[1], dateKey: parts[2], minute };
-  const [visitSeq, slot, generation] = parts.slice(4).map(Number);
-  if (parts.slice(4).some((part) => !/^\d+$/.test(part)) || ![visitSeq, slot, generation].every(Number.isSafeInteger) ||
-      visitSeq < 1 || slot < 0 || slot > 2 || generation < 0) return null;
-  return { mapId: parts[1], dateKey: parts[2], minute, identity: { visitSeq, slot, generation } };
+  return { mapId: parts[1], dateKey: parts[2], minute };
 }
 
 interface MarketVisitSlot {
@@ -137,21 +139,21 @@ interface MarketVisitSlot {
   readonly token: number;
   readonly retriedShelves: Set<string>;
   shelfClaim: string | null;
-  readonly startAtShelf: boolean;
   generation: number;
   id: string | null;
   availableAt: number;
   index: number;
   stopContact?: NpcStopContact;
-  /** An NPC first revealed at a shelf has already spent part of the first stop there. */
-  initialDwellCreditMs: number;
   reservation: string | null;
   attempts: number;
   checkedOut: boolean;
   /** 66 号：本次到站已经拿过一件的接触键（同一站接触只拿一次，离站 / 再次来访才重置） */
   lastTakeKey: string | null;
 }
+type ResidentRoster = ReadonlyMap<string, Pick<NpcDef, 'likes'>>;
 interface MarketVisitState {
+  readonly roster: ResidentRoster;
+  readonly used: Set<string>;
   readonly dayKey: string;
   readonly slots: MarketVisitSlot[];
   nextEntryMs: number;
@@ -182,12 +184,12 @@ export interface LeaseStaffEligibility {
  * duty.mapId 判定，被排除的地点即使场景没挂载 / 还没登记也照样排除）。
  */
 export type LeaseCustomerEligibility =
-  | { readonly kind: 'residents'; readonly excludeStaffOf?: readonly LeaseOwner[] }
+  | { readonly kind: 'residents'; readonly includeNeighbours?: boolean; readonly excludeStaffOf?: readonly LeaseOwner[] }
   | { readonly kind: 'none' };
 
 /**
  * 参与者的种类（59 号 §4.1）：员工是这家店的在岗居民；居民顾客是来办事的实名居民；
- * 访客是不在 17 位居民名册里的临时人物（公交公司来客、美容院散客），有独立的实例 ID，不写居民存档。
+ * 访客是不在 25 位居民名册里的临时人物（公交公司来客、美容院散客），有独立的实例 ID，不写居民存档。
  */
 export type ParticipantKind = 'staff' | 'resident_customer' | 'visitor';
 
@@ -209,6 +211,8 @@ export interface LeaseOwnerDef {
   readonly labelZh: string;
   readonly staff: LeaseStaffEligibility | null;
   readonly customer: LeaseCustomerEligibility;
+  /** A social invitation keeps normal walking pace, including unmapped stretches. */
+  readonly normalCommute?: boolean;
   /** 这家地点的人员资格策略 ID：任务按哪条策略签发（requestParticipant.eligiblePolicyId）要对得上，按旧策略签发的任务不借人 */
   readonly participantPolicyId?: string;
   /** 接待访客的规则；没登记 = 这家店不接待访客（requestParticipant kind='visitor' → FORBIDDEN） */
@@ -233,7 +237,7 @@ export const DEFAULT_LEASE_OWNERS: readonly LeaseOwnerDef[] = [
     labelEn: 'Star Supermarket',
     labelZh: '星光超市',
     staff: { dutyMapId: 'supermarket' },
-    customer: { kind: 'residents', excludeStaffOf: ['bank', 'boutique'] },
+    customer: { kind: 'residents', includeNeighbours: true, excludeStaffOf: ['bank', 'boutique'] },
     participantPolicyId: 'supermarket',
   },
   {
@@ -299,6 +303,7 @@ export function leaseRoleOf(owner: LeaseOwner, npcId: string, schedules: readonl
   const dutyMapId = schedules.find((s) => s.npcId === npcId)?.duty?.mapId;
   if (def.staff && dutyMapId === def.staff.dutyMapId) return 'staff';
   if (def.customer.kind === 'none') return null;
+  if (!canJoinResidentPool(npcId, def.customer.includeNeighbours)) return null;
   // 别家店的在岗员工走不开：这家店登记了不借哪些地点的员工
   if (def.customer.excludeStaffOf?.some((other) => worksAt(other, dutyMapId))) return null;
   return 'customer';
@@ -410,7 +415,7 @@ const PARTICIPANT_PREFIX = 'participant:';
  */
 const venueNpcRegistries = new Map<string, EntityGeometryRegistry>();
 
-/** 访客参与者的实例 ID：地点 + 任务，独立于 17 位居民的 ID（不写居民存档）；同一任务重复申请还是同一个实例 */
+/** 访客参与者的实例 ID：地点 + 任务，独立于 25 位居民的 ID（不写居民存档）；同一任务重复申请还是同一个实例 */
 export function participantInstanceId(venueId: string, taskId: string): string {
   return `${PARTICIPANT_PREFIX}${venueId}:${taskId}`;
 }
@@ -491,16 +496,7 @@ export interface MarketStockBinding {
 }
 
 export interface MarketCartBinding {
-  readonly rackCount: () => number;
-  readonly returnCount: () => number;
-  readonly needsReplenish: () => boolean;
-  readonly visitorBorrow: (id: string) => boolean;
-  readonly visitorReturn: (id: string) => boolean;
-  readonly visitorHasCart: (id: string) => boolean;
-  readonly staffPick: (id: string) => boolean;
-  readonly staffDeposit: (id: string) => boolean;
-  readonly staffCarrying: (id: string) => number;
-  readonly release: (id: string) => void;
+  readonly pool: MarketCartPool;
   readonly onChanged: () => void;
 }
 
@@ -523,7 +519,19 @@ interface MarketClerkState {
   cartGlide?: { from: Vec2; to: Vec2; startMs: number; durationMs: number; x: number; y: number };
 }
 
+export interface ScheduledBooking {
+  readonly anchorId: string;
+  readonly occupy: () => boolean;
+  readonly release: () => void;
+}
+type ReserveStation = (npcId: string, anchorId: string) => ScheduledBooking | undefined;
+interface ShopperProgress {
+  checkedOut: boolean;
+  lastTakeKey: string | null;
+}
 interface ActualEntry {
+  shopping?: ShopperProgress & { borrowed: boolean; returned: boolean };
+  station?: { key: string; reservation: ScheduledBooking; occupied: boolean };
   actual: NpcActual;
   pause: PauseState | null;
   lease: LeaseState | null;
@@ -543,21 +551,27 @@ interface ActualEntry {
 }
 
 /** 从一个实际位置到另一个位置，按这位居民在各张地图上的通行身份是否走得到 */
-function reachable(npcId: string, from: { mapId: string; x: number; y: number }, to: { mapId: string; x: number; y: number }, footprint?: ActorFootprint): boolean {
-  const plan = (mapId: string, a: Vec2, b: Vec2): boolean =>
-    worldRoutePlanner.plan(mapId, a, b, npcProfileFor(npcId, mapId), mapId === MARKET_MAP ? footprint : undefined) !== null;
+type TravelPoint = Vec2 & { mapId: string };
+
+/** Reachability and duty admission share the same route, including every paired doorway. */
+function travelSeconds(npcId: string, from: TravelPoint, to: TravelPoint, speed: number, footprint?: ActorFootprint): number {
+  const plan = (mapId: string, a: Vec2, b: Vec2): number =>
+    (worldRoutePlanner.plan(mapId, a, b, npcProfileFor(npcId, mapId), mapId === MARKET_MAP ? footprint : undefined)?.length ?? Infinity) / speed;
   const portals = npcPortalItinerary(from, to, npcProfileFor(npcId, from.mapId));
-  if (!portals) return false;
+  if (!portals) return Infinity;
   let pos = from;
+  let time = 0;
   for (const portal of portals) {
     const out = anchorPoint(portal.from.mapId, portal.from.anchorId);
     const inside = anchorPoint(portal.to.mapId, portal.to.anchorId);
-    if (!out || !inside) return false;
-    if (!plan(pos.mapId, pos, out)) return false;
-    pos = { mapId: inside.mapId, x: inside.x, y: inside.y };
+    if (!out || !inside) return Infinity;
+    time += plan(pos.mapId, pos, out) + PORTAL_FADE_SEC * 2;
+    pos = inside;
   }
-  return plan(pos.mapId, pos, to);
+  return time + plan(pos.mapId, pos, to);
 }
+
+export type VisitAvailability = 'ready' | 'working' | 'shift' | 'seat' | 'route' | 'busy' | ResidentTransit['state'];
 
 export interface WorldNpcStats {
   readonly compiled: number;
@@ -569,8 +583,50 @@ export interface WorldNpcStats {
   readonly stuck: readonly string[];
 }
 
-export class WorldNpcService {
-  /** 本服务的居民名册（默认 17 位实名居民；压力测试可注入更多） */
+export interface ResidentTransit {
+  readonly npcId: string;
+  readonly from: BusStopId;
+  readonly to: BusStopId;
+  readonly routeId: BusRouteId;
+  readonly state: 'waiting' | 'riding';
+  readonly busId?: BusId;
+}
+
+export interface ResidentPresence {
+  readonly npcId: string;
+  readonly homeUnitId?: string;
+  readonly placement: NpcPlacement | null;
+  readonly lease: LeaseHandle | null;
+  readonly transit?: ResidentTransit;
+  readonly version: number;
+}
+
+type Journey = ResidentTransit & {
+  readonly key: string;
+  waitedMs: number;
+  approach?: { bus: BusAtDoor; stop: BusStopAnchors48; target: NpcDestination; passage?: TransitDoorPassage };
+  returning?: boolean;
+  alight?: { point?: Vec2; stopId: BusStopId; retryMs: number };
+};
+
+export class WorldNpcService implements TransitParticipantPort {
+  private readonly riderIds: readonly string[];
+  private readonly stationAdapters = new Map<string, ReserveStation>();
+  private readonly journeys = new Map<string, Journey>();
+  /** One key per eligible resident. A fixed world clock must never start the same ride twice. */
+  private readonly lastRide = new Map<string, string>();
+  private lastWorldMs = 0;
+  private nextHandoffMs = 0;
+  private version = 0;
+  private nextPresenceMs = 0;
+  private readonly presenceListeners = new Set<() => void>();
+
+  /** Read-only surfaces subscribe to the shared service clock, including the last cold-start compile. */
+  onPresenceUpdate(listener: () => void): () => void {
+    this.presenceListeners.add(listener);
+    return () => { this.presenceListeners.delete(listener); };
+  }
+  /** 本服务的居民名册（默认 25 位实名居民；压力测试可注入更多） */
   private readonly schedules: readonly NpcSchedule[];
   private readonly ids: readonly string[];
   private readonly npcs = new Map<string, RuntimeNpc>();
@@ -592,6 +648,7 @@ export class WorldNpcService {
   private visitorDate = '';
   private marketVisit: MarketVisitState | null = null;
   private previousMarketVisit: MarketVisitPlan | undefined;
+  private previousMarketShoppers: ReadonlySet<string> = new Set();
   private marketVisitSeq = 0;
   private marketVisitSession: number | undefined;
   private marketVisitSalt = 0;
@@ -602,13 +659,13 @@ export class WorldNpcService {
   private marketTrolleyAvailable: () => boolean = () => false;
   /** 场景未绑定实景库存时，员工按固定日程、顾客不改货架计数。 */
   private marketStock: MarketStockBinding | null = null;
-  /** 场景未绑定购物车守恒池时，员工只补货架，访客按路线下标推导持车状态。 */
+  /** 员工、实名顾客和玩家共用真实车池。未绑定时没有借还车行为。 */
   private marketCarts: MarketCartBinding | null = null;
   private trolleyDistances = new Map<string, number>();
   private settingsRevision = worldClock.settingsRevision;
   private lastView: { mapId: string; player: Vec2; playerRoute?: readonly Vec2[] } | null = null;
   private marketYieldTarget?: { point: Vec2; expiresAtMs: number };
-  /** 共用入户门的门闸（公寓六户一扇门）：走实际位置的人进屋时按到达先后排队（43 号 §14.2） */
+  /** 共用入户门的门闸（公寓十四户一扇门）：走实际位置的人进屋时按到达先后排队（43 号 §14.2） */
   private readonly doorGate = new SharedDoorGate(
     HOME_DOORS.filter((d) => d.unitIds.length > 1).map((d) => d.id),
     DOOR_ENTRY_COOLDOWN_MS,
@@ -635,6 +692,7 @@ export class WorldNpcService {
   ) {
     this.schedules = schedules;
     this.ids = schedules.map((s) => s.npcId);
+    this.riderIds = schedules.filter((s) => s.entries.some((e) => e.transit)).map((s) => s.npcId).sort();
   }
 
   get compileWarnings(): readonly string[] {
@@ -669,12 +727,13 @@ export class WorldNpcService {
     for (const w of timeline.warnings) this.warnings.push(w);
     const entry: RuntimeNpc = { timeline };
     this.npcs.set(id, entry);
+    this.nextHandoffMs = 0;
     // 这一位已经编好了：从空闲队列里撤下（显式预热先编完的，不再等空闲时段；否则没有 window 的环境里队列永远不清空）
     this.queue = this.queue.filter((queued) => queued !== id);
     return entry;
   }
 
-  /** 与某人共用一扇门的同门住户（公寓六户）；不是共用门的只有自己 */
+  /** 与某人共用一扇门的同门住户（公寓十四户）；不是共用门的只有自己 */
   private doorGroup(id: string): readonly NpcSchedule[] {
     const me = this.schedules.find((s) => s.npcId === id);
     if (!me) return [];
@@ -710,7 +769,6 @@ export class WorldNpcService {
       this.visitorDate = parsed.dateKey;
       this.trimVisitors(parsed.dateKey);
     }
-    if (parsed.identity) return null;
     return this.install(id, compileVisitor(template, parsed.minute, id)).timeline;
   }
 
@@ -733,7 +791,7 @@ export class WorldNpcService {
     const before = this.npcs.size;
     for (const id of ids) {
       if (this.npcs.has(id)) continue;
-      // 同门住户一起编译（公寓一次 6 户）：返回的是实际新编译的人数，不是请求的人数
+      // 同门住户一起编译（公寓多户）：返回的是实际新编译的人数，不是请求的人数
       this.ensureResident(id);
       if (typeof performance !== 'undefined' && performance.now() - started >= budgetMs) break;
     }
@@ -757,6 +815,7 @@ export class WorldNpcService {
         this.compileMs += typeof performance !== 'undefined' ? performance.now() - started : 0;
       }
       if (this.queue.length) this.armIdle();
+      else for (const listener of this.presenceListeners) listener();
     };
     this.idleHandle = window.requestIdleCallback?.(() => tick(), { timeout: 500 }) ?? window.setTimeout(tick, 32);
   }
@@ -771,9 +830,16 @@ export class WorldNpcService {
     this.endMarketVisit();
     this.marketTrolley.reset();
     this.trolleyDistances.clear();
+    this.lastWorldMs = 0;
+    this.nextPresenceMs = 0;
+    this.nextHandoffMs = 0;
+    this.journeys.clear();
+    this.lastRide.clear();
+    this.version++;
     this.marketVisitSeq = 0;
     this.marketVisitSession = undefined;
     this.previousMarketVisit = undefined;
+    this.previousMarketShoppers = new Set();
     this.npcs.clear();
     for (const id of this.actuals.keys()) this.dropActual(id);
     this.seatOwners.clear();
@@ -804,7 +870,8 @@ export class WorldNpcService {
   }
 
   private isPersistentActual(id: string, entry: ActualEntry): boolean {
-    return entry.lease !== null || entry.pause !== null || this.marketVisitors.has(id);
+    return entry.lease !== null || entry.pause !== null || this.marketVisitors.has(id) ||
+      this.journeys.has(id) || entry.actual.waitingForDoor || entry.actual.portalTo != null;
   }
 
   private liveActual(id: string, nowMs: number): ActualEntry | null {
@@ -825,9 +892,13 @@ export class WorldNpcService {
   }
 
   private dropActual(id: string): void {
-    const actual = this.actuals.get(id)?.actual;
-    actual?.collision?.registry.removeActor(npcActorId(id));
+    const entry = this.actuals.get(id);
+    const actual = entry?.actual;
+    entry?.station?.reservation.release();
+    if (entry?.shopping) this.marketCarts?.pool.releaseActorToReturn(id);
+    if (actual) releaseNpcActor(actual);
     this.actuals.delete(id);
+    this.nextHandoffMs = 0;
     const visitor = this.marketVisitors.get(id);
     if (visitor) {
       this.marketVisitors.delete(id);
@@ -848,7 +919,7 @@ export class WorldNpcService {
       player: view ? { mapId: view.mapId, x: view.player.x, y: view.player.y } : null,
       doorGate: this.doorGate,
       ...(this.marketDoors ? { marketDoors: this.marketDoors } : {}),
-      marketVisitPermit: this.marketVisitors.get(id)?.checkedOut,
+      marketVisitPermit: this.marketVisitors.get(id)?.checkedOut ?? this.actuals.get(id)?.shopping?.checkedOut,
       marketNpcCart: this.marketVisitorHasCart(id),
       marketNpcTrolley: this.marketTrolleyHeldBy(id),
     };
@@ -908,6 +979,7 @@ export class WorldNpcService {
 
   /** 某人此刻在哪、在做什么（未编译返回 null）；有实际状态时以实际位置为准。访客只在被借走期间存在，离场 / 到期后返回 null */
   placement(id: string, nowMs: number = worldClock.now()): NpcPlacement | null {
+    if (this.journeys.get(id)?.state === 'riding') return null;
     const entry = this.liveActual(id, nowMs);
     if (entry) {
       const lease = this.liveLeaseOf(id, entry, nowMs);
@@ -918,6 +990,147 @@ export class WorldNpcService {
     }
     const scheduled = this.schedulePlacement(id, nowMs);
     return scheduled ? this.applySeat(scheduled, id) : null;
+  }
+
+  /** A single read model for doorbells, contacts, the handbook and interaction guards. */
+  presence(npcId: string, nowMs: number = worldClock.now()): ResidentPresence | null {
+    const timeline = this.timelineOf(npcId);
+    if (!timeline) return null;
+    const placement = this.placement(npcId, nowMs);
+    const lease = this.leaseHandle(npcId, nowMs);
+    const transit = this.journeys.get(npcId);
+    return { npcId, homeUnitId: timeline.homeUnitId, placement, lease, version: this.version,
+      ...(transit ? { transit: { npcId, from: transit.from, to: transit.to, routeId: transit.routeId,
+        state: transit.state, busId: transit.busId } } : {}) };
+  }
+
+  private updateRiders(nowMs: number, dtMs: number): void {
+    const { dayKey } = localDaySeconds(nowMs);
+    for (const npcId of this.riderIds) {
+      const previous = this.journeys.get(npcId);
+      if (previous?.state === 'riding') {
+        const pending = previous.alight;
+        if (pending && (pending.retryMs -= dtMs) <= 0) this.riderAlighted(npcId, pending.stopId, pending.point);
+        continue; // safe alight always wins over a new schedule
+      }
+      const timeline = this.timelineOf(npcId);
+      const p = this.placement(npcId, nowMs);
+      const entry = timeline?.schedule.entries.find((e) => e.id === p?.entryId);
+      const transit = entry?.transit;
+      const key = `${dayKey}/${entry?.id}`;
+      const atStop = transit && p?.mapId === TOWN_MAP && p.leg.kind === 'act' && p.activity === 'wait' &&
+        p.leg.at.anchorId === `${transit.from}_wait` && !this.hasLease(npcId, nowMs);
+      if (previous) {
+        if (this.lastView?.mapId === TOWN_MAP) previous.waitedMs += Math.max(0, dtMs);
+        if (atStop) previous.returning = false;
+        if (previous.key === key && (atStop || previous.approach || previous.returning) &&
+            previous.waitedMs < RIDER_WAIT_SECONDS * 1000) continue;
+        if (previous.approach?.passage) {
+          this.cancelBusApproach(previous.approach.bus.id);
+          if (previous.approach) continue; // finish the reverse step before resuming the schedule
+        }
+        this.finishRide(previous);
+        continue;
+      }
+      if (!atStop || this.lastRide.get(npcId) === key || this.pauseReason(npcId)) continue;
+      this.journeys.set(npcId, { ...transit, npcId, key, state: 'waiting', waitedMs: 0 });
+    }
+  }
+
+  waitingRiders(): readonly ResidentTransit[] {
+    return [...this.journeys.values()].filter((r) => r.state === 'waiting' && !r.returning && !this.pauseReason(r.npcId))
+      .sort((a, b) => a.npcId.localeCompare(b.npcId));
+  }
+
+  private atBusDoor(ride: Journey, busId: BusId): boolean {
+    const approach = ride.approach;
+    return !!approach?.passage && !ride.returning && approach.bus.id === busId &&
+      this.actuals.get(ride.npcId)?.actual.mapId === TOWN_MAP &&
+      approach.passage.atDoor(boardingDoor(approach.bus, approach.stop));
+  }
+
+  approachBusDoor(npcId: string, bus: Parameters<TransitParticipantPort['approachBusDoor']>[1]): 'walking' | 'ready' | 'blocked' {
+    const ride = this.journeys.get(npcId);
+    if (!ride || ride.state !== 'waiting' || ride.returning || this.pauseReason(npcId) || this.hasLease(npcId, this.lastWorldMs) ||
+        bus.phase !== 'boarding' || !bus.doorOpen || bus.speed !== 0 || bus.atStop !== ride.from || bus.routeId !== ride.routeId ||
+        !BUS_FLEET_SEEDS.some(seed => seed.id === bus.id && seed.route === ride.routeId)) return 'blocked';
+    if (ride.approach) {
+      if (ride.approach.bus.id !== bus.id || !boardingDoor(bus, ride.approach.stop)) return 'blocked';
+      ride.approach.bus = bus;
+      return this.atBusDoor(ride, bus.id) ? 'ready' : 'walking';
+    }
+    const stop = busStopAnchors48().find(s => s.id === ride.from);
+    if (!stop || !boardingDoor(bus, stop) || !canNpcLand(npcId, TOWN_MAP, stop.boarding, this.env(npcId, this.lastWorldMs, 0).player)) return 'blocked';
+    const entry = this.actualFor(npcId, this.lastWorldMs);
+    if (!entry || entry.actual.mapId !== TOWN_MAP || entry.actual.stage !== 'present') return 'blocked';
+    ride.approach = { bus, stop, target: {
+      ...stop.boarding, mapId: TOWN_MAP, key: `board:${bus.id}:${ride.from}`, anchorId: `${ride.from}_boarding`,
+      activity: 'wait', then: 'stay', facing: 'up',
+    } };
+    return 'walking';
+  }
+
+  cancelBusApproach(busId: BusId): void {
+    for (const ride of this.journeys.values()) {
+      if (ride.approach?.bus.id !== busId) continue;
+      ride.approach.passage?.cancel();
+      if (ride.approach.passage?.state !== 'returning') ride.approach = undefined;
+      ride.returning = true; // stepScheduled walks from the actual position back to the timetable.
+    }
+  }
+
+  riderBoarded(npcId: string, busId: BusId): boolean {
+    const ride = this.journeys.get(npcId);
+    if (ride?.state !== 'waiting' || !this.atBusDoor(ride, busId) || this.pauseReason(npcId) || this.hasLease(npcId, this.lastWorldMs) ||
+        !BUS_FLEET_SEEDS.some((b) => b.id === busId && b.route === ride.routeId)) return false;
+    const entry = this.actualFor(npcId, this.lastWorldMs);
+    if (!entry) return false;
+    this.releaseTimelineActor(npcId);
+    releaseNpcActor(entry.actual);
+    this.releaseSeats(npcId);
+    this.journeys.set(npcId, { ...ride, state: 'riding', busId, approach: undefined });
+    this.version++;
+    return true;
+  }
+
+  riderAlighted(npcId: string, stopId: BusStopId, landing?: Vec2): void {
+    const ride = this.journeys.get(npcId);
+    if (ride?.state !== 'riding') return;
+    const stop = busStopAnchors48().find((s) => s.id === stopId);
+    if (!stop) return;
+    const player = this.env(npcId, this.lastWorldMs, 0).player;
+    const available = (p: Vec2) => canNpcLand(npcId, TOWN_MAP, p, player);
+    const point = landing && available(landing) ? landing : [stop.alight, ...stop.queue, stop.wait].find(available);
+    if (!point) {
+      ride.alight = { point: landing ?? stop.alight, stopId, retryMs: 500 };
+      return;
+    }
+    this.finishRide(ride, point);
+  }
+
+  ridersDetached(rides: readonly { npcId: string; stopId: BusStopId; remainingMs: number }[] = []): void {
+    for (const ride of this.journeys.values()) if (ride.approach) this.cancelBusApproach(ride.approach.bus.id);
+    // The controller knows the last simulated progress. Continue that trip in the world tick.
+    for (const { npcId, stopId, remainingMs } of rides) {
+      const ride = this.journeys.get(npcId);
+      if (ride?.state !== 'riding' || ride.alight || !Number.isFinite(remainingMs)) continue;
+      ride.alight = { stopId, retryMs: Math.max(0, remainingMs) };
+    }
+  }
+
+  private finishRide(ride: Journey, landing?: Vec2): void {
+    const id = ride.npcId;
+    const entry = this.actualFor(id, this.lastWorldMs);
+    this.lastRide.set(id, ride.key);
+    this.journeys.delete(id);
+    this.version++;
+    if (!entry) return;
+    const a = entry.actual;
+    if (landing) landNpcActor(a, TOWN_MAP, landing, 'down');
+    a.lastTickMs = this.realClock(this.lastWorldMs);
+    a.dest = null; // replan from the actual street position, never from the timetable
+    a.arrived = false;
+    a.route = [];
   }
 
   pauseReason(id: string): NpcPauseReason | null {
@@ -941,6 +1154,7 @@ export class WorldNpcService {
    * 已被更高优先级的原因叫住时（聊天 > 招手 > 让路），低优先级的请求不生效。
    */
   pause(id: string, reason: NpcPauseReason, untilMs?: number, nowMs: number = worldClock.now()): void {
+    if (this.journeys.get(id)?.state === 'riding') return;
     const realNowMs = this.realClock(nowMs);
     if (untilMs !== undefined) untilMs = realNowMs + Math.max(0, untilMs - nowMs);
     const entry = this.actualFor(id, nowMs);
@@ -1002,9 +1216,39 @@ export class WorldNpcService {
     }
   }
 
-  /** Advance movement, arrivals, portals and lease expiry once per rendered frame. */
+  /** Ordinary residents stay on the cached timeline until a door transition actually starts.
+   * Wake only for the nearest fade. The real actor keeps the source projection until the lock succeeds. */
+  private prepareHandoffs(nowMs: number): void {
+    if (nowMs >= this.lastWorldMs && nowMs < this.nextHandoffMs) return;
+    const seconds = this.seconds(nowMs);
+    const gap = Math.max(0, Math.min(ACTUAL_TTL_MS, nowMs - this.lastWorldMs)) / 1000;
+    let next = 86400;
+    for (const [id, { timeline }] of this.npcs) {
+      if (this.actuals.has(id) || !timeline.homeUnitId) continue;
+      for (const leg of timeline.legs) {
+        if (leg.kind !== 'fade' || (leg.dir !== 'out' && leg.at.anchorId !== timeline.homeExit)) continue;
+        if (leg.start > seconds) { next = Math.min(next, leg.start); break; }
+        if (leg.end <= seconds - gap) continue;
+        const origin = placementAt(timeline, leg.dir === 'out' ? leg.start : Math.max(0, leg.start - 0.001));
+        const actual = createNpcActual(id, timeline, origin, this.env(id, nowMs, 0));
+        this.actuals.set(id, { actual, pause: null, lease: null, seatFallback: false });
+        break;
+      }
+    }
+    this.nextHandoffMs = nowMs + Math.max(1, (next - seconds) * 1000);
+  }
+
   tick(nowMs: number = worldClock.now(), dtMs = 0, view?: { mapId: string; player: Vec2; playerRoute?: readonly Vec2[] }): void {
     this.lastView = view ?? null;
+    this.prepareHandoffs(nowMs);
+    this.lastWorldMs = nowMs;
+    this.version++;
+    this.updateRiders(nowMs, dtMs);
+    if (view && this.stationAdapters.has(view.mapId)) {
+      for (const id of this.ids) {
+        if (!this.actuals.has(id) && this.scheduledCustomer(id, view.mapId, nowMs)) this.actualFor(id, nowMs);
+      }
+    }
     if (view?.mapId === MARKET_MAP) {
       this.advanceMarketVisit(nowMs);
       if (this.marketDoors) for (const id of this.ids) {
@@ -1012,6 +1256,7 @@ export class WorldNpcService {
       }
     }
     for (const [id, entry] of this.actuals) {
+      if (this.journeys.get(id)?.state === 'riding') continue;
       if (!this.isPersistentActual(id, entry) && this.realClock(nowMs) - entry.actual.lastTickMs > ACTUAL_TTL_MS) {
         this.dropActual(id);
         continue;
@@ -1046,6 +1291,10 @@ export class WorldNpcService {
       }
     }
     this.syncTimelineActors(nowMs);
+    if (this.presenceListeners.size && this.realClock(nowMs) >= this.nextPresenceMs) {
+      this.nextPresenceMs = this.realClock(nowMs) + 1000;
+      for (const listener of this.presenceListeners) listener();
+    }
   }
 
   // ───────────────────── 57 号 §4.5：时间线上的人进注册表动态层 ─────────────────────
@@ -1160,11 +1409,11 @@ export class WorldNpcService {
     const stations = stationsNow();
     const carts = this.marketCarts;
     const holdingTrolley = this.marketTrolley.holder() === id;
-    const holdingCartCount = carts?.staffCarrying(id) ?? 0;
+    const holdingCartCount = carts?.pool.carryingCount(id) ?? 0;
     const cargoUnits = clerkCargoUnits(clerk.load);
-    const canFetchCarts = Boolean(carts && carts.needsReplenish() && carts.returnCount() > 0 && !holdingTrolley && cargoUnits === 0);
+    const canFetchCarts = Boolean(carts?.pool.needsReplenish() && !holdingTrolley && cargoUnits === 0);
     // cartsNeedRun 只看守恒池需求本身（不依赖 Sam 当前是否持推车/余货），用于把持推车补货架的 Sam 安全引导到「还推车 → 收车」
-    const cartsNeedRun = Boolean(carts && carts.needsReplenish() && carts.returnCount() > 0);
+    const cartsNeedRun = Boolean(carts?.pool.needsReplenish());
     const goCartRunAfterUnload = (): void => {
       // 载货已由调用方在调用前 returnAllCargo 清空；holdingTrolley 为 true 时先去 m_trolley 停放补货车，之后由 return 分支转 cart_collect
       if (holdingTrolley) retarget('return');
@@ -1202,11 +1451,11 @@ export class WorldNpcService {
       const progress = stepNpcStop(a, env, stopSpec, entry.marketContact);
       entry.marketContact = progress.contact;
       if (!progress.arrived) return;
-      if (progress.firstContact && carts.staffPick(id)) carts.onChanged();
+      if (progress.firstContact && carts.pool.staffPickFromReturn(id)) carts.onChanged();
       if (!progress.complete) return;
       entry.marketContact = undefined;
-      if ((carts.staffCarrying(id) ?? 0) > 0) retarget('cart_deliver');
-      else if (carts.needsReplenish() && carts.returnCount() > 0) retarget('cart_collect');
+      if (carts.pool.carryingCount(id) > 0) retarget('cart_deliver');
+      else if (carts.pool.needsReplenish()) retarget('cart_collect');
       else goRestockOrIdle();
       return;
     }
@@ -1220,7 +1469,7 @@ export class WorldNpcService {
       if (!progress.arrived) return;
       if (!clerk.cartGlide) {
         if (!progress.complete) return;
-        if ((carts.staffCarrying(id) ?? 0) === 0) {
+        if (carts.pool.carryingCount(id) === 0) {
           goRestockOrIdle();
           return;
         }
@@ -1236,9 +1485,9 @@ export class WorldNpcService {
       g.x = pt.x;
       g.y = pt.y;
       if (!pt.done) return;
-      if (carts.staffDeposit(id)) carts.onChanged();
+      if (carts.pool.staffDepositOneToRack(id)) carts.onChanged();
       clerk.cartGlide = undefined;
-      if (carts.needsReplenish() && carts.returnCount() > 0) retarget('cart_collect');
+      if (carts.pool.needsReplenish()) retarget('cart_collect');
       else goRestockOrIdle();
       return;
     }
@@ -1383,10 +1632,122 @@ export class WorldNpcService {
     retarget('work');
   }
 
+  /** A scheduled shopper uses the same reservable fitting room as a ticketed guest. */
+  bindVisitStations(mapId: string, reserve: ReserveStation): () => void {
+    this.stationAdapters.set(mapId, reserve);
+    return () => {
+      if (this.stationAdapters.get(mapId) !== reserve) return;
+      this.stationAdapters.delete(mapId);
+      for (const entry of this.actuals.values()) {
+        if (entry.station && entry.actual.dest?.mapId === mapId) {
+          entry.station.reservation.release();
+          entry.station = undefined;
+        }
+      }
+    };
+  }
+
+  scheduledCustomer(id: string, mapId: string, nowMs: number = worldClock.now()): boolean {
+    const p = this.schedulePlacement(id, nowMs);
+    return p?.mapId === mapId && !!this.timelineOf(id)?.schedule.entries.some((e) =>
+      e.id === p.entryId && e.visit?.shop === mapId);
+  }
+
+  private stationTarget(id: string, entry: ActualEntry, target: NpcDestination): NpcDestination {
+    if (entry.station && entry.station.key !== target.key) {
+      entry.station.reservation.release();
+      entry.station = undefined;
+    }
+    if (target.activity !== 'browse') return target;
+    const reserve = this.stationAdapters.get(target.mapId);
+    if (!reserve) return target;
+    if (!entry.station) {
+      const reservation = reserve(id, target.anchorId);
+      if (!reservation) return target;
+      entry.station = { key: target.key, reservation, occupied: false };
+    }
+    const point = anchorPoint(target.mapId, entry.station.reservation.anchorId);
+    return point ? { ...target, key: `${target.key}:${point.id}`, x: point.x, y: point.y, anchorId: point.id } : target;
+  }
+
+  /** A cart, a shelf item and a checkout permit belong to the arriving actor, never a timetable. */
+  private shopperContact(id: string, state: ShopperProgress, anchor: string, key: string): void {
+    if (MARKET_QUEUE.some((at) => at === anchor)) state.checkedOut = true;
+    const binding = this.marketStock;
+    const shelf = binding && marketShelfStationOfBrowseAnchor(anchor);
+    if (!binding || !shelf || state.lastTakeKey === key || !this.marketVisitorHasCart(id)) return;
+    state.lastTakeKey = key;
+    if (takeMarketShelfItem(shelf, binding.shelfStocks)) binding.onChanged();
+  }
+
+  private transferCart(id: string, anchor: string): boolean {
+    const carts = this.marketCarts;
+    if (!carts) return anchor !== 'm_cart_rack' && anchor !== 'm_cart_return';
+    if (anchor === 'm_cart_rack') {
+      if (carts.pool.hasHeld(id)) return true;
+      if (!carts.pool.borrowFromRack(id)) return false;
+      carts.onChanged();
+    }
+    if (anchor === 'm_cart_return' && carts.pool.hasHeld(id)) {
+      if (!carts.pool.depositToReturn(id)) return false;
+      carts.onChanged();
+    }
+    return true;
+  }
+
+  private scheduledCartTarget(id: string, entry: ActualEntry, p: NpcPlacement, target: NpcDestination): NpcDestination {
+    const a = entry.actual;
+    if (!this.marketCarts || a.mapId !== MARKET_MAP) {
+      if (entry.shopping) { this.marketCarts?.pool.releaseActorToReturn(id); entry.shopping = undefined; }
+      return target;
+    }
+    if (!entry.shopping && this.timelineOf(id)?.schedule.entries.some(e => e.id === p.entryId && e.visit?.shop === MARKET_MAP)) {
+      const prior = this.timelineOf(id)!.legs.slice(0, p.legIndex).reverse();
+      const seen = (anchor: string) => prior.some((l) => l.kind === 'act' && l.at.anchorId === anchor);
+      const returned = seen('m_cart_return');
+      entry.shopping = {
+        checkedOut: seen('m_queue_3') || seen('m_pickup'), returned, lastTakeKey: null,
+        // A store opened mid-visit restores ownership from the finite pool, just like a V1–V4 stop.
+        borrowed: !returned && seen('m_cart_rack') && this.transferCart(id, 'm_cart_rack'),
+      };
+    }
+    const trip = entry.shopping;
+    if (!trip || trip.returned) return target;
+    // Timetable drift must never skip the rack, the checkout queue or the return dock.
+    const atExit = target.mapId !== MARKET_MAP || ['m_cart_return','m_exit_out'].includes(target.anchorId);
+    const required = !trip.borrowed && target.anchorId !== 'm_entry_in' ? 'm_cart_rack'
+      : atExit ? (trip.checkedOut ? 'm_cart_return' : MARKET_QUEUE[0]) : undefined;
+    if (!required || target.anchorId === required) return target;
+    const at = anchorPoint(MARKET_MAP, required);
+    return at ? { key: `shop:${required}`, mapId: MARKET_MAP, anchorId: required, x: at.x, y: at.y,
+      activity: 'queue', facing: at.facing ?? 'up', then: 'stay' } : target;
+  }
+
   private stepScheduled(id: string, entry: ActualEntry, env: ActualEnv & { worldNowMs: number }): void {
     const timeline = this.npcs.get(id)?.timeline;
     if (!timeline) return;
     const a = entry.actual;
+    const ride = this.journeys.get(id);
+    const boarding = ride?.approach;
+    if (boarding) {
+      const door = boardingDoor(boarding.bus, boarding.stop);
+      if (boarding.passage) {
+        const grid = npcGridOf(a.mapId);
+        if (!grid) return;
+        const state = boarding.passage.step(env.dtMs, door, grid, a.collision ?? undefined, env.speed);
+        a.walking = a.motion.path.length > 0;
+        if (state === 'returned' || state === 'returning') this.cancelBusApproach(boarding.bus.id);
+        return;
+      }
+      if (!door) return this.cancelBusApproach(boarding.bus.id);
+      if (a.dest?.key !== boarding.target.key) setDestination(a, boarding.target, env);
+      stepNpcActual(a, env);
+      if (a.arrived && !a.walking) {
+        boarding.passage = TransitDoorPassage.begin(a.motion, door) ?? undefined;
+        if (!boarding.passage) this.cancelBusApproach(boarding.bus.id);
+      }
+      return;
+    }
     const p = placementAt(timeline, this.seconds(env.worldNowMs));
     const onRestockShift = p.mapId === MARKET_MAP && p.kind !== 'offstage' &&
       timeline.schedule.entries.some(shift => shift.id === p.entryId && shift.routineId === 'restock');
@@ -1399,14 +1760,23 @@ export class WorldNpcService {
         if (this.marketStock && clerkCargoUnits(entry.clerk.load) > 0) {
           returnClerkCargoToWarehouse(undefined, entry.clerk.load, this.marketStock.shelfStocks, this.marketStock.warehouseStocks);
         }
-        if (entry.clerk.cartGlide) this.marketCarts?.release(id);
+        if (entry.clerk.cartGlide) this.marketCarts?.pool.releaseActorToReturn(id);
         entry.clerk = undefined;
       }
     }
     const seat = p.kind === 'act' && p.seat ? p.seat : undefined;
     const blocked = seat ? !this.claimSeat(id, seat, `${p.legIndex}`) : (this.releaseSeats(id), false);
     const dest = scheduledDestination(timeline, p);
-    const target = blocked ? withSeatFallback(dest) : dest;
+    let target = this.scheduledCartTarget(id, entry, p, this.stationTarget(id, entry, blocked ? withSeatFallback(dest) : dest));
+    // Fixed GM time can leave the schedule on the wait leg after timeout or a real ride.
+    if (this.lastRide.has(id) && p.leg.kind === 'act' && p.activity === 'wait') {
+      const trip = timeline.schedule.entries.find((e) => e.id === p.entryId)?.transit;
+      if (trip && this.lastRide.get(id) === `${localDaySeconds(env.worldNowMs).dayKey}/${p.entryId}`) {
+        const anchorId = `${trip.to}_wait`;
+        const point = anchorPoint(TOWN_MAP, anchorId);
+        if (point) target = { ...target, x: point.x, y: point.y, activity: 'observe', anchorId, key: `arrive:${anchorId}` };
+      }
+    }
     if (!env.marketNpcTrolley && p.leg.kind === 'act' && p.activity !== 'rest' &&
         this.stepMarketYield(entry, env, target.anchorId, target.activity, false)) return;
     if (this.marketTrolley.holder() === id) {
@@ -1424,7 +1794,17 @@ export class WorldNpcService {
       setDestination(a, target, env);
     }
     stepNpcActual(a, env);
+    if (entry.station && !entry.station.occupied && a.arrived && !a.walking &&
+        a.mapId === target.mapId && a.dest?.anchorId === entry.station.reservation.anchorId) {
+      entry.station.occupied = entry.station.reservation.occupy();
+    }
     const reachedContact = this.updateMarketContact(entry, p, env);
+    if (entry.shopping && a.arrived && !a.walking && a.stage === 'present' && a.mapId === MARKET_MAP && a.dest?.key === target.key) {
+      const anchor = target.anchorId;
+      if (anchor === 'm_cart_rack' && !entry.shopping.borrowed) entry.shopping.borrowed = this.transferCart(id, anchor);
+      if (anchor === 'm_cart_return' && !entry.shopping.returned) entry.shopping.returned = this.transferCart(id, anchor);
+      if (reachedContact || target.key.startsWith('shop:')) this.shopperContact(id, entry.shopping, anchor, target.key);
+    }
     if (onRestockShift && a.mapId === MARKET_MAP && a.arrived && reachedContact &&
         p.leg.kind === 'act' && p.activity === 'stock' && target.anchorId === marketRestockStop('trolley').at &&
         entry.trolleyDecision !== target.key) {
@@ -1479,7 +1859,7 @@ export class WorldNpcService {
    * 66 号：绑定超市的实景货架 / 仓库库存（前两者是场景的真实引用，运行层原地增减，不复制不改绑）。
    * - 当班员工只在真实缺口且仓库有可出量、该 SKU 允许补（玩家正在补的避开）时去对应展柜；
    *   无缺口留在工作位；离线未绑定时保持旧的纯模拟固定路线契约；
-   * - 匿名来访顾客：只有实际带车（marketVisitorHasCart）且在 browse 的实物展柜接触阶段才拿一件，每次到站只拿一件；
+   * - 实名顾客：只有实际带车（marketVisitorHasCart）且在 browse 的实物展柜接触阶段才拿一件，每次到站只拿一件；
    * - 任何改动后调用 onChanged（场景重画）。
    * 临时解绑只清展示接触相位；到站的事务记录随居民日程或顾客这趟路线保留。
    */
@@ -1493,11 +1873,15 @@ export class WorldNpcService {
     };
   }
 
-  /** 绑定超市 5 辆购物车守恒池：来访顾客真实借还，理货员 Sam 在缺车时自动经员工通道补购物车。 */
+  /** 绑定超市购物车守恒池：顾客真实借还，理货员在缺车时经员工通道补购物车。 */
   bindMarketCarts(binding: MarketCartBinding): () => void {
     this.marketCarts = binding;
     return () => {
       if (this.marketCarts !== binding) return;
+      for (const [id, entry] of this.actuals) if (entry.shopping || this.marketVisitors.has(id)) {
+        binding.pool.releaseActorToReturn(id);
+        entry.shopping = undefined;
+      }
       this.marketCarts = null;
     };
   }
@@ -1731,7 +2115,8 @@ export class WorldNpcService {
   private updateMarketContact(entry: ActualEntry, planned: NpcPlacement, env: ActualEnv): boolean {
     const actual = entry.actual;
     const leg = planned.leg;
-    const active = leg.kind === 'act' && ['work', 'stock', 'clean', 'observe', 'food_service'].includes(leg.activity);
+    const active = leg.kind === 'act' && (['work', 'stock', 'clean', 'observe', 'food_service'].includes(leg.activity) ||
+      (entry.shopping && (leg.activity === 'browse' || leg.activity === 'queue')));
     if (!active || !actual.arrived || actual.walking || actual.stage !== 'present' ||
         leg.mapId !== MARKET_MAP || actual.mapId !== leg.mapId || actual.dest?.anchorId !== leg.at.anchorId) {
       entry.marketContact = undefined;
@@ -1774,6 +2159,7 @@ export class WorldNpcService {
     }
     // 屏外赶来的工单参与者（在别的地图朝玩家当前所在地图走）：加快屏外赶路，进门后立即恢复正常步速
     const offscreenApproach =
+      !leaseOwnerOf(lease.owner)?.normalCommute &&
       this.lastView !== null &&
       a.mapId !== this.lastView.mapId &&
       curStop?.mapId === this.lastView.mapId;
@@ -1820,6 +2206,7 @@ export class WorldNpcService {
   private releaseLease(id: string, entry: ActualEntry): void {
     this.releaseSeats(id);
     entry.lease = null;
+    this.doorGate.forget(id);
     entry.actual.dest = null;
     if (isParticipantId(id)) this.dropActual(id);
   }
@@ -1910,7 +2297,7 @@ export class WorldNpcService {
     let pos = from;
     const footprint = this.marketTrolleyHeldBy(id) || this.marketVisitorHasCart(id) ? PUSHING_NPC_FOOTPRINT : undefined;
     for (const next of points) {
-      if (!reachable(id, pos, next, footprint)) return { ok: false, code: 'UNREACHABLE', detail: `${pos.mapId} -> ${next.mapId}:${req.stops[points.indexOf(next)].anchorId}` };
+      if (!Number.isFinite(travelSeconds(id, pos, next, 1, footprint))) return { ok: false, code: 'UNREACHABLE', detail: `${pos.mapId} -> ${next.mapId}:${req.stops[points.indexOf(next)].anchorId}` };
       pos = next;
     }
     return { ok: true };
@@ -1944,6 +2331,41 @@ export class WorldNpcService {
     return { mapId: p.mapId ?? 'town', x: p.x, y: p.y };
   }
 
+  /** Preflight for a social visit. Validate again when the actual lease is applied. */
+  visitAvailability(id: string, stop: LeaseStop, activitySeconds: number, nowMs: number = worldClock.now()): VisitAvailability {
+    const timeline = this.ensureResident(id);
+    if (!timeline) return 'busy';
+    const transit = this.journeys.get(id);
+    if (transit) return transit.state;
+    const p = this.placement(id, nowMs);
+    const entry = timeline.schedule.entries.find((e) => e.id === p?.entryId);
+    if (entry?.transit && p?.activity === 'wait') return 'waiting';
+    if (!p || p.kind === 'fade' || this.hasLease(id, nowMs) || this.pauseReason(id) ||
+        this.marketVisitors.has(id) || this.marketVisitorHasCart(id) || this.marketTrolleyHeldBy(id)) return 'busy';
+    const duty = timeline.schedule.duty;
+    const seconds = this.seconds(nowMs);
+    if ((duty && seconds >= duty.from * 60 && seconds < duty.to * 60) ||
+      ['work','serve','stock','food_service','clean'].includes(p.activity ?? '')) return 'working';
+    if (p.activity === 'queue' || (entry?.visit && entry.visit.shop === p.mapId)) return 'busy';
+    if (stop.seat) {
+      const { benchId, seat } = stop.seat;
+      if (this.seatTaken(benchId, seat, id) || this.seatOwners.has(`${benchId}:${seat}`)) return 'seat';
+    }
+    const from = this.startPoint(id, nowMs);
+    const goal = anchorPoint(stop.mapId, stop.seat ? `${stop.seat.benchId}_approach` : stop.anchorId);
+    if (!from || !goal) return 'route';
+    const out = travelSeconds(id, from, goal, timeline.speed);
+    if (!Number.isFinite(out)) return 'route';
+    if (duty) {
+      const nextShift = duty.from * 60 + (seconds >= duty.to * 60 ? 86400 : 0);
+      const planned = placementAt(timeline, duty.from * 60);
+      const post = planned.mapId === duty.mapId ? { mapId: duty.mapId, x: planned.x, y: planned.y } : from;
+      const back = travelSeconds(id, goal, post, timeline.speed);
+      if (seconds + out + activitySeconds + back + 5 * 60 > nextShift) return 'shift';
+    }
+    return 'ready';
+  }
+
   private beginLease(id: string, req: LeaseRequest, nowMs: number, participant?: ParticipantInfo): LeaseResult {
     const from = this.startPoint(id, nowMs);
     if (!from) return { ok: false, code: 'UNKNOWN_NPC', detail: id };
@@ -1975,6 +2397,14 @@ export class WorldNpcService {
       if (existing.owner === req.owner && existing.taskId === taskId) return { ok: true, handle: this.handleOf(id, existing) };
       return { ok: false, code: 'BUSY', detail: `${id} is already leased by ${existing.owner}:${existing.taskId}` };
     }
+    if (leaseOwnerOf(req.owner)?.normalCommute && req.stops.length &&
+        this.visitAvailability(id, req.stops[0], req.stops[0].dwell ?? 0, nowMs) !== 'ready') {
+      return { ok: false, code: 'BUSY', detail: `${id} is unavailable for this visit` };
+    }
+    if (entry?.station || entry?.shopping || this.marketVisitors.has(id) || this.scheduledCustomer(id, req.owner, nowMs)) {
+      return { ok: false, code: 'BUSY', detail: `${id} is using a booked station` };
+    }
+    if (this.journeys.has(id)) return { ok: false, code: 'BUSY', detail: `${id} is in transit` };
     return this.beginLease(id, { ...req, taskId }, nowMs, participant);
   }
 
@@ -2132,7 +2562,7 @@ export class WorldNpcService {
       this.marketDoors = undefined;
       this.marketOccupancy = undefined;
       for (const [id, entry] of this.actuals) {
-        if (entry.actual.mapId === MARKET_MAP && !entry.lease) this.dropActual(id);
+        if (entry.actual.mapId === MARKET_MAP && !entry.lease && !this.ids.includes(id)) this.dropActual(id);
       }
     };
   }
@@ -2142,7 +2572,7 @@ export class WorldNpcService {
     for (const [id, { actual, pause }] of this.actuals) {
       if (actual.mapId !== MARKET_MAP || actual.stage === 'hidden' || this.realClock(nowMs) - actual.lastTickMs > ACTUAL_TTL_MS) continue;
       const profile = npcProfileFor(id, MARKET_MAP);
-      const visit = this.marketVisitors.get(id);
+      const visit = this.marketVisitors.get(id) ?? this.actuals.get(id)?.shopping;
       const carryingTrolley = this.marketTrolleyHeldBy(id);
       const carryingCart = this.marketVisitorHasCart(id);
       const tail = carryingTrolley
@@ -2167,7 +2597,7 @@ export class WorldNpcService {
 
   beginMarketVisit(
     sessionInstance: number,
-    available: (presetId: string) => boolean,
+    roster: ResidentRoster,
     nowMs = worldClock.now(),
     salt?: number,
   ): () => void {
@@ -2176,63 +2606,55 @@ export class WorldNpcService {
       this.marketVisitSession = sessionInstance;
       this.marketVisitSeq = 0;
       this.previousMarketVisit = undefined;
+      this.previousMarketShoppers = new Set();
       this.marketVisitSalt = salt ?? Math.floor(Math.random() * 0x1_0000_0000);
     }
     const { dayKey, seconds } = localDaySeconds(nowMs);
-    const presets = MARKET_VISITORS.presets.filter((preset) => {
-      if (available(preset)) return true;
-      const warning = `Missing supermarket visitor preset: ${preset}`;
-      if (!this.warnings.includes(warning)) this.warnings.push(warning);
-      return false;
-    });
     const plan = planMarketVisit({
       dayKey, seconds, visitSeq: ++this.marketVisitSeq, salt: this.marketVisitSalt,
-      presets, previous: this.previousMarketVisit,
+      capacity: roster.size, previous: this.previousMarketVisit,
     });
     if (plan.visitors.length) this.previousMarketVisit = plan;
     const realNowMs = this.realClock(nowMs);
     const visit: MarketVisitState = {
-      dayKey, nextEntryMs: realNowMs,
-      slots: plan.visitors.map((visitor) => {
-        const startAtShelf = seconds >= (worldClock.settings.hours.supermarket.openMinute * 60) + 30 && visitor.slot < 2;
-        return {
-          visitor, stops: [...marketVisitorStops(visitor)], token: ++this.leaseSerial, startAtShelf,
-          retriedShelves: new Set<string>(), shelfClaim: null,
-          generation: 0, id: null, index: 0,
-          availableAt: realNowMs + (startAtShelf ? 0 : (seconds < (worldClock.settings.hours.supermarket.openMinute * 60) + 30 ? visitor.slot : 1) * 6000),
-          initialDwellCreditMs: 0, attempts: 0, reservation: null, checkedOut: false, lastTakeKey: null,
-        };
-      }),
+      dayKey, nextEntryMs: realNowMs, roster, used: new Set(),
+      slots: plan.visitors.map((visitor) => ({
+        visitor, stops: [...marketVisitorStops(visitor)], token: ++this.leaseSerial,
+        retriedShelves: new Set<string>(), shelfClaim: null,
+        generation: 0, id: null, index: 0, availableAt: realNowMs + visitor.slot * 6000,
+        attempts: 0, reservation: null, checkedOut: false, lastTakeKey: null,
+      })),
     };
     this.marketVisit = visit;
     return () => { if (this.marketVisit === visit) this.endMarketVisit(); };
   }
 
-  visitorAppearanceOf(id: string): string | undefined {
-    return this.marketVisitors.get(id)?.visitor.presetId;
+  /** Existing resident ID → current V1–V4 shopping route. Fixed schedules and staff retain their own roles. */
+  marketRouteOf(id: string): string | undefined {
+    return this.marketVisitors.get(id)?.visitor.routeId;
   }
 
   /** NPC 持车状态：员工正在搬运回收购物车时也算推车；绑定守恒池后以池内真实登记为准 */
   marketVisitorHasCart(id: string): boolean {
-    if ((this.marketCarts?.staffCarrying(id) ?? 0) > 0) return !this.marketStaffCartPushingIn(id);
-    const visit = this.marketVisitors.get(id);
-    if (!visit) return false;
-    if (this.marketCarts) return this.marketCarts.visitorHasCart(id);
-    const borrow = visit.stops.findIndex(stop => stop.at === 'm_cart_rack');
-    const returnCart = visit.stops.findIndex(stop => stop.at === 'm_cart_return');
-    return borrow >= 0 && returnCart > borrow && visit.index > borrow && visit.index <= returnCart;
+    const pool = this.marketCarts?.pool;
+    if (!pool) return false;
+    if (pool.carryingCount(id) > 0) return !this.marketStaffCartPushingIn(id);
+    return pool.hasHeld(id) && (this.marketVisitors.has(id) || !!this.actuals.get(id)?.shopping);
   }
 
   private releaseMarketSlot(slot: MarketVisitSlot): void {
     const id = slot.id;
-    if (id) this.marketCarts?.release(id);
+    if (id) this.marketCarts?.pool.releaseActorToReturn(id);
     if (slot.reservation) this.marketOccupancy?.release(marketQueueSlot(slot.reservation), slot.token);
     if (slot.shelfClaim) this.marketOccupancy?.release(marketQueueSlot(slot.shelfClaim), slot.token);
     if (id) {
-      this.dropActual(id);
-      this.npcs.delete(id);
       this.marketVisitors.delete(id);
-      this.releaseTimelineActor(id);
+      const entry = this.actuals.get(id);
+      if (entry) {
+        entry.marketContact = undefined;
+        entry.actual.dest = null; // resume from the shelf/exit through the paired portal
+        this.doorGate.forget(id);
+      }
     }
     slot.id = null;
     slot.reservation = null;
@@ -2240,6 +2662,7 @@ export class WorldNpcService {
   }
 
   private endMarketVisit(): void {
+    if (this.marketVisit?.used.size) this.previousMarketShoppers = this.marketVisit.used;
     for (const slot of this.marketVisit?.slots ?? []) this.releaseMarketSlot(slot);
     this.marketVisit = null;
   }
@@ -2252,6 +2675,44 @@ export class WorldNpcService {
           Math.hypot(actual.motion.x - at.x, actual.motion.y - at.y) < distance) return true;
     }
     return false;
+  }
+
+  /** Route slots own the shopping sequence only. A resident enters from their own current map position. */
+  private marketShopper(visit: MarketVisitState, slot: MarketVisitSlot, nowMs: number): string | undefined {
+    const eligible: { id: string; preference: number; travel: number }[] = [];
+    const desired = new Set(slot.visitor.stops.flatMap((stop) => {
+      const station = marketShelfStationOfBrowseAnchor(stop.at);
+      return station ? [...marketShelfSkus(station)] : [];
+    }));
+    const entrance = anchorPoint(MARKET_MAP, 'm_entry_in');
+    if (!entrance) return;
+    const candidates = new Rng(`${visit.dayKey}/${slot.visitor.routeId}/${slot.generation}`).shuffle([...this.ids]);
+    for (const id of candidates) {
+      const resident = visit.roster.get(id);
+      const timeline = this.timelineOf(id);
+      if (!resident || !timeline || visit.used.has(id) || this.marketVisitors.has(id) || this.journeys.has(id) ||
+          this.hasLease(id, nowMs) || this.pauseReason(id) || timeline.schedule.duty ||
+          leaseRoleOf(MARKET_MAP, id, this.schedules) !== 'customer') continue;
+      const p = this.placement(id, nowMs);
+      if (p?.mapId !== TOWN_MAP || p.kind !== 'act' || !['observe','rest','sit'].includes(p.activity ?? '')) continue;
+      // An actual pose can outlive its original stop. Only the real schedule knows the next commitment.
+      const scheduled = this.schedulePlacement(id, nowMs);
+      if (scheduled?.mapId !== TOWN_MAP || scheduled.kind !== 'act' ||
+          !['observe', 'rest', 'sit'].includes(scheduled.activity ?? '')) continue;
+      const entry = timeline.schedule.entries.find((item) => item.id === scheduled.entryId);
+      if (entry?.visit || entry?.transit) continue;
+      const from = this.startPoint(id, nowMs);
+      if (!from) continue;
+      const travel = travelSeconds(id, from, entrance, timeline.speed);
+      if (!Number.isFinite(travel)) continue;
+      const until = scheduled.leg.end - this.seconds(nowMs);
+      if (until < 2 * travel + 120) continue; // preserve the next fixed stop
+      eligible.push({ id, preference: resident.likes.filter((item) => desired.has(item)).length, travel });
+    }
+    // A shuffled day key breaks equal preference/distance bands without privileging roster order.
+    eligible.sort((a, b) => Number(this.previousMarketShoppers.has(a.id)) - Number(this.previousMarketShoppers.has(b.id)) ||
+      b.preference - a.preference || Math.floor(a.travel / 30) - Math.floor(b.travel / 30));
+    return eligible[0]?.id;
   }
 
   private advanceMarketVisit(nowMs: number): void {
@@ -2269,39 +2730,25 @@ export class WorldNpcService {
     let count = this.marketVisitors.size;
     for (const slot of visit.slots) {
       if (slot.id || slot.attempts >= 12 || count >= room || slot.availableAt > realNowMs) continue;
-      const initial = slot.generation === 0 && slot.startAtShelf;
-      if (!initial && realNowMs < visit.nextEntryMs) continue;
-      const entry = anchorPoint(MARKET_MAP, initial ? slot.visitor.firstShelf : 'm_entry_in');
-      if (!entry || this.marketPointOccupied(entry, 40)) {
+      if (realNowMs < visit.nextEntryMs) continue;
+      // Start walking from town now. The paired portal checks the landing when they arrive,
+      // once the player has had time to leave the shared entrance.
+      const id = this.marketShopper(visit, slot, nowMs);
+      if (!id || !this.actualFor(id, nowMs)) {
         slot.attempts++;
-        slot.availableAt = realNowMs + 1000;
-        continue;
+        slot.availableAt = realNowMs + 3000;
+        continue; // no free real person, no extra body
       }
-      const relative = compileVisitor(MARKET_VISITORS, 1, 'visitor:market:probe', slot.stops);
-      const shelf = initial ? relative.legs.find((leg) => leg.kind === 'act' && leg.at.anchorId === slot.visitor.firstShelf) : undefined;
-      const startSecond = Math.max((worldClock.settings.hours.supermarket.openMinute * 60), time.seconds - (shelf ? shelf.start - 59 : 0));
-      const id = visitorId(MARKET_MAP, time.dayKey, Math.floor(startSecond / 60), {
-        visitSeq: this.marketVisitSeq, slot: slot.visitor.slot, generation: slot.generation,
-      });
-      const timeline = this.install(id, compileVisitor(MARKET_VISITORS, startSecond / 60, id, slot.stops)).timeline;
-      const placement = placementAt(timeline, time.seconds);
-      if (placement.mapId !== MARKET_MAP) {
-        this.npcs.delete(id);
-        slot.attempts = 12;
-        continue;
-      }
-      const actual = createNpcActual(id, timeline, placement, this.env(id, nowMs, 0));
-      this.actuals.set(id, { actual, pause: null, lease: null, seatFallback: false });
+      visit.used.add(id);
+      this.releaseSeats(id);
       slot.id = id;
-      slot.index = shelf ? 3 : 0;
+      slot.index = 0;
       slot.stopContact = undefined;
-      slot.initialDwellCreditMs = shelf ? 1000 : 0;
       slot.attempts = 0;
       slot.checkedOut = false;
       this.marketVisitors.set(id, slot);
-      if (shelf && this.marketCarts && this.marketCarts.visitorBorrow(id)) this.marketCarts.onChanged();
       count++;
-      if (!initial) visit.nextEntryMs = realNowMs + 6000;
+      visit.nextEntryMs = realNowMs + 6000;
     }
   }
 
@@ -2334,11 +2781,9 @@ export class WorldNpcService {
       this.releaseMarketShelf(slot);
       slot.index = queueIndex;
       slot.stopContact = undefined;
-      slot.initialDwellCreditMs = 0;
     }
     let stop = slot.stops[slot.index];
     while (slot.index >= 3 && slot.index < queueIndex && !this.claimMarketShelf(id, slot, stop.at)) {
-      slot.initialDwellCreditMs = 0;
       slot.stops.splice(slot.index, 1);
       queueIndex--;
       if (!slot.retriedShelves.has(stop.at)) {
@@ -2385,8 +2830,8 @@ export class WorldNpcService {
     }
     const isExit = slot.index === slot.stops.length - 1;
     const key = `market-visit:${slot.generation}:${slot.index}:${at}`;
-    const durationMs = waitingForQueue ? 0 : Math.max(0, (stop.dwell ?? 0) * 1000 - slot.initialDwellCreditMs);
-    const progress = stepNpcStop(actual, env, { ...stop, at, map: MARKET_MAP, key, durationMs, hideAtEnd: isExit }, slot.stopContact);
+    const durationMs = waitingForQueue ? 0 : (stop.dwell ?? 0) * 1000;
+    const progress = stepNpcStop(actual, env, { ...stop, at, map: MARKET_MAP, key, durationMs }, slot.stopContact);
     if (progress.arrived) slot.stopContact = progress.contact;
     if (isExit && progress.complete) {
       const delay = new Rng(`${id}|reenter`).int(18, 35);
@@ -2396,7 +2841,6 @@ export class WorldNpcService {
       slot.stops = [...marketVisitorStops(slot.visitor)];
       slot.retriedShelves.clear();
       slot.stopContact = undefined;
-      slot.initialDwellCreditMs = 0;
       slot.lastTakeKey = null;
       slot.availableAt = env.nowMs + delay * 1000;
       if (localDaySeconds(env.worldNowMs).seconds >= (worldClock.settings.hours.supermarket.closeMinute * 60) - 300) slot.attempts = 12;
@@ -2413,10 +2857,7 @@ export class WorldNpcService {
       ? marketShelfStationOfBrowseAnchor(at)
       : null;
     entry.marketContact = shelfStation ? progress.contact : undefined;
-    if (binding && shelfStation && progress.firstContact && slot.lastTakeKey !== key && this.marketVisitorHasCart(id)) {
-      slot.lastTakeKey = key;
-      if (takeMarketShelfItem(shelfStation, binding.shelfStocks)) binding.onChanged();
-    }
+    if (shelfStation && progress.firstContact) this.shopperContact(id, slot, at, key);
     const firstQueueAnchor = MARKET_QUEUE[0];
     if (slot.index === queueIndex && slot.reservation && slot.reservation !== firstQueueAnchor) {
       if (!scheduledClaims?.has(firstQueueAnchor) &&
@@ -2428,30 +2869,18 @@ export class WorldNpcService {
     }
     if (!progress.complete) return;
     this.releaseMarketShelf(slot);
-    if (this.marketCarts) {
-      if (at === 'm_cart_rack') {
-        if (this.marketCarts.visitorBorrow(id)) {
-          this.marketCarts.onChanged();
-        } else {
-          // 车架暂时没有空车（等员工推过来一辆辆补）：顾客在车架旁耐心等下一轮再借，不空手进店乱逛
-          if (progress.contact && durationMs > 0) {
-            slot.stopContact = { ...progress.contact, elapsedMs: durationMs * 0.25 };
-          }
-          entry.marketContact = undefined;
-          return;
-        }
-      } else if (at === 'm_cart_return') {
-        if (this.marketCarts.visitorReturn(id)) this.marketCarts.onChanged();
-      }
+    if (!this.transferCart(id, at)) {
+      if (progress.contact && durationMs > 0) slot.stopContact = { ...progress.contact, elapsedMs: durationMs * 0.25 };
+      entry.marketContact = undefined;
+      return;
     }
     if (slot.index === queueIndex) {
       if (slot.reservation) this.marketOccupancy?.release(marketQueueSlot(slot.reservation), slot.token);
       slot.reservation = null;
-      slot.checkedOut = true;
+      this.shopperContact(id, slot, at, key);
     }
     slot.index++;
     slot.stopContact = undefined;
-    slot.initialDwellCreditMs = 0;
   }
 
   private claimMarketShelf(id: string, slot: MarketVisitSlot, anchorId: string): boolean {
@@ -2497,16 +2926,16 @@ export class WorldNpcService {
   }
 
   /**
-   * 此刻某张地图上可能在场的匿名来客（按进店间隔推算，结果按实例缓存）。
+   * 当前来访路线上的实名顾客，或按到店间隔推算的匿名来客。
    * 营业窗口之外不再进新人；正在离场的最后几分钟里仍会返回，由投影层按 placement 决定去留。
    */
   visitorsNow(mapId: string, nowMs: number = worldClock.now()): string[] {
+    if (mapId === MARKET_MAP) {
+      return this.marketVisit?.dayKey === localDaySeconds(nowMs).dayKey ? [...this.marketVisitors.keys()] : [];
+    }
     const template = VISITOR_TEMPLATES[mapId];
     if (!template) return [];
     const local = localDaySeconds(nowMs);
-    if (template.supply === 'visits') {
-      return this.marketVisit?.dayKey === local.dayKey ? [...this.marketVisitors.keys()] : [];
-    }
     const minute = local.seconds / 60;
     const out: string[] = [];
     for (const [from, to] of template.windows) {

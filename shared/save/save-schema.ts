@@ -578,11 +578,13 @@ const QUEST = obj({
   params: dict(str(40), 20),
   seed: int(0, 4_294_967_295),
   stepIndex: int(0, 99),
+  // 74 号 §2C：当前活动步骤的稳定 stepId（活动步携带，终态省略；旧档缺省由服务端读档按模板顺序映射一次）
+  stepId: str(128, /^[A-Za-z0-9_.-]{1,128}$/),
   stepState: obj({ done: arr(str(40), 20), flag: bool }),
   cooked: arr(str(32), 20),
   status: en('active', 'completed', 'claimed', 'skipped'),
   createdAt: TS,
-});
+}, ['stepId']);
 const PHOTO = obj(
   {
     photoId: str(80),

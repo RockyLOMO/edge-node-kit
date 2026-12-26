@@ -4,10 +4,12 @@
  * - 小屋访客锚点 home_entry_meal / home_table_meal 与餐椅座位从 homeLayout / 实体注册表 / mapRegistry 派生（不手写坐标）；
  * - NPC 门户 home_meal_in / home_meal_out 与小镇 door_home 成对，town ↔ home 以及超市 / 银行 / 美容院经小镇到 home 的门户序列；
  * - 小屋实体细格上的真实寻路：玄关 ↔ 餐桌 / 椅前站位，逐段不穿实体、落在可走格上；
- * - WorldNpcService 以 mealVisit 同一份请求（home-meal 租约、home_table_meal + seat 2）从镇上走到小屋坐下，再离席经原门户回小镇；
+ * - WorldNpcService 以 mealVisit 同一份请求走向左右椅各自的站位，再离席经原门户回小镇；
  *   全程无同图瞬移、无复制居民、不改班表；租约丢失（endLease）后仍能从座位起身回到日程。
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeSvgEl, makeWorldSvg } from '../../fakeSvg';
+import { loadContent } from '../../helpers';
 import { HOME_MAP_ID, homeAnchorOf, homeBuiltInRegistry } from '../../../src/core/scene/home/homeEntities';
 import { NPC_FOOTPRINT } from '../../../src/core/scene/movement/actorFootprints';
 import { isSegmentClear } from '../../../src/core/scene/navigation/collision';
@@ -20,20 +22,27 @@ import {
   portalRoute,
   registerNpcCollision,
   resetRouteCaches,
+  type NpcPlacement,
   worldRoutePlanner,
 } from '../../../src/core/scene/actor/npcRuntime';
-import { anchorIdsOf, anchorPoint, NPC_PORTALS } from '../../../src/core/scene/navigation/worldAnchors';
+import { anchorIdsOf, anchorPoint, HOME_DINING_SEATS, NPC_PORTALS } from '../../../src/core/scene/navigation/worldAnchors';
+import { diningStop } from '../../../src/activities/home/mealVisit';
 import { isPixelPassable } from '../../../src/core/home/roomNav';
-import { WorldNpcService, registerLeaseOwner, resetLeaseOwners } from '../../../src/ui/scene/actor/worldNpcs';
+import { WorldNpcService, registerLeaseOwner, resetLeaseOwners, worldNpcs } from '../../../src/ui/scene/actor/worldNpcs';
+import { SceneNpcLayer } from '../../../src/ui/scene/actor/npcProjection';
+import { SceneRenderer } from '../../../src/ui/scene/rendering/sceneRenderer';
+import { HOME_INDOOR_PROFILE } from '../../../src/core/scene/actor/indoorActorProfile';
 
 /** 小镇当地 2026-12-09（周三）某一分钟的 UTC 毫秒（doc59Participant 同一套） */
 const at = (minute: number): number => Date.UTC(2026, 11, 9, 0, 0, 0) + (minute - 8 * 60) * 60_000;
 
 const OWNER = 'home-meal';
-const SEAT = { benchId: 'home_table_meal', seat: 2, fallback: 'home_table_meal' } as const;
-const HOME_ANCHOR_IDS = ['home_entry_meal', 'home_table_meal', 'home_table_meal_approach', 'home_table_meal_seat_1', 'home_table_meal_seat_2'] as const;
+const right = HOME_DINING_SEATS.find(c => c.instanceId === 'home_chair_r')!;
+const HOME_ANCHOR_IDS = ['home_entry_meal', 'home_table_meal', ...HOME_DINING_SEATS.flatMap(c => [c.approachId, c.seatId])];
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   resetLeaseOwners();
   clearNpcCollision(HOME_MAP_ID);
   resetRouteCaches();
@@ -49,12 +58,15 @@ describe('66 T11：小屋访客锚点与门户（worldAnchors）', () => {
     const chairRSeat = homeAnchorOf(registry, 'home_chair_r', 'seat')!;
     const entry = anchorPoint('home', 'home_entry_meal');
     const table = anchorPoint('home', 'home_table_meal');
-    const approach = anchorPoint('home', 'home_table_meal_approach');
-    const seat1 = anchorPoint('home', 'home_table_meal_seat_1');
-    const seat2 = anchorPoint('home', 'home_table_meal_seat_2');
+    expect(HOME_DINING_SEATS.map(c => c.instanceId)).toEqual(['home_chair_l', 'home_chair_r']);
+    const left = HOME_DINING_SEATS[0];
+    const approach = anchorPoint('home', right.approachId);
+    expect(anchorPoint('home', left.approachId)).toMatchObject(homeAnchorOf(registry, 'home_chair_l', 'approach')!.point);
+    const seat1 = anchorPoint('home', left.seatId);
+    const seat2 = anchorPoint('home', right.seatId);
     expect(entry).toMatchObject({ mapId: 'home', id: 'home_entry_meal', x: front.point.x, y: front.point.y, facing: 'down' });
     expect(table).toMatchObject({ mapId: 'home', id: 'home_table_meal', x: diningFront.point.x, y: diningFront.point.y });
-    expect(approach).toMatchObject({ mapId: 'home', id: 'home_table_meal_approach', x: chairRApproach.point.x, y: chairRApproach.point.y });
+    expect(approach).toMatchObject({ mapId: 'home', id: 'home_chair_r_approach', x: chairRApproach.point.x, y: chairRApproach.point.y });
     expect(seat1).toMatchObject({ x: chairLSeat.point.x, y: chairLSeat.point.y, facing: chairLSeat.facing });
     expect(seat2).toMatchObject({ x: chairRSeat.point.x, y: chairRSeat.point.y, facing: 'left' });
     // 与玩家门户同源：mapRegistry 的 home_front_door approach = 前门门槛实体的门内站位；town_to_home 的 approach = door_home
@@ -99,8 +111,7 @@ describe('66 T11：小屋访客锚点与门户（worldAnchors）', () => {
 
     for (const [from, to] of [
       ['home_entry_meal', 'home_table_meal'],
-      ['home_entry_meal', 'home_table_meal_approach'],
-      ['home_table_meal_approach', 'home_entry_meal'],
+      ...HOME_DINING_SEATS.flatMap(c => [['home_entry_meal', c.approachId], [c.approachId, 'home_entry_meal']]),
     ] as const) {
       const walk = planAnchorWalk('home', from, to);
       expect(walk, `${from} -> ${to}`).not.toBeNull();
@@ -142,27 +153,59 @@ describe('66 T11：真实受邀居民从镇上走到小屋餐位坐下再离开�
   }
 
   /** 与 mealVisit.invite 完全同形的参与者申请 */
-  const request = (taskId: string) => ({
+  const request = (taskId: string, chair = right) => ({
     venueId: OWNER,
     taskId,
     kind: 'resident_customer' as const,
     roleId: 'meal_guest',
     eligiblePolicyId: OWNER,
     candidates: ['lin'] as const,
-    stops: [{ mapId: 'home', anchorId: 'home_table_meal', activity: 'sit' as const, facing: 'left' as const, seat: SEAT }],
+    stops: [diningStop(chair)],
     final: 'stay' as const,
   });
 
-  it('lin 从镇上经 door_home / home_meal_in 到玄关，走到右餐椅坐下（leaseSeated），再经原门户回小镇离席', () => {
+  function checkSeatingFrames(chair: typeof right, frames: NpcPlacement[]) {
+    expect(frames.some(p => p.leg.kind === 'sit')).toBe(true);
+    const content = loadContent();
+    vi.stubGlobal('document', { createElementNS: (_ns: string, tag: string) => {
+      const node = new FakeSvgEl(tag);
+      return Object.assign(node, { append: (...kids: FakeSvgEl[]) => kids.forEach(k => node.appendChild(k)) });
+    } });
+    // Replay the actual journey through both projection and SceneRenderer's pose lock.
+    let frame = frames[0];
+    vi.spyOn(worldNpcs, 'tick').mockImplementation(() => {});
+    vi.spyOn(worldNpcs, 'setSeatTakenProvider').mockImplementation(() => {});
+    vi.spyOn(worldNpcs, 'placement').mockImplementation(id => id === 'lin' ? frame : null);
+    const renderer = new SceneRenderer({ svg: makeWorldSvg() as unknown as SVGSVGElement });
+    const layer = new SceneNpcLayer({
+      renderer, content, mapId: HOME_MAP_ID, actorProfile: HOME_INDOOR_PROFILE, onTap: () => {},
+      seatContact: () => ({ kind: 'chair', facing: chair.seat.facing }), playerPos: () => chair.approach,
+    });
+    try {
+      for (const [index, p] of frames.entries()) {
+        frame = p;
+        layer.sync(t0 + index * 100, 100);
+        expect(renderer.getSnapshot('lin')).toMatchObject({
+          x: p.x, y: p.y, facing: chair.seat.facing, gait: null, poseLocked: p.leg.kind === 'act',
+        });
+      }
+      expect(renderer.getSnapshot('lin')).toMatchObject({ ...chair.seat, poseLocked: true });
+    } finally {
+      layer.dispose();
+      renderer.dispose();
+    }
+  }
+
+  it.each(HOME_DINING_SEATS)('lin 经玄关走到 $instanceId 坐下，再经原门户回小镇离席', (chair) => {
     const svc = setup();
     const speed = svc.timelineOf('lin')!.speed;
-    const res = svc.requestParticipant(request('meal-1'), t0);
+    const res = svc.requestParticipant(request('meal-1', chair), t0);
     expect(res).toMatchObject({ ok: true, handle: { npcId: 'lin', owner: OWNER, taskId: 'meal-1' } });
     if (!res.ok) return;
 
     const door = anchorPoint('town', 'door_home')!;
     const entry = anchorPoint('home', 'home_entry_meal')!;
-    const seat = anchorPoint('home', 'home_table_meal_seat_2')!;
+    const seat = anchorPoint('home', chair.seatId)!;
     const grid = npcGridOf(HOME_MAP_ID, 'npc_pedestrian')!;
     const start = svc.placement('lin', t0)!;
     expect(start.mapId).toBe('town');
@@ -175,6 +218,7 @@ describe('66 T11：真实受邀居民从镇上走到小屋餐位坐下再离开�
     let sawHomeWalk = false;
     let maxWalkStep = 0;
     let homeOffGrid = false;
+    const seatingFrames: NpcPlacement[] = [];
     let seatedAt: number | null = null;
     for (let t = t0 + 100; t <= t0 + 180_000 && seatedAt === null; t += 100) {
       svc.tick(t, 100, prev.mapId === 'home' ? { mapId: 'home', player: { x: -9999, y: -9999 } } : { mapId: 'town', player: { x: -9999, y: -9999 } });
@@ -193,10 +237,11 @@ describe('66 T11：真实受邀居民从镇上走到小屋餐位坐下再离开�
         sawHomeWalk = true;
         if (!isPixelPassable(grid, p.x, p.y)) homeOffGrid = true;
       }
+      if (p.mapId === HOME_MAP_ID && p.seat) seatingFrames.push(p);
       prev = p;
       if (svc.leaseSeated('lin', 'home', res.handle, t)) seatedAt = t;
     }
-    expect(seatedAt, `lin 应在 180 秒内经 home_meal_in 走到小屋右餐椅坐稳；stuck=${JSON.stringify(svc.stats().stuck)}`).not.toBeNull();
+    expect(seatedAt, `lin 应在 180 秒内经 home_meal_in 走到 ${chair.instanceId} 坐稳；stuck=${JSON.stringify(svc.stats().stuck)}`).not.toBeNull();
     expect(sawTownWalk).toBe(true);
     expect(fadedOutTown).toBe(true);
     expect(fadedInHome).toBe(true);
@@ -205,15 +250,16 @@ describe('66 T11：真实受邀居民从镇上走到小屋餐位坐下再离开�
     expect(maxWalkStep).toBeGreaterThan(0);
     expect(maxWalkStep).toBeLessThanOrEqual(speed * 0.1 + 1e-6);
 
-    // 坐下才算 seated：位置 = 右餐椅真实座位，朝向 left；日程仍是小镇（未克隆、未改班表）
+    // 坐下才算 seated：位置 = 选中餐椅真实座位；日程仍是小镇（未克隆、未改班表）
     expect(svc.schedulePlacement('lin', seatedAt!)!.mapId).toBe('town');
     const seated = svc.placement('lin', seatedAt!)!;
     expect(seated.mapId).toBe('home');
     expect(seated.kind).toBe('act');
-    expect(seated.seat).toEqual(SEAT);
-    expect(seated.facing).toBe('left');
+    expect(seated.seat).toEqual(chair.reservation);
+    expect(seated.facing).toBe(seat.facing);
     expect(seated.x).toBeCloseTo(seat.x, 6);
     expect(seated.y).toBeCloseTo(seat.y, 6);
+    checkSeatingFrames(chair, seatingFrames);
     expect(svc.leaseSeated('lin', 'home', res.handle, seatedAt!)).toBe(true);
 
     // 离席：与 mealVisit.leaveWorldSeat 同形的续租，经 home_meal_out 回小镇 door_home 离场后释放租约
@@ -305,11 +351,11 @@ describe('66 T11：真实受邀居民从镇上走到小屋餐位坐下再离开�
 
   it('餐位被占时申请直接拒绝（BUSY），不抢座、不瞬移', () => {
     const svc = setup();
-    svc.setSeatTakenProvider((benchId, seat) => benchId === 'home_table_meal' && seat === 2);
+    svc.setSeatTakenProvider((benchId, seat) => benchId === right.instanceId && seat === right.reservation.seat);
     expect(svc.requestParticipant(request('meal-3'), t0)).toEqual({
       ok: false,
       code: 'BUSY',
-      detail: 'seat home_table_meal:2 occupied',
+      detail: 'seat home_chair_r:1 occupied',
     });
     expect(svc.hasLease('lin', t0)).toBe(false);
   });

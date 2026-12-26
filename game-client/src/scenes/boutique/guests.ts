@@ -1,4 +1,7 @@
 import { makeId } from '../../core/rng';
+import type { Game } from '../../game';
+import type { ItemDef } from '../../core/types';
+import { resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
 import { BOUTIQUE_ANCHORS, BOUTIQUE_MAP_ID as venue, BOUTIQUE_STATIONS, BOUTIQUE_BY_ID } from '../../core/scene/boutique/boutiqueMap';
 import type { FittingRooms, RoomBooking } from './rooms';
 import { worldClock } from '../../core/scene/clock/worldClock';
@@ -10,6 +13,8 @@ import {
 } from '../../ui/scene/actor/worldNpcs';
 import type { SceneNpcLayer } from '../../ui/scene/actor/npcProjection';
 import { svgGroup } from '../../ui/dom';
+import type { MirrorResident } from '../../ui/scene/rendering/mirrorLayer';
+import { residentFittings } from './residentFitting';
 
 const chairSlot = (id:string) => occupancySlotKey({ kind:'station', id, sceneId:venue }, id + 'Seat');
 const chairs = BOUTIQUE_STATIONS.filter(p=>p.kind==='seat' && p.id.startsWith('audience'));
@@ -18,9 +23,11 @@ const stop = (anchor:string): LeaseStop => ({
 });
 
 /** Ownership stays with worldNpcs. Only the current physical lease can acknowledge arrival. */
-export function boutiqueGuests(scope:SceneScope,runtime:SceneRuntime,layer:SceneNpcLayer,svg:SVGSVGElement,rooms:FittingRooms) {
+export function boutiqueGuests(scope:SceneScope,runtime:SceneRuntime,layer:SceneNpcLayer,svg:SVGSVGElement,rooms:FittingRooms,game:Game) {
   if (!leaseOwnerOf(venue)) registerLeaseOwner({id:venue,labelEn:'Starry Fashion House',labelZh:'星光时尚馆',
-    staff:{ dutyMapId:venue },customer:{ kind:'residents' },participantPolicyId:venue});
+    staff:{ dutyMapId:venue },customer:{ kind:'residents', includeNeighbours:true },participantPolicyId:venue});
+  const fittings=residentFittings(scope,worldNpcs,rooms,game.content,
+    (id,now)=>resolveEffectiveNpcLook(game.content,id,game.s,now),()=>worldClock.now());
   let guest:LeaseHandle|undefined;
   let room:RoomBooking|undefined;
   const audience = new Map<string, LeaseHandle>();
@@ -29,8 +36,33 @@ export function boutiqueGuests(scope:SceneScope,runtime:SceneRuntime,layer:Scene
   function releaseGuest() {
     cancelWait?.();
     room?.release();room=undefined;
-    if (guest) worldNpcs.endLease(guest.npcId,guest);
+    if (guest) {
+      fittings.dress(guest.npcId,[]);
+      worldNpcs.endLease(guest.npcId,guest);
+    }
     guest = undefined;
+  }
+  function advanceGuests(now:number,dt:number) {
+    if (guest && (worldNpcs.leaseHandle(guest.npcId,now)?.serial!==guest.serial || room && !room.valid())) releaseGuest();
+    fittings.advance(now,dt);
+  }
+  function guestPose(items:readonly ItemDef[]) {
+    if (!guest || !room?.valid() || !worldNpcs.leaseArrived(guest.npcId,worldClock.now(),guest)) return;
+    fittings.dress(guest.npcId,items);
+    room.move(0);
+  }
+  const reflections:MirrorResident[]=[];
+  function mirrorGuests(now:number) {
+    reflections.length=0;
+    const reflect=(id:string)=>{
+      const view=layer.viewOf(id);
+      if (!view || view.walking || view.seated) return;
+      const person=fittings.appearance(id,now);
+      if (person) reflections.push({...person,pose:{x:view.x,y:view.y,facingDir:view.facing}});
+    };
+    for (const [id,visit] of fittings.visits) if (visit.contact) reflect(id);
+    if (guest && room?.valid() && worldNpcs.leaseArrived(guest.npcId,now,guest)) reflect(guest.npcId);
+    return reflections;
   }
   function waitFor(handle:LeaseHandle) {
     cancelWait?.();
@@ -62,17 +94,16 @@ export function boutiqueGuests(scope:SceneScope,runtime:SceneRuntime,layer:Scene
     const p=BOUTIQUE_BY_ID.get(anchor);
     if (room?.room.id===anchor && worldNpcs.leaseArrived(guest.npcId,worldClock.now(),guest)) return true;
     room?.release();room=undefined;
-    const booking=p?.kind==='fitting'?rooms.book(p,guest.npcId,false):undefined;
+    const booking=p?.kind==='fitting'?rooms.book(p,guest.npcId,false,2):undefined;
     if (!booking && p?.kind==='fitting') return false;
     const res = worldNpcs.extendLease(guest.npcId,{owner:venue,handle:guest,stops:[stop(booking?.inside??anchor)],final:'stay'});
     if (!res.ok) {booking?.release();return false;}
     room=booking;
     guest = res.handle;
-    if (!await waitFor(guest) || (booking && !booking.occupy())) {
+    if (!await waitFor(guest) || (booking && !booking.occupy(true))) {
       booking?.release();if (room===booking) room=undefined;
       return false;
     }
-    booking?.move(1);
     return true;
   }
   function cheerAudience(value:boolean) {
@@ -110,6 +141,7 @@ export function boutiqueGuests(scope:SceneScope,runtime:SceneRuntime,layer:Scene
     }
   }
   scope.own(()=>{ releaseAudience(); releaseGuest(); });
-  return {requestGuest,guestWalk,releaseGuest,reserveAudience,releaseAudience,cheerAudience,
+  return {requestGuest,guestWalk,guestPose,releaseGuest,reserveAudience,releaseAudience,cheerAudience,
+    fittings,advanceGuests,mirrorGuests,
     guestPending:()=>!!guest, guestId:()=>guest && layer.viewOf(guest.npcId) ? guest.npcId : undefined};
 }

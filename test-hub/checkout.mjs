@@ -9,7 +9,6 @@
  * 任何来自 API 的字符串都不能成为任意命令、选项、路径、git URL 或 shell 文本。
  */
 import { execFile, spawn } from 'node:child_process';
-import { gitBinary, toolchainEnv } from './toolchain.mjs';
 import { randomBytes } from 'node:crypto';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync,
@@ -119,7 +118,7 @@ function validateProfile(value) {
   return value;
 }
 
-export function isValidBranch(value) {
+function isValidBranch(value) {
   if (typeof value !== 'string' || value.length < 1 || value.length > 256) return false;
   if (/[\x00-\x20\x7f~^:?*[\\]/.test(value)) return false;
   if (value.startsWith('-') || value.startsWith('/') || value.endsWith('/') || value.endsWith('.')) return false;
@@ -142,7 +141,7 @@ function normalizeRefPrefix(value) {
   return text;
 }
 
-export function validateRemote(value) {
+function validateRemote(value) {
   if (typeof value !== 'string' || !value || value.length > 2048 || hasControl(value)) throw new Error('invalid trusted remote');
   if (value.startsWith('-')) throw new Error('invalid trusted remote');
   if (/^[A-Za-z][A-Za-z0-9+.-]*::/.test(value)) throw new Error('invalid trusted remote');
@@ -334,7 +333,7 @@ function gitEnv({ isolated = false } = {}) {
     env.GIT_CONFIG_GLOBAL = NULL_DEVICE;
     env.GIT_ATTR_NOSYSTEM = '1';
   }
-  return toolchainEnv(env);
+  return env;
 }
 
 /**
@@ -349,7 +348,7 @@ function runGitProcess(fullArgs, { timeout = GIT_TIMEOUT_MS, signal = null, isol
   return new Promise((resolvePromise, rejectPromise) => {
     let child;
     try {
-      child = spawn(gitBinary(), ['-c', 'http.schannelCheckRevoke=false', ...fullArgs], {
+      child = spawn('git', fullArgs, {
         windowsHide: true,
         env: gitEnv({ isolated }),
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -887,7 +886,7 @@ export async function* audioBlobPackFrames(config, repo, sha, items, { signal = 
   throwIfAborted(signal);
   if (!Array.isArray(items) || !items.length || items.length > AUDIO_PACK_MAX_OIDS) throw new Error('invalid audio pack items');
   const info = parseServerRepo(config, repo);
-  const child = spawn(gitBinary(), ['-C', info.path, 'cat-file', '--batch'], {
+  const child = spawn('git', ['-C', info.path, 'cat-file', '--batch'], {
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     env: gitEnv({ isolated: false }),

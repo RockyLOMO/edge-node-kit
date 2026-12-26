@@ -12,18 +12,22 @@ import { TOWN_DEPOT_GATE_STAND, TOWN_DEPOT_GATE_THRESHOLD, buildTownNavGrid } fr
 import { registryFromManifest } from '../../../src/core/scene/entityAudit';
 import { townEntityBuild } from '../../../src/core/scene/town/townSceneDef';
 import { entityAnchorPoint } from '../../../src/core/scene/navigation/worldAnchors';
+import { busStopAnchors48 } from '../../../src/core/scene/town/townProps';
 import type { BusCommandDetailMap, BusRideDto } from '../../../../shared/protocol';
 import {
+  BUS_DEPOT_SEED,
   BUS_ROUTE_SEEDS,
   type BusCommandResult,
   type BusDriverCommand,
   type BusId,
+  type BusLandingGuard,
   type BusRouteId,
   type BusSim,
   type BusSimActor,
   type BusSimEvent,
   type BusStopId,
   type BusVehicleState,
+  type TransitParticipantPort,
 } from '../../../src/core/scene/bus_company/busContracts';
 import type { BusRideFlowState, BusRidePanelView, BusRideWalkTarget } from '../../../src/core/scene/bus_company/busRideFlow';
 import { busSpeechId } from '../../../src/core/scene/bus_company/busSpeech';
@@ -41,6 +45,11 @@ const vehicle = (id: BusId, routeId: BusRouteId, over: Partial<BusVehicleState> 
 
 class FakeSim implements BusSim {
   readonly vehicles: BusVehicleState[];
+  landingGuard: BusLandingGuard | null = null;
+
+  setLandingGuard(guard: BusLandingGuard | null): void {
+    this.landingGuard = guard;
+  }
   readonly commands: { busId: BusId; cmd: BusDriverCommand }[] = [];
   readonly boards: [BusId, string][] = [];
   readonly destinations: [BusId, string, BusStopId][] = [];
@@ -246,6 +255,10 @@ function makeUi() {
   const etas: [string, string][] = [];
   let autoArrive = true;
   const ui: TownBusUiPort = {
+    atBoardingPoint: () => true,
+    crossThreshold: (_bus, done) => done(true),
+    residentAboard: id => log.push('boarded:' + id),
+    riderLanding: id => ({ point: busStopAnchors48().find(stop => stop.id === id)!.alight }),
     walk: (stopId: BusStopId, to: BusRideWalkTarget) => log.push(`walk:${stopId}:${to}`),
     walkToBus: (busId: BusId, onArrive: () => void) => {
       log.push(`walkToBus:${busId}`);
@@ -313,14 +326,14 @@ function makeWork(task: BusDriverTaskState | null = null) {
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-function makeWorld() {
+function makeWorld(participants?: TransitParticipantPort) {
   const sim = new FakeSim([vehicle('bus_101', 'bus_1'), vehicle('bus_102', 'bus_1'), vehicle('bus_201', 'bus_2'), vehicle('bus_202', 'bus_2')]);
   const gw = makeGateway();
   const ui = makeUi();
   const work = makeWork();
   /** 客户端此刻能不能联网（断网后 isEconomyOnline 立刻为 false） */
   const net = { online: true };
-  const core = new TownBusCore({ sim, gateway: gw.port, ui: ui.ui, work: work.work, walletCoins: () => 20, online: () => net.online });
+  const core = new TownBusCore({ sim, participants, gateway: gw.port, ui: ui.ui, work: work.work, walletCoins: () => 20, online: () => net.online });
   return { sim, gw, ui, work, net, core };
 }
 
@@ -335,6 +348,54 @@ function waitingForBus(core: TownBusCore, sim: FakeSim, now = 1000): void {
 }
 
 describe('48 号 §5 — 到站递出付款面板 → 预约 → 付款 → 占座 → 上车', () => {
+  it('站牌候车必须走到开门车的上车点才递出付款面板，站在队尾不能扣钱', async () => {
+    const { core, sim, ui, gw } = makeWorld();
+    let onDoor = false;
+    let arrive!: () => void;
+    ui.ui.atBoardingPoint = () => onDoor;
+    ui.ui.walkToBus = (id, done) => {
+      expect(id).toBe('bus_101');
+      arrive = done;
+    };
+    waitingForBus(core, sim);
+    expect(sim.doorHolds).toEqual([['bus_101', true]]);
+    expect(ui.panelViews).not.toContain('boarding');
+    core.pay('cash');
+    expect(gw.calls).toHaveLength(0);
+    onDoor = true;
+    arrive();
+    arrive();
+    expect(ui.panelViews.filter(v => v === 'boarding')).toHaveLength(1);
+    expect(gw.calls).toHaveLength(0);
+    core.pay('cash');
+    await flush();
+    expect(gw.kinds()).toEqual(['reserve', 'pay', 'board']);
+    expect(sim.boards).toEqual([['bus_101', PLAYER_RIDER_ID]]);
+  });
+
+  it.each(['cancel', 'depart'] as const)('走近时遇到 %s 释放车门，迟到的到达回调不递面板也不占座', cause => {
+    const { core, sim, ui, gw } = makeWorld();
+    let arrive!: () => void;
+    let cancel!: () => void;
+    ui.ui.atBoardingPoint = () => false;
+    ui.ui.walkToBus = (_, done, aborted) => { arrive = done; cancel = aborted!; };
+    waitingForBus(core, sim);
+    if (cause === 'cancel') cancel();
+    else {
+      sim.set('bus_101', { phase: 'depart', doorOpen: false });
+      sim.emit({ type: 'doors_close', busId: 'bus_101', stopId: 'bus_magic' });
+      core.tick(16, 1100, []);
+    }
+    ui.ui.atBoardingPoint = () => true;
+    arrive();
+    core.pay('card');
+    expect(core.flowState.phase).toBe('waiting');
+    expect(ui.panelViews).not.toContain('boarding');
+    expect(sim.doorHolds).toEqual([['bus_101', true], ['bus_101', false]]);
+    expect(sim.boards).toEqual([]);
+    expect(gw.calls).toHaveLength(0);
+  });
+
   it('完整走通：钱只在用户点付款之后才动；上车默认开跟车视角', async () => {
     const { sim, gw, ui, core } = makeWorld();
     core.start(0);
@@ -466,6 +527,137 @@ describe('48 号 §5 — 到站递出付款面板 → 预约 → 付款 → 占�
 });
 
 describe('48 号 §5 — 门在确认前关上了、到站下车、坐过站', () => {
+  it('付款回执只开启步行，抵达门槛后才占座，服务端确认后才离开站台', async () => {
+    const { sim, gw, ui, core } = makeWorld();
+    let arrived!: (ok: boolean) => void;
+    ui.ui.crossThreshold = (bus, done) => {
+      expect(bus).toMatchObject({ id: 'bus_101', atStop: 'bus_magic', phase: 'boarding', doorOpen: true, speed: 0 });
+      arrived = done;
+    };
+    gw.manual.add('board');
+    waitingForBus(core, sim);
+    core.pay('cash');
+    await flush();
+    core.pay('cash');
+    expect(core.flowState).toMatchObject({ paid: true, seated: false, phase: 'paying' });
+    expect(gw.kinds()).toEqual(['reserve', 'pay']);
+    expect(sim.boards).toEqual([]);
+    expect(ui.grounds).toEqual([]);
+    arrived(true);
+    arrived(true);
+    expect(gw.kinds()).toEqual(['reserve', 'pay', 'board']);
+    expect(sim.boards).toEqual([['bus_101', PLAYER_RIDER_ID]]);
+    expect(ui.grounds).toEqual([]);
+    gw.settle('board');
+    await flush();
+    expect(ui.grounds).toEqual([{ aboard: true, at: null }]);
+  });
+
+  it.each(['blocked', 'closed', 'dispose'])('登车步行中断 %s 时不提交迟到的登车回调，不重复扣款或退款', async interruption => {
+    const { sim, gw, ui, core } = makeWorld();
+    let arrived!: (ok: boolean) => void;
+    ui.ui.crossThreshold = (_, done) => { arrived = done; };
+    waitingForBus(core, sim);
+    core.pay('cash');
+    await flush();
+    if (interruption === 'dispose') core.dispose();
+    else if (interruption === 'closed') {
+      sim.set('bus_101', { doorOpen: false });
+      sim.emit({ type: 'doors_close', busId: 'bus_101', stopId: 'bus_magic' });
+      core.tick(16, 2000, []);
+    } else arrived(false);
+    arrived(true);
+    await flush();
+    expect(sim.boards).toEqual([]);
+    expect(ui.grounds).toEqual([]);
+    expect(core.riding).toBe(false);
+    // Unmount leaves the authoritative paid record for the existing recovery transaction.
+    expect(gw.kinds()).toEqual(interruption === 'dispose' ? ['reserve', 'pay'] : ['reserve', 'pay', 'cancel']);
+    if (interruption === 'dispose') expect(sim.landingGuard).toBeNull();
+    else expect(gw.argsOf('cancel')?.[0]).toBe(gw.argsOf('pay')?.[0]);
+    expect(sim.doorHolds.at(-1)).toEqual(['bus_101', false]);
+  });
+
+  it('站台全满时手动下车在门开期间按可见帧退避，放出安全位置才发生一次结算', async () => {
+    const door: string[] = [];
+    const { sim, gw, ui, core } = makeWorld({
+      waitingRiders: () => [{ npcId: 'kai', from: 'bus_market', to: 'bus_park', routeId: 'bus_1' }],
+      approachBusDoor: npcId => { door.push('approach ' + npcId); return 'walking'; },
+      cancelBusApproach: busId => { door.push('yield ' + busId); },
+      riderBoarded: () => { throw new Error('An incoming walker cannot board through the exiting party'); },
+      riderAlighted: () => {}, ridersDetached: () => {},
+    });
+    waitingForBus(core, sim);
+    core.pay('cash');
+    await flush();
+    const market = busStopAnchors48().find(s => s.id === 'bus_market')!;
+    const landing = { point: market.alight, companion: market.wait };
+    const tries: boolean[] = [];
+    let blocked = true;
+    let delivered: unknown;
+    ui.ui.riderLanding = (stop, rider, nearby) => {
+      expect([stop, rider]).toEqual(['bus_market', PLAYER_RIDER_ID]);
+      expect(door).toEqual(['approach kai', 'yield bus_101']);
+      tries.push(nearby);
+      return blocked ? null : landing;
+    };
+    ui.ui.ground = (_aboard, _at, chosen) => { delivered = chosen; };
+    sim.set('bus_101', { phase: 'boarding', atStop: 'bus_market', doorOpen: true, speed: 0 });
+    sim.emit({ type: 'doors_open', busId: 'bus_101', stopId: 'bus_market' });
+    core.tick(16, 3000, []);
+    core.getOff();
+    core.getOff();
+    expect(core.crowdedStop).toBe('bus_market');
+    expect(core.riding).toBe(true);
+    expect(sim.riderBus(PLAYER_RIDER_ID)).toBe('bus_101');
+    expect(gw.kinds()).toEqual(['reserve', 'pay', 'board']);
+    core.tick(249, 3000, []);
+    expect(tries).toEqual([false]);
+    core.tick(1, 3000, []);
+    expect(tries).toEqual([false, true]);
+    blocked = false;
+    core.tick(499, 3000, []);
+    expect(delivered).toBeUndefined();
+    core.tick(1, 3000, []);
+    await flush();
+    expect(delivered).toBe(landing);
+    expect(core.crowdedStop).toBeNull();
+    expect(core.riding).toBe(false);
+    expect(sim.alights).toEqual([['bus_101', PLAYER_RIDER_ID]]);
+    expect(gw.kinds()).toEqual(['reserve', 'pay', 'board', 'finish']);
+    expect(gw.argsOf('finish')?.[1]).toBe('bus_market');
+    core.tick(BUS_SWEEP_MS, 3000, []);
+    expect(door).toEqual(['approach kai', 'yield bus_101', 'approach kai']);
+  });
+
+  it('中途站没有落点直到关门，释放时不会在行驶中跳去旧站', async () => {
+    const { sim, gw, ui, core } = makeWorld();
+    waitingForBus(core, sim);
+    core.pay('cash');
+    await flush();
+    const available = ui.ui.riderLanding;
+    ui.ui.riderLanding = () => null;
+    sim.set('bus_101', { phase: 'boarding', atStop: 'bus_market', doorOpen: true, speed: 0 });
+    sim.emit({ type: 'doors_open', busId: 'bus_101', stopId: 'bus_market' });
+    core.tick(16, 3000, []);
+    core.getOff();
+    sim.set('bus_101', { phase: 'depart', doorOpen: false });
+    sim.emit({ type: 'doors_close', busId: 'bus_101', stopId: 'bus_market' });
+    core.tick(16, 3200, []);
+    ui.ui.riderLanding = available;
+    core.tick(1000, 4200, []);
+    expect(core.riding).toBe(true);
+    expect(sim.riderBus(PLAYER_RIDER_ID)).toBe('bus_101');
+    expect(ui.grounds).toEqual([{ aboard: true, at: null }]);
+    sim.set('bus_101', { phase: 'boarding', atStop: 'bus_plaza', doorOpen: true, speed: 0 });
+    sim.emit({ type: 'doors_open', busId: 'bus_101', stopId: 'bus_plaza' });
+    core.tick(16, 5000, []);
+    core.getOff();
+    await flush();
+    expect(gw.argsOf('finish')?.[1]).toBe('bus_plaza');
+    expect(gw.kinds()).toEqual(['reserve', 'pay', 'board', 'finish']);
+  });
+
   it('还没付钱门就关了：只取消预约，不付款、不占座；迟到的预约回执被丢弃', async () => {
     const { sim, gw, ui, core } = makeWorld();
     gw.manual.add('reserve');
@@ -666,7 +858,7 @@ describe('48 号 §7 / §11.4 — 司机半自动模式', () => {
     sim.handoverEta.set('bus_101', 90_000);
     sim.handoverEta.set('bus_102', 20_000);
     core.syncDriverTask();
-    sim.set('bus_102', { phase: 'ready', doorOpen: true, x: 4133, y: 3685, heading: Math.PI / 2, speed: 0 });
+    sim.set('bus_102', { phase: 'ready', doorOpen: true, ...BUS_DEPOT_SEED.slots[1], heading: Math.PI / 2, speed: 0 });
     sim.emit({ type: 'handover_ready', busId: 'bus_102', slot: 1 });
     core.tick(16, 300, []);
     core.tapBus('bus_102');
@@ -712,7 +904,7 @@ describe('48 号 §7 / §11.4 — 司机半自动模式', () => {
     const world = makeWorld();
     const { sim, core } = world;
     world.work.state.current = { role: 'driver', clerkTask: null, clerkDone: 0, driverTask: task };
-    sim.set('bus_101', { phase: 'ready', doorOpen: false, speed: 0, x: 4021, y: 3685, heading: Math.PI / 2 });
+    sim.set('bus_101', { phase: 'ready', doorOpen: false, speed: 0, ...BUS_DEPOT_SEED.slots[0], heading: Math.PI / 2 });
     core.syncDriverTask();
     expect(core.driverSession).toMatchObject({ busId: 'bus_101', where: 'depot', phase: 'ready' });
     expect(sim.handoverRequests).toEqual(['bus_101']);
@@ -820,7 +1012,7 @@ describe('48 号 §7 / §11.4 — 司机半自动模式', () => {
       core.tick(16, (t += 1000), []);
     }
     // 回到车库、跑完一圈
-    sim.set('bus_102', { atStop: null, doorOpen: false, phase: 'ready', x: 4133, y: 3685, speed: 0 });
+    sim.set('bus_102', { atStop: null, doorOpen: false, phase: 'ready', ...BUS_DEPOT_SEED.slots[1], heading: Math.PI / 2, speed: 0 });
     sim.emit({ type: 'loop_complete', busId: 'bus_102', driver: 'player' });
     core.tick(16, (t += 1000), []);
     await flush();
@@ -959,8 +1151,8 @@ describe('48 号 — 界面用的纯函数', () => {
   it('司机下一步提示跟着车辆状态走', () => {
     const v = (over: Partial<Pick<BusVehicleState, 'phase' | 'doorOpen' | 'speed' | 'atStop'>>) => ({ phase: 'cruise' as const, doorOpen: false, speed: 120, atStop: null, ...over });
     expect(busDriverStatusText(v({ phase: 'ready', speed: 0 }), false).en).toContain('Press Start');
-    expect(busDriverStatusText(v({ phase: 'boarding', doorOpen: true, speed: 0 }), false).en).toContain('Close the doors');
-    expect(busDriverStatusText(v({ phase: 'boarding', speed: 0 }), false).en).toContain('Open the doors');
+    expect(busDriverStatusText(v({ phase: 'boarding', doorOpen: true, speed: 0 }), false).en).toContain('Close the door, then depart.');
+    expect(busDriverStatusText(v({ phase: 'boarding', speed: 0 }), false).en).toContain('Open the door, or depart.');
     expect(busDriverStatusText(v({ phase: 'cruise', speed: 0 }), true).en).toContain('Waiting for the road');
     expect(busDriverStatusText(v({ phase: 'slow', speed: 40 }), true).en).toContain('Slowing down');
     expect(busDriverStatusText(v({ phase: 'cruise' }), false).en).toContain('Stop at the station');
@@ -1038,6 +1230,142 @@ describe('48 号 — 界面用的纯函数', () => {
 const localMs = (hour: number, minute = 0): number => Date.UTC(2026, 0, 6, hour - 8, minute);
 /** 一步 100 毫秒（场景运行时给主循环的上限） */
 const STEP_MS = 100;
+
+describe('74 号 — 同车乘客占用真实座位与车门', () => {
+  it('固定作息时继续巡检真实门槛，调时只检查一次，卸载后不再接客', () => {
+    let inspected = 0;
+    const { sim, core } = makeWorld({
+      waitingRiders: () => [{ npcId: 'kai', from: 'bus_magic', to: 'bus_market', routeId: 'bus_1' }],
+      approachBusDoor: () => ++inspected < 4 ? 'walking' : 'ready',
+      cancelBusApproach: () => {}, riderBoarded: () => true, riderAlighted: () => {}, ridersDetached: () => {},
+    });
+    const fixed = localMs(8, 10);
+    sim.set('bus_101', { phase: 'boarding', atStop: 'bus_magic', doorOpen: true, speed: 0 });
+    core.tick(16, fixed, []);
+    core.tick(BUS_SWEEP_MS - 1, fixed, []);
+    expect(inspected).toBe(1);
+    core.tick(1, fixed, []);
+    expect(inspected).toBe(2);
+    expect(sim.boards).toEqual([]);
+    core.tick(16, fixed + 3_600_000, []);
+    expect(inspected).toBe(3);
+    expect(sim.boards).toEqual([]);
+    core.tick(BUS_SWEEP_MS, fixed + 3_600_000, []);
+    expect(sim.boards).toEqual([['bus_101', 'kai']]);
+    expect(sim.steps.map(s => s.dtMs)).toEqual([16, BUS_SWEEP_MS - 1, 1, 16, BUS_SWEEP_MS]);
+    core.dispose();
+    core.tick(BUS_SWEEP_MS, fixed, []);
+    expect(sim.steps).toHaveLength(5);
+  });
+
+  it('先下客再从候车位走近，门口单人通过，提前关门释放走位且不占座', () => {
+    const order: string[] = [];
+    const { sim, core } = makeWorld({
+      waitingRiders: () => ['kai', 'finn'].map(npcId => ({ npcId, from: 'bus_magic', to: 'bus_market', routeId: 'bus_1' })),
+      approachBusDoor: npcId => { order.push('approach ' + npcId); return 'walking'; },
+      cancelBusApproach: busId => { order.push('cancel ' + busId); },
+      riderBoarded: () => { throw new Error('Resident has not arrived at the door'); },
+      riderAlighted: id => { order.push('exit ' + id); },
+      ridersDetached: () => {},
+    });
+    sim.set('bus_101', { phase: 'boarding', atStop: 'bus_magic', doorOpen: true, speed: 1 });
+    core.tick(16, 1000, []);
+    expect(core.busTapAction('bus_101')).toBeNull();
+    expect(order).toEqual([]);
+    sim.set('bus_101', { speed: 0 });
+    sim.emit({ type: 'auto_alight', busId: 'bus_101', stopId: 'bus_magic', riderId: 'mia' });
+    sim.emit({ type: 'doors_open', busId: 'bus_101', stopId: 'bus_magic' });
+    core.tick(16, 1000 + BUS_SWEEP_MS, []);
+    expect(order).toEqual(['exit mia', 'approach kai']);
+    sim.set('bus_101', { phase: 'depart', doorOpen: false });
+    sim.emit({ type: 'doors_close', busId: 'bus_101', stopId: 'bus_magic' });
+    core.tick(16, 1000 + 2 * BUS_SWEEP_MS, []);
+    expect(order).toEqual(['exit mia', 'approach kai', 'cancel bus_101']);
+    expect(sim.boards).toEqual([]);
+    expect(sim.doorHolds).toEqual([]);
+  });
+
+  it.each([
+    { npcId: 'kai', from: 'bus_magic', to: 'bus_market', routeId: 'bus_1' },
+    { npcId: 'finn', from: 'bus_home_s', to: 'bus_company', routeId: 'bus_2' },
+  ] as const)('实际班车：$npcId 从 $from 上车，在 $to 开门时下车', async trip => {
+    let now = localMs(9);
+    const sim = createTownBusSim(now)!;
+    const gw = makeGateway();
+    const events: string[] = [];
+    const core = new TownBusCore({
+      sim, gateway: gw.port, ui: makeUi().ui, work: makeWork().work, walletCoins: () => 20, online: () => true,
+      participants: {
+        waitingRiders: () => events.length ? [] : [trip],
+        approachBusDoor(id, bus) {
+          expect(id).toBe(trip.npcId);
+          expect(bus).toMatchObject({ routeId: trip.routeId, atStop: trip.from, speed: 0, phase: 'boarding', doorOpen: true });
+          return 'ready';
+        },
+        cancelBusApproach: () => {},
+        riderBoarded(id, busId) {
+          expect(sim.riderBus(id)).toBe(busId);
+          expect(sim.vehicle(busId)).toMatchObject({ routeId: trip.routeId, atStop: trip.from, speed: 0, doorOpen: true });
+          events.push(id);
+          return true;
+        },
+        riderAlighted(id, stopId) {
+          expect(sim.riderBus(id)).toBeNull();
+          expect(sim.vehicles.some(v => v.atStop === stopId && v.routeId === trip.routeId && v.doorOpen && !v.speed)).toBe(true);
+          events.push(stopId);
+        },
+        ridersDetached: () => {},
+      },
+    });
+    core.start(now);
+    await flush();
+    for (let i = 0; i < 9000 && events.length < 2; i++) {
+      now += STEP_MS;
+      core.tick(STEP_MS, now, []);
+    }
+    expect(events).toEqual([trip.npcId, trip.to]);
+    expect(gw.calls).toHaveLength(0);
+    core.dispose();
+  });
+
+  it('每车每站一位、给玩家留一座，卸载时只交出已上车居民的真实剩余车程', () => {
+    const transfers: unknown[] = [];
+    const { sim, core } = makeWorld({
+      waitingRiders: () => ['kai', 'finn'].map(npcId => ({ npcId, from: 'bus_magic', to: 'bus_market', routeId: 'bus_1' })),
+      approachBusDoor: () => 'ready', cancelBusApproach: () => {},
+      riderBoarded: () => true, riderAlighted: () => {}, ridersDetached: rides => { transfers.push(...(rides ?? [])); },
+    });
+    const riders = Array.from({ length: 7 }, (_, i) => 'occupied' + i);
+    sim.set('bus_101', { phase: 'boarding', atStop: 'bus_magic', doorOpen: true, speed: 0, riders });
+    core.tick(50, 1000, []);
+    expect(sim.boards).toEqual([]);
+    riders.splice(0, 2);
+    core.tick(50, 1500, []);
+    core.tick(50, 2000, []);
+    expect(sim.boards).toEqual([['bus_101', 'kai']]);
+    sim.eta.set('bus_101@bus_market', 8500);
+    core.dispose();
+    core.dispose();
+    expect(transfers).toEqual([{ npcId: 'kai', stopId: 'bus_market', remainingMs: 8500 }]);
+  });
+
+  it('玩家正在办理付款时让行，目的站设置失败立即取消 NPC 占座', () => {
+    let committed = false;
+    const { sim, core } = makeWorld({
+      waitingRiders: () => [{ npcId: 'kai', from: 'bus_magic', to: 'bus_market', routeId: 'bus_1' }],
+      approachBusDoor: () => 'ready', cancelBusApproach: () => {},
+      riderBoarded: () => { committed = true; return true; }, riderAlighted: () => {}, ridersDetached: () => {},
+    });
+    waitingForBus(core, sim);
+    expect(sim.boards).toEqual([]);
+    sim.setRiderDestination = () => ({ ok: false, reason: 'not_on_route' });
+    core.stopWaiting();
+    core.tick(50, 2000, []);
+    expect(sim.alights).toEqual([['bus_101', 'kai']]);
+    expect(sim.riderBus('kai')).toBeNull();
+    expect(committed).toBe(false);
+  });
+});
 
 describe('48 号 — 接真实的车辆模拟走一遍（乘客 / 司机）', () => {
   it('乘客：在魔法街等 1 路 → 现金上车 → 到超市自动安全下车', async () => {

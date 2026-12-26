@@ -16,7 +16,7 @@
 |---|---|---:|---|---|---:|---:|---:|---:|---:|
 | 银行 bank | `buildBankEntityRegistry` | 9 | 6 / 0 / 3 | 6 / 3 / 0 | 9 | 44 | 0 | 0 | 0 |
 | 超市 supermarket | `buildMarketEntityRegistry` | 108 | 73 / 0 / 35 | 73 / 35 / 0 | 80 | 1787 | 0 | 0 | 0 |
-| 小镇 town | `buildTownEntityRegistry` | 757 | 354 / 0 / 403 | 352 / 405 / 0 | 65 | 10168 | 0 | 16 | 0 |
+| 小镇 town | `buildTownEntityRegistry` | 763 | 354 / 0 / 409 | 352 / 411 / 0 | 70 | 10153 | 0 | 16 | 0 |
 | 美容院 hair_salon | `buildBeautyEntityRegistry` | 38 | 20 / 0 / 18 | 20 / 18 / 0 | 38 | 1091 | 0 | 0 | 0 |
 | 公交公司 bus_company | `buildBusCompanyEntityRegistry` | 24 | 19 / 0 / 5 | 19 / 5 / 0 | 24 | 1766 | 0 | 0 | 0 |
 | 小屋 home | `buildHomeEntityRegistry（清单从注册表反推）` | 37 | 31 / 0 / 6 | 14 / 23 / 0 | 35 | 68 | 0 | 46 | 0 |
@@ -52,7 +52,7 @@
 | 小镇 town | `nav-raster-subset` | 2 | nav-raster-subset: 精确椭圆是扫掠形状（迁移前即是），43 号导航用 0.86 外接矩形 (1832.92,1387 134.16×86)，是椭圆的子集，导航不变 |
 | 小镇 town | `thin-pole` | 229 | thin-pole: 路灯细杆不占导航格（43 号 §4.5 细杆规则），只参与遮挡 |
 | 小镇 town | `tree-crown` | 4 | tree-crown: 树上串灯挂在锚定树的树冠里，不占行走面 |
-| 小镇 town | `wall-mounted` | 19 | wall-mounted: 门牌挂在门 / 墙上（建筑体量内），不设碰撞 |
+| 小镇 town | `wall-mounted` | 25 | wall-mounted: 门牌挂在门 / 墙上（建筑体量内），不设碰撞 |
 | 小镇 town | `water-visual` | 14 | water-visual: 喷泉灯只有水面视觉，喷泉本体已经是 solid 椭圆 |
 
 导航栅格比实体小的格子（beyond-nav，导航可走、实体占地压到）：
@@ -91,4 +91,4 @@
 
 ## 6. 重新生成
 
-在 `game/` 下：`UPDATE_PLAN57_AUDIT=1 npx vitest run tests/unit/integration/doc57SceneEntityAudit.test.ts`（PowerShell：`$env:UPDATE_PLAN57_AUDIT='1'; npx vitest run tests/unit/integration/doc57SceneEntityAudit.test.ts; Remove-Item Env:UPDATE_PLAN57_AUDIT`）。不带环境变量时只断言，并核对已提交 JSON 里五张地图的部分和现算的一致。
+在 `game-client/` 下：`UPDATE_PLAN57_AUDIT=1 npx vitest run tests/unit/integration/doc57SceneEntityAudit.test.ts`（PowerShell：`$env:UPDATE_PLAN57_AUDIT='1'; npx vitest run tests/unit/integration/doc57SceneEntityAudit.test.ts; Remove-Item Env:UPDATE_PLAN57_AUDIT`）。不带环境变量时只断言，并核对已提交 JSON 里五张地图的部分和现算的一致。

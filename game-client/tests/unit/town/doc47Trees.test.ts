@@ -295,7 +295,7 @@ describe('47 号 §7：48 棵新树的种子与落位', () => {
     expect(lost).toEqual([]);
   });
 
-  it('现有景物数量与位置：原有 62 棵树逐棵原样，其余种类数量不变（48 号的站务设施与景观灯、70 号的公寓门牌另计）', () => {
+  it('现有景物数量与位置：原有 62 棵树逐棵原样，其余种类数量不变（48 号的站务设施与景观灯、70 / 74 号的公寓门牌另计）', () => {
     const count = (kind: Parameters<typeof props.byKind>[0]): number => props.byKind(kind).length;
     const old = props.all.filter((p) => isTownTree(p) && !is47(p));
     const row = (t: TownPropDef): [string, string, number, number, number] => [t.id, t.kind === 'town.tree.shade' ? 'shade' : 'blossom', t.x, t.y, t.variant ?? 0];
@@ -314,7 +314,7 @@ describe('47 号 §7：48 棵新树的种子与落位', () => {
     expect(count('town.store_sign')).toBe(2 + 1);
     expect(count('town.fountain')).toBe(1);
     expect(count('town.pond')).toBe(1);
-    expect(count('town.doorplate')).toBe(19);
+    expect(count('town.doorplate')).toBe(25);
     expect(count('town.mailbox')).toBe(11);
     expect(count('town.mailbox_bank')).toBe(1);
     // 7 → 8：第 8 站（公交公司站）的站牌

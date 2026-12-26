@@ -262,3 +262,70 @@ test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅�
   assert.equal((await req('POST', '/v1/gh-dispatch', bearer, {})).status, 404);
   assert.equal((await req('GET', '/v1/agent/bootstrap', 'Bearer ' + agentToken)).status, 404);
 });
+
+test('gh-ci-runs：Hub 钉住的 run 优先回收日志不被新 push 挤占，skipped job 不占下载配额', async () => {
+  const ghToken = 'ghp_' + key();
+  const runIds = Array.from({ length: 10 }, (_, i) => 9101 + i); // 9101 为 pinned 旧 run，9102..9110 为更新的无关 run
+  const logJobIds = [];
+  const recordedFiles = new Set();
+
+  const mkRun = (id) => ({
+    id, run_number: id - 9000, run_attempt: 1, status: 'completed', conclusion: 'success',
+    event: 'push', display_title: 'Tests game-unit', head_branch: 'main', head_sha: 'b'.repeat(40),
+    created_at: '2026-12-26T03:00:00Z', updated_at: '2026-12-26T03:05:00Z',
+    html_url: `https://github.com/RockyLOMO/edge-node-kit/actions/runs/${id}`,
+  });
+  const mkJob = (id, conclusion = 'success') => ({
+    id, run_attempt: 1, name: `game-unit-${id}`, status: 'completed', conclusion,
+    started_at: '2026-12-26T03:00:05Z', completed_at: '2026-12-26T03:04:00Z',
+    html_url: `https://github.com/RockyLOMO/edge-node-kit/actions/runs/1/job/${id}`,
+    runner_name: 'GitHub Actions 1',
+  });
+
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://objects.githubusercontent.test/')) {
+      const jobId = u.slice(u.lastIndexOf('/') + 1);
+      const body = jobId === '91010'
+        ? formatMarkerLines('RESULT', {
+          suite: 'game-unit', kind: 'game-unit',
+          items: [{ file: 'game-client/tests/unit/pinned.test.ts', kind: 'game-unit', status: 'passed', totalCount: 2, passedCount: 2, failedCount: 0, durationMs: 1000 }],
+        })
+        : 'plain log without marker';
+      return new Response(body, { status: 200 });
+    }
+    assert.equal(opts.headers?.authorization, `Bearer ${ghToken}`);
+    if (u.includes('/actions/workflows/test.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: [...runIds].reverse().map(mkRun) }), { status: 200 });
+    }
+    const jobsMatch = /\/actions\/runs\/(\d+)\/jobs/.exec(u);
+    if (jobsMatch) {
+      const rid = Number(jobsMatch[1]);
+      const jobs = rid === 9101 ? [mkJob(91010), mkJob(91011, 'skipped')] : [mkJob(rid * 10)];
+      return new Response(JSON.stringify({ jobs }), { status: 200 });
+    }
+    const logMatch = /\/actions\/jobs\/(\d+)\/logs/.exec(u);
+    if (logMatch) {
+      logJobIds.push(logMatch[1]);
+      return new Response(null, { status: 302, headers: { location: `https://objects.githubusercontent.test/log/${logMatch[1]}` } });
+    }
+    throw new Error(`unexpected fetch ${opts.method} ${u}`);
+  };
+
+  const reader = createGhCiReader({
+    config: () => ({ token: ghToken, owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', apiBase: 'https://api.github.test' }),
+    fetchImpl,
+    history: () => ({ recordUnitRuns: (rows) => { for (const r of rows) recordedFiles.add(r.file); } }),
+    runsTtlMs: 0,
+    pinnedRunIds: () => [9101],
+  });
+  await reader.refresh();
+
+  assert.ok(logJobIds.length <= 6, `每轮最多下载 6 个日志，实际 ${logJobIds.length}`);
+  assert.equal(logJobIds[0], '91010', 'pinned run 的 job 排在下载队列第一位');
+  assert.ok(!logJobIds.includes('91011'), 'skipped job 不下载日志');
+  assert.ok(recordedFiles.has('game-client/tests/unit/pinned.test.ts'), '第一轮即将 pinned run 的文件结果导入 SQLite');
+  const snapRun = reader.getSnapshot().runs.find((r) => r.id === 9101);
+  const skipped = snapRun.jobs.find((j) => j.id === 91011);
+  assert.equal(skipped.harvested, true, 'skipped job 直接标记已处理');
+});

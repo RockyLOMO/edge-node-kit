@@ -185,6 +185,51 @@ test('GA dispatch 分组切块不混 suite、shards 不超文件数且 ≤5，�
   assert.ok(prepFail[0].error.includes('prepare'));
 });
 
+test('GA 单元投影：Hub 重启丢失内存 harvested 后，SQLite 已有结果立即落定（批次不再卡在运行中）', () => {
+  const files = Array.from({ length: 8 }, (_, i) => `game-client/tests/e2e/r${i}.spec.ts`);
+  const dispatch = { id: 'd-ga1', kind: 'game-e2e', files, branch: 'feat/202612-74', sha: SHA_A, state: 'linked', runId: 51946859032, lastError: null };
+  const now = Date.now();
+  const recentIso = new Date(now - 5000).toISOString();
+  // 模拟 Hub 重启后 ghCiReader 从 GitHub 重新拉到 run：所有 job 已 completed，但内存 harvested 全为 false 且无 completedAt/刚过完成时间
+  const jobs = [
+    { id: 6001, name: 'prepare', status: 'completed', conclusion: 'success', harvested: false },
+    { id: 6002, name: 'game-build', status: 'completed', conclusion: 'success', harvested: false },
+    ...Array.from({ length: 5 }, (_, i) => ({
+      id: 6010 + i, name: `playwright-${i + 1}-of-5`, status: 'completed',
+      conclusion: i < 2 ? 'failure' : 'success', harvested: false, completedAt: recentIso,
+    })),
+  ];
+  const runRows = files.map((file, i) => ({
+    runKey: `ghci:51946859032:${6010 + (i % 5)}:${file}`,
+    file, status: i < 5 ? 'passed' : 'failed',
+    error: i < 5 ? null : `AssertionError r${i}`,
+    durationMs: 50_000 + i * 1000, startedAt: now - 200_000, finishedAt: now - 150_000,
+    totalCount: 3, passedCount: i < 5 ? 3 : 2, failedCount: i < 5 ? 0 : 1,
+  }));
+  const units = projectGaDispatchUnits(dispatch, { run: { id: 51946859032, status: 'completed', conclusion: 'failure' }, jobs }, runRows);
+  const counts = { passed: 0, failed: 0, running: 0, pending: 0 };
+  for (const u of units) counts[u.state] = (counts[u.state] || 0) + 1;
+  assert.deepEqual(counts, { passed: 5, failed: 3, running: 0, pending: 0 }, '重启后库中 5 通过 3 失败直接落定，无 running 残留');
+  for (const u of units.slice(0, 5)) assert.deepEqual(u.progress, { total: 3, passed: 3, failed: 0, skipped: 0 });
+  assert.equal(units[5].error, 'AssertionError r5');
+
+  // 矩阵 Job 完成但日志迟迟未回收：超过宽限期后无行兜底也必须落定（failedMatrixNames → failed，不永久 running）
+  const oldIso = new Date(Date.now() - 60_000).toISOString();
+  const agedJobs = jobs.map((j) => (j.name.startsWith('playwright') ? { ...j, completedAt: oldIso } : j));
+  const agedUnits = projectGaDispatchUnits({ ...dispatch, files: ['game-client/tests/e2e/missing.spec.ts'] }, { run: { id: 51946859032, status: 'completed', conclusion: 'failure' }, jobs: agedJobs }, []);
+  assert.equal(agedUnits[0].state, 'failed');
+  assert.ok(agedUnits[0].error.includes('GitHub Actions'));
+
+  // run 已取消时即使内存 harvested=false 也立即 cancelled
+  const cancelledUnits = projectGaDispatchUnits({ ...dispatch, files: [files[7]] }, { run: { id: 51946859032, status: 'completed', conclusion: 'cancelled' }, jobs: jobs.map((j) => ({ ...j, conclusion: 'cancelled', harvested: false })) }, []);
+  assert.equal(cancelledUnits[0].state, 'cancelled');
+
+  // run 仍在执行但某文件结果已入库：该文件提前显示 passed，未产出的文件仍 running
+  const livePartial = projectGaDispatchUnits(dispatch, { run: { id: 51946859032, status: 'in_progress', conclusion: null }, jobs: jobs.map((j) => ({ ...j, status: j.name.startsWith('playwright') ? 'in_progress' : j.status, harvested: false })) }, runRows);
+  assert.equal(livePartial[0].state, 'passed', '运行中已落库的通过文件即时显示通过');
+  assert.ok(livePartial.slice(5).every((u) => u.state === 'running' || u.state === 'failed'), '未落库文件保持 running，已落库失败文件保持 failed');
+});
+
 test('估时模型：基于历史中位数区分本地串行（5 分钟门禁）与 Hub 墙钟（30 分钟确认门禁）', () => {
   const items = classifySelectorsForEstimate('xiaowang', [
     'game-client/tests/unit/home/a.test.ts',

@@ -1319,32 +1319,6 @@
     setAttr(els.btnFollowLatest, 'aria-pressed', state.followLatest ? 'true' : 'false');
   }
 
-  // 批次执行耗时：优先按实际 Job / 测试单元最早开始到最晚结束计算；运行中显示截至当前的已执行时长
-  function batchExecDurationText(job, nowMs = Date.now()) {
-    const ciJobs = Array.isArray(job && job.ciJobs) ? job.ciJobs : [];
-    const units = Array.isArray(job && job.units) ? job.units : [];
-    const starts = [];
-    const ends = [];
-    for (const j of ciJobs) {
-      const s = Date.parse(str(j && j.startedAt || ''));
-      const e = Date.parse(str(j && j.completedAt || ''));
-      if (Number.isFinite(s) && s > 0) starts.push(s);
-      if (Number.isFinite(e) && e > 0) ends.push(e);
-    }
-    for (const u of units) {
-      const s = num(u && u.startedAt);
-      const e = num(u && u.finishedAt);
-      if (s !== null && s > 0) starts.push(s);
-      if (e !== null && e > 0) ends.push(e);
-    }
-    const t0 = starts.length ? Math.min(...starts) : num(job && job.submittedAt);
-    if (t0 === null || t0 === undefined || !Number.isFinite(t0) || t0 <= 0) return '—';
-    const terminal = ['passed', 'failed', 'blocked', 'cancelled'].includes(str(job && job.status));
-    const end = terminal ? (num(job && job.finishedAt) || (ends.length ? Math.max(...ends) : nowMs)) : nowMs;
-    const text = fmtDurMs(Math.max(0, end - t0));
-    return terminal ? text : `${text}（进行中）`;
-  }
-
   function selectJob(id, notify) {
     state.followLatest = false;
     state.selectedJobId = str(id);
@@ -1690,14 +1664,37 @@
     bar.replaceChildren(...segs);
   }
 
+  // 批次已历时（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / Job 完成最大值，运行中取当前时间）
+  function jobElapsedSpanMs(job, nowMs = Date.now()) {
+    const t0 = num(job && job.submittedAt);
+    if (t0 === null || t0 <= 0) return null;
+    if (!TERMINAL_JOB_STATES.has(str(job && job.status))) return Math.max(0, nowMs - t0);
+    const ends = [];
+    const f = num(job && job.finishedAt);
+    if (f !== null && f >= t0) ends.push(f);
+    for (const u of (Array.isArray(job && job.units) ? job.units : [])) {
+      const e = num(u && u.finishedAt);
+      if (e !== null && e > 0) ends.push(e);
+    }
+    for (const j of (Array.isArray(job && job.ciJobs) ? job.ciJobs : [])) {
+      const e = Date.parse(str(j && j.completedAt || ''));
+      if (Number.isFinite(e) && e > 0) ends.push(e);
+    }
+    const t1 = ends.length ? Math.max(...ends) : t0;
+    return Math.max(0, t1 - t0);
+  }
+
   function updateKpiSubmittedSub(job) {
     if (!job) return;
     const ts = num(job.submittedAt);
-    if (TERMINAL_JOB_STATES.has(str(job.status))) {
-      setText(els.kpiSubmittedSub, ts === null ? '提交时间未知' : `${fmtAgo(Math.max(0, Date.now() - ts))}提交`);
-    } else {
-      setText(els.kpiSubmittedSub, ts === null ? '提交时间未知' : `已历时 ${fmtSpanMs(Date.now() - ts)}`);
+    const span = jobElapsedSpanMs(job);
+    if (ts === null || span === null) {
+      setText(els.kpiSubmittedSub, '提交时间未知');
+      els.kpiSubmittedSub.title = '';
+      return;
     }
+    setText(els.kpiSubmittedSub, `已历时 ${fmtSpanMs(span)}`);
+    els.kpiSubmittedSub.title = `提交时间：${fmtFullTime(ts)}`;
   }
 
   function renderActiveSummary(job, nc) {
@@ -1914,7 +1911,14 @@
     appendDetailField(grid, '提交 SHA', shaNodes);
 
     const attemptStr = u.attempt !== null && u.attempt !== undefined ? str(u.attempt) : '—';
-    appendDetailField(grid, '执行机器与尝试', [`${str(u.machineId || '未分配机器')} · 第 ${attemptStr} 次尝试 · ${u.started ? '进程已确认启动' : '进程未确认启动'}`]);
+    const machineText = u.machineKind === 'ga' || str(u.machineId).startsWith('ga-ci') ? `GA 云节点（${str(u.machineId || 'ga-ci')}）` : str(u.machineId || '未分配机器');
+    appendDetailField(grid, '执行机器与尝试', [`${machineText} · 第 ${attemptStr} 次尝试 · ${u.started ? '进程已确认启动' : '进程未确认启动'}`]);
+    if (u.cpuModel || u.memTotalMb || u.gpuModel) {
+      const cpuText = shortCpuModel(u.cpuModel) + (num(u.cpus) !== null ? ` · ${num(u.cpus)} 线程` : '');
+      const memText = u.memTotalMb ? `${ubFmtMem(u.memTotalMb)} 内存` : '';
+      const gpuText = u.gpuModel ? shortGpuLabel(u.gpuModel, u.gpuKind) : '';
+      appendDetailField(grid, '执行硬件', [[cpuText, memText, gpuText].filter(Boolean).join(' · ')]);
+    }
 
     const durNode = el('span', null, `${fmtDurMs(num(u.prepareMs))} / ${fmtDurMs(num(u.executionMs))} / ${fmtDurMs(num(u.durationMs))}`);
     durNode.title = `准备 ${num(u.prepareMs) ?? '—'} ms · 执行 ${num(u.executionMs) ?? '—'} ms · 总计 ${num(u.durationMs) ?? '—'} ms`;
@@ -1973,6 +1977,10 @@
       pre.textContent = err;
       errBlock.appendChild(pre);
       nodes.push(errBlock);
+    }
+    if (u.externalUrl) {
+      const link = makeExternalLinkBtn(u.externalUrl, str(u.machineKind === 'ga' || str(u.machineId).startsWith('ga-ci') ? '在 GitHub 查看该 Job 日志 ↗' : '查看外部执行链接 ↗'));
+      if (link) nodes.push(link);
     }
     return nodes;
   }
@@ -2119,6 +2127,7 @@
             str(u.unitId), st, str(u.machineId), str(u.attempt), u.started ? 1 : 0,
             str(u.prepareMs), str(u.executionMs), str(u.durationMs), str(u.error), str(u.failureKind),
             str(u.sha), str(u.branch), files.join('|'), upSig,
+            str(u.cpuModel), str(u.cpus), str(u.memTotalMb), str(u.gpuModel), str(u.externalUrl),
           ].join('\u0001');
           if (item.detailSig !== sig && !selectionTouches(item.detailEl)) {
             item.detailEl.replaceChildren(...buildUnitDetailContent(u, files));
@@ -2195,7 +2204,7 @@
 
   // ---------- 主渲染与连接状态 ----------
   function renderJobsArea() {
-    setHidden(els.unifiedBatchDetail, true);
+    setHidden(els.jobPersonalized, true);
     if (!state.loadedOnce) {
       setHidden(els.initialLoading, state.failures > 0);
       setHidden(els.initialError, state.failures === 0);
@@ -2229,7 +2238,7 @@
       currentWaitingId = null;
       setHidden(els.jobsEmpty, false);
       setHidden(els.jobContent, true);
-      setHidden(els.unifiedBatchDetail, true);
+      setHidden(els.jobPersonalized, true);
       if (sortedJobs.length === 0) {
         setText(els.jobsEmptyTitle, '暂无测试批次');
         setText(els.jobsEmptyDesc, 'TestHub 当前没有匹配的批次（物理机与 GA 统一按批次展示，含单任务批次）。可清空搜索词或切回最新批次。');
@@ -2243,21 +2252,15 @@
       return;
     }
 
-    if (chosen.source === 'ga-ci' || chosen.historyOnly === true) {
-      currentJob = null;
-      lastDetailJobId = null;
-      currentWaitingId = null;
-      setHidden(els.jobsEmpty, true);
-      setHidden(els.jobContent, true);
-      setHidden(els.unifiedBatchDetail, false);
-      renderUnifiedBatchDetail(chosen);
-      return;
-    }
-
+    // 通用层：物理、GA、历史批次统一走同一套 renderSelectedJob（#jobContent）；
+    // 个性化层：通用层下方按批次类型补充 GitHub Jobs 表、实测硬件卡、Run 外链等（#job-personalized）。
+    if (!Array.isArray(chosen.units) || chosen.units.length === 0) ensureUnifiedBatchRuns(chosen.id, false);
+    const batchItems = ubDetailState.batchId === str(chosen.id) ? ubDetailState.items : [];
+    const viewJob = detailJobView(chosen, batchItems);
     setHidden(els.jobsEmpty, true);
-    setHidden(els.unifiedBatchDetail, true);
     setHidden(els.jobContent, false);
-    renderSelectedJob(chosen);
+    renderSelectedJob(viewJob);
+    renderPersonalizedDetail(chosen);
   }
 
   function ubBatchSig(items) {
@@ -2311,7 +2314,7 @@
   function ensureUnifiedBatchRuns(batchId, force = false) {
     const id = str(batchId);
     if (!id || ubDetailState.loading) return;
-    if (!force && ubDetailState.batchId === id && Date.now() - ubDetailState.loadedAt < 5000) return;
+    if (!force && ubDetailState.batchId === id && Date.now() - ubDetailState.loadedAt < 8000) return;
     const isSame = ubDetailState.batchId === id;
     ubDetailState.loading = true;
     ubDetailState.error = '';
@@ -2356,13 +2359,6 @@
     return n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${Math.round(n)} MB`;
   }
 
-  function ubNodeCpuText(h) {
-    if (!h) return '待上报';
-    const cpu = str(h.cpuModel || '').trim() || 'CPU 未知';
-    const th = num(h.cpus);
-    return th !== null ? `${cpu} · ${th} 线程` : cpu;
-  }
-
   function ubRenderTable(headers, rows) {
     const wrapEl = el('div', 'ub-table-wrap');
     const table = el('table', 'ub-table');
@@ -2393,80 +2389,183 @@
     return box;
   }
 
-  function renderUnifiedBatchDetail(job) {
-    if (!els.unifiedBatchDetail) return;
-    ensureUnifiedBatchRuns(job.id, false);
-    const isGa = job.source === 'ga-ci';
-    const meta = jobStatusMeta(job.status, job.paused);
-    const nc = normalizeCounts(job);
-    const first = inputsOf(job)[0] || { branch: '', sha: '' };
+  function ciJobKind(name, fallback) {
+    const n = str(name);
+    if (n.startsWith('playwright')) return 'game-e2e';
+    if (n.startsWith('server-unit')) return 'server-unit';
+    if (n.startsWith('game-unit') || n.startsWith('unit-')) return 'game-unit';
+    if (n.startsWith('test-hub')) return 'test-hub';
+    return str(fallback || '') || 'tooling';
+  }
 
-    const headLeft = el('div', 'ub-head-left');
-    headLeft.append(
-      el('span', `status-badge ${meta.cls}`, meta.label),
-      el('span', 'badge-chip', isGa ? 'GA 云节点批次' : '物理机历史批次'),
-      el('h3', 'ub-title', str(job.title || (isGa ? 'GitHub Actions 批次' : '物理测试批次'))),
-    );
-    const headActions = el('div', 'ub-head-actions');
-    const refreshBtn = el('button', 'btn btn-sm btn-outline', ubDetailState.loading ? '加载明细中…' : '刷新明细');
-    refreshBtn.type = 'button';
-    refreshBtn.disabled = ubDetailState.loading;
-    refreshBtn.addEventListener('click', () => ensureUnifiedBatchRuns(job.id, true));
-    headActions.appendChild(refreshBtn);
-    const runLink = makeExternalLinkBtn(job.externalUrl, '在 GitHub 查看 Run ↗');
-    if (runLink) headActions.appendChild(runLink);
-
-    const head = el('div', 'ub-head', undefined);
-    head.append(headLeft, headActions);
-
-    const ciJobs = Array.isArray(job.ciJobs) ? job.ciJobs : [];
-    const jDone = ciJobs.filter((j) => j.status === 'completed').length;
-    const progressText = isGa
-      ? (ciJobs.length ? `Job ${jDone}/${ciJobs.length}` : 'Job 待同步') + (nc.total > 0 ? ` · 通过 ${nc.passed} · 失败 ${nc.failed}${nc.passed + nc.failed !== nc.total ? ` · 共 ${nc.total}` : ''}` : '')
-      : `完成 ${nc.done}/${nc.total}（通过 ${nc.passed} · 失败 ${nc.failed} · 取消 ${nc.cancelled}）`;
-
-    const metaGrid = el('div', 'ub-meta-grid');
-    metaGrid.append(
-      el('div', '', `批次 ID：${job.id}`),
-      el('div', '', `分支 / 提交：${first.branch || '—'}${first.sha ? ` @${shortSha(first.sha)}` : ''}`),
-      el('div', '', `创建时间：${num(job.submittedAt) ? fmtFullTime(num(job.submittedAt)) : '—'}`),
-      el('div', 'ub-duration-meta', `执行耗时：${batchExecDurationText(job)}`),
-      el('div', '', `批次进度：${progressText}`),
-    );
-
-    const children = [head, metaGrid];
-
-    // 执行机器硬件概览
-    const nodesSec = el('section', 'ub-section');
-    const nodesHead = el('div', 'ub-section-head');
-    nodesHead.appendChild(el('h4', 'ub-section-title', '执行机器（抽象执行节点 · CPU / 内存）'));
-    nodesSec.appendChild(nodesHead);
-    const nodeWrap = el('div', 'ub-nodes');
-    const nodes = Array.isArray(job.nodes) ? job.nodes : [];
-    if (nodes.length) {
-      nodes.slice(0, 12).forEach((n, idx) => {
-        const chip = el('div', 'ub-node-chip');
-        const title = isGa ? `GA 节点 #${idx + 1}` : str(n.machineId);
-        chip.title = isGa ? str(n.runnerName || n.machineId || '') : str(n.machineId);
-        chip.append(
-          el('div', 'ub-node-top', title),
-          el('div', 'ub-node-sub', shortCpuModel(n.cpuModel) + (num(n.cpus) !== null ? ` · ${num(n.cpus)} 线程` : '')),
-          el('div', 'ub-node-sub', `${ubFmtMem(n.memTotalMb)} 内存 · ${shortGpuLabel(n.gpuModel)}`),
-        );
-        nodeWrap.appendChild(chip);
-      });
-    } else {
-      nodeWrap.appendChild(el('div', 'ub-node-sub', isGa ? 'Runner 启动并输出环境信息后自动显示 CPU / 内存（也可看下方各 Job 明细）' : '暂无节点硬件信息'));
+  // 把 SQLite 文件执行行（/api/runs?batch=... 返回）转成通用详情组件可渲染的单元结构
+  function runRowToUnit(it, idx, input, job) {
+    const rawState = str(it.state || it.status);
+    let state = 'pending';
+    if (Object.prototype.hasOwnProperty.call(UNIT_STATE_META, rawState)) state = rawState;
+    else if (rawState === 'queued') state = 'pending';
+    else if (rawState === 'success') state = 'passed';
+    const totalCount = num(it.totalCount);
+    let progress;
+    if (totalCount !== null && totalCount > 0) {
+      const p = Math.max(0, Math.min(totalCount, Number(it.passedCount) || 0));
+      const f = Math.max(0, Math.min(totalCount - p, Number(it.failedCount) || 0));
+      progress = { total: totalCount, passed: p, failed: f, skipped: 0 };
     }
-    nodesSec.appendChild(nodeWrap);
-    children.push(nodesSec);
+    const isGaRow = it.machineKind === 'ga' || str(it.machineId).startsWith('ga-ci') || job.source === 'ga-ci';
+    const unit = {
+      unitId: str(it.runKey || it.unitId || ('run-row-' + idx)),
+      kind: str(it.kind || job.sampleKind || 'tooling'),
+      file: str(it.file || ''),
+      files: Array.isArray(it.files) && it.files.length ? it.files : (it.file ? [it.file] : []),
+      branch: str(it.branch || input.branch || job.branch || '') || null,
+      sha: str(it.sha || input.sha || job.sha || '') || null,
+      state,
+      machineId: str(it.machineId || (isGaRow ? 'ga-ci' : '')) || null,
+      machineKind: isGaRow ? 'ga' : (str(it.machineKind) || 'physical'),
+      cpuModel: it.cpuModel ?? null,
+      cpus: num(it.cpus),
+      memTotalMb: num(it.memTotalMb),
+      gpuModel: it.gpuModel ?? null,
+      attempt: num(it.attempt) ?? 1,
+      started: state !== 'pending' || Boolean(it.startedAt),
+      startedAt: num(it.startedAt),
+      finishedAt: num(it.finishedAt),
+      durationMs: num(it.durationMs),
+      executionMs: num(it.durationMs),
+      prepareMs: null,
+      error: it.error ?? null,
+      externalUrl: it.externalUrl || (isGaRow ? job.externalUrl : null) || null,
+    };
+    if (progress) unit.progress = progress;
+    return unit;
+  }
 
+  // 尚未产出文件级结果的 GitHub 执行任务映射为通用单元（让「正在执行的测试」实时显示运行中的 Job）
+  function jobUnitFromCiJob(j, input, job) {
+    const ciSt = ubCiJobStatus(j);
+    const state = ciSt === 'queued' ? 'pending' : ciSt;
+    const t0 = Date.parse(str(j && j.startedAt || '')) || null;
+    const t1 = Date.parse(str(j && j.completedAt || '')) || null;
+    const dur = t0 !== null ? Math.max(0, (t1 || Date.now()) - t0) : null;
+    const h = j && j.host && typeof j.host === 'object' ? j.host : null;
+    const label = str(j && j.name || '') || `Job ${str(j && j.id || '')}`;
+    return {
+      unitId: 'ci-job-' + str(j && j.id || label),
+      kind: ciJobKind(j && j.name, job.sampleKind),
+      file: label,
+      files: [],
+      branch: input.branch || null,
+      sha: input.sha || null,
+      state,
+      machineId: 'ga-ci',
+      machineKind: 'ga',
+      cpuModel: h ? h.cpuModel ?? null : null,
+      cpus: h ? num(h.cpus) : null,
+      memTotalMb: h ? num(h.memTotalMb) : null,
+      gpuModel: h && h.gpu ? h.gpu.model ?? null : null,
+      attempt: 1,
+      started: state !== 'pending' || t0 !== null,
+      startedAt: t0,
+      finishedAt: t1,
+      durationMs: dur,
+      executionMs: dur,
+      prepareMs: null,
+      error: state === 'failed' ? `GitHub Job ${str(j.conclusion || 'failure')}（文件级结果未产出或回收中，详见下方执行任务与 Job 日志）` : null,
+      externalUrl: j.htmlUrl || job.externalUrl || null,
+    };
+  }
+
+  // 通用层视图模型：把 GA（ghci:）、历史归档批次规整为与统一物理批次同构的 job 视图，供 renderSelectedJob 复用
+  function detailJobView(job, batchItems = []) {
+    const input = inputsOf(job)[0] || { branch: str(job.branch || ''), sha: str(job.sha || '') };
+    const view = {
+      ...job,
+      repo: str(job.repo || '') || (job.source === 'ga-ci' ? 'GitHub Actions' : 'testhub'),
+      inputs: inputsOf(job),
+    };
+    if (Array.isArray(job.units) && job.units.length > 0) return view;
+
+    const rows = Array.isArray(batchItems) ? batchItems : [];
+    const fileRows = rows.filter((it) => it && !it.isJobEntry);
+    const units = fileRows.map((it, idx) => runRowToUnit(it, idx, input, job));
+    const coveredJobs = new Set();
+    for (const it of fileRows) {
+      const gid = Number(it.githubJobId) || 0;
+      if (gid > 0) coveredJobs.add(gid);
+    }
+    const ciJobs = Array.isArray(job.ciJobs) ? job.ciJobs : [];
+    for (const j of ciJobs) {
+      const name = str(j && j.name || '');
+      if (name === 'prepare' || name === 'game-build') continue;
+      if (coveredJobs.has(Number(j.id))) continue;
+      if (j && j.status === 'completed' && num(j.importedFiles) !== null && num(j.importedFiles) > 0) continue;
+      units.push(jobUnitFromCiJob(j, input, job));
+    }
+
+    if (units.length > 0) {
+      view.units = units;
+      view.total = units.length;
+      view.counts = null; // 按 units 重算计数，确保 KPI、进度条、摘要与单元明细完全一致
+    } else {
+      view.units = undefined; // 无明细时由 renderUnits/normalizeCounts 走 job.counts 汇总降级提示
+    }
+    return view;
+  }
+
+  // 个性化层：放在通用详情下方，仅展示该批次类型特有的信息（GitHub Run/Jobs 与硬件概览）
+  function renderPersonalizedDetail(job) {
+    if (!els.jobPersonalized) return;
+    const isGa = job.source === 'ga-ci';
+    const ciJobs = Array.isArray(job.ciJobs) ? job.ciJobs : [];
     const batchItems = ubDetailState.batchId === str(job.id) ? ubDetailState.items : [];
-    const fileItems = batchItems.filter((it) => !it.isJobEntry);
+    const fileItems = batchItems.filter((it) => it && !it.isJobEntry);
+    const container = el('section', 'card ub-detail job-personalized-card');
 
-    // GA 批次：逐 Job 显示执行机器 CPU / 内存与状态
-    if (isGa && ciJobs.length) {
-      const jobSec = el('section', 'ub-section');
+    if (isGa) {
+      const sec = el('div', 'ub-section');
+      const head = el('div', 'ub-section-head');
+      head.appendChild(el('h4', 'ub-section-title', 'GitHub Actions 运行'));
+      const link = makeExternalLinkBtn(job.externalUrl, '在 GitHub 查看 Run ↗');
+      if (link) head.appendChild(link);
+      sec.appendChild(head);
+      const line = el('div', 'ci-host-line');
+      line.appendChild(el('span', '', str(job.title || 'GitHub Actions 批次') + (job.runNumber ? `（Run #${job.runNumber}）` : '')));
+      if (ubDetailState.loading) line.appendChild(el('span', 'muted-xs', ' · 正在更新执行明细…'));
+      sec.appendChild(line);
+      container.appendChild(sec);
+    }
+
+    // 硬件概览：GA 与历史归档物理批次显示抽象执行节点硬件卡（活跃统一批次已在各单元与下方节点卡片展示）
+    if (isGa || job.historyOnly === true) {
+      const sec = el('div', 'ub-section');
+      const head = el('div', 'ub-section-head');
+      head.appendChild(el('h4', 'ub-section-title', '执行机器（抽象执行节点 · CPU / 内存）'));
+      sec.appendChild(head);
+      const nodeWrap = el('div', 'ub-nodes');
+      const nodes = Array.isArray(job.nodes) ? job.nodes : [];
+      if (nodes.length) {
+        nodes.slice(0, 12).forEach((n, idx) => {
+          const chip = el('div', 'hw-summary-card');
+          chip.title = str(n.runnerName || n.machineId || '');
+          const cpuLine = shortCpuModel(n.cpuModel) + (num(n.cpus) !== null ? ` · ${num(n.cpus)} 线程` : '');
+          const subLine = `${ubFmtMem(n.memTotalMb)} 内存 · ${shortGpuLabel(n.gpuModel, n.gpuKind)}`;
+          chip.append(
+            el('div', 'ub-node-top', isGa ? `GA 节点 #${idx + 1}` : str(n.machineId)),
+            el('div', 'ub-node-sub', cpuLine),
+            el('div', 'ub-node-sub', subLine),
+          );
+          nodeWrap.appendChild(chip);
+        });
+      } else {
+        nodeWrap.appendChild(el('div', 'ub-node-sub', isGa ? 'Runner 启动并输出环境信息后自动显示 CPU / 内存' : '暂无节点硬件信息'));
+      }
+      sec.appendChild(nodeWrap);
+      container.appendChild(sec);
+    }
+
+    if (ciJobs.length) {
+      const jobSec = el('div', 'ub-section');
       const jh = el('div', 'ub-section-head');
       jh.append(el('h4', 'ub-section-title', `批次内执行任务 · GitHub Jobs（${ciJobs.length}）`));
       jobSec.appendChild(jh);
@@ -2500,50 +2599,16 @@
           linkCell,
         ];
       });
-      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '耗时', '外链'], rows));
-      children.push(jobSec);
+      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '执行耗时', '外链'], rows));
+      container.appendChild(jobSec);
     }
 
-    // 统一文件/单元执行记录表（与搜索整合：搜索文件或错误关键字命中的批次在这里看到具体命中记录）
-    const fileSec = el('section', 'ub-section');
-    const fh = el('div', 'ub-section-head');
-    fh.append(
-      el('h4', 'ub-section-title', `文件 / 单元执行记录（${fileItems.length}${batchItems.length !== fileItems.length ? ` / 共 ${batchItems.length} 行` : ''}）`),
-      el('span', 'muted-xs', ubDetailState.loading ? '正在更新…' : (ubDetailState.error ? `刷新异常：${ubDetailState.error}（展示上次结果）` : '保留 30 天，实时在跑单元同步显示')),
-    );
-    fileSec.appendChild(fh);
-    const shown = fileItems.slice(0, 200);
-    if (shown.length) {
-      const rows = shown.map((it) => {
-        const im = jobStatusMeta(str(it.status));
-        const parts = splitPath(str(it.file || ''));
-        const tc = num(it.totalCount);
-        const pc = num(it.passedCount);
-        const caseText = tc !== null ? `${pc ?? '—'}/${tc}` : '—';
-        const hwSub = [
-          it.memTotalMb ? `内存 ${ubFmtMem(it.memTotalMb)}` : '',
-          it.gpuModel ? `GPU ${it.gpuModel}` : '',
-          str(it.machineId),
-        ].filter(Boolean).join(' · ');
-        const errNode = it.error ? el('span', 'ub-error', str(it.error).slice(0, 160)) : el('span', '', '—');
-        if (it.error) errNode.title = str(it.error);
-        return [
-          ubHwCell(parts.base || str(it.file), parts.dir),
-          el('span', `status-badge ${im.cls}`, im.label),
-          caseText,
-          ubHwCell(ubNodeCpuText(it.cpuModel ? it : null), hwSub),
-          fmtDurMs(num(it.durationMs)),
-          errNode,
-          makeExternalLinkBtn(it.externalUrl, '日志 ↗') || el('span', '', '—'),
-        ];
-      });
-      fileSec.appendChild(ubRenderTable(['文件 / 单元', '状态', '用例 通过/总', '执行机器（CPU · 内存）', '耗时', '错误摘要', '日志'], rows));
-      if (fileItems.length > shown.length) fileSec.appendChild(el('p', 'muted-xs', `仅展示前 ${shown.length} 条（共 ${fileItems.length} 条），可用左侧搜索缩小范围。`));
-    } else if (!ubDetailState.loading) {
-      fileSec.appendChild(el('div', 'empty-box empty-in-card', isGa ? '该批次暂无已入库的文件级结果（GA Job 完成后由 Hub 回收公开日志自动入库）。' : '该历史批次暂无文件级记录（可能已超 30 天保留期）。'));
+    if (!container.childNodes.length) {
+      setHidden(els.jobPersonalized, true);
+      return;
     }
-    children.push(fileSec);
-    els.unifiedBatchDetail.replaceChildren(...children);
+    els.jobPersonalized.replaceChildren(container);
+    setHidden(els.jobPersonalized, false);
   }
 
   function renderOfflineAndStaleBanners() {
@@ -3668,7 +3733,7 @@
       'batch-panel', 'batch-panel-body', 'btn-toggle-batches', 'job-search', 'job-status-filter', 'job-machine-kind-filter',
       'btn-follow-latest', 'batch-count-label', 'batch-filter-note', 'batch-list', 'batch-list-footer',
       'initial-loading', 'initial-error', 'initial-error-msg', 'jobs-empty', 'jobs-empty-title',
-      'jobs-empty-desc', 'btn-clear-job-filter', 'job-content', 'unified-batch-detail', 'job-status-badge', 'job-id',
+      'jobs-empty-desc', 'btn-clear-job-filter', 'job-content', 'job-personalized', 'job-status-badge', 'job-id',
       'btn-copy-job', 'follow-badge', 'job-parent-wrap', 'btn-parent-job', 'job-waiting-wrap', 'btn-waiting-job', 'job-safewait',
       'job-repo', 'job-inputs', 'job-alerts', 'kpi-done', 'kpi-total', 'kpi-done-sub',
       'kpi-eta', 'kpi-eta-sub', 'kpi-active', 'kpi-active-sub', 'kpi-submitted', 'kpi-submitted-sub',

@@ -173,38 +173,94 @@ test('工具链下载安全门禁：Hub 包损坏/失败时回退 GitHub 官方�
   assert.equal(readdirSync(dir2).some((n) => n.startsWith('.download-')), false, '临时下载文件已清理');
 });
 
-test('看板两处交互约束：默认选中左侧列表最新第一条 + 详情含执行耗时且计算函数真实可用', () => {
+test('看板交互约束：默认选中最新一条 + 物理/GA 共用通用详情组件（提交时间/已历时统一）+ 个性化层在通用层之后', () => {
   const dash = readFileSync(new URL('../dashboard.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../dashboard.html', import.meta.url), 'utf8');
   assert.ok(dash.includes('const listTop = filteredJobsList(sortedJobs)[0] || null;'), '选中源为左侧列表当前可见的第一条');
   assert.ok(!dash.includes("sortedJobs.find((j) => j.status === 'running' || j.status === 'queued') || sortedJobs[0]"), '不再跳到下方 running/queued 批次');
-  assert.ok(dash.includes('执行耗时：${batchExecDurationText(job)}'), '详情头部展示执行耗时');
 
-  // 抽出真实 batchExecDurationText 函数体运行验证
-  const m = /function batchExecDurationText\(job, nowMs = Date\.now\(\)\) \{[\s\S]*?\r?\n  \}\r?\n/.exec(dash);
-  assert.ok(m, '找到 batchExecDurationText 函数定义');
+  // 两层详情：通用层统一用 renderSelectedJob(viewJob) → #jobContent，个性化层在之后渲染到 #job-personalized
+  assert.ok(dash.includes('function detailJobView(job, batchItems = []) {'), '有通用详情视图模型归一函数');
+  assert.ok(dash.includes('renderSelectedJob(viewJob);'), 'GA 与历史批次也走同一套 renderSelectedJob 通用组件');
+  assert.ok(dash.includes('renderPersonalizedDetail(chosen);'), '通用层之后渲染个性化层');
+  assert.ok(dash.indexOf('renderSelectedJob(viewJob);') < dash.indexOf('renderPersonalizedDetail(chosen);'), '先通用层、后个性化层');
+  assert.ok(!dash.includes('renderUnifiedBatchDetail'), '不再保留独立的 GA/历史批次详情组件');
+  assert.ok(html.includes('id="job-personalized"'), 'HTML 含个性化层容器');
+  assert.ok(
+    html.indexOf('class="duo-grid"') < html.indexOf('id="job-personalized"') && html.indexOf('id="job-personalized"') < html.indexOf('id="units-card"'),
+    '阅读顺序：通用概览/摘要 → 个性化层 → 单元明细长列表',
+  );
+  assert.ok(html.includes('<div class="kpi-label">提交时间</div>'), 'KPI 标签统一为提交时间');
+  assert.ok(!dash.includes('创建时间'), '术语统一：不再出现创建时间');
+  assert.ok(dash.includes('已历时 ${fmtSpanMs(span)}'), '已历时标签统一展示');
+
+  const extractFn = (src, name) => {
+    const idx = src.indexOf(`function ${name}(`);
+    assert.ok(idx >= 0, `找到 ${name} 函数定义`);
+    const b0 = src.indexOf('{', idx);
+    let depth = 0;
+    for (let i = b0; i < src.length; i += 1) {
+      if (src[i] === '{') depth += 1;
+      else if (src[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return src.slice(idx, i + 1);
+      }
+    }
+    throw new Error(`unclosed ${name}`);
+  };
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null));
   const str = (v) => (v === null || v === undefined ? '' : String(v));
-  const fmtDurMs = (ms) => {
-    if (!Number.isFinite(ms) || ms < 0) return '—';
-    const totalSec = Math.floor(ms / 1000);
-    if (totalSec < 60) return `${Math.round(ms / 1000)}s`;
-    return `${Math.floor(totalSec / 60)}m${String(totalSec % 60).padStart(2, '0')}s`;
-  };
-  // eslint-disable-next-line no-new-func
-  const fn = new Function('num', 'str', 'fmtDurMs', 'Date', m[0] + '\nreturn batchExecDurationText;')(num, str, fmtDurMs, Date);
 
+  // 1) 已历时计算：终态按提交→完成跨度，运行中按提交→当前
+  // eslint-disable-next-line no-new-func
+  const elapsedFn = new Function('num', 'str', 'TERMINAL_JOB_STATES', 'Date', extractFn(dash, 'jobElapsedSpanMs') + '\nreturn jobElapsedSpanMs;')(
+    num, str, new Set(['passed', 'failed', 'blocked', 'cancelled']), Date,
+  );
   const t0 = 1_700_000_000_000;
-  const completedJob = {
-    status: 'passed', submittedAt: t0 - 10_000, finishedAt: t0 + 90_000,
+  const unifiedDone = { status: 'failed', submittedAt: t0, finishedAt: null, units: [{ finishedAt: t0 + 60_000 }, { finishedAt: t0 + 100_000 }] };
+  assert.equal(elapsedFn(unifiedDone, t0 + 999_000), 100_000, '统一批次终态已历时 = 最晚单元完成 − 提交时间');
+  const gaDone = { status: 'failed', submittedAt: t0 - 10_000, ciJobs: [{ completedAt: new Date(t0 + 90_000).toISOString() }] };
+  assert.equal(elapsedFn(gaDone, t0 + 999_000), 100_000, 'GA 批次终态已历时 = Job 完成 − 提交时间');
+  assert.equal(elapsedFn({ status: 'running', submittedAt: t0 }, t0 + 59_000), 59_000, '运行中已历时 = 当前 − 提交时间');
+
+  // 2) detailJobView：GA 卡（ciJobs + 入库文件行）规整为通用 units 视图，失败行带错误与用例进度，运行中未覆盖 Job 补充展示
+  const U_STATES = { pending: 1, reserved: 1, running: 1, committing: 1, passed: 1, failed: 1, blocked: 1, cancelled: 1 };
+  const inputsOfStub = (job) => (Array.isArray(job.inputs) ? job.inputs : []);
+  // eslint-disable-next-line no-new-func
+  const detailFn = new Function(
+    'str', 'num', 'UNIT_STATE_META', 'inputsOf', 'Date',
+    extractFn(dash, 'ubCiJobStatus') + '\n'
+    + extractFn(dash, 'ciJobKind') + '\n'
+    + extractFn(dash, 'runRowToUnit') + '\n'
+    + extractFn(dash, 'jobUnitFromCiJob') + '\n'
+    + extractFn(dash, 'detailJobView') + '\nreturn detailJobView;',
+  )(str, num, U_STATES, inputsOfStub, Date);
+
+  const gaCard = {
+    id: 'ghci:555', source: 'ga-ci', status: 'running', submittedAt: t0,
+    externalUrl: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/555',
+    inputs: [{ branch: 'feat/1', sha: 'a'.repeat(40) }],
     ciJobs: [
-      { name: 'prepare', startedAt: new Date(t0).toISOString(), completedAt: new Date(t0 + 10_000).toISOString() },
-      { name: 'u1', startedAt: new Date(t0 + 5_000).toISOString(), completedAt: new Date(t0 + 90_000).toISOString() },
+      { id: 1, name: 'prepare', status: 'completed', conclusion: 'success', importedFiles: 0 },
+      { id: 101, name: 'playwright-1-of-2', status: 'completed', conclusion: 'failure', startedAt: new Date(t0).toISOString(), completedAt: new Date(t0 + 50_000).toISOString(), importedFiles: 2 },
+      { id: 102, name: 'playwright-2-of-2', status: 'in_progress', conclusion: null, startedAt: new Date(t0 + 50_000).toISOString(), importedFiles: 0 },
     ],
   };
-  assert.equal(fn(completedJob, t0 + 999_000), '1m30s', '已完成批次取最早 Job 开始到最晚 Job 结束（含 prepare）耗时');
-
-  const runningJob = { ...completedJob, status: 'running', finishedAt: null };
-  assert.ok(fn(runningJob, t0 + 59_000).includes('（进行中）') && fn(runningJob, t0 + 59_000).includes('59s'), '运行中显示已执行时长并标注进行中');
+  const batchItems = [
+    { runKey: 'ghci:555:101:f1', githubJobId: 101, file: 'game-client/tests/e2e/f1.spec.ts', status: 'failed', kind: 'game-e2e', durationMs: 12000, error: 'expect visible failed', totalCount: 4, passedCount: 3, failedCount: 1 },
+    { runKey: 'ghci:555:101:f2', githubJobId: 101, file: 'game-client/tests/e2e/f2.spec.ts', status: 'passed', kind: 'game-e2e', durationMs: 9000, totalCount: 2, passedCount: 2, failedCount: 0 },
+  ];
+  const view = detailFn(gaCard, batchItems);
+  assert.equal(view.units.length, 3, '2 个文件单元 + 1 个未产出文件且仍在运行的 Job 单元（prepare 不计入）');
+  assert.equal(view.total, 3);
+  assert.equal(view.counts, null);
+  assert.equal(view.repo, 'GitHub Actions');
+  assert.equal(view.units[0].state, 'failed');
+  assert.equal(view.units[0].error, 'expect visible failed');
+  assert.deepEqual(view.units[0].progress, { total: 4, passed: 3, failed: 1, skipped: 0 });
+  assert.equal(view.units[0].machineKind, 'ga');
+  assert.equal(view.units[2].unitId, 'ci-job-102');
+  assert.equal(view.units[2].state, 'running');
 
   const localTpl = new URL('../runner/test.yml', import.meta.url);
   const testYml = readFileSync(existsSync(localTpl) ? localTpl : new URL('../../.github/workflows/test.yml', import.meta.url), 'utf8');

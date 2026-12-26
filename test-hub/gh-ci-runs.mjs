@@ -157,7 +157,7 @@ export function createGhCiReader({
       ...base,
       host: keep?.host ?? null,
       hostChecked: keep?.hostChecked ?? false,
-      harvested: keep?.harvested ?? false,
+      harvested: (base.status === 'completed' && base.conclusion === 'skipped') ? true : (keep?.harvested ?? false),
       importedFiles: keep?.importedFiles ?? 0,
     };
   }
@@ -289,7 +289,13 @@ export function createGhCiReader({
         if (needFinal || needHost) pending.push({ bucket, entry, needFinal });
       }
     }
-    pending.sort((a, b) => Number(b.needFinal) - Number(a.needFinal) || b.bucket.run.id - a.bucket.run.id);
+    // Hub 统一批次关联（pinned）的 run 优先回收日志：避免公开仓新 push 的大量无关 run 把 pinned run 挤在队尾（每轮仅 MAX_LOG_FETCH_PER_CYCLE 个）
+    const pinnedSet = new Set(pinned.map((x) => Number(x) || 0));
+    pending.sort((a, b) =>
+      Number(pinnedSet.has(b.bucket.run.id)) - Number(pinnedSet.has(a.bucket.run.id))
+      || Number(b.needFinal) - Number(a.needFinal)
+      || b.bucket.run.id - a.bucket.run.id
+    );
     for (const item of pending.slice(0, MAX_LOG_FETCH_PER_CYCLE)) {
       const { bucket, entry, needFinal } = item;
       try {

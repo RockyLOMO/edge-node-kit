@@ -1693,3 +1693,8 @@ body {
 .ub-cell-sub { color: var(--text-muted, #64748b); font-size: 11px; margin-top: 2px; word-break: break-all; }
 .ub-error { color: #b91c1c; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 .input-readonly { background: #f1f5f9 !important; color: #475569 !important; cursor: text; }
+
+/* 详情两层结构：上方 #job-content 为物理/GA 通用组件，下方 #job-personalized 为各自个性化部分 */
+.job-personalized { margin-top: 10px; }
+.job-personalized[hidden] { display: none; }
+.hw-summary-card { border: 1px solid var(--border, #e2e8f0); border-radius: 8px; padding: 8px 10px; font-size: 12px; background: var(--bg-soft, #f8fafc); min-width: 220px; flex: 1 1 220px; max-width: 360px; }

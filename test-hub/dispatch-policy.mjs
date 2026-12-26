@@ -238,10 +238,16 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const run = runEntry?.run ?? null;
   const runStatus = run ? String(run.status || '') : '';
   const runDone = runStatus === 'completed';
-  const allHarvested = runDone && jobs.length > 0 && jobs.every((j) => j && j.status === 'completed' && j.harvested === true);
   const prepareJob = jobs.find((j) => j?.name === 'prepare');
   const buildJob = jobs.find((j) => j?.name === 'game-build');
   const matrixJobs = jobs.filter((j) => j && j.name !== 'prepare' && j.name !== 'game-build');
+  // harvest/import 按 Job 整批落库：SQLite 中某文件已有结果行即说明产出它的 Job 已完整导入，
+  // 绝不能再因 Hub 重启丢失的内存 harvested 标志（或无关的 prepare/game-build 日志未回收）退回 running。
+  // matrixSettled 仅用于“该文件无结果行时”的兜底推断，并提供超时宽限避免 skipped/日志缺失永久卡 running。
+  const matrixDone = runDone && matrixJobs.length > 0 && matrixJobs.every((j) => j && j.status === 'completed');
+  const matrixHarvested = matrixDone && matrixJobs.every((j) => j.harvested === true);
+  const matrixEndMs = Math.max(0, ...matrixJobs.map((j) => Date.parse(j?.completedAt || '') || 0));
+  const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > 45_000);
   const failedMatrixNames = matrixJobs.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out').map((j) => String(j.name));
 
   return (dispatch.files ?? []).map((file) => {
@@ -284,11 +290,6 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
       return { ...base, state: 'failed', error: err, started: true, durationMs: dur || null, startedAt: t0 ?? (toMsOrNull(rows[0].startedAt) ?? t1), finishedAt: t1, ...(prog ? { progress: prog } : {}) };
     }
 
-    if (!allHarvested) {
-      const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');
-      return { ...base, state: st, error: null, started: st === 'running', durationMs: null, startedAt: null, finishedAt: null };
-    }
-
     if (rows.length) {
       const dur = rows.reduce((s, r) => s + (Number.isFinite(Number(r.durationMs)) ? Number(r.durationMs) : 0), 0);
       const starts = rows.map((r) => Number(r.startedAt)).filter((n) => Number.isFinite(n) && n > 0);
@@ -319,6 +320,10 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     if ((prepareJob && prepareJob.conclusion !== 'success') || (buildJob && ['failure', 'timed_out', 'cancelled'].includes(buildJob.conclusion))) {
       const stage = prepareJob && prepareJob.conclusion !== 'success' ? 'prepare' : 'game-build';
       return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${prepareJob?.conclusion ?? buildJob?.conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: null };
+    }
+    if (!matrixSettled) {
+      const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');
+      return { ...base, state: st, error: null, started: st === 'running', durationMs: null, startedAt: null, finishedAt: null };
     }
     if (failedMatrixNames.length) {
       return { ...base, state: 'failed', error: `GitHub Actions 任务失败且未产出该文件结果：${failedMatrixNames.slice(0, 5).join(', ')}`.slice(0, 2000), started: true, durationMs: null, startedAt: null, finishedAt: null };

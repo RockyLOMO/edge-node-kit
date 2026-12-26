@@ -555,3 +555,18 @@ test('DASH 看板脚本不引用未声明标识符（TS2304 / TS2552 / TDZ 门�
   const bad = out.split(/\r?\n/).filter((line) => /error TS(2304|2552|2448|2454)\b/.test(line));
   assert.deepEqual(bad, [], `dashboard.js 存在未声明标识符或 TDZ 引用（运行时会抛 ReferenceError）：\n${bad.join('\n')}`);
 });
+
+test('Hub 部署交接：stop 信号优雅关闭后真正退出进程，远端激活等待强杀进程回收并清理死锁文件', () => {
+  const serverSrc = fs.readFileSync(path.join(REPO_ROOT, 'test-hub', 'server.mjs'), 'utf8');
+  assert.ok(serverSrc.includes('Promise.resolve(close()).catch(() => {}).finally(() => { process.exit(0); });'),
+    'SIGINT/SIGTERM 完成 close() 后必须 process.exit(0)，不能被未关闭的后台定时器卡住不退');
+
+  const psPath = path.join(REPO_ROOT, 'deploy', 'test-hub', 'activate-remote.ps1');
+  if (!fs.existsSync(psPath)) return; // 公开镜像不含 deploy/ 目录
+  const ps = fs.readFileSync(psPath, 'utf8');
+  assert.ok(ps.includes('Wait-Process -Id $pidItem -Timeout 10'), '强杀旧 Hub 后必须 Wait-Process 等进程对象回收');
+  assert.ok(ps.includes('coordinator.lock'), '激活脚本需清理确认死亡 PID 遗留的 coordinator.lock');
+  const killIdx = ps.indexOf('Stop-Process -Id $pidItem -Force');
+  const waitIdx = ps.indexOf('Wait-Process -Id $pidItem -Timeout 10');
+  assert.ok(killIdx >= 0 && waitIdx > killIdx, '先 Force 停止再 Wait-Process');
+});

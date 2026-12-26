@@ -3191,7 +3191,7 @@ if (isMain) {
     const stop = () => {
       if (stopping) return;
       stopping = true;
-      Promise.resolve(close()).catch(() => {}).finally(() => { process.exitCode = 0; });
+      Promise.resolve(close()).catch(() => {}).finally(() => { process.exit(0); });
     };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);

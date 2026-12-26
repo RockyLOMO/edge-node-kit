@@ -59,6 +59,42 @@ test('ci-summary 分块编解码（带时间戳/ANSI）与结果白名单清洗'
   assert.equal(sanitizeResultSummary({ items: 'not-array' }), null);
 });
 
+test('dual-test-reporter：Playwright 文件级失败 error 汇总前 3 条失败用例名与原因且经白名单清洗不丢', async () => {
+  const { default: DualTestReporter } = await import('../scripts/dual-test-reporter.mjs');
+  const origWrite = process.stdout.write.bind(process.stdout);
+  let captured = '';
+  process.stdout.write = ((chunk, ...rest) => {
+    if (typeof chunk === 'string' || chunk instanceof Uint8Array) captured += chunk.toString();
+    const cb = typeof rest.find((a) => typeof a === 'function') === 'function' ? rest.find((a) => typeof a === 'function') : null;
+    if (cb) cb();
+    return true;
+  });
+  try {
+    const rep = new DualTestReporter({ suite: 'game-e2e', shard: '1/5' });
+    rep.onBegin();
+    const fakeLoc = { file: join(process.cwd(), 'game-client', 'tests', 'e2e', 'bus_company', 'bus_company.spec.ts') };
+    const mkTest = (title) => ({ location: fakeLoc, title, titlePath: () => ['e2e', 'bus_company.spec.ts', title] });
+    rep.onTestEnd(mkTest('E56-A02 买卡、走到车门、夹卡上车只扣一次 @bus_company'), { status: 'passed', duration: 1200 });
+    rep.onTestEnd(mkTest('E56-A02 接班、出车库门、驾驶座双手握轮 @bus_company'), { status: 'failed', duration: 8000, error: { message: 'Error: expect(received).toBe(true)\nExpected: true Received: false' } });
+    rep.onTestEnd(mkTest('E56-A02 现金上车不扣卡 @bus_company'), { status: 'timedOut', duration: 9000, error: { message: 'Test timeout of 450000ms exceeded' } });
+    rep.onEnd();
+  } finally {
+    process.stdout.write = origWrite;
+  }
+  const raw = parseMarkerChunks(captured, 'RESULT');
+  assert.ok(raw && Array.isArray(raw.items), '应从 reporter stdout 解析出 XW_RESULT 摘要');
+  const clean = sanitizeResultSummary(raw);
+  assert.equal(clean.items.length, 1);
+  const it = clean.items[0];
+  assert.equal(it.status, 'failed');
+  assert.equal(it.failedCount, 2);
+  assert.equal(it.passedCount, 1);
+  assert.ok(it.error.includes('接班、出车库门、驾驶座双手握轮'), 'error 带第一条失败用例名');
+  assert.ok(it.error.includes('现金上车不扣卡'), 'error 同时带第二条失败用例名');
+  assert.ok(!it.error.includes('买卡、走到车门'), '已通过用例不应作为失败写进 error');
+  assert.ok(it.error.length <= 1200, 'error 长度不超 MAX_ITEM_ERROR(1200)');
+});
+
 test('gh-ci-runs：GitHub 触发与日志 302 回收硬件/结果、去 token、幂等入库与参数校验', async () => {
   const ghToken = 'ghp_' + key();
   const hostInfo = { cpuModel: 'AMD EPYC 9R14', cpus: 4, memTotalMb: 16384, platform: 'linux', gpu: { model: 'NVIDIA L4', kind: 'discrete' } };
@@ -254,8 +290,14 @@ test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅�
   const mpR = await req('POST', '/v1/ga-config', bearer, { maxParallel: 3 });
   assert.equal(mpR.status, 200);
   assert.equal((await mpR.json()).config.maxParallel, 3);
+  const mp12 = await req('POST', '/v1/ga-config', bearer, { maxParallel: 12 });
+  assert.equal(mp12.status, 200);
+  assert.equal((await mp12.json()).config.maxParallel, 12);
+  const mp20 = await req('POST', '/v1/ga-config', bearer, { maxParallel: 20 });
+  assert.equal(mp20.status, 200);
+  assert.equal((await mp20.json()).config.maxParallel, 20);
   assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 0 })).status, 400);
-  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 6 })).status, 400);
+  assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 21 })).status, 400);
   assert.equal((await req('POST', '/v1/ga-config', bearer, { maxParallel: 2.5 })).status, 400);
   assert.equal((await req('POST', '/v1/ga-config', 'Bearer ' + agentToken, { weight: 1 })).status, 401);
 

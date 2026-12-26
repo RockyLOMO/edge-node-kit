@@ -18,7 +18,7 @@ const SAFE_SUITE = new Set(['unit', 'playwright', 'game-unit', 'server-unit', 't
 export const DEFAULT_GA_WEIGHT = 100;
 export const GA_WEIGHT_MAX = 100_000;
 export const DEFAULT_GA_MAX_PARALLEL = 5;
-export const GA_MAX_PARALLEL_LIMIT = 5;
+export const GA_MAX_PARALLEL_LIMIT = 20;
 
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -140,7 +140,12 @@ export function createGhCiReader({
     return Number.isFinite(t) ? Math.round(t) : null;
   }
 
-  function projectJob(j, prev) {
+  function projectJob(j, prev, runUpdatedAt) {
+    // GitHub 偶发在 Job 刚转 completed 时 completed_at 仍为 null（最终一致性），且一旦日志已回收就不再重拉 jobs：
+    // 优先保留已知 completed_at，缺失时退回 run.updated_at，避免已结束 GA 任务永远没有结束时间。
+    const completedAt = j.completed_at
+      || (prev && prev.completedAt ? prev.completedAt : null)
+      || (j.status === 'completed' && runUpdatedAt ? runUpdatedAt : null);
     const base = {
       id: Number(j.id) || 0,
       runAttempt: Number(j.run_attempt) || 1,
@@ -148,7 +153,7 @@ export function createGhCiReader({
       status: String(j.status || 'unknown'),
       conclusion: j.conclusion ? String(j.conclusion).slice(0, 40) : null,
       startedAt: j.started_at || null,
-      completedAt: j.completed_at || null,
+      completedAt: completedAt || null,
       htmlUrl: typeof j.html_url === 'string' && j.html_url.startsWith('https://github.com/') ? j.html_url : null,
       runnerName: typeof j.runner_name === 'string' ? j.runner_name.slice(0, 80) : null,
     };
@@ -259,10 +264,11 @@ export function createGhCiReader({
     }
     for (const key of [...runsById.keys()]) if (!keepIds.has(key)) runsById.delete(key);
 
-    // 拉 jobs 列表：活跃 run 每次刷新，已完成 run 在全部 job 回收完之前补拉
+    // 拉 jobs 列表：活跃 run 每次刷新，已完成 run 在全部 job 回收完之前补拉；
+    // 已回收但 completedAt 仍缺失的 job 也必须继续补拉，直到拿到真实结束时间。
     for (const bucket of runsById.values()) {
       const runDone = bucket.run.status === 'completed';
-      const allDone = runDone && [...bucket.jobs.values()].length > 0 && [...bucket.jobs.values()].every((j) => j.harvested);
+      const allDone = runDone && [...bucket.jobs.values()].length > 0 && [...bucket.jobs.values()].every((j) => j.harvested && j.completedAt);
       if (allDone) continue;
       if (bucket.jobsFetchedAt && nowImpl() - bucket.jobsFetchedAt < runsTtlMs) continue;
       try {
@@ -273,7 +279,7 @@ export function createGhCiReader({
           const jid = Number(j.id) || 0;
           if (!jid) continue;
           seen.add(jid);
-          bucket.jobs.set(jid, projectJob(j, bucket.jobs.get(jid)));
+          bucket.jobs.set(jid, projectJob(j, bucket.jobs.get(jid), bucket.run.updatedAt));
         }
         for (const jid of [...bucket.jobs.keys()]) if (!seen.has(jid)) bucket.jobs.delete(jid);
         bucket.jobsFetchedAt = nowImpl();

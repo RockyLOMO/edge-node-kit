@@ -223,6 +223,30 @@ test('看板交互约束：默认选中最新一条 + 物理/GA 共用通用详�
   assert.equal(elapsedFn(gaDone, t0 + 999_000), 100_000, 'GA 批次终态已历时 = Job 完成 − 提交时间');
   assert.equal(elapsedFn({ status: 'running', submittedAt: t0 }, t0 + 59_000), 59_000, '运行中已历时 = 当前 − 提交时间');
 
+  // 回归（批次 d145ee96）：账本终态单元旧数据 finishedAt 为 null、批次无 finishedAt、ciJobs 为空时，仍能算出真实已历时而不是「即将完成」
+  const physDoneNullFin = {
+    status: 'passed', submittedAt: t0, finishedAt: null, ciJobs: [],
+    units: [{ finishedAt: null, startedAt: t0 + 3_000, durationMs: 264_939 }, { finishedAt: null }],
+  };
+  assert.equal(elapsedFn(physDoneNullFin, t0 + 999_000), 267_939, '单元缺 finishedAt 时用 startedAt+durationMs 兜底，批次终态已历时非 0');
+  assert.ok(elapsedFn({ status: 'passed', submittedAt: t0, units: [{ finishedAt: null }], ciJobs: [] }, t0 + 123_000) >= 123_000, '终态完全无结束时间也不返回 0');
+  // GA Job completed_at 缺失但 GA 已完成：退回 updatedAt 字段或批次 finishedAt
+  assert.equal(
+    elapsedFn({ status: 'passed', submittedAt: t0, finishedAt: t0 + 50_000, ciJobs: [{ status: 'completed', completedAt: null }] }, t0 + 999_000),
+    50_000,
+    'GA Job 未返回 completed_at 时用批次 finishedAt',
+  );
+  assert.equal(
+    elapsedFn({ status: 'passed', submittedAt: t0, ciJobs: [{ status: 'completed', completedAt: null, updatedAt: new Date(t0 + 70_000).toISOString() }] }, t0 + 999_000),
+    70_000,
+    'GA Job 未返回 completed_at 但有 updatedAt 时用它 − 创建时间',
+  );
+  // fmtSpanMs 绝不输出「即将完成」
+  const spanFn = new Function('num', 'Math', extractFn(dash, 'fmtSpanMs') + '\nreturn fmtSpanMs;')(num, Math);
+  assert.equal(spanFn(0), '0 秒');
+  assert.equal(spanFn(264_939), '4 分 24 秒');
+  assert.ok(!dash.includes("return fmtEtaSeconds(ms / 1000)"), '已历时不再复用 ETA 即将完成格式');
+
   // 2) detailJobView：GA 卡（ciJobs + 入库文件行）规整为通用 units 视图，失败行带错误与用例进度，运行中未覆盖 Job 补充展示
   const U_STATES = { pending: 1, reserved: 1, running: 1, committing: 1, passed: 1, failed: 1, blocked: 1, cancelled: 1 };
   const inputsOfStub = (job) => (Array.isArray(job.inputs) ? job.inputs : []);

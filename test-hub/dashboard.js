@@ -419,9 +419,19 @@
     return m ? `约 ${h} 小时 ${m} 分` : `约 ${h} 小时`;
   }
 
+  // 已历时是已发生的跨度，绝不能复用 ETA 的「即将完成」文案；0ms 显示「0 秒」
   function fmtSpanMs(ms) {
     if (num(ms) === null || ms < 0) return '—';
-    return fmtEtaSeconds(ms / 1000).replace(/^约 /, '');
+    const sec = Math.floor(ms / 1000);
+    if (sec < 60) return `${sec} 秒`;
+    if (sec < 3600) {
+      const m = Math.floor(sec / 60);
+      const r = sec % 60;
+      return r ? `${m} 分 ${r} 秒` : `${m} 分钟`;
+    }
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
   }
 
   function dashVal(value) {
@@ -1664,23 +1674,34 @@
     bar.replaceChildren(...segs);
   }
 
-  // 批次已历时（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / Job 完成最大值，运行中取当前时间）
+  // 批次已历时（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / GA Job 完成最大值，运行中取当前时间）
   function jobElapsedSpanMs(job, nowMs = Date.now()) {
     const t0 = num(job && job.submittedAt);
     if (t0 === null || t0 <= 0) return null;
     if (!TERMINAL_JOB_STATES.has(str(job && job.status))) return Math.max(0, nowMs - t0);
     const ends = [];
-    const f = num(job && job.finishedAt);
-    if (f !== null && f >= t0) ends.push(f);
+    const pushEnd = (e) => { if (e !== null && e !== undefined && Number.isFinite(e) && e > 0) ends.push(e); };
+    pushEnd(num(job && job.finishedAt));
     for (const u of (Array.isArray(job && job.units) ? job.units : [])) {
       const e = num(u && u.finishedAt);
-      if (e !== null && e > 0) ends.push(e);
+      pushEnd(e);
+      if (e === null || e <= 0) {
+        const s = num(u && u.startedAt);
+        const dur = num(u && (u.durationMs ?? u.executionMs));
+        if (s !== null && s > 0 && dur !== null && dur >= 0) pushEnd(s + dur);
+      }
     }
     for (const j of (Array.isArray(job && job.ciJobs) ? job.ciJobs : [])) {
+      // 先从 GA Job completed_at 取；若 GA 未返回 completed_at，已完成的 Job 退回更新时间字段
       const e = Date.parse(str(j && j.completedAt || ''));
-      if (Number.isFinite(e) && e > 0) ends.push(e);
+      if (Number.isFinite(e) && e > 0) pushEnd(e);
+      else if (str(j && j.status || '') === 'completed') {
+        const u2 = Date.parse(str(j && j.updatedAt || ''));
+        if (Number.isFinite(u2) && u2 > 0) pushEnd(u2);
+      }
     }
-    const t1 = ends.length ? Math.max(...ends) : t0;
+    // 终态但所有明细都缺结束时间（例如整批 pending 即被取消）：退回当前时间，绝不显示 0
+    const t1 = ends.length ? Math.max(...ends) : nowMs;
     return Math.max(0, t1 - t0);
   }
 
@@ -1694,7 +1715,9 @@
       return;
     }
     setText(els.kpiSubmittedSub, `已历时 ${fmtSpanMs(span)}`);
-    els.kpiSubmittedSub.title = `提交时间：${fmtFullTime(ts)}`;
+    els.kpiSubmittedSub.title = TERMINAL_JOB_STATES.has(str(job.status))
+      ? `提交时间：${fmtFullTime(ts)} · 完成时间：${fmtFullTime(ts + span)}（终态批次已历时 = 完成时间 − 提交时间）`
+      : `提交时间：${fmtFullTime(ts)}`;
   }
 
   function renderActiveSummary(job, nc) {
@@ -3167,7 +3190,7 @@
     const grid = el('div', 'modal-grid-2');
     grid.append(
       makeModalField('GA 调度权重 weight（0..100000，默认 100）', weightInput, '物理机权重默认 5、GA 权重默认 100；服务端按权重分配可上 GA 的任务（FPS 固有走物理机，优先非必须）。设为 0 表示权重分配不派 GA。'),
-      makeModalField('GA 最大并发 maxParallel（1..5，默认 5）', maxParallelInput, 'GA 全局并发预算上限：单次 GA 运行的 matrix 分片数取 min(maxParallel, 文件数)；所有 Hub 触发的 GA 运行固定在同一 ref 的 concurrency 组串行排队，跨批次总并发也不会超过该预算。'),
+      makeModalField('GA 最大并发 maxParallel（1..20，默认 5）', maxParallelInput, 'GA 全局并发预算上限：单次 GA 运行的 matrix 分片数取 min(maxParallel, 文件数)；公开仓 workflow max-parallel 硬顶 20（GitHub 托管 Linux 并发上限）。所有 Hub 触发的 GA 运行固定在同一 ref 的 concurrency 组串行排队（只保留 1 个 pending，Hub 已串行触发防顶替），不同批次不会无限叠加并发。'),
       makeModalField('运行分支 ref', refInput, '公开仓上运行原生 CI 的分支，默认 main'),
       makeModalField('GitHub Owner', ownerInput),
       makeModalField('公开测试仓库名', repoInput),
@@ -3182,7 +3205,7 @@
       if (!/^\d+$/.test(rawW) || Number(rawW) > 100000) throw new Error('GA 权重必须是 0..100000 的整数');
       const weight = Number(rawW);
       const rawMp = str(maxParallelInput.value).trim();
-      if (!/^[1-5]$/.test(rawMp)) throw new Error('GA 最大并发 maxParallel 必须是 1..5 的整数');
+      if (!/^(?:[1-9]|1\d|20)$/.test(rawMp)) throw new Error('GA 最大并发 maxParallel 必须是 1..20 的整数');
       const maxParallel = Number(rawMp);
       const owner = str(ownerInput.value).trim();
       const repo = str(repoInput.value).trim();

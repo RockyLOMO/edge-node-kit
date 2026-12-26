@@ -318,6 +318,48 @@ test('every entry point recovers a dead lease on its own; live or unconfirmed ow
   assert.deepEqual(leaseLiveness({ ...dead(), token: 'x', jobs: { a: dead(), b: { pid: 1, host: 'elsewhere' } } }).unsettled.map(({ role, status }) => [role, status]), [['job', 'unknown']]);
 });
 
+test('multi-instance zombie lease with stale heartbeat and all dead job pids is reclaimed; live jobs or fresh heartbeat are never reclaimed', async t => {
+  const { runtime } = await scratch(t);
+  const path = join(runtime, 'scheduler.json');
+  const { updateManagedJob } = await import('../resources.mjs');
+  const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+  const live = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+  t.after(() => live.kill());
+  const baseOwner = { pid: process.pid, host: hostname(), processStartedAt: 0 };
+  const write = (lease) => writeJson(path, { schemaVersion: 1, queue: [], lease });
+
+  // 1) 共享租约持有者（TestAgent）还活着、心跳停跳 ≥60s、登记的 2 个受管子进程 PID 均已退出 → 自动回收并继续
+  const dp1 = deadPid(), dp2 = deadPid();
+  await write({
+    ...baseOwner, token: 'lease-zombie-mi', taskId: 'testhub-multi-instance', acquiredAt: Date.now() - 300_000, heartbeatAt: Date.now() - 120_000,
+    jobs: { j1: { pid: dp1, host: hostname(), processStartedAt: 0 }, j2: { pid: dp2, host: hostname(), processStartedAt: 0 } },
+  });
+  const seen = [];
+  await withHeavyLease(async ({ env, token }) => {
+    assert.equal((await queueStatus()).lease?.token, token, '进入回调后已是当前请求自己的新租约，不是僵尸租约');
+    // 2) 模拟持有期间子进程被 taskkill 强杀、没来得及注销 jobs：收尾 finally 应识别子进程已 dead 并正常释放租约，而不是抛 cleanup unconfirmed
+    await updateManagedJob(token, 'killed-job', { pid: deadPid(), host: hostname(), processStartedAt: 0, pending: true });
+    assert.ok(env);
+  }, { waitLimitMs: 5_000, onRecovered: (info) => seen.push(info) });
+  assert.deepEqual(seen.map((x) => x.token), ['lease-zombie-mi']);
+  assert.equal((await queueStatus()).lease, null, '回调正常结束后租约与被杀子进程残留均已清干净');
+
+  // 3) 心跳停跳但还有活着的受管进程：绝不回收（避免杀掉/打断仍在收尾的真实子进程）
+  await write({
+    ...baseOwner, token: 'lease-stale-livejob', taskId: 'testhub-multi-instance', acquiredAt: Date.now() - 300_000, heartbeatAt: Date.now() - 120_000,
+    jobs: { j1: { pid: live.pid, host: hostname(), processStartedAt: 0 } },
+  });
+  await assert.rejects(withHeavyLease(() => assert.fail('不应拿到有活子进程的僵尸租约'), { waitLimitMs: 300 }), /Timed out waiting for heavy resource/);
+  assert.equal((await queueStatus()).lease?.token, 'lease-stale-livejob');
+
+  // 4) 心跳停跳但 jobs 为空（可能正在启动首个受管命令）：不自动收；心跳新鲜的租约也绝不收
+  await write({ ...baseOwner, token: 'lease-stale-nojobs', taskId: 'testhub-multi-instance', heartbeatAt: Date.now() - 120_000, jobs: {} });
+  await assert.rejects(withHeavyLease(() => assert.fail('不应拿到 jobs 为空的停跳租约'), { waitLimitMs: 300 }), /Timed out waiting for heavy resource/);
+  await write({ ...baseOwner, token: 'lease-fresh-deadjob', taskId: 'testhub-multi-instance', heartbeatAt: Date.now(), jobs: { j1: { pid: deadPid(), host: hostname(), processStartedAt: 0 } } });
+  await assert.rejects(withHeavyLease(() => assert.fail('心跳新鲜的租约绝不可自动收'), { waitLimitMs: 300 }), /Timed out waiting for heavy resource/);
+  assert.equal((await queueStatus()).lease?.token, 'lease-fresh-deadjob');
+});
+
 /** 隔离的锁目录 + 一个已经退出的 pid：锁 / 回收互斥锁的用例共用 */
 async function lockFixture(t) {
   const { runtime } = await scratch(t);

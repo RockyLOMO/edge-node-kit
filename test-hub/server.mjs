@@ -45,6 +45,8 @@ import {
   isTerminalUnitState,
   classifySelectorsForEstimate,
   estimateExecutionDuration,
+  isGaDispatchBlockingNewTrigger,
+  canRequeueGaPreStartCancellation,
 } from './dispatch-policy.mjs';
 import { currentTraceId, newTraceId, normalizeTraceId, runWithTrace, traceLogPrefix } from './trace-context.mjs';
 import { createErrorLogger } from './error-log.mjs';
@@ -967,10 +969,14 @@ export async function start(inputConfig, deps = {}) {
       });
     });
 
+    const gaRunEndCandidates = [];
     if (hasGa) {
       const gaRows = queryGaRowsForJob(id);
       for (const d of gaDispatches) {
         const runEntry = d.runId && ghCiReader ? ghCiReader.getRun(d.runId) : null;
+        // GA Run 的 updated_at（GitHub 运行最后更新时间，completed 时即结束时间）作为 GA 结束时间的可靠兜底
+        const ru = runEntry?.run?.updatedAt ? Date.parse(String(runEntry.run.updatedAt)) : NaN;
+        if (runEntry?.run?.status === 'completed' && Number.isFinite(ru) && ru > 0) gaRunEndCandidates.push(ru);
         units.push(...projectGaDispatchUnits(d, runEntry, gaRows));
       }
     }
@@ -978,7 +984,13 @@ export async function start(inputConfig, deps = {}) {
     if (entry?.cancelled === true) {
       for (let i = 0; i < units.length; i += 1) {
         if (!isTerminalUnitState(units[i].state)) {
-          units[i] = { ...units[i], state: 'cancelled', error: units[i].error ?? '批次已取消' };
+          const cancelEnd = Number(entry.cancelledAt ?? engine.ledger.state.requests[id]?.cancelledAt);
+          units[i] = {
+            ...units[i],
+            state: 'cancelled',
+            error: units[i].error ?? '批次已取消',
+            finishedAt: units[i].finishedAt ?? (Number.isFinite(cancelEnd) && cancelEnd > 0 ? cancelEnd : Date.now()),
+          };
         }
       }
     }
@@ -1011,10 +1023,15 @@ export async function start(inputConfig, deps = {}) {
 
     const submittedAt = Number.isFinite(phys?.submittedAt) ? phys.submittedAt : (Number.isFinite(entry?.submittedAt) ? entry.submittedAt : 0);
     const etaSeconds = done ? 0 : (paused || waitingFor ? null : (typeof phys?.etaSeconds === 'number' ? phys.etaSeconds : (nonTerminalGa ? 180 : null)));
+    const unitEndTimes = units.map((u) => Number(u.finishedAt)).filter((n) => Number.isFinite(n) && n > 0);
+    const allFinishCandidates = [...unitEndTimes, ...(done ? gaRunEndCandidates : [])];
+    const finishedAt = done
+      ? (allFinishCandidates.length ? Math.max(...allFinishCandidates) : Math.max(submittedAt, Number(engine.ledger.state.requests[id]?.cancelledAt) || 0, Date.now()))
+      : null;
     const out = {
       id, repo: phys?.repo ?? entry?.repo, traceId: entry?.traceId ?? null, total, counts, units: units.map((u) => ({
         ...u, traceId: u.traceId ?? unitTraceMap.get(u.unitId) ?? null,
-      })), status, alerts, submittedAt,
+      })), status, alerts, submittedAt, finishedAt,
       safeToWait: !paused && !done && (counts.running > 0 || !!waitingFor || nonTerminalGa) && !alerts.length,
       etaSeconds,
     };
@@ -1935,6 +1952,29 @@ export async function start(inputConfig, deps = {}) {
     let needLinkFetch = false;
     try {
       const now = Date.now();
+      // GitHub concurrency.group 只保留 1 个 pending：若已关联的 GA run 在未开跑任何测试前被 GitHub 顶掉（非用户取消），
+      // 清掉旧 runId 退回 planned 自动重排；旧 runId 记入 retiredRunIds，避免链接循环按同 tag 再挑回旧的取消 run。
+      if (ghCiReader) {
+        for (const job of Object.values(state.jobs)) {
+          if (!isPlainObject(job) || job.cancelled === true) continue;
+          for (const d of job.ga?.dispatches ?? []) {
+            if (!d || d.cancelled === true || d.state !== 'linked' || !d.runId) continue;
+            if (!canRequeueGaPreStartCancellation(ghCiReader.getRun(d.runId), d)) continue;
+            const retired = Array.isArray(d.retiredRunIds) ? d.retiredRunIds : [];
+            d.retiredRunIds = [...retired, Number(d.runId)].slice(-10);
+            d.supersededRetries = (Number(d.supersededRetries) || 0) + 1;
+            d.runId = null;
+            d.state = 'planned';
+            d.requestedAtMs = 0;
+            d.nextAttemptAtMs = now + 1000;
+            d.lastError = null;
+            stateDirty = true;
+            runOwnerCache.at = 0;
+            unitBatchSummaryCache.at = 0;
+            lastGaLinkFetchAt = 0;
+          }
+        }
+      }
       for (const id of Object.keys(state.jobs)) {
         const job = state.jobs[id];
         if (!isPlainObject(job) || job.cancelled === true) continue;
@@ -2005,6 +2045,24 @@ export async function start(inputConfig, deps = {}) {
               stateDirty = true;
               continue;
             }
+            // 其它已触发 dispatch 还在 concurrency 组排队未开跑时暂缓触发，绝不顶掉它们；本 tick 内刚触发的 d 也会阻塞后续 d。
+            let blockedByPendingGa = false;
+            for (const otherJob of Object.values(state.jobs)) {
+              if (!isPlainObject(otherJob) || otherJob.cancelled === true || blockedByPendingGa) continue;
+              for (const other of otherJob.ga?.dispatches ?? []) {
+                if (!other || other.id === d.id) continue;
+                const otherRunEntry = other.runId ? ghCiReader.getRun(other.runId) : null;
+                if (isGaDispatchBlockingNewTrigger(other, otherRunEntry, now)) { blockedByPendingGa = true; break; }
+              }
+            }
+            if (blockedByPendingGa) {
+              const nextAt = now + 3000;
+              if (!d.nextAttemptAtMs || d.nextAttemptAtMs < nextAt) {
+                d.nextAttemptAtMs = nextAt;
+                stateDirty = true;
+              }
+              continue;
+            }
             d.state = 'dispatched';
             d.attempts = (Number(d.attempts) || 0) + 1;
             d.requestedAtMs = Date.now();
@@ -2043,12 +2101,13 @@ export async function start(inputConfig, deps = {}) {
             if (d.state !== 'dispatched' || d.runId || d.cancelled) continue;
             const ref = d.ref || 'main';
             const t0 = Number(d.requestedAtMs) || 0;
+            const retiredIds = new Set(Array.isArray(d.retiredRunIds) ? d.retiredRunIds.map(Number) : []);
             // 优先按 run-name 中的 [dispatchId] tag 精确关联，彻底避免时间窗口误配
-            let cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && c.headBranch === ref
+            let cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && !retiredIds.has(Number(c.id)) && c.headBranch === ref
               && String(c.title || '').includes(`[${d.id}]`));
             if (!cand) {
               // 兼容升级窗口内未带 tag 的旧触发：绝不抢占带其它 dispatch tag 的运行
-              cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && c.headBranch === ref
+              cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && !retiredIds.has(Number(c.id)) && c.headBranch === ref
                 && !/\[[0-9a-f]{24}\]/.test(String(c.title || ''))
                 && Number.isFinite(c.createdAtMs) && c.createdAtMs >= t0 - 20_000 && c.createdAtMs <= t0 + 15 * 60_000);
             }
@@ -2741,6 +2800,7 @@ export async function start(inputConfig, deps = {}) {
         const out = hasLedger ? engine.ledger.cancelRequest(id) : { cancelled: 0 };
         const job = state.jobs[id] ?? (state.jobs[id] = {});
         job.cancelled = true;
+        job.cancelledAt = Number.isFinite(Number(job.cancelledAt)) && Number(job.cancelledAt) > 0 ? Number(job.cancelledAt) : Date.now();
         job.pendingPhysical = [];
         for (const d of job.ga?.dispatches ?? []) {
           if (d.state === 'planned' || (d.state === 'dispatched' && !d.runId)) d.cancelled = true;

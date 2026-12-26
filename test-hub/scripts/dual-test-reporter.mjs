@@ -1,6 +1,6 @@
 /**
  * 双框架自定义测试 Reporter（同时实现 Playwright 与 Vitest 扩展点，纯 Node 零依赖）：
- * - 只聚合「每个测试文件」的用例计数 / 成功 / 失败 / 耗时 / 首条失败摘要；
+ * - 只聚合「每个测试文件」的用例计数 / 成功 / 失败 / 耗时 / 失败摘要（前 3 条失败附用例名，便于 GA 不回传完整 stdout 时定位失败项）；
  * - 结束时把汇总以 XW_RESULT_CHUNK 打到 stdout 日志（TestHub 只读 GitHub 日志回收），并按环境变量输出一份 JSON 文件备查；
  * - 绝不发送任何网络请求，绝不连接 TestHub Hub。
  */
@@ -101,6 +101,7 @@ export default class DualTestReporter {
     else if (st === 'skipped') state = 'skipped';
     const err = state === 'failed' ? cleanMsg(result?.error?.message || result?.errors?.[0]?.message || st) : null;
     this.bucket(file).tests.set(caseKey, {
+      name: titlePath.split(' › ').filter(Boolean).pop() || caseKey,
       state, durationMs: Number(result?.duration) || 0, error: err,
     });
   }
@@ -126,7 +127,7 @@ export default class DualTestReporter {
       for (const leaf of leaves) {
         const state = (leaf.state === 'pass' || leaf.state === 'passed') ? 'passed'
           : (leaf.state === 'fail' || leaf.state === 'failed') ? 'failed' : 'skipped';
-        b.tests.set(leaf.name, { state, durationMs: leaf.durationMs, error: leaf.error });
+        b.tests.set(leaf.name, { name: String(leaf.name ?? ''), state, durationMs: leaf.durationMs, error: state === 'failed' ? cleanMsg(leaf.error || 'failed') : null });
       }
     }
     this.emitSummary();
@@ -144,7 +145,7 @@ export default class DualTestReporter {
       for (const leaf of leaves) {
         const state = (leaf.state === 'pass' || leaf.state === 'passed') ? 'passed'
           : (leaf.state === 'fail' || leaf.state === 'failed') ? 'failed' : 'skipped';
-        b.tests.set(leaf.name, { state, durationMs: leaf.durationMs, error: leaf.error });
+        b.tests.set(leaf.name, { name: String(leaf.name ?? ''), state, durationMs: leaf.durationMs, error: state === 'failed' ? cleanMsg(leaf.error || 'failed') : null });
       }
     }
     this.emitSummary();
@@ -155,13 +156,23 @@ export default class DualTestReporter {
     this.emitted = true;
     const items = [];
     for (const b of this.byFile.values()) {
-      let passed = 0, failed = 0, skipped = 0, dur = 0, firstError = null;
+      let passed = 0, failed = 0, skipped = 0, dur = 0;
+      const failedSamples = [];
       for (const t of b.tests.values()) {
         dur += t.durationMs || 0;
         if (t.state === 'passed') passed += 1;
-        else if (t.state === 'failed') { failed += 1; if (!firstError) firstError = t.error || 'failed'; }
-        else skipped += 1;
+        else if (t.state === 'failed') {
+          failed += 1;
+          // GA 作业只按文件粒度回传 error：把前 3 条失败用例名放进首段，避免调用方只看到一句通用断言错误而不知道哪条挂了
+          if (failedSamples.length < 3) {
+            const label = String(t.name || '').replace(/@\S+/g, '').trim().slice(0, 90) || '未命名用例';
+            const msg = cleanMsg(t.error || 'failed').slice(0, 300);
+            failedSamples.push(`${label}: ${msg}`);
+          }
+        } else skipped += 1;
       }
+      const more = failed > failedSamples.length ? `（另有 ${failed - failedSamples.length} 条失败）` : '';
+      const firstError = failedSamples.length ? `${failedSamples.join(' | ')}${more}`.slice(0, MAX_ERR) : null;
       const total = passed + failed + skipped;
       items.push({
         file: b.file, kind: b.kind, status: failed > 0 ? 'failed' : 'passed',

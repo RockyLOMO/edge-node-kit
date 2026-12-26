@@ -148,6 +148,7 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | `inputs` | object[] | `[{ branch, sha }]` 固定受测提交 |
 | `branches` | string[] | 分支列表 |
 | `submittedAt` | number | 提交毫秒时间戳 |
+| `finishedAt` | number \| null | 批次完成毫秒时间戳（终态非空：取最晚单元完成 / GA Job `completed_at` / GA Run `updated_at`；非终态为 `null`）。终态批次已历时 = `finishedAt − submittedAt` |
 | `etaSeconds` | number \| null | 粗略剩余秒数参考（终态为 0；仅供展示，不作门禁） |
 | `safeToWait` | boolean | 是否适合继续挂起 `watch`/`wait`（非暂停、未终态、无 `NO_CLIENTS` 告警或存在在跑/GA 待完成单元） |
 | `alerts` | object[] | 例如 `[{ "code": "NO_CLIENTS" }]`（非终态且有待派物理工作、无在线物理机、也无 GA 在执行） |
@@ -166,9 +167,9 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | `files` | string[] | 该单元包含的测试文件列表（失败定位与 `retryFailedFrom` 以此为依据） |
 | `branch` / `sha` | string \| null | 受测分支与精确提交 SHA |
 | `state` | string | `pending`（排队/待派）/ `reserved`（已预留待启动）/ `running`（执行中）/ `committing`（提交结果中）/ `passed`（通过）/ `failed`（测试失败）/ `blocked`（环境/准备/前置阶段未通过导致未执行或结果缺失）/ `cancelled`（已取消） |
-| `error` | string \| null | 失败或阻塞原因详情（GA 测试断言失败、GA `prepare` 未通过、git 准备失败原因、单测超时原因都汇总在此字段） |
+| `error` | string \| null | 失败或阻塞原因详情（GA 测试失败会列出前 3 条失败用例名与断言原因，GA `prepare` 未通过、git 准备失败原因、单测超时原因等也汇总在此字段） |
 | `started` | boolean | 是否已开始执行 |
-| `startedAt` / `finishedAt` | number \| null | 开始/结束毫秒时间戳 |
+| `startedAt` / `finishedAt` | number \| null | 开始/结束毫秒时间戳（终态单元与终态批次摘要顶层均保证给出非空 `finishedAt`；GA 取 Job `completed_at`，缺失时退回 Run `updated_at` 与 Hub 回收落库时间） |
 | `durationMs` | number \| null | 执行耗时毫秒 |
 | `prepareMs` / `executionMs` | number \| null | 准备耗时 / 纯执行耗时（有数据时给出） |
 | `machineId` | string \| null | 执行机器标识：物理机为其 `machineId`（如 `gj-pc`），GA 执行机为 `ga-ci`（尚未分配为 `null`） |
@@ -234,7 +235,7 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | `report <id>` | `GET /v1/jobs/<id>/report` |
 | `cancel <id>` | `POST /v1/jobs/<id>/cancel` |
 | `logs <id>` / `evidence <id> --out <dir>` | 拉取失败日志 / 下载证据文件 |
-| `ga-config [--weight N] [--max-parallel 1..5] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重、并发预算与目标设置，默认 `weight: 100`、`maxParallel: 5`） |
+| `ga-config [--weight N] [--max-parallel 1..20] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重、并发预算与目标设置，默认 `weight: 100`、`maxParallel: 5`，`maxParallel` 允许整数 1..20） |
 
 已删除、不再提供（调用一律失败）的旧入口：
 - `POST /v1/gh-ci/runs`、`GET /v1/gh-ci/status`、`GET /v1/gh-dispatch/status` → **404**。
@@ -262,9 +263,9 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
    - **GA 代码快照**（`test-hub/ga-workspace-sync.mjs`）：分到 GA 的 dispatch 先在服务端进入 `preparing`（对外单元投影为统一 `pending`，`safeToWait` 正常可等）。Hub 从 seed 按精确 `<sha>` 导出代码，走与手动同步完全相同的 `buildPublicMirror`（白名单 + 域名/路径脱敏 + 秘密扫描门禁）生成公开仓不可变快照分支 `dispatch/<40hex sha>`（非强推、绝不改公开 `main`、按 SHA 单飞 + 磁盘缓存 + 远端存在性核验）。含私钥/token 的分支会被扫描直接拦下并标记失败，绝不推上公开仓。
    - **音频自动准备**：Hub 直接按 git 对象树流式计算音频 `packHash`（按音频 tree OID 缓存，与 `computeAudioPackInfo` 逐字节一致）：若与公开 `baseRef` 的 `packHash` 相同，直接复用 `baseRef` 的 `asset`（通常 `audio-pack.tar.gz`，零上传）；不同则检查公开仓 Release `assets-audio` 是否已有 `audio-pack-<packHash>.tar.gz`，没有则从该 `<sha>` 异步打包上传，并把 `asset` 字段写进该快照分支的 `.ci-audio-pack.json`。GA workflow 按 `asset` 下载并以 `.ci-audio-pack.json` 哈希做缓存（找不到 hash 资产时兜底 `audio-pack.tar.gz`）。
    - **凭据安全**：git 推送/fetch 的 token 只通过子进程 env `TESTHUB_GIT_TOKEN` + 临时 `GIT_ASKPASS` 脚本传递，清空 `credential.helper`，绝不写进命令行参数、remote URL 或 `.git/config`，错误消息脱敏。GA 侧依然 `permissions: contents: read`、`persist-credentials: false`、不接触任何私服域名与 token。
-4. **GA 并发预算（`maxParallel`，默认 5，1..5）与执行透明**：
-   - **单 run + matrix 吃满预算并发**：Hub 把分到 GA 的单元按 `(suite, sha)` 分组（同一 sha 的不同分支别名合并，不重复跑；不跨 suite 混装，避免单测等 `game-build`），单块上限 `maxFilesPerRun=512` / `maxFilesChars=48000`（单次提交 ≤512 选择器时同 suite 通常就 1 个 run），matrix 分片数 `shards = min(maxParallel, 文件数)`，配合 `strategy.max-parallel: 5` 立即并发跑满预算。
-   - **全局并发绝不超预算上限**：所有 Hub 发起的 `workflow_dispatch` 的 `ref` 固定为公开仓 baseRef（GA 设置 `ref`，默认 `main`），共享同一 `concurrency.group`（`tests-${{ github.ref }}`，无 `cancel-in-progress`），因此不同批次/不同 suite 的多个 workflow run 在 GitHub 侧串行排队——跨批次叠加的总并发也被锁在 `maxParallel`（≤5）以内。**评估结论**：拆成多个 GA run 若放在不同 ref 虽能同时跑，但 N 个 run × 5 matrix 会把并发放大到 5N 超预算；若放在同一 ref 则受 `concurrency.group` 串行化，并发并不会增加，反而多付多份 `prepare`/`npm ci`/构建开销。所以由 Hub 把测试 list 合并成每 suite 单 run、用 matrix 分片吃满 `maxParallel` 是更优解（这也是 `max-parallel` 设计本意）。
+4. **GA 并发预算（`maxParallel`，默认 5，1..20）与执行透明**：
+   - **单 run + matrix 吃满预算并发**：Hub 把分到 GA 的单元按 `(suite, sha)` 分组（同一 sha 的不同分支别名合并，不重复跑；不跨 suite 混装，避免单测等 `game-build`），单块上限 `maxFilesPerRun=512` / `maxFilesChars=48000`（单次提交 ≤512 选择器时同 suite 通常就 1 个 run），matrix 分片数 `shards = min(maxParallel, 文件数)`，配合 `strategy.max-parallel: 20`（GitHub 托管 Linux 并发硬顶）并发跑满预算（默认 `maxParallel=5` 即 5 个 matrix job 并发；设 20 时单 run 最多 20 个 matrix job 并发）。
+   - **跨批次串行排队不放大总并发**：所有 Hub 发起的 `workflow_dispatch` 的 `ref` 固定为公开仓 baseRef（GA 设置 `ref`，默认 `main`），共享同一 `concurrency.group`（`tests-${{ github.ref }}`，无 `cancel-in-progress`），且 Hub 触发侧串行闸门（`isGaDispatchBlockingNewTrigger`）只在上一个 run 拿到并发锁后才触发下一个，避免 GitHub 只保留 1 个 pending 导致前一个 pending run 被取消。因此不同批次/不同 suite 的 workflow run 在 GitHub 侧串行执行，每个活跃 run 内部最多 `min(maxParallel, 文件数)` 个 matrix job 并发（不超 `maxParallel` 预算，且 `maxParallel ≤ 20`）。**评估结论**：拆成多个 GA run 若放在不同 ref 虽能同时跑，但 N 个 run × maxParallel matrix 会把并发放大到 N×maxParallel 超预算；若放在同一 ref 则受 `concurrency.group` 串行化，并发并不会增加，反而多付多份 `prepare`/`npm ci`/构建开销。所以由 Hub 把测试 list 合并成每 suite 单 run、用 matrix 分片吃满 `maxParallel` 是更优解（这也是 `max-parallel` 设计本意）。
    - **workflow ref 与代码 checkout 分离**：`workflow_dispatch` 用固定 `ref`（取编排 workflow 与 concurrency 组），Job 内三处 `actions/checkout` 统一 `ref` 为 `inputs.checkout_ref || github.ref`（Hub 传入 `checkout_ref = dispatch/<sha>`），因此 GA 真正 checkout 执行的是调用方分支的代码、测试与脚本。触发带 `tag`（dispatch id）并体现在 `run-name` 的 `[tag]` 中，Hub 按 `headBranch + [tag]` 精确关联 runId（未带 tag 的旧升级窗口运行才走保守时间窗兜底且不抢占带其它 tag 的 run）。
    - Hub 后台把 GA 执行结果与物理账本并入同一个批次 `id`：结果就绪以 SQLite（`unit_runs`）持久化行为准——日志回收按 GitHub Job 整批入库，**某文件一旦在库中有结果行（`passed`/`failed`）即立即落定**（运行中批次未产出的其它文件继续 `running`/`pending`，已产出的失败文件立即带断言错误与 `progress` 透出，不必等整个 workflow 跑完），**不受 Hub 重启丢失内存 `harvested` 标志或 `prepare`/`game-build` 非矩阵日志未回收的影响**，已完结批次绝不会从 `failed`/`passed` 回退成 `running`。
    - 尚无结果行的文件按以下顺序兜底投影：`run.conclusion === 'cancelled'` → `cancelled`；`prepare` 未通过或 `game-build` 失败/超时/取消 → `blocked`（错误注明阶段）；矩阵 Job（排除 `prepare`/`game-build`）未全部完成或仍在日志回收宽限内（矩阵全部完成后 45s）→ `running`/`pending`；矩阵已落定后按兜底归类——矩阵中存在 `failure`/`timed_out` 任务标 `failed`（注明未产出结果的 Job 名），其余无结果文件标 `blocked`（被跳过或无结果输出）。

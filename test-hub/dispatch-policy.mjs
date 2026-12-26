@@ -7,12 +7,13 @@
 import { createHash } from 'node:crypto';
 import { PATH_PATTERNS, FIXED_TOKENS, groupPlan } from './domain.mjs';
 import { isFpsGpuUnit } from './gpu-perf.mjs';
+import { GA_MAX_PARALLEL_LIMIT } from './gh-ci-runs.mjs';
 
 export const PREFER_VALUES = Object.freeze(['ga', 'physical']);
 export const DEFAULT_GA_WEIGHT = 100;
 export const DEFAULT_PHYSICAL_WEIGHT = 5;
 export const PREFER_WEIGHT_FACTOR = 4;
-export const GA_MAX_PARALLEL = 5; // 与公开仓 test.yml 的 max-parallel: 5 对齐
+export const GA_MAX_PARALLEL = 5; // 默认并发预算（1..GA_MAX_PARALLEL_LIMIT 可配，默认 5）；公开仓 test.yml max-parallel 硬顶为 20
 
 const GA_SUITE_ORDER = Object.freeze(['game-unit', 'server-unit', 'test-hub', 'playwright']);
 const SUITE_KIND = Object.freeze({
@@ -126,7 +127,7 @@ export function allocateExecutionTargets({
 export function normalizeGaMaxParallel(maxParallel) {
   const n = Number(maxParallel);
   if (!Number.isFinite(n) || n < 1) return GA_MAX_PARALLEL;
-  return Math.min(GA_MAX_PARALLEL, Math.max(1, Math.floor(n)));
+  return Math.min(GA_MAX_PARALLEL_LIMIT, Math.max(1, Math.floor(n)));
 }
 
 export function planGaDispatches(gaItems, profile, { maxParallel = GA_MAX_PARALLEL, maxFilesPerRun = 512, maxFilesChars = 48_000 } = {}) {
@@ -189,6 +190,56 @@ export function planGaDispatches(gaItems, profile, { maxParallel = GA_MAX_PARALL
 
 const RUN_TERMINAL = new Set(['passed', 'failed', 'blocked', 'cancelled']);
 
+export const GA_MAX_PRESTART_REQUEUE = 2;
+
+/**
+ * 该 GA run 是否已占用 GitHub concurrency.group 并发锁（或已跑完不占锁）。
+ * concurrency 组排队中的 run：jobs 为空或全部 job 仍 queued/pending，此时尚未拿到锁；
+ * 一旦出现 in_progress / completed 的 job（如 prepare 开跑）或 run 已 completed，就拿到了锁或已释放锁。
+ */
+export function gaRunOccupiesConcurrencyLock(runEntry) {
+  const run = runEntry?.run;
+  if (!run) return false;
+  if (run.status === 'completed') return true;
+  const jobs = Array.isArray(runEntry?.jobs) ? runEntry.jobs : [];
+  return jobs.some((j) => j && (j.status === 'in_progress' || j.status === 'completed'));
+}
+
+/**
+ * 触发新 workflow_dispatch 前是否会被其它 dispatch 阻塞。
+ * 实测 GitHub concurrency.group（cancel-in-progress=false）仍只保留 1 个 pending：新 run 进入 pending 时，
+ * 会把还在 pending 等锁的上一个 run 直接 cancelled（0 个 job、4 秒即被取消）。
+ * 因此只要还有其它已触发 dispatch 未进入「占用并发锁」状态，就先不触发下一个，3 秒后再试。
+ */
+export function isGaDispatchBlockingNewTrigger(other, runEntry, nowMs = Date.now()) {
+  if (!other || other.cancelled === true) return false;
+  if (other.state === 'dispatched' && !other.runId) {
+    return nowMs - (Number(other.requestedAtMs) || 0) < 5 * 60_000;
+  }
+  if (other.state === 'linked' && other.runId) {
+    return !gaRunOccupiesConcurrencyLock(runEntry);
+  }
+  return false;
+}
+
+/** run 被取消且没有任何测试 matrix job 真正开跑过（jobs 为空或 matrix job 未 startedAt 即 cancelled/skipped/未完成）。 */
+export function isGaPreStartCancellation(runEntry, dispatch) {
+  const run = runEntry?.run;
+  if (!run || run.conclusion !== 'cancelled' || dispatch?.cancelled === true) return false;
+  const jobs = Array.isArray(runEntry?.jobs) ? runEntry.jobs : [];
+  const matrixJobs = jobs.filter((j) => j && j.name !== 'prepare' && j.name !== 'game-build');
+  if (matrixJobs.length === 0) return true;
+  return matrixJobs.every((j) => {
+    if (j.conclusion === 'skipped' || j.status !== 'completed') return true;
+    return j.conclusion === 'cancelled' && !j.startedAt;
+  });
+}
+
+/** 非批次主动取消的 pre-start 取消：允许自动退回 planned 重派（限制次数防外部持续取消死循环）。 */
+export function canRequeueGaPreStartCancellation(runEntry, dispatch) {
+  return isGaPreStartCancellation(runEntry, dispatch) && (Number(dispatch.supersededRetries) || 0) < GA_MAX_PRESTART_REQUEUE;
+}
+
 /** 判断统一单元是否终态（供 server 汇总 counts/done/status 复用）。 */
 export function isTerminalUnitState(state) {
   return RUN_TERMINAL.has(state);
@@ -238,6 +289,7 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const run = runEntry?.run ?? null;
   const runStatus = run ? String(run.status || '') : '';
   const runDone = runStatus === 'completed';
+  const runUpdatedMs = run && run.updatedAt ? (Date.parse(run.updatedAt) || null) : null;
   const prepareJob = jobs.find((j) => j?.name === 'prepare');
   const buildJob = jobs.find((j) => j?.name === 'game-build');
   const matrixJobs = jobs.filter((j) => j && j.name !== 'prepare' && j.name !== 'game-build');
@@ -247,6 +299,9 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const matrixDone = runDone && matrixJobs.length > 0 && matrixJobs.every((j) => j && j.status === 'completed');
   const matrixHarvested = matrixDone && matrixJobs.every((j) => j.harvested === true);
   const matrixEndMs = Math.max(0, ...matrixJobs.map((j) => Date.parse(j?.completedAt || '') || 0));
+  const allJobEndMs = Math.max(0, ...jobs.map((j) => Date.parse(j?.completedAt || '') || 0));
+  // GA 结束时间兜底：Job completed_at → Run updated_at（GitHub 运行结束时会更新）；终态单元必须带出真实结束时间供已历时计算
+  const gaEndMs = allJobEndMs || matrixEndMs || (runDone && runUpdatedMs ? runUpdatedMs : null);
   const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > 45_000);
   const failedMatrixNames = matrixJobs.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out').map((j) => String(j.name));
 
@@ -315,20 +370,23 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     }
 
     if (run.conclusion === 'cancelled') {
-      return { ...base, state: 'cancelled', error: 'GitHub Actions 运行已取消', started: false, durationMs: null, startedAt: null, finishedAt: null };
+      if (canRequeueGaPreStartCancellation(runEntry, dispatch)) {
+        return { ...base, state: 'pending', error: null, started: false, durationMs: null, startedAt: null, finishedAt: null };
+      }
+      return { ...base, state: 'cancelled', error: 'GitHub Actions 运行已取消', started: false, durationMs: gaEndMs !== null && run ? Math.max(0, gaEndMs - (toMsOrNull(run.createdAt) ?? gaEndMs)) : null, startedAt: run ? toMsOrNull(run.createdAt) : null, finishedAt: gaEndMs };
     }
     if ((prepareJob && prepareJob.conclusion !== 'success') || (buildJob && ['failure', 'timed_out', 'cancelled'].includes(buildJob.conclusion))) {
       const stage = prepareJob && prepareJob.conclusion !== 'success' ? 'prepare' : 'game-build';
-      return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${prepareJob?.conclusion ?? buildJob?.conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: null };
+      return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${prepareJob?.conclusion ?? buildJob?.conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
     }
     if (!matrixSettled) {
       const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');
       return { ...base, state: st, error: null, started: st === 'running', durationMs: null, startedAt: null, finishedAt: null };
     }
     if (failedMatrixNames.length) {
-      return { ...base, state: 'failed', error: `GitHub Actions 任务失败且未产出该文件结果：${failedMatrixNames.slice(0, 5).join(', ')}`.slice(0, 2000), started: true, durationMs: null, startedAt: null, finishedAt: null };
+      return { ...base, state: 'failed', error: `GitHub Actions 任务失败且未产出该文件结果：${failedMatrixNames.slice(0, 5).join(', ')}`.slice(0, 2000), started: true, durationMs: null, startedAt: null, finishedAt: gaEndMs };
     }
-    return { ...base, state: 'blocked', error: 'GitHub Actions 未回收到该文件的测试结果（任务被跳过或无结果输出）', started: false, durationMs: null, startedAt: null, finishedAt: null };
+    return { ...base, state: 'blocked', error: 'GitHub Actions 未回收到该文件的测试结果（任务被跳过或无结果输出）', started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
   });
 }
 
@@ -439,7 +497,7 @@ export function estimateExecutionDuration({
   for (const p of gaPlans) {
     const perFile = p.files.map((f) => durOfFile(f, p.kind));
     const sumFiles = perFile.reduce((a, b) => a + b, 0);
-    const shardCount = Math.min(GA_MAX_PARALLEL, Math.max(1, Number(p.shards) || 1), p.files.length);
+    const shardCount = Math.min(gaParallel, Math.max(1, Number(p.shards) || 1), p.files.length);
     if (p.suite === 'playwright') {
       // 先一次共享构建，再并发跑分片；分片内测试数按文件均摊近似
       gaWall += GA_JOB_SETUP_SECONDS + GA_E2E_BUILD_SECONDS + sumFiles / Math.max(1, shardCount);

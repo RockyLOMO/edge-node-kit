@@ -266,8 +266,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # 默认最多同时跑 5 个 matrix job（与账号级并发预算 maxConcurrentJobs=5 对齐；GitHub Free 硬上限为 20）
-      max-parallel: 5
+      # 硬顶 20 个 matrix job（GitHub 托管 Linux 账号级并发上限）；实际并发分片数由 Hub maxParallel（默认 5，1..20 可配）经 shards 输入控制
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     name: ${{ matrix.label }}
     env:
@@ -405,10 +405,11 @@ jobs:
               ;;
             game-e2e)
               # 构建已由上游 game-build 统一完成并经 artifact 就位，XW_TESTHUB_SKIP_BUILD=1 让受管入口只跑 Playwright
+              # Playwright 的 --reporter 重复传会被后者覆盖，必须用单个逗号分隔同时挂 list 与结果回执 reporter，否则失败日志只剩首行摘要
               if [ "${#FARGS[@]}" -gt 0 ]; then
-                XW_TESTHUB_SKIP_BUILD=1 timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter=list --reporter="$REPORTER" "${FARGS[@]}"
+                XW_TESTHUB_SKIP_BUILD=1 timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter="list,$REPORTER" "${FARGS[@]}"
               else
-                XW_TESTHUB_SKIP_BUILD=1 timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter=list --reporter="$REPORTER"
+                XW_TESTHUB_SKIP_BUILD=1 timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter="list,$REPORTER"
               fi
               code=$?
               ;;

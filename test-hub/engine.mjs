@@ -33,6 +33,29 @@ const etaSecondsOf = (unit,medians) => {
   const key=etaSampleKeyOf(unit);
   return medians.has(key)?Math.max(1,medians.get(key)*(isVisualUnit(unit)?1:files)):unit.standardSeconds;
 };
+const posMs=(v)=>(typeof v==='number'&&Number.isFinite(v)&&v>0?v:(typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))&&Number(v)>0?Number(v):null));
+const isoMs=(v)=>{if(typeof v!=='string'||!v)return null;const t=Date.parse(v);return Number.isFinite(t)&&t>0?t:null;};
+// 账本 completeUnit / unit-blocked 会把 u.grant 清空：这里从 result.finishedAt / result.at / history 推回单元的起止毫秒时间戳，
+// 供 /v1/batches、/api/batches 与看板「已历时」（终态 = 完成时间 − 提交时间）统一读取，不再依赖恒为 null 的旧字段。
+const unitTimeBounds=(u,result,request)=>{
+  const hist=Array.isArray(u.history)?u.history:[];
+  let histStart=null,histEnd=null;
+  for(let i=hist.length-1;i>=0;i--){
+    const h=hist[i];
+    if(histEnd===null&&(h.event==='completed'||h.event==='blocked'))histEnd=posMs(h.at);
+    if(histStart===null&&h.event==='accepted')histStart=posMs(h.at);
+    if(histStart!==null&&histEnd!==null)break;
+  }
+  const cancelledAt=posMs(request?.cancelledAt);
+  const finishedAt=posMs(result?.finishedAt)??isoMs(result?.at)??histEnd??cancelledAt;
+  let startedAt=posMs(result?.startedAt)??posMs(u.grant?.startedAtMs??u.grant?.startedAt??u.grant?.grantedAtMs)??histStart;
+  const dur=result&&Number.isFinite(result.durationMs)?Math.max(0,result.durationMs):null;
+  if(startedAt===null&&finishedAt!==null&&dur!==null){
+    const prep=result&&Number.isFinite(result.prepareMs)?result.prepareMs:0;
+    startedAt=Math.max(posMs(request?.submittedAt)??0,finishedAt-dur+prep);
+  }
+  return {startedAt:startedAt??null,finishedAt:finishedAt??(end.has(u.state)?(posMs(request?.submittedAt)):null)};
+};
 
 // Project the shared single-writer ledger onto the HTTP contract. No host owns a queue.
 export class HubEngine {
@@ -198,10 +221,11 @@ export class HubEngine {
         else if(live)this.liveProgress.delete(u.unitId);
       }else if(this.liveProgress.has(u.unitId))this.liveProgress.delete(u.unitId);
       const {visual,...spec}=u.spec;
+      const timeBounds=unitTimeBounds(u,result,request);
       units.push({...spec,...(visual?{visual:{index:visual.index,count:visual.count}}:{}),prepareMs,executionMs,unitId:u.unitId,state:u.state,machineId,attempt:u.attempt,started:started||prepareMs!=null,
         ...(progress?{progress:{...progress}}:{}),
         error:result?.error??u.blockedReason??null,failureKind:u.spec.kind==='game-e2e'&&result?.code===130?'interrupted':result?.failureKind,durationMs:result?.durationMs,
-        startedAt:result?.startedAt??null,finishedAt:result?.finishedAt??null});
+        startedAt:timeBounds.startedAt,finishedAt:timeBounds.finishedAt});
     }
     const online=nodes.filter(n=>n.online&&n.enabled);
     if(!paused&&!done&&!online.length&&now-request.submittedAt>10000)alerts.push({code:'NO_CLIENTS'});
@@ -212,7 +236,9 @@ export class HubEngine {
     }else this.idleSince.delete(id);
     const status=done?(counts.blocked?'blocked':counts.failed?'failed':counts.cancelled?'cancelled':'passed'):
       (counts.running||counts.reserved?'running':'queued');
-    return {id,repo:request.repo,...(paused?{paused:true}:{}),...(request.afterJob?{afterJob:request.afterJob,waitingFor}:{}),total,counts,units,status,alerts,submittedAt:request.submittedAt,
+    const unitEnds=units.map(x=>x.finishedAt).filter(n=>Number.isFinite(n)&&n>0);
+    const finishedAt=done?(unitEnds.length?Math.max(...unitEnds):Math.max(request.submittedAt??0,now)):null;
+    return {id,repo:request.repo,...(paused?{paused:true}:{}),...(request.afterJob?{afterJob:request.afterJob,waitingFor}:{}),total,counts,units,status,alerts,submittedAt:request.submittedAt,finishedAt,
       safeToWait:!paused && !done && (!!counts.running||!!waitingFor)&&!starting&&!alerts.length,
       etaSeconds:done?0:paused||waitingFor||!online.length?null:Math.ceil(Math.max(max,remaining/online.length))};
   }
@@ -312,7 +338,7 @@ export class HubEngine {
     const failureKind=infra?'infra':product?'product':code===0?null:code===2?'infra':'product';
     const progress=r.progress===undefined?null:normalizeProgress(r.progress);
     const startedAt=u.grant.startedAtMs??u.grant.startedAt??u.grant.grantedAtMs;
-    const result={code,durationMs:r.durationMs,prepareMs:u.grant.pid?Math.min(r.durationMs,Math.max(0,startedAt-u.grant.grantedAtMs)):null,error:typeof r.error==='string'?r.error.slice(0,4000):null,
+    const result={code,durationMs:r.durationMs,prepareMs:u.grant.pid?Math.min(r.durationMs,Math.max(0,startedAt-u.grant.grantedAtMs)):null,startedAt:Number.isFinite(startedAt)?startedAt:null,finishedAt:this.now(),error:typeof r.error==='string'?r.error.slice(0,4000):null,
       failureKind,...(progress?{progress}:{}) ,
       ...(typeof r.outputTail==='string'&&r.outputTail?{outputTail:r.outputTail.slice(-12000)}:{})};
     const prepareFailed=infra&&!u.grant.pid;

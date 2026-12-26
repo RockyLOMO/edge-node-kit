@@ -1175,7 +1175,7 @@
   const batchEmptyNode = el('div', 'batch-empty', '没有符合筛选条件的批次');
 
   const ubState = { batches: [], loaded: false, loading: false, sig: '', q: '', machineKind: 'all', timer: null };
-  const ubDetailState = { batchId: '', items: [], loading: false, loadedAt: 0, error: '' };
+  const ubDetailState = { batchId: '', items: [], loading: false, loadedAt: 0, error: '', queuedBatchId: '' };
 
   function getJobsArray() {
     const d = state.data;
@@ -2313,7 +2313,11 @@
 
   function ensureUnifiedBatchRuns(batchId, force = false) {
     const id = str(batchId);
-    if (!id || ubDetailState.loading) return;
+    if (!id) return;
+    if (ubDetailState.loading) {
+      if (ubDetailState.batchId !== id) ubDetailState.queuedBatchId = id;
+      return;
+    }
     if (!force && ubDetailState.batchId === id && Date.now() - ubDetailState.loadedAt < 8000) return;
     const isSame = ubDetailState.batchId === id;
     ubDetailState.loading = true;
@@ -2340,6 +2344,12 @@
       })
       .finally(() => {
         ubDetailState.loading = false;
+        const queuedId = ubDetailState.queuedBatchId;
+        ubDetailState.queuedBatchId = '';
+        if (queuedId && queuedId !== id) {
+          ensureUnifiedBatchRuns(queuedId, true);
+          return;
+        }
         if (state.loadedOnce && str(state.selectedJobId || '') === id) renderJobsArea();
       });
   }

@@ -21,7 +21,7 @@ test('小屋实物边缘与空白分离，浴缸前壳可点，餐桌两侧都�
   expect(hits.map(({ hit }) => hit)).toEqual([undefined, undefined, 'bath_tub']);
   await page.touchscreen.tap(hits[2].x, hits[2].y);
   const bubble = page.locator('.world-bubble[data-bubble-tag="word-click"]');
-  await expect(bubble).toContainText('Look at my bathtub!');
+  await expect(bubble).toContainText('I want to take a bath.');
   await expect(bubble).toBeInViewport({ ratio: 1 });
   await expect(bubble).toHaveAttribute('aria-live', 'polite');
   await page.screenshot({ path: info.outputPath('bathroom-press.png'), scale: 'css' });

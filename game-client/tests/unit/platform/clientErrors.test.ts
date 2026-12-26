@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClientErrorReport } from '../../../../shared/gm/clientError';
 import { ApiClient, ApiError, NetworkError } from '../../../src/auth/api';
 import {
+  CLIENT_ERROR_LOG_MAX,
   captureClientError,
+  clearClientErrorLogs,
   extractStackFrames,
+  formatClientErrorLogs,
+  getClientErrorLogs,
   installClientErrors,
   setClientErrorScene,
   type ClientErrorHandle,
@@ -64,6 +68,7 @@ function stackFor(line: number, file = 'index-AbCdEf_1.js', col = 15): string {
 afterEach(() => {
   activeHandle?.uninstall();
   activeHandle = null;
+  clearClientErrorLogs();
   setClientErrorScene('other');
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -345,5 +350,69 @@ describe('73 号 T-02 前端异常采集', () => {
       { file: 'app-1_aB.js', line: 12, column: 34 },
       { file: 'ok-2.mjs', line: 77, column: 1 },
     ]);
+  });
+
+  it('本地错误日志记录 4xx/5xx/action 拒绝的 traceId，最新在前、有界、可清空且不把 4xx 发给远端遥测', async () => {
+    const { sent } = setupReporter();
+    setClientErrorScene('home');
+    const tid409 = 'be9f1c7423bf48a3eca01f6b53054143';
+    const tidAct = '88e0c69ca329cf0379d700db832d7ff5';
+    const api = new ApiClient(ORIGIN + '/', {
+      fetchImpl: (async (url: unknown) => {
+        const u = String(url);
+        if (u.includes('/open')) {
+          return new Response(JSON.stringify({ error: { code: 'TAKEOVER_REQUIRED', message: '正在其他页面打开' } }), {
+            status: 409,
+            headers: { 'content-type': 'application/json', 'x-b3-traceid': tid409 },
+          });
+        }
+        return new Response(JSON.stringify({
+          version: 1,
+          dataEpoch: 1,
+          mapId: 'home',
+          results: [{ opId: 'op_bad_1', status: 'rejected', reason: 'invalid_state' }],
+          delta: { version: 1, dataEpoch: 1, mapId: 'home', domains: [] },
+        }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-b3-traceid': tidAct },
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const err = await api.openCharacter('c1', { sessionId: 'sess_log_1' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).traceId).toBe(tid409);
+    // 4xx 不向远端遥测上报
+    expect(sent).toHaveLength(0);
+
+    await api.sendActions('c1', {
+      sessionId: 'sess_log_1',
+      writerEpoch: 1,
+      dataEpoch: 1,
+      version: 1,
+      batchId: 'batch_1',
+      actions: [{ opId: 'op_bad_1', sequence: 1, mapId: 'home', dependsOn: [], action: { type: 'finishTutorial' } }],
+    });
+
+    const logs = getClientErrorLogs();
+    expect(logs).toHaveLength(2);
+    const formatted = formatClientErrorLogs();
+    const lines = formatted.split('\n');
+    expect(lines[0]).toContain(tidAct);
+    expect(lines[0]).toContain('reason=invalid_state');
+    expect(lines[0]).toContain('opId=op_bad_1');
+    expect(lines[1]).toContain(tid409);
+    expect(lines[1]).toContain('status=409');
+    expect(lines[1]).toContain('code=TAKEOVER_REQUIRED');
+
+    // 上限裁剪（最多 CLIENT_ERROR_LOG_MAX 条）
+    for (let i = 0; i < CLIENT_ERROR_LOG_MAX + 5; i += 1) {
+      captureClientError('storage', new Error(`err-${i}`));
+    }
+    expect(getClientErrorLogs()).toHaveLength(CLIENT_ERROR_LOG_MAX);
+
+    clearClientErrorLogs();
+    expect(getClientErrorLogs()).toHaveLength(0);
+    expect(formatClientErrorLogs()).toBe('');
   });
 });

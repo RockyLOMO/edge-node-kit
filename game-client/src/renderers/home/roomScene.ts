@@ -460,12 +460,12 @@ function renderWindowBox(
         </linearGradient>
         <clipPath id="winClip_${tag}_${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath>
       </defs>
-      <rect x="${x - 5}" y="${y - 5}" width="${w + 10}" height="${h + 10}" rx="8" fill="#FFFFFF" stroke="#FDE68A" stroke-width="2.4"/>
+      <rect x="${x - 5}" y="${y - 5}" width="${w + 10}" height="${h + 10}" rx="8" fill="#FFFFFF" stroke="#FCD34D" stroke-width="2.4"/>
       <rect class="room-window-glass" data-window-glass="${rect.zone}" x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#roomSky_${tag}_${id})"/>
       <g pointer-events="none">${inside}</g>
       <rect x="${x + w / 2 - 2}" y="${y}" width="4" height="${h}" fill="#FFFFFF" opacity="0.9" pointer-events="none"/>
       <rect x="${x}" y="${y + h / 2 - 2}" width="${w}" height="4" fill="#FFFFFF" opacity="0.9" pointer-events="none"/>
-      <ellipse cx="${x + w / 2}" cy="${y + h + 3}" rx="${w / 2 + 8}" ry="5" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.6" pointer-events="none"/>
+      <ellipse cx="${x + w / 2}" cy="${y + h + 3}" rx="${w / 2 + 8}" ry="5" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.6" pointer-events="none"/>
       ${curtainMarkup}
     </g>`;
 }
@@ -724,7 +724,7 @@ function renderExtendedHomeBackdrop(
     `wallpat_${tag}_bath`,
     resolveZoneFloorPattern(room, 'bathroom'),
     tag,
-    { wall: '#E8F8FC', floor: '#ECFDF5', floorLine: '#99E2D0' },
+    { wall: '#F0F9FF', floor: '#ECFDF5', floorLine: '#A7F3D0' },
   );
   const bedZone = renderZoneWallFloor(
     'bedroom',
@@ -735,7 +735,7 @@ function renderExtendedHomeBackdrop(
     `wallpat_${tag}_bed`,
     resolveZoneFloorPattern(room, 'bedroom'),
     tag,
-    { wall: '#F5E8FF', floor: '#FBEBD8', floorLine: '#E2C39E' },
+    { wall: '#F3E8FF', floor: '#FFF0E6', floorLine: '#ECC9BE' },
   );
   const zoneOf = (id: HomeZoneId) => HOME_ZONES.find((z) => z.id === id)!;
   const entryZ = zoneOf('entryway');
@@ -758,7 +758,7 @@ function renderExtendedHomeBackdrop(
     `wallpat_${tag}_entry`,
     resolveZoneFloorPattern(room, 'entryway'),
     tag,
-    { wall: '#FFF5EA', floor: '#F5D9B8', floorLine: '#DCB88D' },
+    { wall: '#FFF0F6', floor: '#FBE5D8', floorLine: '#E8C2B4' },
   );
   const kitZone = renderZoneWallFloor(
     'kitchen',
@@ -769,7 +769,7 @@ function renderExtendedHomeBackdrop(
     `wallpat_${tag}_kit`,
     resolveZoneFloorPattern(room, 'kitchen'),
     tag,
-    { wall: '#FFFDF5', floor: '#FFFBEB', floorLine: '#E8D9A8' },
+    { wall: '#FFFBEB', floor: '#FFF8E7', floorLine: '#F2D9B1' },
     { floorW: kitFloorW },
   );
   // 50 号：厨房右边接出来的连续院子（天空、草地、步道、泳池、花坛、围栏；§7.2 的雪 / 湿 / 积水）
@@ -800,7 +800,7 @@ function renderExtendedHomeBackdrop(
 
   const markup = `<g class="home-zones-backdrop">
     <!-- 超宽屏左右柔和延伸背景（不重复摆家具，消除大屏留白） -->
-    <rect x="-900" y="0" width="300" height="${floorStart}" fill="${bathT ? bathT.wall : '#E0F7FA'}"/>
+    <rect x="-900" y="0" width="300" height="${floorStart}" fill="${bathT ? bathT.wall : '#F0F9FF'}"/>
     <rect x="-900" y="${floorStart}" width="300" height="${FLOOR_ROWS * CELL}" fill="${bathT ? bathT.floor : '#ECFDF5'}"/>
     ${garden.markup}
 
@@ -819,24 +819,24 @@ function renderExtendedHomeBackdrop(
     </g>
     <!-- 卫生间与卧室分隔装饰柱 -->
     <g pointer-events="none">
-      <rect x="-365" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF6EA" stroke="#E6BE98" stroke-width="1.4"/>
-      <rect x="-366" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#F4DFC8" stroke="#E0B287" stroke-width="1.2"/>
+      <rect x="-365" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.4"/>
+      <rect x="-366" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#FFE4F0" stroke="#F0B5D3" stroke-width="1.2"/>
     </g>
 
     <!-- 卧室 Bedroom (-360..0) -->
     ${bedZone.markup}
     ${bedroomWindow}
     <g pointer-events="none">
-      <rect x="-5" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF6EA" stroke="#E6BE98" stroke-width="1.4"/>
-      <rect x="-6" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#F4DFC8" stroke="#E0B287" stroke-width="1.2"/>
+      <rect x="-5" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.4"/>
+      <rect x="-6" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#FFE4F0" stroke="#F0B5D3" stroke-width="1.2"/>
     </g>
 
     <!-- 玄关 Entryway (560..880，62 号 V3：门居中 x=720，鞋柜/手册靠左，挂包/雨伞靠右) -->
     ${entryZone.markup}
     ${!entryT ? `<g class="entryway-wainscot" pointer-events="none">
-      <rect x="${entryX}" y="70" width="${entryW}" height="44" fill="#FDEBD8" opacity="0.65"/>
-      <path d="${Array.from({ length: 10 }, (_, i) => `M${entryX + 16 + i * 32} 72 V112`).join(' ')}" stroke="#F3CFA9" stroke-width="1.2" opacity="0.7"/>
-      <rect x="${entryX}" y="66" width="${entryW}" height="5" fill="${HOME_STYLE.cream}" stroke="#EDD0B0" stroke-width="1.1"/>
+      <rect x="${entryX}" y="70" width="${entryW}" height="44" fill="#FFE4F0" opacity="0.65"/>
+      <path d="${Array.from({ length: 10 }, (_, i) => `M${entryX + 16 + i * 32} 72 V112`).join(' ')}" stroke="#FFC2DF" stroke-width="1.2" opacity="0.7"/>
+      <rect x="${entryX}" y="66" width="${entryW}" height="5" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.1"/>
     </g>` : ''}
     <!-- 2D 正视糖果绘本风鞋柜（左侧 x=608，消除 3D 楔形块与暗褐色） -->
     <g transform="${homePropTransform('entryway_shoe_cabinet')}" data-home-prop="entryway_shoe_cabinet" data-word-en="Shoe Cabinet" data-word-zh="鞋柜" role="button" aria-label="Shoe Cabinet 鞋柜" tabindex="0">
@@ -851,7 +851,7 @@ function renderExtendedHomeBackdrop(
       <rect x="-23" y="-40" width="46" height="7" rx="3.5" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.8"/>
       <line x1="-16" y1="-37.5" x2="16" y2="-37.5" stroke="${HOME_STYLE.white}" stroke-width="1.3" stroke-linecap="round" opacity="0.72"/>
       ${sparkle4(0, -36.5, 2.3, HOME_STYLE.gold.fill)}
-      ${orderByRecentlyWorn(content.itemsInCategory('shoes').filter((it) => !it.none && (it.price === 0 || wardrobe?.ownedItems?.includes(it.id))), wardrobe?.recentOutfitItems ?? [], '')
+      ${orderByRecentlyWorn(content.itemsInCategory('shoes').filter((it) => !it.none && (wardrobe?.ownedItems ? wardrobe.ownedItems.includes(it.id) : it.price === 0)), wardrobe?.recentOutfitItems ?? [], '')
         .slice(0, 4).map((it, i) => `<g transform="translate(${i % 2 === 0 ? -13 : 2} ${Math.floor(i / 2) === 0 ? -30 : -16})">${renderItemIconSVG(it, 11)}</g>`).join('')}
     </g>
     <!-- 2D 正视糖果陶瓷雨伞架（右侧 x=848，保留 data-rack-umbrella 切换可见性） -->
@@ -880,8 +880,8 @@ function renderExtendedHomeBackdrop(
       ${sparkle4(-7.5, 19, 1.8, HOME_STYLE.gold.fill)}${sparkle4(7.5, 19, 1.8, HOME_STYLE.gold.fill)}
     </g>
     <g pointer-events="none">
-      <rect x="${entryX - 5}" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF6EA" stroke="#E6BE98" stroke-width="1.4"/>
-      <rect x="${entryX - 6}" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#F4DFC8" stroke="#E0B287" stroke-width="1.2"/>
+      <rect x="${entryX - 5}" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.4"/>
+      <rect x="${entryX - 6}" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#FFE4F0" stroke="#F0B5D3" stroke-width="1.2"/>
     </g>
 
     <!-- 厨房后墙接到竖直墙柱，门槛以下的地板沿相邻斜边收口。 -->
@@ -890,8 +890,8 @@ function renderExtendedHomeBackdrop(
       ${renderKitchenArchitecture(kitX, kitWallW, floorStart)}
     </g>
     <g pointer-events="none">
-      <rect x="${kitX - 5}" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF6EA" stroke="#E6BE98" stroke-width="1.4"/>
-      <rect x="${kitX - 6}" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#F4DFC8" stroke="#E0B287" stroke-width="1.2"/>
+      <rect x="${kitX - 5}" y="4" width="10" height="${floorStart - 4}" rx="2" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.4"/>
+      <rect x="${kitX - 6}" y="${floorStart - 7}" width="12" height="7" rx="1.5" fill="#FFE4F0" stroke="#F0B5D3" stroke-width="1.2"/>
     </g>
     ${renderGardenDoorThreshold()}
   </g>`;
@@ -1042,7 +1042,7 @@ function extendedHomeProps(
       const v3 = opts?.bedroomV3;
       const bedroomLightOn = Boolean(room.zoneStates?.bedroom?.lightOn);
       const ownedSet = new Set(v3?.ownedItems ?? []);
-      const isOwned = (it: ItemDef) => Boolean(it.none || it.price === 0 || ownedSet.has(it.id));
+      const isOwned = (it: ItemDef) => Boolean(it.none || (v3?.ownedItems ? ownedSet.has(it.id) : it.price === 0));
       const worn = opts?.character?.outfit ?? {
         hairStyle: 'hair_long', hairColor: 'hairc_yellow', dress: 'dress_pink',
         top: 'top_none', bottom: 'bottom_none', outerwear: 'outerwear_none',
@@ -1389,7 +1389,7 @@ export function renderHomePlayerAnimInnerSVG(
     dance: { pose: 'twirl', expression: 'wink' },
     wave: { pose: 'wave', expression: 'happy' },
     jump: { pose: 'jump', expression: 'happy' },
-    sit_floor: { pose: 'sit', expression: 'happy' },
+    sit_floor: { pose: 'sit', expression: 'smile' },
     lie_floor: { pose: 'stand', expression: 'sleepy' },
   };
   const cfg = poseMap[opts.action];
@@ -1399,7 +1399,7 @@ export function renderHomePlayerAnimInnerSVG(
   const art: Parameters<typeof renderCharacterSVG>[2] = {
     prop: opts.carryingKitchenTray ? 'tray' : canSingIntoMic ? 'microphone' : undefined,
     pose: opts.sittingOnSofa ? 'sit' : cfg.pose,
-    expression: opts.sittingOnSofa ? 'happy' : cfg.expression,
+    expression: opts.sittingOnSofa ? 'smile' : cfg.expression,
     floorSit: opts.action === 'sit_floor',
     handItems: hands,
     gesture: opts.charGesture,
@@ -1569,7 +1569,9 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
             <circle cx="19" cy="-40" r="5" fill="rgba(255,255,255,0.82)" stroke="#F472B6" stroke-width="1.2"/>
           </g>`
         : '';
-      const petMarkup = `<g class="room-pet${wander ? ' pet-wander' : ''}${under ? ' pet-under' : ''}${opts.petPose?.selected ? ' is-dock-selected' : ''}" data-pet="1" data-entity="pet" data-facing="${petDir}" data-sort-y="${y.toFixed(1)}" tabindex="0" role="button" aria-label="照顾小伙伴${petName}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${hitArea}${selectedRing}<g class="pet-flip" transform="scale(${opts.liveSim ? petFlip : facing} 1)"><g class="pet-body-anim"><g transform="${actorArtTransform({ ...HOME_INDOOR_PROFILE.pet, scale })}">${body}</g></g></g>${petBathBubbles}<g class="pet-prop-slot" data-pet-props="1"></g></g>`;
+      const petSwimClip = `<defs><clipPath id="petSwimClip_${tag}"><rect x="-34" y="-58" width="68" height="45"/></clipPath></defs>`;
+      const petSwimRing = `<g class="pet-swim-ring" pointer-events="none"><ellipse cx="0" cy="-12" rx="16" ry="4.5" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.6"/><path d="M-16 -12 A16 4.5 0 0 0 16 -12" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="2" stroke-linecap="round"/></g>`;
+      const petMarkup = `<g class="room-pet${wander ? ' pet-wander' : ''}${under ? ' pet-under' : ''}${opts.petPose?.selected ? ' is-dock-selected' : ''}" data-pet="1" data-entity="pet" data-facing="${petDir}" data-sort-y="${y.toFixed(1)}" tabindex="0" role="button" aria-label="照顾小伙伴${petName}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${petSwimClip}${hitArea}${selectedRing}<g class="pet-swim-wrap" data-swim-clip-id="petSwimClip_${tag}"><g class="pet-flip" transform="scale(${opts.liveSim ? petFlip : facing} 1)"><g class="pet-body-anim"><g transform="${actorArtTransform({ ...HOME_INDOOR_PROFILE.pet, scale })}">${body}</g></g></g></g>${petSwimRing}${petBathBubbles}<g class="pet-prop-slot" data-pet-props="1"></g></g>`;
       if (under) {
         petUnderMarkup = petMarkup;
       } else {
@@ -1655,13 +1657,13 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
         : opts.liveSim
           ? renderCharacter4DirInner(opts.character, content, {
               pose: poseKind,
-              expression: 'happy',
+              expression: 'smile',
               equippedBags: opts.equippedBags,
             })
           : strip(
               renderCharacterSVG(opts.character, content, {
                 pose: poseKind,
-                expression: 'happy',
+                expression: 'smile',
                 equippedBags: opts.equippedBags,
               }),
             );
@@ -1701,7 +1703,7 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
     } else if (sofa && action === 'stand' && !opts.charPose) {
       const def = defs.get('sofa')!;
       const t = artTransform(def, sofa);
-      const body = strip(renderCharacterSVG(opts.character, content, { pose: 'sit', expression: 'happy' }));
+      const body = strip(renderCharacterSVG(opts.character, content, { pose: 'sit', expression: 'smile' }));
       const sx = t.x + def.artW / 2;
       const sy = t.y + 34;
       const sortY = furnitureSortY(def, sofa) + 2;

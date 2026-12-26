@@ -118,7 +118,7 @@ rawTest('同一账号允许不同角色多设备同时在线；打开同一角�
     // 旧页保留练习画面，不再拥有当前角色写入资格。
     await rawExpect(a.locator('.room-editor')).toBeVisible();
     await openParentCenter(b);
-    await b.locator('.parent').getByRole('tab', { name: /设置/ }).click();
+    await b.locator('.parent').getByRole('tab', { name: /账号/ }).click();
     await b.getByRole('button', { name: /查看设备列表/ }).click();
 
     const listDialog = b.getByRole('dialog', { name: /已登录设备列表/ });

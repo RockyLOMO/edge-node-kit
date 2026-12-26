@@ -32,7 +32,7 @@ export const WARDROBE_TAB_BY_SLOT: Partial<Record<ItemDef['slot'], WardrobeTabId
 
 export function itemsForWardrobeTab(items: readonly ItemDef[], tab: WardrobeTabId, owned: ReadonlySet<string> | 'tryon'): ItemDef[] {
   return items.filter(item => WARDROBE_TAB_BY_SLOT[item.slot] === tab && !item.none &&
-    (owned === 'tryon' || item.price === 0 || owned.has(item.id)));
+    (owned === 'tryon' || owned.has(item.id)));
 }
 
 export interface CatalogItemLike {

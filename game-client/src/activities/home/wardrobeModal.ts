@@ -437,11 +437,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
     } else {
       const items = itemsForWardrobeTab([...pieces, ...game.content.raw.items.items], activeCat, mode === 'tryon' ? 'tryon' : owned);
       const itemById = new Map(items.map((it) => [it.id, it]));
-      const ownedOrFree = new Set<string>(owned);
-      for (const it of items) {
-        if (it.price === 0) ownedOrFree.add(it.id);
-      }
-      const cards = groupCatalogByGeometry(items, ownedOrFree);
+      const cards = groupCatalogByGeometry(items, owned);
       const activeIds = cards.map((card) => {
         const pickedId = selectedSwatchByGeo.get(card.geometryId);
         return pickedId && itemById.has(pickedId) ? pickedId : card.defaultItemId;
@@ -471,7 +467,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
         const activeItemId = pageRes.visibleIds[idx] ?? card.defaultItemId;
         const it = itemById.get(activeItemId) ?? itemById.get(card.defaultItemId)!;
         const slot = it.slot as Slot;
-        const isOwned = it.price === 0 || owned.has(it.id);
+        const isOwned = owned.has(it.id);
         const active =
           mode === 'tryon'
             ? previewLook.outfit[slot] === it.id

@@ -15,6 +15,7 @@ import {
   type ClientErrorSurface,
   type ClientErrorType,
 } from '../../../../../shared/gm/clientError';
+import { extractStackFrames as extractStackFramesCore } from '../../../../../tools/diagnostics/client-error-core.mjs';
 import { buildRelease, postDiagnostics, reportScene } from './lowFps';
 
 type Scene = ClientErrorReport['scene'];
@@ -58,6 +59,89 @@ interface ActiveReporter {
 let active: ActiveReporter | null = null;
 let currentScene: Scene = 'other';
 
+/** 本地有界错误日志（仅存内存，供家长中心「设置 → 错误日志」查看与复制；绝不落盘、绝不上传）。 */
+export const CLIENT_ERROR_LOG_MAX = 100;
+
+export interface ClientErrorLogEntry {
+  at: number;
+  kind: ClientErrorKind | 'action';
+  group: ClientErrorGroup;
+  scene: Scene;
+  traceId?: string;
+  status?: number;
+  code?: string;
+  reason?: string;
+  opId?: string;
+  errorType?: ClientErrorType;
+  message?: string;
+}
+
+const errorLogBuffer: ClientErrorLogEntry[] = [];
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+function formatLogTime(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+function sanitizeLogText(raw: unknown, maxLen = 160): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.replace(/[\r\n\t]+/g, ' ').trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
+export function recordClientErrorLog(entry: Omit<ClientErrorLogEntry, 'at' | 'scene'> & { at?: number; scene?: string }): void {
+  const traceId = normalizeTraceIdValue(entry.traceId);
+  const record: ClientErrorLogEntry = {
+    at: typeof entry.at === 'number' && Number.isFinite(entry.at) ? entry.at : Date.now(),
+    kind: entry.kind,
+    group: entry.group,
+    scene: entry.scene ? reportScene(entry.scene) : currentScene,
+    ...(traceId ? { traceId } : {}),
+    ...(typeof entry.status === 'number' && Number.isInteger(entry.status) ? { status: entry.status } : {}),
+    ...(sanitizeLogText(entry.code, 64) ? { code: sanitizeLogText(entry.code, 64) } : {}),
+    ...(sanitizeLogText(entry.reason, 64) ? { reason: sanitizeLogText(entry.reason, 64) } : {}),
+    ...(sanitizeLogText(entry.opId, 80) ? { opId: sanitizeLogText(entry.opId, 80) } : {}),
+    ...(entry.errorType ? { errorType: entry.errorType } : {}),
+    ...(sanitizeLogText(entry.message, 160) ? { message: sanitizeLogText(entry.message, 160) } : {}),
+  };
+  errorLogBuffer.push(record);
+  if (errorLogBuffer.length > CLIENT_ERROR_LOG_MAX) {
+    errorLogBuffer.splice(0, errorLogBuffer.length - CLIENT_ERROR_LOG_MAX);
+  }
+}
+
+export function getClientErrorLogs(): readonly ClientErrorLogEntry[] {
+  return errorLogBuffer;
+}
+
+export function clearClientErrorLogs(): void {
+  errorLogBuffer.length = 0;
+}
+
+/** 格式化为可读文本（最新记录在前），供家长中心只读 textarea 展示与复制。 */
+export function formatClientErrorLogs(): string {
+  if (!errorLogBuffer.length) return '';
+  const lines: string[] = [];
+  for (let i = errorLogBuffer.length - 1; i >= 0; i -= 1) {
+    const e = errorLogBuffer[i];
+    const parts = [`[${formatLogTime(e.at)}]`, `[${e.kind}]`, `scene=${e.scene}`, `group=${e.group}`];
+    if (e.status !== undefined) parts.push(`status=${e.status}`);
+    if (e.code) parts.push(`code=${e.code}`);
+    if (e.reason) parts.push(`reason=${e.reason}`);
+    if (e.errorType) parts.push(`type=${e.errorType}`);
+    if (e.traceId) parts.push(`traceId=${e.traceId}`);
+    if (e.opId) parts.push(`opId=${e.opId}`);
+    const head = parts.join(' ');
+    lines.push(e.message ? `${head} — ${e.message}` : head);
+  }
+  return lines.join('\n');
+}
+
 /** 只允许白名单场景离开浏览器；GM、登录、启动期保持 other。 */
 export function setClientErrorScene(scene: string): void {
   currentScene = reportScene(scene);
@@ -94,37 +178,13 @@ function validPos(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= FRAME_POS_MAX;
 }
 
-/** 从 Error.stack 提取同源构建产物文件名与行列（最多 5 帧；只取 basename，校验严格文件正则，绝不带目录或参数）。 */
+/** 从 Error.stack 提取同源构建产物文件名与行列（复用 tools/diagnostics/client-error-core.mjs 单一实现）。 */
 export function extractStackFrames(err: unknown, origin: string): ClientErrorFrame[] {
-  const stack = err && typeof err === 'object' ? (err as { stack?: unknown }).stack : undefined;
-  if (typeof stack !== 'string' || !stack) return [];
-  let baseOrigin = origin;
-  if (!baseOrigin && typeof location !== 'undefined') baseOrigin = location.origin;
-  if (!baseOrigin) return [];
-  const out: ClientErrorFrame[] = [];
-  const seen = new Set<string>();
-  const lines = stack.split('\n').slice(0, 40);
-  for (const ln of lines) {
-    if (out.length >= CLIENT_ERROR_MAX_FRAMES) break;
-    const re = /((?:https?:\/\/|\/)[^\s)@]+?):(\d+):(\d+)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(ln)) !== null) {
-      try {
-        const u = new URL(m[1], baseOrigin + '/');
-        if (u.origin !== new URL(baseOrigin).origin) continue;
-        const file = u.pathname.slice(u.pathname.lastIndexOf('/') + 1);
-        const line = Number(m[2]);
-        const col = Number(m[3]);
-        if (!FRAME_FILE_RE.test(file) || !validPos(line) || !validPos(col)) continue;
-        const key = `${file}:${line}:${col}`;
-        if (seen.has(key)) break;
-        seen.add(key);
-        out.push({ file, line, column: col });
-        break;
-      } catch { /* 非法 URL 忽略 */ }
-    }
-  }
-  return out;
+  return extractStackFramesCore(err, origin, {
+    maxFrames: CLIENT_ERROR_MAX_FRAMES,
+    fileRe: FRAME_FILE_RE,
+    posMax: FRAME_POS_MAX,
+  });
 }
 
 /** 客户端去重键：服务端 fingerprint 元组顺序 + sourceTraceId（并发两次不同请求的 5xx 各自发送，互不吞掉）。 */
@@ -192,13 +252,13 @@ export function installClientErrors(options: ClientErrorInstallOptions): ClientE
   };
 
   const capture = (kind: ClientErrorKind, err?: unknown, extra: ClientErrorCaptureExtra = {}): void => {
-    if (!enabled) return;
-    if (err && typeof err === 'object') {
-      if (weakSeen.has(err)) return; // 同一 Error 对象已捕获过（跨 boot/route/promise 不重复）
+    const hasObj = Boolean(err && typeof err === 'object');
+    if (hasObj) {
+      if (weakSeen.has(err as object)) return; // 同一 Error 对象已捕获过（跨 boot/route/promise 不重复）
       const n = errorNameOf(err);
       // RuleError / 主动取消 / 音频自动播放限制 / 已处理的 ApiError 均不上报
       if (n === 'RuleError' || n === 'ApiError' || ((n === 'AbortError' || n === 'NotAllowedError') && kind !== 'timeout')) return;
-      weakSeen.add(err);
+      weakSeen.add(err as object);
     }
     const isApi = kind === 'api';
     let status: number | undefined;
@@ -209,14 +269,29 @@ export function installClientErrors(options: ClientErrorInstallOptions): ClientE
       status = s;
       sourceTraceId = normalizeTraceIdValue(extra.sourceTraceId);
     }
-    const frames = kind === 'resource' ? [] : (extra.frames ? extra.frames.slice(0, CLIENT_ERROR_MAX_FRAMES).filter(validFrame) : extractStackFrames(err, origin));
     const group: ClientErrorGroup = extra.group ?? (kind === 'script' ? 'script' : kind === 'storage' ? 'save' : surface === 'gm' ? 'gm' : 'other');
+    const errorType = errorTypeOf(err, kind, extra.errorType);
+    const errMsg = err instanceof Error ? err.message : undefined;
+    if (!isApi) {
+      recordClientErrorLog({
+        at: now(),
+        kind,
+        group,
+        scene: surface === 'gm' ? 'other' : currentScene,
+        ...(sourceTraceId ? { traceId: sourceTraceId } : {}),
+        ...(status !== undefined ? { status } : {}),
+        errorType,
+        ...(errMsg ? { message: errMsg } : {}),
+      });
+    }
+    if (!enabled) return;
+    const frames = kind === 'resource' ? [] : (extra.frames ? extra.frames.slice(0, CLIENT_ERROR_MAX_FRAMES).filter(validFrame) : extractStackFrames(err, origin));
     const payload: ClientErrorReport = {
       release: buildRelease(),
       scene: surface === 'gm' ? 'other' : currentScene,
       surface,
       kind,
-      errorType: errorTypeOf(err, kind, extra.errorType),
+      errorType,
       frames,
       group,
       ...(status !== undefined ? { status } : {}),

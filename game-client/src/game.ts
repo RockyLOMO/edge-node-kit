@@ -20,6 +20,7 @@ import { worldNpcs } from './ui/scene/actor/worldNpcs';
 import { forgetOperations } from './ui/scene/service/shopOperation';
 import { phoneNotificationStore } from './ui/phone/phoneNotificationStore';
 import { moveSession } from './core/scene/movement/movementIntent';
+import { recordClientErrorLog } from './ui/scene/platform/clientErrors';
 import { WeatherEnvironmentRuntime } from './weatherEnvironment';
 
 export interface GameHooks {
@@ -33,7 +34,7 @@ export interface GameHooks {
 export type OpenResult =
   | { ok: true }
   | { ok: false; reason: 'busy' | 'missing' | 'unavailable' }
-  | { ok: false; reason: 'takeover'; otherDeviceLabel: string; otherDeviceLastSeenAt: string | null };
+  | { ok: false; reason: 'takeover'; otherDeviceLabel: string; otherDeviceLastSeenAt: string | null; sameDevice?: boolean };
 
 export interface EffectiveVoiceSettings {
   readonly voice: boolean;
@@ -158,7 +159,7 @@ export class Game {
     const sessionId = crypto.randomUUID();
     try {
       if (previous && (!await previous.pump.flush() || previous.pending)) {
-        toast('请先联网，确认当前角色的操作。', 'gentle');
+        toast('请先联网，确认当前角色的操作。', 'info');
         return { ok: false, reason: 'unavailable' };
       }
       const opened = await this.account.api.openCharacter(characterId, { sessionId, takeover: opts?.takeover });
@@ -181,9 +182,16 @@ export class Game {
         },
         rejected: reason => {
           if (this.play !== play) return;
-          if (reason === 'requires_network') toast('Connect to finish / 联网后再完成这一步。', 'gentle');
-          else if (reason === 'limit_exceeded') toast('可以继续玩，联网后再保存。', 'gentle');
-          else toast('这一步没有完成，请查看当前物品后再试。', 'gentle');
+          if (reason === 'requires_network') {
+            recordClientErrorLog({ kind: 'action', group: 'save', reason, message: '联网后再完成这一步' });
+            toast('Connect to finish / 联网后再完成这一步。', 'info');
+          } else if (reason === 'limit_exceeded') {
+            recordClientErrorLog({ kind: 'action', group: 'save', reason, message: '操作队列暂满，联网后保存' });
+            toast('可以继续玩，联网后再保存。', 'info');
+          } else {
+            recordClientErrorLog({ kind: 'action', group: 'save', reason: reason ?? 'rejected', message: '这一步没有完成，请查看当前物品后再试' });
+            toast('这一步没有完成，请查看当前物品后再试。', 'info');
+          }
         },
       });
       if (previous) {
@@ -206,12 +214,18 @@ export class Game {
       return { ok: true };
     } catch (e) {
       if (e instanceof ApiError && e.code === 'TAKEOVER_REQUIRED') {
-        return { ok: false, reason: 'takeover', otherDeviceLabel: String(e.details?.otherDeviceLabel ?? '另一个页面'),
-          otherDeviceLastSeenAt: typeof e.details?.otherDeviceLastSeenAt === 'string' ? e.details.otherDeviceLastSeenAt : null };
+        const sameDevice = Boolean(e.details?.sameDevice);
+        return {
+          ok: false,
+          reason: 'takeover',
+          sameDevice,
+          otherDeviceLabel: String(e.details?.otherDeviceLabel ?? (sameDevice ? '当前设备的另一个标签页' : '另一台设备')),
+          otherDeviceLastSeenAt: typeof e.details?.otherDeviceLastSeenAt === 'string' ? e.details.otherDeviceLastSeenAt : null,
+        };
       }
       if (e instanceof ApiError && e.status === 404) return { ok: false, reason: 'missing' };
       if (e instanceof ApiError && e.isAuth) void this.account.checkSession();
-      toast(e instanceof ApiError ? e.message : 'Connect to enter town / 连上网络后再进小镇', 'gentle');
+      toast(e instanceof ApiError ? e.message : 'Connect to enter town / 连上网络后再进小镇', 'info');
       return { ok: false, reason: 'unavailable' };
     } finally { this.opening = false; }
   }
@@ -276,7 +290,7 @@ export class Game {
       if (opened.ok) this.firstHomeId = characterId;
       return opened;
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Connect to enter town / 连上网络后再进小镇', 'gentle');
+      toast(e instanceof ApiError ? e.message : 'Connect to enter town / 连上网络后再进小镇', 'info');
       return null;
     }
   }
@@ -286,7 +300,7 @@ export class Game {
     try { return await this.play.submit(action); }
     catch (e) {
       if (e instanceof RuleError) { toast(e.message, 'gentle'); this.audio.gentle(); }
-      else if (e instanceof ApiError) toast(e.message, 'gentle');
+      else if (e instanceof ApiError) toast(e.message, 'info');
       else if (!(e instanceof NetworkError)) this.hooks.storageError(e instanceof Error ? e : new Error(String(e)));
       return false;
     }

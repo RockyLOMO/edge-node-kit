@@ -9,6 +9,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from '../db.ts';
 import { listFashionPieces } from '../boutique/fashion.ts';
 import { mergeSceneMoves } from './mergeSceneMoves.ts';
+import { defaultBedroomItems } from './starter/defaults.ts';
+import { handSlotsAfterSceneItemTransfer, normalizePhysicalInventory } from '../../../shared/inventory/inventory.ts';
 import { isFashionInstanceReference, type FashionPiece } from '../../../shared/actor/fashionDesign.ts';
 import {
   HOME_SAVE_PLACED_MAX_COL,
@@ -43,7 +45,7 @@ import {
 
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const ROOM_RE = /^[A-Za-z0-9_:-]{1,96}$/;
-const ZONE_IDS = new Set(['bathroom', 'bedroom', 'living', 'entryway', 'kitchen']);
+const ZONE_IDS = new Set(['bathroom', 'bedroom', 'living', 'entryway', 'kitchen', 'garden']);
 const ROOM_TIMES = new Set(['morning', 'day', 'evening', 'night']);
 const ROOM_WEATHERS = new Set(['sunny', 'rainy', 'snowy']);
 const FLOOR_PATTERNS = new Set(['wood-staggered', 'tile-grid', 'legacy-lines']);
@@ -700,7 +702,21 @@ export function applyPlayAction(
         const state = validateSceneItemState(item.state ?? {}, 'sceneItem.state');
         return { instanceId, defId, location, state };
       });
-      room.sceneItems = mergeSceneMoves(room.sceneItems, items, reject);
+      const existing =
+        Array.isArray(room.sceneItems) && room.sceneItems.length > 0
+          ? room.sceneItems
+          : String(room.roomId ?? '').endsWith(':home')
+            ? defaultBedroomItems()
+            : [];
+      room.sceneItems = mergeSceneMoves(existing, items, reject);
+      const pantry = isRecord(inventory.pantry) ? inventory.pantry : {};
+      const treats = isRecord(inventory.treats) ? inventory.treats : {};
+      const ownedItems = Array.isArray(inventory.ownedItems) ? inventory.ownedItems : [];
+      const phys = normalizePhysicalInventory(inventory.physical, charId, pantry, treats, ownedItems);
+      const nextHands = handSlotsAfterSceneItemTransfer(phys.hands, room.sceneItems as any);
+      if (nextHands !== phys.hands) {
+        inventory.physical = normalizePhysicalInventory({ ...phys, hands: nextHands }, charId, pantry, treats, ownedItems);
+      }
       break;
     }
     case 'updateSceneItemState': {

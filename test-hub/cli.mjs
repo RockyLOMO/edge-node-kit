@@ -26,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { withLoopbackNoProxy } from '../tools/playwright/no-proxy.mjs';
-import { validateDomains, validateRequireLabels, validateVisualCases, validateVisualShards } from './scope.mjs';
+import { validateDomains, validateVisualCases, validateVisualShards } from './scope.mjs';
 import { currentTraceId, newTraceId, runWithTrace } from './trace-context.mjs';
 
 export const EXIT_OK = 0;
@@ -58,7 +58,8 @@ const TOKEN_RE = /^[\x21-\x7e]+$/;
 const CURSOR_RE = /^[\x21-\x7e]+$/;
 
 const COMMAND_SPECS = new Map([
-  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', id: 'one', 'after-job':'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'require-label': 'many', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
+  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
+  ['estimate', { positionals: 0, flags: { repo: 'one', test: 'many', prefer: 'one' } }],
   ['sync', { positionals: 0, flags: { repo:'one', branch:'one', base:'one' } }],
   ['nodes', { positionals: 0, flags: { full: 'bool' } }],
   ['list', { positionals: 0, flags: { full: 'bool' } }],
@@ -72,19 +73,19 @@ const COMMAND_SPECS = new Map([
   ['cpu-budget', { positionals: 0, flags: { enabled: 'one', 'target-percent': 'one', 'hard-cap-percent': 'one', 'max-instances': 'one', 'deadband-percent': 'one', 'min-expand-interval-ms': 'one', 'min-free-mem-mb': 'one' } }],
   ['labels', { positionals: 1, flags: { add: 'many', remove: 'many', set: 'many' } }],
   ['cancel', { positionals: 1, flags: {} }],
-  ['gh-status', { positionals: 0, flags: {} }],
-  ['ga-config', { positionals: 0, flags: { enabled: 'one', 'max-concurrent-runs': 'one', 'max-concurrent-jobs': 'one', 'window-minutes': 'one', 'runner-concurrency': 'one', 'idle-seconds': 'one', 'max-minutes': 'one', 'min-dispatch-interval-ms': 'one', slots: 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
-  ['gh-trigger', { positionals: 0, flags: { suite: 'one', files: 'one', shards: 'one', ref: 'one' } }],
+  ['ga-config', { positionals: 0, flags: { weight: 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
 ]);
 
-const USAGE = `TestHub CLI
+const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 TestHub server，本地不做选机/估时）
+  estimate --repo <repo=xiaowang> --test <path|@docs> ... [--prefer ga|physical]（调用 Hub 历史数据预估接口；只算不跑）
   submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--id <uuid>] [--after-job <uuid>]
+         [--prefer ga|physical]（优先非必须，最终由服务端按权重决定；唯一提交入口，不传机器/GA 指定参数）
          [--domains home,supermarket,boutique,...] [--visual-shard <spec.ts>=0,3,...] [--visual-cases <spec.ts>=<64位hash>,...]
-         [--retry-failed-from <失败批uuid>] [--require-label <机器标签> ...]
+         [--retry-failed-from <原批uuid>]（重跑：只重跑原批 failed/blocked/cancelled 单元，不填 --test 也可）
   sync --repo <repo> --branch test/<branch> [--base <SHA>]
   nodes
   list
-  status <id>
+  status <id> [--full]
   result <id> [--full] [--dry-run] [--domains home,supermarket,...]
   report <id>
   watch <id> [--after <cursor>] [--full]
@@ -94,15 +95,16 @@ const USAGE = `TestHub CLI
   cpu-budget [--enabled true|false] [--target-percent 65] [--hard-cap-percent 70] [--max-instances 3]
              [--deadband-percent 10] [--min-expand-interval-ms 15000] [--min-free-mem-mb 2048]
   labels <machineId> [--add <标签> ...] [--remove <标签> ...] | [--set <标签> ...]（不带标签参数时查询该机标签）
-  cancel <批号>（撤销该批未完结单元；在跑单元被撤销租约后由所属 TestAgent 在下次续约时自停子进程树）
-  gh-status（查看 GA 原生 CI 与 Hub 状态） / gh-trigger [--suite unit|playwright|game-unit|server-unit|test-hub|all] [--files ...] [--shards N] [--ref main]（通过 GitHub workflow_dispatch 触发公开仓原生 CI，GA 不连 Hub）
-  ga-config [--enabled true|false] [--max-concurrent-runs N] [--max-concurrent-jobs N] [--window-minutes N] [--runner-concurrency N] [--idle-seconds N] [--max-minutes N] [--min-dispatch-interval-ms N] [--slots gh-01,gh-02,...] [--owner O] [--repo R] [--workflow-id build.yml] [--ref build]（查看或修改 GA 池运行参数；管理页 GA 设置弹框也可修改）
-  submit 的 game-e2e 默认走测试机 server 池（<work>/testhub/svr1..svr4 常驻复用、进程自动回收，仅池满时才本地起服兜底）；加 --no-warm-server 可强制每单元本地自起 server
+  cancel <批号>
+  ga-config [--weight 100] [--owner O] [--repo R] [--workflow-id test.yml] [--ref main]（管理端 GA 设置：weight 默认 100，0 表示不按权重派 GA；管理页 GA 设置弹框也可改）
+纪律与推荐姿势：
+  1) 预估：本地 Agent 不做测试估时，先调 estimate；estimatedLocalSeconds>300（requiresTestHub=true）必须走 submit 到 TestHub，本地不跑；estimatedHubSeconds>1800（requiresUserConfirmation=true）必须先询问用户确认后再提交。
+  2) 执行与实时通知：submit 拿批号 id → watch <id> 挂为后台任务（HTTP 长轮询由服务端挂起，新增失败或批次终态一出立即返回唤醒，超时内部静默续等、不轮询打扰模型）→ result <id> 取报告；重跑 submit --retry-failed-from <id>。
 诊断与预算说明：
-  logs / evidence：默认选失败/阻塞/取消单元（--all 全部；--unit 按单元 id 前缀或文件路径子串筛选）。logs 打印 error、完整 outputTail 与证据文件清单（--out 同时落盘 .log）；evidence 把证据下载到 --out/<unitId>/ 下。两者成功取数退出码均为 0。
+  logs / evidence：默认选失败/阻塞/取消单元（--all 全部；--unit 按单元 id 前缀或文件路径子串筛选）。成功取数退出码均为 0。
   cpu-budget：不带参数查询 Hub 当前 CPU 预算配置；带任一参数则合并修改并持久化（立即对后续调度生效，无需重启）。多实例仍需机器有 multi-instance 标签（labels <machineId> --add multi-instance）。
 submit 增量选项：
-  --domains：按测试文件归属域过滤（kitchen 目录同属 home；boutique 按路径命中，避开 legacy 分类漏选；保留 @game-build/@docs，@server-typecheck 仅 server 域保留）。--retry-failed-from 不带 --test 时只挑该批 failed/blocked/cancelled 单元，动态视觉自动只带失败分片。
+  --domains：按测试文件归属域过滤。--retry-failed-from 不带 --test 时只挑该批 failed/blocked/cancelled 单元，动态视觉自动只带失败分片。
   --visual-shard / --visual-cases：显式指定分片或用例子集；请求的 index 或 hash 不存在时服务端报 400，不静默少跑。
 result：默认对比最新 SHA 按 SHA 幂等追加最小增量提交（body 支持 {"dryRun":true} 只预览不建单、{"domains":[...]} 限定域；--dry-run 同样不会触发 mirror 同步写操作），返回 increments[{branch,base,head,changed,jobId,review}]；网络超时时用同一 id 重试即可（幂等不重复追加）。
 通用：--full 输出服务端完整 JSON（默认输出精简摘要，result 精简输出同样保留 increments）。配置：TESTHUB_CONFIG 或 ~/.testhub/cli.json {url, adminToken}。`;
@@ -115,6 +117,7 @@ export class CliError extends Error {
     this.transient = details.transient === true;
     if (Number.isInteger(details.status)) this.status = details.status;
     if (typeof details.code === 'string' || typeof details.code === 'number') this.code = String(details.code).slice(0, 80);
+    if (typeof details.traceId === 'string' && details.traceId) this.traceId = details.traceId;
   }
 }
 
@@ -351,8 +354,9 @@ export function buildRequest(parsed) {
       if (!UUID_RE.test(opts['retry-failed-from'])) throw new CliError('--retry-failed-from 必须是 UUID');
       body.retryFailedFrom = opts['retry-failed-from'];
     }
-    if (opts['require-label'] !== undefined) {
-      body.requireLabels = scopeChecked(() => validateRequireLabels(csvValues(opts['require-label'])));
+    if (opts.prefer !== undefined) {
+      if (opts.prefer !== 'ga' && opts.prefer !== 'physical') throw new CliError('--prefer 只能是 ga 或 physical');
+      body.prefer = opts.prefer;
     }
     if (opts['no-balance'] === true) body.balanceVisual = false;
     if (opts['no-warm-server'] === true && opts['warm-server'] === true) throw new CliError('--warm-server 与 --no-warm-server 不能同时指定');
@@ -360,31 +364,23 @@ export function buildRequest(parsed) {
     else if (opts['warm-server'] === true) body.warmServer = true;
     return { method: 'POST', route: '/v1/jobs', body, kind: 'submit', full, timeoutMs: SUBMIT_TIMEOUT_MS };
   }
-  if (command === 'gh-status') return { kind: 'gh-cmd', method: 'GET', route: '/v1/gh-dispatch/status' };
+  if (command === 'estimate') {
+    if (opts.test !== undefined && !Array.isArray(opts.test)) throw new CliError('--test 参数格式错误');
+    const tests = [...new Set((opts.test ?? []).map(normalizeTestPath))];
+    if (!tests.length) throw new CliError('estimate 至少给一个 --test');
+    if (tests.length > MAX_TESTS) throw new CliError(`estimate --test 最多 ${MAX_TESTS} 个`);
+    const body = { repo: opts.repo !== undefined ? String(opts.repo) : 'xiaowang', tests };
+    if (opts.prefer !== undefined) {
+      if (opts.prefer !== 'ga' && opts.prefer !== 'physical') throw new CliError('--prefer 只能是 ga 或 physical');
+      body.prefer = opts.prefer;
+    }
+    return { kind: 'estimate', method: 'POST', route: '/v1/estimates', body };
+  }
   if (command === 'ga-config') {
     const body = {};
-    if (opts.enabled !== undefined) {
-      if (opts.enabled !== 'true' && opts.enabled !== 'false') throw new CliError('--enabled 只能是 true 或 false');
-      body.enabled = opts.enabled === 'true';
-    }
-    const numMap = {
-      'max-concurrent-runs': ['maxConcurrentRuns', 1, 32],
-      'max-concurrent-jobs': ['maxConcurrentJobs', 1, 256],
-      'window-minutes': ['windowMinutes', 15, 360],
-      'runner-concurrency': ['runnerConcurrency', 1, 8],
-      'idle-seconds': ['idleExitSeconds', 10, 600],
-      'max-minutes': ['maxRunMinutes', 5, 360],
-      'min-dispatch-interval-ms': ['minDispatchIntervalMs', 0, 300000],
-    };
-    for (const [flag, [key, min, max]] of Object.entries(numMap)) {
-      if (opts[flag] === undefined) continue;
-      if (!/^\d+$/.test(opts[flag]) || Number(opts[flag]) < min || Number(opts[flag]) > max) throw new CliError(`--${flag} 必须是 ${min}..${max} 的整数`);
-      body[key] = Number(opts[flag]);
-    }
-    if (opts.slots !== undefined) {
-      const list = [...new Set(String(opts.slots).split(',').map((s) => s.trim()).filter(Boolean))];
-      if (!list.length || list.length > 32 || list.some((s) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(s))) throw new CliError('--slots 必须是逗号分隔的 1..32 个槽位名');
-      body.slots = list;
+    if (opts.weight !== undefined) {
+      if (!/^\d+$/.test(String(opts.weight)) || Number(opts.weight) > 100000) throw new CliError('--weight 必须是 0..100000 的整数');
+      body.weight = Number(opts.weight);
     }
     if (opts.owner !== undefined) {
       if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(opts.owner)) throw new CliError('--owner 非法');
@@ -403,13 +399,7 @@ export function buildRequest(parsed) {
       body.ref = opts.ref;
     }
     const hasBody = Object.keys(body).length > 0;
-    return { kind: 'gh-cmd', method: hasBody ? 'POST' : 'GET', route: '/v1/ga-config', ...(hasBody ? { body } : {}) };
-  }
-  if (command === 'gh-trigger') {
-    const body = { suite: opts.suite === undefined ? 'unit' : String(opts.suite), ref: opts.ref === undefined ? 'main' : String(opts.ref) };
-    if (opts.files !== undefined) body.files = String(opts.files);
-    if (opts.shards !== undefined) body.shards = String(opts.shards);
-    return { kind: 'gh-cmd', method: 'POST', route: '/v1/gh-ci/runs', body };
+    return { kind: 'ga-config', method: hasBody ? 'POST' : 'GET', route: '/v1/ga-config', ...(hasBody ? { body } : {}) };
   }
   if (command === 'cpu-budget') {    const body = {};
     if (opts.enabled !== undefined) {
@@ -453,6 +443,9 @@ export function buildRequest(parsed) {
       kind: command, batchId, unitFilters: opts.unit ?? [], all: opts.all === true, full: opts.full === true,
       out: opts.out ?? null,
     };
+  }
+  if (!['status', 'result', 'report', 'watch', 'wait', 'cancel'].includes(command)) {
+    throw new CliError(`未知子命令：${short(command, 40)}`);
   }
   const id = positionals[0];
   if (!validJobId(id)) throw new CliError(`非法作业 id：${short(id ?? '', 40)}`);
@@ -525,7 +518,8 @@ async function apiRequest(config, { method = 'GET', route, body, timeoutMs = HTT
     } catch { /* 非 JSON 错误体走下方纯文本摘要 */ }
     if (!detail && text) detail = short(text, 200);
     detail = redactError(detail, config.token);
-    throw new CliError(`TestHub HTTP ${response.status}${detail ? '：' + detail : ''}`, { status: response.status, ...(code ? { code } : {}) });
+    const respTrace = response.headers?.get?.('x-b3-traceid') || undefined;
+    throw new CliError(`TestHub HTTP ${response.status}${detail ? '：' + detail : ''}`, { status: response.status, ...(code ? { code } : {}), ...(respTrace ? { traceId: respTrace } : {}) });
   }
   let data;
   try {
@@ -614,6 +608,7 @@ export function compactSummary(summary) {
   const out = {};
   if (summary.id !== undefined) out.id = summary.id;
   if (summary.repo !== undefined) out.repo = summary.repo;
+  if (typeof summary.traceId === 'string' && summary.traceId) out.traceId = summary.traceId;
   if(summary.afterJob)Object.assign(out,{afterJob:summary.afterJob,waitingFor:summary.waitingFor});
   if (summary.paused === true) out.paused = true;
   out.status = summary.status ?? null;
@@ -765,10 +760,6 @@ function selectToolUnits(summary, unitFilters, all) {
 }
 
 async function runAdminTool(request, config, fetchImpl) {
-  if (request.kind === 'gh-cmd') {
-    const data = await apiRequest(config, { method: request.method, route: request.route, ...(request.body ? { body: request.body } : {}) }, fetchImpl);
-    return { code: EXIT_OK, payload: data };
-  }
   if (request.kind === 'cpu-budget') {
     const data = await apiRequest(config, { method: request.method, route: request.route, ...(request.body ? { body: request.body } : {}) }, fetchImpl);
     return { code: EXIT_OK, payload: data?.budget ?? data };
@@ -890,7 +881,7 @@ async function runCliInScope(argv, io) {
       }
     }
     let result;
-    if (request.kind === 'cpu-budget' || request.kind === 'labels' || request.kind === 'logs' || request.kind === 'evidence' || request.kind === 'gh-cmd') {
+    if (request.kind === 'cpu-budget' || request.kind === 'labels' || request.kind === 'logs' || request.kind === 'evidence') {
       const toolResult = await runAdminTool(request, config, fetchImpl);
       writeOut(redactText(JSON.stringify(toolResult.payload), token) + '\n');
       return toolResult.code;
@@ -918,7 +909,9 @@ async function runCliInScope(argv, io) {
         { method: request.method, route: request.route, body: request.body, timeoutMs: request.timeoutMs ?? HTTP_TIMEOUT_MS },
         fetchImpl,
       );
-      if (request.kind === 'nodes' || request.kind === 'list') {
+      if (request.kind === 'estimate' || request.kind === 'ga-config') {
+        result = { code: EXIT_OK, payload: request.kind === 'ga-config' ? (data?.config ?? data) : data };
+      } else if (request.kind === 'nodes' || request.kind === 'list') {
         if (!Array.isArray(data)) throw new CliError(`GET ${request.route} 响应应为 JSON 数组`);
         result = {
           code: EXIT_OK,
@@ -942,6 +935,7 @@ async function runCliInScope(argv, io) {
     const body = { ok: false, error: message };
     if (Number.isInteger(error?.status)) body.status = error.status;
     if (typeof error?.code === 'string' || typeof error?.code === 'number') body.code = redactError(String(error.code).slice(0, 80), token);
+    if (typeof error?.traceId === 'string' && error.traceId) body.traceId = error.traceId;
     writeErr(redactText(JSON.stringify(body), token) + '\n');
     return EXIT_CLI_ERROR;
   }

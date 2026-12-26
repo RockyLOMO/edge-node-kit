@@ -96,7 +96,7 @@ export const BUILT_IN_HOME_FOOTPRINTS: readonly BuiltInFootprint[] = [
   { id: 'garden_pool', blocksNav: true, minX: 35, maxX: 41, minY: 1, maxY: 3 },
   { id: 'garden_pet_house', blocksNav: true, minX: 44, maxX: 45, minY: 0, maxY: 2 },
   { id: 'garden_pet_house', blocksNav: true, minX: 46, maxX: 47, minY: 0, maxY: 2 },
-  { id: 'garden_bench', blocksNav: true, minX: 32, maxX: 34, minY: 3, maxY: 5 },
+  { id: 'garden_bench', blocksNav: true, minX: 37, maxX: 39, minY: 3, maxY: 5 },
   { id: 'garden_tree_shade_01', blocksNav: true, minX: 32, maxX: 33, minY: 0, maxY: 1 },
   { id: 'garden_tree_blossom_01', blocksNav: true, minX: 33, maxX: 34, minY: 0, maxY: 1 },
   { id: 'garden_tree_shade_02', blocksNav: true, minX: 42, maxX: 43, minY: 0, maxY: 1 },

@@ -6,7 +6,7 @@ import { createBody } from '../characterFixture.ts';
  * 不连接真实数据库，也不直接读写存档表来伪造进度。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { CSRF_HEADER, CSRF_VALUE } from '../../../shared/protocol.ts';
+import { CSRF_HEADER, CSRF_VALUE, DEVICE_ACTIVE_WINDOW_MS } from '../../../shared/protocol.ts';
 import type {
   CloseCharacterResult,
   CreateCharacterResult,
@@ -484,6 +484,79 @@ describe('69 号游玩接口：写入权、接管与身份隔离', () => {
     const third = await open(ctx.app, cookie, id, s3);
     expect(third.statusCode).toBe(200);
     expect(third.json<OpenCharacterResult>()).toMatchObject({ sessionId: s3, writerEpoch: 3, version: 2, mapId: 'home' });
+  });
+
+  it('活跃时间窗与同设备/跨设备区分：同设备活跃标签页标记 sameDevice=true；跨设备带真实设备名；超过活跃时间窗免弹接管自动回收；changes 心跳续期活跃时间', async () => {
+    let now = Date.UTC(2026, 11, 26, 6, 0, 0);
+    ctx = await createTestApp(WIDE, { nowMs: () => now });
+    const regA = await send(ctx.app, 'POST', `${API}/auth/register`, { username: 'play_active_user', password: PASSWORD }, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0 Safari/537.36' },
+    });
+    const cookieA = sessionCookieOf(regA.headers['set-cookie']);
+    const loginB = await send(ctx.app, 'POST', `${API}/auth/login`, { username: 'play_active_user', password: PASSWORD }, {
+      headers: { 'user-agent': 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1' },
+    });
+    const cookieB = sessionCookieOf(loginB.headers['set-cookie']);
+    const id = 'char_active_1';
+    await send(ctx.app, 'POST', `${API}/characters`, createBody(id), { cookie: cookieA });
+
+    const s1 = 'sess_active_0001';
+    const s2 = 'sess_active_0002';
+    const s3 = 'sess_active_0003';
+    expect((await open(ctx.app, cookieA, id, s1)).statusCode).toBe(200);
+
+    // 同一设备打开第二个标签页（活跃窗内）：返回 sameDevice=true 与中文说明，不误报为另一台设备
+    const sameDev = await open(ctx.app, cookieA, id, s2);
+    expect(sameDev.statusCode).toBe(409);
+    expect(errorOf(sameDev.body)).toMatchObject({
+      code: 'TAKEOVER_REQUIRED',
+      details: {
+        sameDevice: true,
+        otherDeviceLabel: '当前设备的另一个标签页',
+        otherDeviceLastSeenAt: new Date(now).toISOString(),
+      },
+    });
+
+    // 推进到接近超时，设备 A 发一次 changes 心跳续期；再推进半个窗口后设备 B 仍须看到跨设备占用（带真实 deviceLabel）
+    now += DEVICE_ACTIVE_WINDOW_MS - 10_000;
+    const heartbeat = await send(ctx.app, 'GET', `${API}/characters/${id}/changes?knownVersion=1`, undefined, {
+      cookie: cookieA,
+      headers: playHeaders(s1, 1, 1),
+    });
+    expect(heartbeat.statusCode).toBe(200);
+    now += Math.floor(DEVICE_ACTIVE_WINDOW_MS / 2);
+    const otherDev = await open(ctx.app, cookieB, id, s2);
+    expect(otherDev.statusCode).toBe(409);
+    expect(errorOf(otherDev.body)).toMatchObject({
+      code: 'TAKEOVER_REQUIRED',
+      details: {
+        sameDevice: false,
+        otherDeviceLabel: 'Windows · Chrome',
+      },
+    });
+
+    // 超过活跃时间窗未活动：设备 B 或新标签页直接进入，不再弹接管；旧会话 s1 仍无法覆盖写
+    now += DEVICE_ACTIVE_WINDOW_MS + 1;
+    const autoReclaimed = await open(ctx.app, cookieB, id, s3);
+    expect(autoReclaimed.statusCode).toBe(200);
+    expect(autoReclaimed.json<OpenCharacterResult>()).toMatchObject({ sessionId: s3, writerEpoch: 2 });
+
+    const staleWrite = await send(
+      ctx.app,
+      'POST',
+      `${API}/characters/${id}/actions`,
+      {
+        sessionId: s1,
+        writerEpoch: 1,
+        dataEpoch: 1,
+        version: 1,
+        batchId: 'batch_after_reclaim',
+        actions: [{ opId: 'op_after_reclaim_1', sequence: 1, mapId: 'home', dependsOn: [], action: { type: 'finishTutorial' } }],
+      },
+      { cookie: cookieA, headers: playHeaders(s1, 1, 1) },
+    );
+    expect(staleWrite.statusCode).toBe(409);
+    expect(errorOf(staleWrite.body).code).toBe('WRITER_EPOCH_STALE');
   });
 
   it('只信任已有登录会话：跨账号看不到角色，缺少 CSRF 被拒绝', async () => {

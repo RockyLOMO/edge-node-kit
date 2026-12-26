@@ -127,7 +127,7 @@ test.describe('50 号方案：院子自动门、真实天气与户外渲染', ()
     // 8) 家长中心：雨雪与晨雾环境音开关可切并写入本机 localStorage
     await openParentCenter(page);
     await page.getByRole('tab', { name: /设置/ }).click();
-    const row = page.locator('.setting-row', { hasText: '雨雪与晨雾环境音' });
+    const row = page.locator('.setting-row', { hasText: /天气环境音|雨雪与晨雾环境音/ });
     await expect(row).toBeVisible();
     const sw = row.locator('input[type="checkbox"], button[role="switch"]').first();
     await sw.click();

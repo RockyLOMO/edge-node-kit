@@ -1,5 +1,5 @@
 /**
- * 家长中心：入口门槛（长按 + 验证）、设置、角色管理、休息提醒、服务端设置重开后生效。
+ * 家长中心：入口门槛（点按进入验证）、设置、角色管理、休息提醒、服务端设置重开后生效。
  */
 import type { Page } from '@playwright/test';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
@@ -36,33 +36,12 @@ const waitVoice = (page: Page, id: string) => expect.poll(async () => (await rea
 
 test.describe('家长中心（iPad）', () => {
 
-  test('入口：短按、按不到 3 秒都进不去；按满 3 秒还要过一道乘法题，答错可以重来，关掉仍在小屋；键盘也能长按', async ({ page }) => {
+  test('入口：点按齿轮直接弹出乘法题验证，答错可以重来，关掉仍在小屋；键盘回车也能打开', async ({ page }) => {
     await openApp(page);
     await createCharacter(page, { nickname: '小莓' });
     await dismissGuide(page);
-    const press = async (ms: number) => {
-      const box = (await page.locator('.parent-btn').boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.waitForTimeout(ms);
-      await page.mouse.up();
-    };
-    // 短按：什么也不发生。按满 3 秒才触发，所以要真的等过 3 秒再看（真实时间语义，不按机器倍率缩放）
-    await press(150);
-    await page.waitForTimeout(3200);
-    await expect(parentGate(page)).toHaveCount(0);
-    await expect(page.locator('.room-editor')).toBeVisible();
-    // 按住但不到 3 秒就松手（同上：等过 3 秒的长按门槛再看）
-    await press(1600);
-    await page.waitForTimeout(3200);
-    await expect(parentGate(page)).toHaveCount(0);
-
-    // 按满 3 秒：出现验证
-    const box = (await page.locator('.parent-btn').boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
+    await page.locator('.parent-btn').click();
     await expect(parentGate(page)).toBeVisible({ timeout: scaledTimeout('UI_READY') });
-    await page.mouse.up();
     // 题目是两位数乘一位数，7 岁孩子一般还不会
     const question = await gateQuestion(page);
     expect(question.product).toBeGreaterThanOrEqual(78);
@@ -75,14 +54,14 @@ test.describe('家长中心（iPad）', () => {
     await expect(page.locator('.room-editor.is-live-home')).toBeVisible();
     await expect(page.locator('.parent')).toHaveCount(0);
 
-    // 键盘：聚焦后按住回车同样有效
+    // 键盘：聚焦后按回车同样有效
     await page.locator('.parent-btn').focus();
-    await page.keyboard.down('Enter');
+    await page.keyboard.press('Enter');
     await expect(parentGate(page)).toBeVisible({ timeout: scaledTimeout('UI_READY') });
-    await page.keyboard.up('Enter');
     await passGate(page);
     await expect(page.locator('.parent')).toContainText('家长中心 · 账号');
     await expect(page.locator('.parent')).toContainText('连续 5 关独立且快速过关自动升级');
+    await expect(page.locator('.parent [data-error-log="true"]')).toBeVisible();
     await parentTab(page, /练习报告/);
     await expect(page.locator('.parent')).toContainText('报告只描述练习情况，不是能力评价');
     await parentTab(page, /账号/);

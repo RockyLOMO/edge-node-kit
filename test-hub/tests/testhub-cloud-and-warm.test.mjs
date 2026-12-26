@@ -12,33 +12,21 @@ import { runCli } from '../cli.mjs';
 
 const key = () => 'k' + randomUUID().replaceAll('-', '');
 
-test('gh-runner machine gate uses NO_CAPACITY and never permanently blocks non-cloud or visual units', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'cloud-gate-'));
+test('physical machine labels gate uses NO_CAPACITY without permanent block (no gh-runner special case)', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'label-gate-'));
   const hub = new HubEngine({ dir });
   t.after(() => { hub.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); });
 
-  const specNonCloud = { branch: 'main', sha: 'a'.repeat(40), file: 'game-client/tests/e2e/home/home.spec.ts', files: ['game-client/tests/e2e/home/home.spec.ts'], kind: 'game-e2e', seconds: 60 };
-  const specVisual = { branch: 'main', sha: 'a'.repeat(40), file: 'game-client/tests/e2e/home/home.dynamic-visual.spec.ts', files: ['game-client/tests/e2e/home/home.dynamic-visual.spec.ts'], kind: 'game-e2e', seconds: 60, visual: { index: 0, count: 1 } };
-  const specCloudUnit = { branch: 'main', sha: 'a'.repeat(40), file: 'game-client/tests/unit/home/foo.test.ts', files: ['game-client/tests/unit/home/foo.test.ts'], kind: 'game-unit', seconds: 10, cloudEligible: true };
+  assert.equal(machineEligibility({ spec: { file: 'a.test.ts', requireLabels: ['perf-host'] } }, { machineId: 'plain', available: true, labels: ['gh-runner'] }).code, 'NO_CAPACITY');
+  assert.equal(machineEligibility({ spec: { file: 'a.test.ts', requireLabels: ['perf-host'] } }, { machineId: 'perf', available: true, labels: ['perf-host'] }).ok, true);
 
-  // Non-cloud / visual units see NO_CAPACITY on gh-runner machine
-  assert.equal(machineEligibility({ spec: specNonCloud }, { machineId: 'gh-01', available: true, labels: ['gh-runner'] }).code, 'NO_CAPACITY');
-  assert.equal(machineEligibility({ spec: specVisual, visual: specVisual.visual }, { machineId: 'gh-01', available: true, labels: ['gh-runner'] }).code, 'NO_CAPACITY');
-  assert.equal(machineEligibility({ spec: specCloudUnit }, { machineId: 'gh-01', available: true, labels: ['gh-runner'] }).ok, true);
-  // requireLabels explicit gh-runner works even without cloudEligible flag
-  assert.equal(machineEligibility({ spec: { ...specCloudUnit, cloudEligible: false, requireLabels: ['gh-runner'] } }, { machineId: 'gh-01', available: true, labels: ['gh-runner'] }).ok, true);
-
-  // Submit non-cloud e2e unit and let ONLY gh-runner machine come online -> must NOT become permanently blocked
+  const specE2e = { branch: 'main', sha: 'a'.repeat(40), file: 'game-client/tests/e2e/home/home.spec.ts', files: ['game-client/tests/e2e/home/home.spec.ts'], kind: 'game-e2e', seconds: 60 };
   const id = randomUUID();
-  hub.submit({ id, repo: 'repo', items: [specNonCloud, specCloudUnit] });
+  hub.submit({ id, repo: 'repo', items: [specE2e] });
   const sid = randomUUID();
-  await hub.handle('gh-01', 'health', { sessionId: sid, cpuPercent: 10, busy: false, visualShards: true, labels: ['gh-runner'] });
-  const pull = await hub.handle('gh-01', 'pull', { sessionId: sid });
-  assert.equal(pull.offer?.file, specCloudUnit.file, 'cloud runner gets only the cloud-eligible unit');
-  const offersState = hub.summary(id).units.map((u) => u.state);
-  assert.ok(!hub.summary(id).units.some((u) => u.state === 'blocked'), 'non-cloud unit is NOT permanently blocked');
-  assert.ok(offersState.includes('pending'));
-  hub.close();
+  await hub.handle('pc-1', 'health', { sessionId: sid, cpuPercent: 10, busy: false, visualShards: true, labels: ['gh-runner'] });
+  const pull = await hub.handle('pc-1', 'pull', { sessionId: sid });
+  assert.ok(pull.offer, '普通节点即便带历史标签字符串也不再被 WSS 规则特殊对待');
 });
 
 test('createUnitRunner uses warm server manager when offer.warmServer and cleans up afterwards', async () => {
@@ -114,13 +102,25 @@ test('createUnitRunner falls back to local server env ONLY when warm manager rep
   }
 });
 
-test('cli submit --warm-server and gh-status / gh-trigger build valid requests', async () => {
-  const { buildRequest } = await import('../cli.mjs');
-  const req = buildRequest({ command: 'submit', opts: { repo: 'xiaowang', branch: ['b'], test: ['game-client/tests/e2e/home/home.spec.ts'], 'warm-server': true }, positionals: [] });
+test('cli submit --prefer, estimate and ga-config build requests; legacy GA trigger commands removed', async () => {
+  const { buildRequest, parseCommand } = await import('../cli.mjs');
+  const req = buildRequest({ command: 'submit', opts: { repo: 'xiaowang', branch: ['b'], test: ['game-client/tests/e2e/home/home.spec.ts'], 'warm-server': true, prefer: 'ga' }, positionals: [] });
   assert.equal(req.body.warmServer, true);
-  assert.equal(buildRequest({ command: 'gh-status', opts: {}, positionals: [] }).route, '/v1/gh-dispatch/status');
-  const trig = buildRequest({ command: 'gh-trigger', opts: { suite: 'playwright', ref: 'main' }, positionals: [] });
-  assert.equal(trig.method, 'POST');
-  assert.equal(trig.route, '/v1/gh-ci/runs');
-  assert.deepEqual(trig.body, { suite: 'playwright', ref: 'main' });
+  assert.equal(req.body.prefer, 'ga');
+  assert.equal(req.route, '/v1/jobs');
+
+  const est = buildRequest({ command: 'estimate', opts: { test: ['game-client/tests/unit/a.test.ts'] }, positionals: [] });
+  assert.equal(est.route, '/v1/estimates');
+  assert.equal(est.body.repo, 'xiaowang');
+  assert.deepEqual(est.body.tests, ['game-client/tests/unit/a.test.ts']);
+
+  const ga = buildRequest({ command: 'ga-config', opts: { weight: '100' }, positionals: [] });
+  assert.equal(ga.method, 'POST');
+  assert.deepEqual(ga.body, { weight: 100 });
+
+  assert.throws(() => buildRequest({ command: 'submit', opts: { repo: 'xiaowang', branch: ['b'], test: ['a.test.ts'], prefer: 'cloud' }, positionals: [] }), /--prefer/);
+  assert.equal(await runCli(['submit', '--repo', 'xiaowang', '--branch', 'b', '--require-label', 'gpu'], { stdout() {}, stderr() {} }), 2, '--require-label 在 CLI 解析阶段即被拒绝');
+  assert.equal(await runCli(['gh-status'], { stdout() {}, stderr() {} }), 2);
+  assert.equal(await runCli(['gh-trigger'], { stdout() {}, stderr() {} }), 2);
+  assert.throws(() => buildRequest({ command: 'gh-trigger', opts: {}, positionals: [] }), /未知子命令/);
 });

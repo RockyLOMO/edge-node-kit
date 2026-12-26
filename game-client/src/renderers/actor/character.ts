@@ -884,7 +884,21 @@ function sitPantsArt(ctx: LimbContext, x1: number, y1: number, x2: number, y2: n
     const length = tube.cover;
     return `<path d="M${x1} ${y1}L${num(x1 + length * (x2 - x1))} ${num(y1 + length * (y2 - y1))}" ${stroke}/>`;
   }
-  if (!wear.shin) return `<path d="M${x1} ${y1} L${x2 - 4} ${y2} Q${x2} ${y2} ${x2 + 1} ${y2 + 14}" ${stroke}/>`;
+  if (!wear.shin) {
+    // 坐姿短裤沿大腿线段 (x1,y1)->(x2,y2) 插值收口，平口 butt + 裤边，不再下垂遮住小腿变成“长裤”
+    const t = Math.max(0.38, Math.min(0.68, tube.cover ?? 0.62));
+    const ex = x1 + t * (x2 - x1);
+    const ey = y1 + t * (y2 - y1);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * (w * 0.5);
+    const ny = (dx / len) * (w * 0.5);
+    const cuff = tube.cuff
+      ? `<line x1="${num(ex - nx)}" y1="${num(ey - ny)}" x2="${num(ex + nx)}" y2="${num(ey + ny)}" stroke="${tube.cuff.fill}" stroke-width="${num(Math.max(2, tube.cuff.height))}" stroke-linecap="round"/>`
+      : '';
+    return `<circle cx="${num(x1)}" cy="${num(y1)}" r="${num(w * 0.5)}" fill="${tube.fill}"/><path d="M${num(x1)} ${num(y1)}L${num(ex)} ${num(ey)}" stroke-width="${num(w)}" stroke-linecap="butt" fill="none" stroke="${tube.fill}" data-garment="${wear.garmentId}" class="rig-tube" data-part="sit"/>${cuff}`;
+  }
   const cuff = tube.cuff
     ? `<path d="M${x3} ${y3 - tube.cuff.height} L${x3} ${y3}" stroke="${tube.cuff.fill}" stroke-width="${num(w + 0.6)}" stroke-linecap="round" fill="none"/>`
     : '';

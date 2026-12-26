@@ -10,6 +10,7 @@ import { homeBuiltInRegistry, homeOwnerInstanceIds } from '../scene/home/homeEnt
  *   点哪把椅子或马桶，就按该物品朝向坐上去；点冰箱只开冰箱、点灶台只开灶台、点高桌只做餐桌互动）。
  */
 import type { FacingDir, FurnitureDef, PlacedFurniture } from '../types';
+import type { ObjectInspection } from '../interaction/voiceBinding';
 import { CELL, GARDEN, WALL_ROWS, artTransform, sizeOf, type HomeZoneId } from './room';
 
 export type HomeObjectFunction =
@@ -398,6 +399,13 @@ export function furnitureWordEn(def: FurnitureDef): string {
   const raw = (def.en || def.id).trim();
   if (!raw) return 'Furniture';
   return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/** 构造内置设施的语境化点击朗读描述符（绑定 id + fn，消除重复 Look at my） */
+export function builtInInspectionOf(
+  obj: Pick<BuiltInHomeObject, 'id' | 'wordEn' | 'wordZh' | 'fn'>,
+): ObjectInspection {
+  return { en: obj.wordEn, zh: obj.wordZh, defId: obj.id, kind: obj.fn };
 }
 
 /** 计算一件已摆放床具的睡姿锚点与盖被参数（确保点哪张床就睡哪张床并准确盖上被子） */

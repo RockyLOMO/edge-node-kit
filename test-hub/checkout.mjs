@@ -17,11 +17,8 @@ import {
 import { mkdir, mkdtemp, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, delimiter } from 'node:path';
-import { promisify } from 'node:util';
 import { PATH_PATTERNS as XW_TEST_PATTERNS, FIXED_TOKENS, domainCommand } from './domain.mjs';
 import { withLoopbackNoProxy } from '../tools/playwright/no-proxy.mjs';
-
-const execFileAsync = promisify(execFile);
 
 const PROFILES = new Set(['xiaowang', 'maven', 'gradle', 'node']);
 const DELIVERY_MODES = new Set(['auto', 'hub', 'seed']);
@@ -339,6 +336,144 @@ function gitEnv({ isolated = false } = {}) {
   return env;
 }
 
+/**
+ * 统一的 git 子进程执行底层（runGit 与 runGitBuffer 共用，避免复制进程管理代码）：
+ * - 在子进程 'exit' 事件即结算（'close' 仅作快速通道），不无限等待孙进程/外部句柄持有的 stdio 管道 EOF；
+ *   这样 git 已完成（pack/ref 已写入）但有子进程句柄未关时，绝不会出现 120s 假超时。
+ * - 超时或外部取消时杀掉整棵进程树（Windows 用 taskkill /T /F），避免孤儿 index-pack 锁住 staging 目录删不掉。
+ * - 二进制安全：按 Buffer 收集并按 maxBuffer 限界，settle 时一次性解码或返回 Buffer。
+ */
+function runGitProcess(fullArgs, { timeout = GIT_TIMEOUT_MS, signal = null, isolated = false, maxBuffer = GIT_MAX_BUFFER, binary = false } = {}) {
+  throwIfAborted(signal);
+  return new Promise((resolvePromise, rejectPromise) => {
+    let child;
+    try {
+      child = spawn('git', fullArgs, {
+        windowsHide: true,
+        env: gitEnv({ isolated }),
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      rejectPromise(error);
+      return;
+    }
+
+    const outChunks = [];
+    const errChunks = [];
+    let outBytes = 0, errBytes = 0, overBuffer = false;
+    let settled = false, timedOut = false, aborted = false, spawnError = null;
+    let timer = null, hardTimer = null, flushTimer = null;
+    let exitCode = null, exitSignal = null;
+
+    const cleanup = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (hardTimer) { clearTimeout(hardTimer); hardTimer = null; }
+      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+      if (signal && typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onAbort);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try { child.stdout?.destroy(); } catch { /* ignore */ }
+      try { child.stderr?.destroy(); } catch { /* ignore */ }
+      if (aborted || signal?.aborted) {
+        rejectPromise(abortError());
+        return;
+      }
+      const outBuf = Buffer.concat(outChunks);
+      const errBuf = Buffer.concat(errChunks);
+      resolvePromise({
+        ok: !timedOut && !overBuffer && !spawnError && exitCode === 0,
+        stdout: binary ? outBuf : outBuf.toString('utf8'),
+        stderr: errBuf.toString('utf8'),
+        bytes: outBuf.length,
+        code: timedOut ? 'ETIMEDOUT' : (overBuffer ? 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' : (spawnError ? (spawnError.code || 'ENOENT') : exitCode)),
+        exitCode,
+        signal: exitSignal,
+        timedOut,
+        killed: timedOut || overBuffer,
+      });
+    };
+
+    const killTree = () => {
+      const pid = child.pid;
+      if (process.platform === 'win32' && Number.isInteger(pid) && pid > 0) {
+        try { execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {}); } catch { /* ignore */ }
+      }
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+    };
+
+    const onAbort = () => {
+      if (settled || aborted) return;
+      aborted = true;
+      killTree();
+      hardTimer = setTimeout(finish, 2000);
+      hardTimer.unref?.();
+    };
+
+    timer = setTimeout(() => {
+      if (settled) return;
+      timedOut = true;
+      killTree();
+      hardTimer = setTimeout(finish, 3000);
+      hardTimer.unref?.();
+    }, timeout);
+    timer.unref?.();
+
+    child.on('error', (err) => {
+      spawnError = err;
+      finish();
+    });
+    child.stdout.on('data', (chunk) => {
+      if (settled || overBuffer) return;
+      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      outBytes += b.length;
+      if (outBytes > maxBuffer) {
+        overBuffer = true;
+        killTree();
+        finish();
+        return;
+      }
+      outChunks.push(b);
+    });
+    child.stderr.on('data', (chunk) => {
+      if (settled) return;
+      const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      errBytes += b.length;
+      // stderr 只保留尾部 maxBuffer（错误详情在末尾），避免长日志撑爆内存
+      if (errBytes > maxBuffer) {
+        const merged = Buffer.concat(errChunks);
+        errChunks.length = 0;
+        errChunks.push(merged.subarray(Math.max(0, merged.length - (maxBuffer >> 1))));
+        errBytes = errChunks[0].length;
+      }
+      errChunks.push(b);
+    });
+    child.on('exit', (code, sig) => {
+      exitCode = code;
+      exitSignal = sig;
+      if (settled) return;
+      // 给已退出进程的管道缓冲 50ms 落盘窗口；此后无论孙进程是否仍持有句柄都立即结算
+      flushTimer = setTimeout(finish, 50);
+      flushTimer.unref?.();
+    });
+    child.on('close', (code, sig) => {
+      if (settled) return;
+      exitCode = code;
+      exitSignal = sig;
+      finish();
+    });
+
+    if (signal) {
+      if (signal.aborted) { onAbort(); return; }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    try { child.stdin?.end(); } catch { /* ignore */ }
+    child.stdin?.on?.('error', () => {});
+  });
+}
+
 async function runGit(repoDir, args, {
   signal = null, timeout = GIT_TIMEOUT_MS, allowFailure = false, isolated = false,
 } = {}) {
@@ -354,41 +489,28 @@ async function runGit(repoDir, args, {
     );
   }
   fullArgs.push(...args);
-  try {
-    const pending = execFileAsync('git', fullArgs, {
-      encoding: 'utf8',
-      maxBuffer: GIT_MAX_BUFFER,
-      windowsHide: true,
-      timeout,
-      signal: signal ?? undefined,
-      env: gitEnv({ isolated }),
-    });
-    // These Git commands never consume input. Deliver EOF even in a background task.
-    // Early spawn failures and aborts are reported by the child promise below.
-    const stdin = pending.child?.stdin;
-    if (stdin && !stdin.destroyed) {
-      stdin.once('error', () => {});
-      stdin.end();
-    }
-    const { stdout } = await pending;
-    return { ok: true, stdout: stdout ?? '', stderr: '', code: 0 };
-  } catch (error) {
-    if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'ABORT_ERR') throw abortError();
-    const stdout = typeof error?.stdout === 'string' ? error.stdout : '';
-    const stderr = typeof error?.stderr === 'string' ? error.stderr : '';
-    if (allowFailure) {
-      const code = error?.code ?? (error?.killed ? 'ETIMEDOUT' : (error?.signal ? null : 1));
-      return {
-        ok: false, stdout, stderr, code,
-        killed: Boolean(error?.killed),
-        signal: typeof error?.signal === 'string' ? error.signal : null,
-      };
-    }
-    const detail = (stderr || stdout || String(error?.message ?? '')).trim().replace(/\s+/g, ' ').slice(0, 500);
-    const failure = new Error(`git ${args[0] ?? 'command'} failed${detail ? `: ${detail}` : ''}`);
-    if (error?.killed || error?.code === 'ETIMEDOUT') failure.code = 'ETIMEDOUT';
-    throw failure;
+  const res = await runGitProcess(fullArgs, { timeout, signal, isolated, maxBuffer: GIT_MAX_BUFFER, binary: false });
+  if (res.ok || allowFailure) {
+    return {
+      ok: res.ok,
+      stdout: res.stdout ?? '',
+      stderr: res.stderr ?? '',
+      code: res.code,
+      killed: Boolean(res.killed),
+      signal: typeof res.signal === 'string' ? res.signal : null,
+      timedOut: Boolean(res.timedOut),
+    };
   }
+  // 错误摘要永远以失败原因（超时/信号/退出码）开头，再接 stderr 尾部；绝不把 500 字预算耗在命令行路径上。
+  const cmdLabel = args[0] === '-c' && typeof args[2] === 'string' ? args[2] : String(args[0] ?? 'command');
+  const reason = res.timedOut
+    ? `timed out after ${timeout}ms (process tree terminated)`
+    : (res.signal ? `signal ${res.signal}` : (res.code !== null && res.code !== undefined ? `exit ${res.code}` : 'spawn error'));
+  const stderrTail = String(res.stderr || '').trim().replace(/\s+/g, ' ').slice(-360);
+  const failure = new Error(`git ${cmdLabel} failed: ${reason}${stderrTail ? ` | ${stderrTail}` : ''}`);
+  if (res.timedOut) failure.code = 'ETIMEDOUT';
+  else if (typeof res.code === 'number') failure.code = res.code;
+  throw failure;
 }
 
 async function ensureGitRepo(repoPath) {
@@ -650,21 +772,9 @@ async function runGitBuffer(repoDir, args, { signal = null, timeout = GIT_TIMEOU
   throwIfAborted(signal);
   const fullArgs = repoDir ? ['-C', repoDir, ...args] : [...args];
   try {
-    const pending = execFileAsync('git', fullArgs, {
-      encoding: 'buffer',
-      maxBuffer,
-      windowsHide: true,
-      timeout,
-      signal: signal ?? undefined,
-      env: gitEnv({ isolated: false }),
-    });
-    const stdin = pending.child?.stdin;
-    if (stdin && !stdin.destroyed) {
-      stdin.once('error', () => {});
-      stdin.end();
-    }
-    const { stdout } = await pending;
-    return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? '');
+    const res = await runGitProcess(fullArgs, { timeout, signal, isolated: false, maxBuffer, binary: true });
+    if (!res.ok) throw new Error('git cat-file failed');
+    return Buffer.isBuffer(res.stdout) ? res.stdout : Buffer.from(res.stdout ?? '');
   } catch (error) {
     if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'ABORT_ERR') throw abortError();
     throw new Error('git cat-file failed');

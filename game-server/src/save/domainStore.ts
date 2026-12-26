@@ -62,6 +62,8 @@ export interface WriterSessionRow {
   created_at: string;
   last_seen_at: string;
   closed_at: string | null;
+  device_id?: string | null;
+  device_label?: string | null;
 }
 
 export interface SaveMirrorRow {

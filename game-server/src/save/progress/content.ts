@@ -4,8 +4,8 @@
  * 只消费这些静态数据文件，并在这里按与游戏内容一致的规则做索引与校验辅助。
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { SERVER_ROOT } from '../../config.ts';
 import type { AnyRecord } from './state.ts';
 
 export interface GameContent {
@@ -81,18 +81,43 @@ export const VIRTUAL_EMPTY_ITEMS: Readonly<Record<string, AnyRecord>> = {
 
 const CONTENT_FILES = ['items', 'skills', 'recipes', 'npcs', 'economy', 'scenes', 'quests'] as const;
 
-function contentDirectory(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    resolve(here, '../../../../game-client/public/content'),
-    resolve(here, '../../../../../../game-client/public/content'),
-    resolve(process.cwd(), 'game-client/public/content'),
-    resolve(process.cwd(), '../game-client/public/content'),
-  ];
+export interface ContentDirOptions {
+  env?: NodeJS.ProcessEnv;
+  serverRoot?: string;
+  cwd?: string;
+}
+
+/**
+ * 候选内容目录（直接指向 content/ 目录）：
+ * 1. 显式 STATIC_DIR（非 '0'）下的 content/（与 config.ts 一样相对 cwd 解析）；
+ * 2. SERVER_ROOT 同级的 game-client/public/content（源码/测试优先读源目录，避免读到旧 dist）；
+ * 3. SERVER_ROOT 同级的 game-client/dist/content（发布包只带 game-client/dist 时的线上布局）；
+ * 4. cwd 及其上级的 game-client/{public,dist}/content（兼容从不同工作目录启动）。
+ * 不完整的目录会被跳过并继续找下一个候选。
+ */
+export function contentDirectoryCandidates(opts?: ContentDirOptions): string[] {
+  const env = opts?.env ?? process.env;
+  const serverRoot = opts?.serverRoot ?? SERVER_ROOT;
+  const cwd = opts?.cwd ?? process.cwd();
+  const candidates: string[] = [];
+  const configured = env.STATIC_DIR?.trim();
+  if (configured && configured !== '0') candidates.push(resolve(cwd, configured, 'content'));
+  candidates.push(
+    resolve(serverRoot, '../game-client/public/content'),
+    resolve(serverRoot, '../game-client/dist/content'),
+  );
+  for (const base of [cwd, resolve(cwd, '..')]) {
+    candidates.push(resolve(base, 'game-client/public/content'), resolve(base, 'game-client/dist/content'));
+  }
+  return [...new Set(candidates)];
+}
+
+export function resolveContentDirectory(opts?: ContentDirOptions): string {
+  const candidates = contentDirectoryCandidates(opts);
   for (const dir of candidates) {
     if (CONTENT_FILES.every((name) => existsSync(resolve(dir, `${name}.json`)))) return dir;
   }
-  throw new Error('无法定位游戏内容目录 game-client/public/content');
+  throw new Error(`无法定位游戏内容目录 content（已检查：${candidates.join(', ')}）`);
 }
 
 function readJson(dir: string, name: string): AnyRecord {
@@ -105,7 +130,11 @@ let cached: GameContent | undefined;
 
 export function gameContent(): GameContent {
   if (cached) return cached;
-  const dir = contentDirectory();
+  cached = loadGameContentFrom(resolveContentDirectory());
+  return cached;
+}
+
+export function loadGameContentFrom(dir: string): GameContent {
   const items = readJson(dir, 'items');
   const skills = readJson(dir, 'skills');
   const recipes = readJson(dir, 'recipes');
@@ -135,7 +164,6 @@ export function gameContent(): GameContent {
     patterns: new Map<string, AnyRecord>((skills.patterns ?? []).map((item: AnyRecord): [string, AnyRecord] => [String(item.id), item])),
     economy,
   };
-  cached = content;
   return content;
 }
 

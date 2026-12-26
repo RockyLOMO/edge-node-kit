@@ -258,7 +258,7 @@ test('server applies per-node settings live and reports disabled capacity',async
   assert.equal((await nodes())[0].delivery,'hub');
 });
 
-test('viewer can read status but cannot administer nodes, policy toggles are durable and restricted',async t=>{
+test('unified admin basic login can read status and administer nodes; anonymous, wrong basic, and agent token stay rejected',async t=>{
   const dir=temp(t),adminToken=key(),token=key();
   const {createHash}=await import('node:crypto');
   const viewer='Basic '+Buffer.from('viewer:'+key()).toString('base64');
@@ -277,18 +277,19 @@ test('viewer can read status but cannot administer nodes, policy toggles are dur
   assert.ok(!raw.includes(token)&&!raw.includes(adminToken));
   const parsedStatus=JSON.parse(raw);
   assert.ok(Array.isArray(parsedStatus.nodes)&&Array.isArray(parsedStatus.jobs));
-  assert.ok(parsedStatus.github && typeof parsedStatus.github.runnerConcurrency==='number');
-  assert.ok(parsedStatus.githubRuns && Array.isArray(parsedStatus.githubRuns.active) && Array.isArray(parsedStatus.githubRuns.completed));
+  assert.ok(parsedStatus.github && parsedStatus.github.weight===100 && !('githubRuns' in parsedStatus) && !('slots' in parsedStatus.github));
+  assert.ok(parsedStatus.anzhiServer && parsedStatus.anzhiServer.displayOnly === true && !parsedStatus.nodes.some(n => n.displayOnly === true));
   const route='/v1/nodes/peer/policy', admin='Bearer '+adminToken;
-  for(const bad of [viewer,'Bearer '+token])assert.ok(!(await request(route,bad,{enabled:false})).ok);
+  for(const bad of ['','Basic wrong','Bearer '+token])assert.equal((await request(route,bad,{enabled:false})).status,401);
+  assert.equal((await request(route,viewer,{enabled:false,delivery:'hub',weight:8})).status,200);
   assert.equal((await request(route,admin,{delivery:'ssh'})).status,400);
-  assert.equal((await request(route,admin,{enabled:false,delivery:'hub'})).status,200);
+  assert.equal((await request(route,admin,{weight:0})).status,400);
   assert.equal((await request(route,admin,{enabled:true})).status,200);
   assert.equal((await request('/','Basic wrong')).status,401);
   assert.equal((await request('/',viewer)).status,200);
   assert.equal((await request('/dashboard.js',viewer)).status,200);
   const {readFileSync}=await import('node:fs');
-  assert.deepEqual(JSON.parse(readFileSync(join(dir,'node-policy.json'),'utf8')).peer,{enabled:true,delivery:'hub'});
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'node-policy.json'),'utf8')).peer,{enabled:true,delivery:'hub',weight:8});
 });
 
 test('failure summary does not hide test assertions behind Vite warnings',async()=>{

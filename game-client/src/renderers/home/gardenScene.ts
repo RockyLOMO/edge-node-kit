@@ -113,11 +113,11 @@ export function renderGardenBackdrop(tag: string, surface: GardenSurface = NO_GA
       const w = bed.maxX - bed.minX;
       const h = bed.maxY - bed.minY;
       const flowers: string[] = [];
-      for (let i = 0; i < 6; i++) {
-        const fx = bed.minX + 10 + rnd(bi * 11 + i * 3) * (w - 20);
-        const fy = bed.minY + 6 + rnd(bi * 11 + i * 3 + 1) * (h - 12);
+      for (let i = 0; i < 10; i++) {
+        const fx = bed.minX + 8 + rnd(bi * 11 + i * 3) * (w - 16);
+        const fy = bed.minY + 5 + rnd(bi * 11 + i * 3 + 1) * (h - 10);
         const [pf, ps] = FLOWER_STYLES[Math.floor(rnd(bi * 11 + i * 3 + 2) * FLOWER_STYLES.length) % FLOWER_STYLES.length];
-        flowers.push(`<ellipse cx="${(fx - 3).toFixed(1)}" cy="${(fy + 3).toFixed(1)}" rx="3.4" ry="1.8" fill="${HOME_STYLE.leaf.mid}" transform="rotate(-24 ${fx.toFixed(1)} ${fy.toFixed(1)})"/>${petalBlossom(fx, fy, 4.3, pf, ps)}`);
+        flowers.push(`<ellipse cx="${(fx - 3).toFixed(1)}" cy="${(fy + 3).toFixed(1)}" rx="3.4" ry="1.8" fill="${HOME_STYLE.leaf.mid}" transform="rotate(-24 ${fx.toFixed(1)} ${fy.toFixed(1)})"/>${petalBlossom(fx, fy, 4.4, pf, ps)}`);
       }
       return `<g class="garden-flower-bed" data-home-prop="${bed.id}" data-word-en="Flower Bed" data-word-zh="花坛" data-sort-y="${bed.maxY.toFixed(1)}">
         <rect x="${bed.minX}" y="${bed.minY + 2}" width="${w}" height="${h}" rx="7" fill="rgba(75,110,65,0.16)"/>
@@ -228,12 +228,14 @@ export function renderGardenBackdrop(tag: string, surface: GardenSurface = NO_GA
     <!-- 50 号 §7.2：草地上的雪（在草叶和步道下面） -->
     ${groundSnow}
     <g>${blades.join('')}
-      ${Array.from({ length: 12 }, (_, i) => {
-        const fx = x0 + 35 + i * 56;
-        const fy = 286 + rnd(i + 41) * 26;
-        if (fx > g.fountain.minX - 10 && fx < g.fountain.maxX + 10) return '';
+      ${Array.from({ length: 20 }, (_, i) => {
+        const fx = x0 + 28 + i * 34;
+        const fy = i % 2 === 0 ? 280 + rnd(i + 41) * 28 : 138 + rnd(i + 67) * 32;
+        if (fx > g.fountain.minX - 14 && fx < g.fountain.maxX + 14 && fy > g.fountain.minY - 12) return '';
+        if (fx > pool.minX - 14 && fx < pool.maxX + 14 && fy > pool.minY - 10 && fy < pool.maxY + 14) return '';
+        if (fx > g.bench.minX - 12 && fx < g.bench.maxX + 12 && fy > 258 && fy < 326) return '';
         const [pf, ps] = FLOWER_STYLES[i % FLOWER_STYLES.length];
-        return `<g transform="translate(${fx} ${fy})"><path d="M0 4 V-4 M0 4 L-4 1" stroke="${HOME_STYLE.leaf.deep}" stroke-width="1.3" stroke-linecap="round"/>${petalBlossom(0, -4, 3.8, pf, ps)}</g>`;
+        return `<g class="garden-wildflower" style="--wf-delay:${(i * -0.45).toFixed(2)}s" transform="translate(${fx.toFixed(1)} ${fy.toFixed(1)})"><path d="M0 4 V-4 M0 4 L-4 1 M0 3 L3.5 0.5" stroke="${HOME_STYLE.leaf.deep}" stroke-width="1.3" stroke-linecap="round"/>${petalBlossom(0, -4, 4.2, pf, ps)}</g>`;
       }).join('')}
     </g>
     <!-- 步道（颜色随五时段 --ov-path 联动） -->
@@ -272,10 +274,37 @@ export function renderGardenBackdrop(tag: string, surface: GardenSurface = NO_GA
       ${rightFence.join('')}
       <rect x="${x1 - 16}" y="${top - 30}" width="16" height="${bottom - top + 30}" fill="none" stroke="#DFBA8A" stroke-width="1.5"/>
       ${bottomHedge.join('')}
-      ${butterflies ? g.flowers.slice(0, 2).map((b, i) => `<g transform="translate(${b.minX + 28} ${b.minY - 34}) rotate(${i ? 22 : -18})">
-        <path d="M0 1 C-14 -16 -14 3 -6 2 Q-7 11 0 3 Q8 11 6 2 C14 3 14 -16 0 1 Z" fill="${i ? HOME_STYLE.pink.mid : HOME_STYLE.lavender.mid}" stroke="${i ? HOME_STYLE.pink.stroke : HOME_STYLE.lavender.stroke}" stroke-width="1.3"/>
-        <path d="M0 -2 V5 M-1 -2 L-4 -6 M1 -2 L4 -6" stroke="#7A4C4C" stroke-linecap="round" stroke-width="1.3"/>
-      </g>`).join('') : ''}
+      ${butterflies ? (() => {
+        const bflies: ReadonlyArray<readonly [number, number, string, string, number, number]> = [
+          [1318, 286, HOME_STYLE.pink.mid, HOME_STYLE.pink.stroke, 5.8, 0],
+          [1432, 294, HOME_STYLE.lavender.mid, HOME_STYLE.lavender.stroke, 6.6, -1.6],
+          [1644, 292, HOME_STYLE.sky.fill, HOME_STYLE.sky.stroke, 7.2, -3.1],
+          [1790, 212, HOME_STYLE.gold.fill, HOME_STYLE.gold.stroke, 6.2, -2.3],
+          [1862, 298, HOME_STYLE.pink.fill, HOME_STYLE.pink.stroke, 7.5, -4.2],
+        ];
+        const bees: ReadonlyArray<readonly [number, number, number, number]> = [
+          [1336, 304, 4.8, -0.7],
+          [1456, 306, 5.4, -2.2],
+          [1624, 302, 5.1, -3.5],
+          [1848, 308, 4.6, -1.4],
+        ];
+        const bfMarkup = bflies.map(([bx, by, fill, stroke, dur, delay], i) => `<g class="garden-butterfly" data-garden-butterfly="${i}" style="--fly-dur:${dur}s;--fly-delay:${delay}s" transform="translate(${bx} ${by})">
+          <g class="garden-bf-drift"><g class="garden-bf-wing">
+            <path d="M0 1 C-13 -14 -14 3 -5 2 Q-6 10 0 3 Q6 10 5 2 C14 3 13 -14 0 1 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
+            <path d="M0 -2 V4 M-1 -2 L-3.5 -5.5 M1 -2 L3.5 -5.5" stroke="#6E4458" stroke-linecap="round" stroke-width="1.2"/>
+          </g></g>
+        </g>`).join('');
+        const beeMarkup = bees.map(([bx, by, dur, delay], i) => `<g class="garden-bee" data-garden-bee="${i}" style="--fly-dur:${dur}s;--fly-delay:${delay}s" transform="translate(${bx} ${by})">
+          <g class="garden-bee-drift">
+            <ellipse class="garden-bee-wing" cx="-2" cy="-5" rx="3.4" ry="2.2" fill="rgba(255,255,255,0.88)" stroke="#93C5FD" stroke-width="0.9"/>
+            <ellipse class="garden-bee-wing" cx="2" cy="-5" rx="3.4" ry="2.2" fill="rgba(255,255,255,0.88)" stroke="#93C5FD" stroke-width="0.9"/>
+            <ellipse cx="0" cy="0" rx="5.6" ry="3.8" fill="#FDE047" stroke="#78350F" stroke-width="1.2"/>
+            <path d="M-2 -3.3 V3.3 M1 -3.6 V3.6" stroke="#78350F" stroke-width="1.5"/>
+            <circle cx="-3.6" cy="-0.8" r="0.7" fill="#451A03"/>
+          </g>
+        </g>`).join('');
+        return bfMarkup + beeMarkup;
+      })() : ''}
     </g>
   </g>`;
   return { defs, markup };

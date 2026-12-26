@@ -94,7 +94,7 @@ export class HubHistory {
         branch, sha, started_at, finished_at, duration_ms, total_count, passed_count, failed_count, error, gpu_model, external_url
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(run_key) DO UPDATE SET
-        status = excluded.status, machine_id = excluded.machine_id, finished_at = excluded.finished_at,
+        job_id = excluded.job_id, status = excluded.status, machine_id = excluded.machine_id, finished_at = excluded.finished_at,
         duration_ms = excluded.duration_ms, total_count = excluded.total_count,
         passed_count = excluded.passed_count, failed_count = excluded.failed_count,
         error = excluded.error, gpu_model = excluded.gpu_model, external_url = excluded.external_url
@@ -115,6 +115,18 @@ export class HubHistory {
       try { this.#db.exec('ROLLBACK'); } catch { /* ignore */ }
       throw error;
     }
+  }
+
+  /** Hub 统一批次关联某个 GA run 后，把该 run 已落库记录的归属批次键改为统一批号（幂等）。 */
+  reassignGaRunJob(runId, jobId) {
+    if (this.#closed) return 0;
+    const rid = Number(runId);
+    if (!Number.isInteger(rid) || rid <= 0 || typeof jobId !== 'string' || !jobId) return 0;
+    const fromBatch = `ghci:${rid}`;
+    if (fromBatch === jobId) return 0;
+    const res = this.#db.prepare('UPDATE unit_runs SET job_id = ? WHERE job_id = ? AND run_key LIKE ?')
+      .run(String(jobId).slice(0, 200), fromBatch, `ghci:${rid}:%`);
+    return Number(res?.changes ?? 0);
   }
 
   /** 统一搜索：支持机器 ID（物理机或 GA 槽位）、机器类别（physical/ga）、状态、测试类型与文件/单测关键字子串过滤。 */
@@ -145,6 +157,43 @@ export class HubHistory {
       LIMIT ? OFFSET ?
     `).all(...params, lim, off);
     return { total, items: rows.map(rowToRunItem) };
+  }
+
+  /** 估时采样：取每个文件最近最多 20 条通过样本的耗时（ms）与每类 kind 最近最多 200 条通过样本耗时。 */
+  queryDurationSamples(files = [], kinds = []) {
+    const fileSamples = new Map();
+    const kindSamples = new Map();
+    if (this.#closed) return { fileSamples, kindSamples };
+    const cleanFiles = [...new Set((Array.isArray(files) ? files : []).filter((f) => typeof f === 'string' && f))];
+    for (let i = 0; i < cleanFiles.length; i += 100) {
+      const chunk = cleanFiles.slice(i, i + 100);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = this.#db.prepare(`
+        SELECT file, duration_ms AS dur FROM unit_runs
+        WHERE status = 'passed' AND duration_ms IS NOT NULL AND duration_ms > 0 AND file IN (${placeholders})
+        ORDER BY finished_at DESC LIMIT 5000
+      `).all(...chunk);
+      for (const r of rows) {
+        let arr = fileSamples.get(r.file);
+        if (!arr) { arr = []; fileSamples.set(r.file, arr); }
+        if (arr.length < 20) arr.push(Number(r.dur));
+      }
+    }
+    const cleanKinds = [...new Set((Array.isArray(kinds) ? kinds : []).filter((k) => typeof k === 'string' && k))];
+    if (cleanKinds.length) {
+      const placeholders = cleanKinds.map(() => '?').join(',');
+      const rows = this.#db.prepare(`
+        SELECT kind, duration_ms AS dur FROM unit_runs
+        WHERE status = 'passed' AND duration_ms IS NOT NULL AND duration_ms > 0 AND kind IN (${placeholders})
+        ORDER BY finished_at DESC LIMIT 8000
+      `).all(...cleanKinds);
+      for (const r of rows) {
+        let arr = kindSamples.get(r.kind);
+        if (!arr) { arr = []; kindSamples.set(r.kind, arr); }
+        if (arr.length < 200) arr.push(Number(r.dur));
+      }
+    }
+    return { fileSamples, kindSamples };
   }
 
   /** 按批次键 job_id 聚合全部已落库批次（物理批号或 GA 的 ghci:<runId>），供统一批次列表使用（调用方做短时缓存）。 */

@@ -254,13 +254,18 @@ test('createUnitRunner runs sharedLease units concurrently with outputTail and e
 
   const dones = events.filter((e) => e.path === '/v1/agent/done');
   assert.equal(dones.length, 2);
+  const evidenceUploads = uploads.filter((u) => u.url.includes('/v1/agent/evidence?'));
+  assert.equal(evidenceUploads.length, 2);
+  for (const u of uploads.filter((x) => !x.url.includes('/v1/agent/evidence?'))) {
+    assert.ok(u.url.endsWith('/v1/agent/error-log'), '非证据上传只能是自动错误日志上报端点');
+  }
   for (const offer of [offerA, offerB]) {
     const done = dones.find((d) => d.body.ledgerUnitId === offer.ledgerUnitId);
     assert.ok(done, `done reported for ${offer.ledgerUnitId}`);
     assert.equal(done.body.result.code, 1);
     assert.ok(done.body.result.outputTail.includes('boom-marker'), 'outputTail keeps failure stderr');
     assert.ok(!done.body.result.outputTail.includes(offer.token), 'outputTail redacts secrets');
-    const up = uploads.find((u) => u.url.includes(`unit=${encodeURIComponent(offer.ledgerUnitId)}`));
+    const up = evidenceUploads.find((u) => u.url.includes(`unit=${encodeURIComponent(offer.ledgerUnitId)}`));
     assert.ok(up, `evidence uploaded for unit; logs=${runnerLogs.join(' | ')}`);
     assert.ok(up.url.includes(`name=${encodeURIComponent('a/error-context.md')}`));
     assert.ok(up.url.startsWith('http://127.0.0.1:9876/testhub/v1/agent/evidence?'));
@@ -270,7 +275,6 @@ test('createUnitRunner runs sharedLease units concurrently with outputTail and e
     assert.equal(up.body.length, 17);
     assert.ok(up.seq < done.seq, 'evidence upload completes before done for the same unit');
   }
-  assert.equal(uploads.length, 2);
   assert.deepEqual([...prepared].sort(), [offerA.ledgerUnitId.slice(0, 16), offerB.ledgerUnitId.slice(0, 16)].sort());
 
   // 两个 started 均早于两个 done，证明 150ms 子进程真实并发重叠。
@@ -351,9 +355,13 @@ test('createUnitRunner reports infra done when leasePool.run rejects and collect
   assert.ok(!dones[0].result.outputTail.includes(config.token), 'token redacted in outputTail');
   assert.equal(collectedDirs.length, 1);
   assert.ok(collectedDirs[0].startsWith(resolve(config.dir, 'evidence')));
-  assert.equal(uploads.length, 1);
-  assert.ok(uploads[0].url.includes(`name=${encodeURIComponent('playwright-artifacts/error-context.md')}`));
-  assert.ok(uploads[0].opts.body.toString('utf8').includes('boom details'));
+  const evidenceUps = uploads.filter((u) => u.url.includes('/v1/agent/evidence?'));
+  assert.equal(evidenceUps.length, 1);
+  assert.ok(evidenceUps[0].url.includes(`name=${encodeURIComponent('playwright-artifacts/error-context.md')}`));
+  assert.ok(evidenceUps[0].opts.body.toString('utf8').includes('boom details'));
+  for (const u of uploads.filter((x) => !x.url.includes('/v1/agent/evidence?'))) {
+    assert.ok(u.url.endsWith('/v1/agent/error-log'), '非证据上传只能是自动错误日志上报端点');
+  }
 
   // 3) 即使 collectFailureEvidence 自身抛错（如 evidence.mjs 当前 bug），也绝不影响 done 上报。
   const resilientDones = [];

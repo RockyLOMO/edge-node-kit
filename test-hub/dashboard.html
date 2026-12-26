@@ -191,7 +191,7 @@
           <div class="node-group-head">
             <div class="node-group-head-left">
               <h3 id="physical-group-title" class="node-group-title">物理机（0 台 · 在线 0）</h3>
-              <span class="node-group-hint">本地与机房物理测试机 · 在每台机器的「设置」中单独勾选多实例、设置该机 CPU 预算并查看跑测试目录</span>
+              <span class="node-group-hint">本地与机房测试机 · 点击节点「设置」调整多实例与 CPU 预算</span>
             </div>
           </div>
           <div id="physical-nodes-grid" class="nodes-grid"></div>
@@ -201,19 +201,18 @@
         <section id="ga-group" class="node-group node-group-ga" aria-labelledby="ga-group-title">
           <div class="node-group-head">
             <div class="node-group-head-left">
-              <h3 id="ga-group-title" class="node-group-title">GA（GitHub Actions）（0 台 · 在线 0）</h3>
-              <span class="node-group-hint">公开仓原生 CI（含 Playwright 分片）· Hub 单向触发并从 GitHub 日志回收结果与硬件 · GA 不连接私服</span>
+              <h3 id="ga-group-title" class="node-group-title">GA（GitHub Actions）</h3>
+              <span class="node-group-hint">公开仓原生 CI · 服务端按权重统一分配并回收结果与硬件</span>
             </div>
             <div class="ga-head-actions">
-              <button type="button" id="btn-ga-run" class="btn btn-sm btn-primary">在 GA 运行</button>
               <button type="button" id="btn-ga-pool-settings" class="btn btn-sm btn-outline">
-                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>CI 仓库设置</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>GA 设置</span>
               </button>
             </div>
           </div>
           <div id="ga-pool-summary" class="ga-pool-summary"></div>
           <div id="ga-nodes-grid" class="nodes-grid"></div>
-          <div id="ga-nodes-empty" class="empty-inline node-group-empty" hidden>暂无 GA 节点或已配置槽位</div>
+          <div id="ga-nodes-empty" class="empty-inline node-group-empty" hidden>GA 由服务端按权重统一分配，无需单独触发</div>
         </section>
       </div>
       <div id="nodes-empty" class="empty-box" hidden>服务端未返回节点信息</div>
@@ -288,62 +287,6 @@
       </div>
     </section>
 
-    <section id="ga-runs-section" class="card ga-runs-card" aria-labelledby="ga-runs-heading" hidden>
-      <div class="card-head ga-runs-head">
-        <div class="ga-runs-title-group">
-          <h2 id="ga-runs-heading" class="card-title ga-runs-title">GitHub Actions 运行记录</h2>
-          <span class="soft-tag">云端 Runner 运行</span>
-        </div>
-        <div class="ga-runs-meta">
-          <span id="ga-runs-sync" class="ga-runs-sync">最近同步：—</span>
-          <span id="ga-runs-stale" class="ga-runs-warn" hidden>数据非实时（后台刷新中/缓存）</span>
-          <span id="ga-runs-error" class="ga-runs-warn" hidden></span>
-        </div>
-      </div>
-      <div id="ga-runs-unconfigured" class="note-inline" hidden>未配置 GitHub token，暂无法查询 GitHub 运行记录</div>
-      <div class="ga-runs-body">
-        <div class="ga-runs-sub">
-          <div class="ga-runs-sub-head">
-            <h3 id="ga-active-heading" class="ga-runs-sub-title">正在运行 / 排队中（0）</h3>
-          </div>
-          <div class="ga-runs-table-wrap">
-            <table class="ga-runs-table">
-              <thead>
-                <tr>
-                  <th scope="col">套件</th>
-                  <th scope="col">运行</th>
-                  <th scope="col">状态</th>
-                  <th scope="col">创建时间</th>
-                  <th scope="col">已进行时长</th>
-                  <th scope="col">操作</th>
-                </tr>
-              </thead>
-              <tbody id="ga-active-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="ga-runs-sub">
-          <div class="ga-runs-sub-head">
-            <h3 id="ga-completed-heading" class="ga-runs-sub-title">已运行（最近 0 条）</h3>
-          </div>
-          <div class="ga-runs-table-wrap">
-            <table class="ga-runs-table">
-              <thead>
-                <tr>
-                  <th scope="col">套件</th>
-                  <th scope="col">运行</th>
-                  <th scope="col">结果</th>
-                  <th scope="col">完成时间</th>
-                  <th scope="col">端到端耗时</th>
-                  <th scope="col">操作</th>
-                </tr>
-              </thead>
-              <tbody id="ga-completed-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
 
     <div class="workspace">
       <aside id="batch-panel" class="batch-panel card" aria-label="批次浏览">
@@ -570,7 +513,7 @@
   </main>
 
   <footer class="footer wrap">
-    <span>TestHub 多机测试调度台 · 状态每 5 秒自动同步 · 修改设置需管理令牌</span>
+    <span>TestHub 多机测试调度台 · 状态每 5 秒自动同步</span>
     <span id="footer-node-count" class="mono"></span>
   </footer>
 
@@ -583,13 +526,6 @@
         </button>
       </div>
       <div id="settings-body" class="modal-body"></div>
-      <div class="modal-token-block">
-        <label class="modal-field modal-token-field">
-          <span class="modal-label">Hub 管理令牌（adminToken）</span>
-          <input id="settings-token" type="password" class="text-input mono" autocomplete="off" spellcheck="false" placeholder="粘贴 adminToken；只保存在当前页面内存，刷新即清">
-        </label>
-        <p class="modal-hint">保存时以 Bearer 方式直连 Hub 管理接口并做服务端校验；只读 viewer 凭据无法写入，令牌绝不写入浏览器本地存储或 Cookie。</p>
-      </div>
       <p id="settings-error" class="modal-error" role="alert" hidden></p>
       <div class="modal-foot">
         <button type="button" id="settings-cancel" class="btn btn-outline">取消</button>

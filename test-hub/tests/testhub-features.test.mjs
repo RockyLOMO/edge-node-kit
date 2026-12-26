@@ -152,9 +152,9 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
 
   const svc = await start({
     dir: join(dir, 'svc'), port: 0, adminToken,
-    agents: { 'pc-1': physToken, 'gh-01': gaToken },
+    agents: { 'pc-1': physToken, 'pc-2': gaToken },
     repos: { repo: { path: repoDir, profile: 'node' } },
-    github: { enabled: false, owner: 'RockyLOMO', repo: 'xiaowang', token: ghToken, apiBase: 'https://api.github.test' },
+    github: { weight: 0, owner: 'RockyLOMO', repo: 'xiaowang', token: ghToken, apiBase: 'https://api.github.test' },
   }, { fetchImpl: fakeFetch });
 
   const base = 'http://127.0.0.1:' + svc.server.address().port;
@@ -200,29 +200,27 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
   const rClear = await (await http('POST', '/v1/nodes/pc-1/remark', adminToken, { remark: '' })).json();
   assert.equal(rClear.remark, null);
 
-  // 2) GA 扩展参数校验
-  assert.equal((await http('POST', '/v1/ga-config', adminToken, { maxConcurrentJobs: 600 })).status, 400);
-  assert.equal((await http('POST', '/v1/ga-config', adminToken, { windowMinutes: 5 })).status, 400);
+  // 2) GA 设置参数校验（只保留 weight + 公开仓目标字段，旧 WSS 字段一律拒绝）
+  assert.equal((await http('POST', '/v1/ga-config', adminToken, { maxConcurrentJobs: 5 })).status, 400);
+  assert.equal((await http('POST', '/v1/ga-config', adminToken, { slots: ['pc-2'] })).status, 400);
+  assert.equal((await http('POST', '/v1/ga-config', adminToken, { enabled: true })).status, 400);
+  assert.equal((await http('POST', '/v1/ga-config', adminToken, { weight: -1 })).status, 400);
+  assert.equal((await http('POST', '/v1/ga-config', adminToken, { weight: 1.5 })).status, 400);
   assert.equal((await http('POST', '/v1/ga-config', adminToken, { repo: 'bad..name' })).status, 400);
-  assert.equal((await http('POST', '/v1/ga-config', adminToken, { unknownKey: 1 })).status, 400);
-  assert.equal((await http('POST', '/v1/ga-config', gaToken, { enabled: true })).status, 401);
+  assert.equal((await http('POST', '/v1/ga-config', gaToken, { weight: 10 })).status, 401);
 
   const goodGa = await (await http('POST', '/v1/ga-config', adminToken, {
-    maxConcurrentRuns: 5, maxConcurrentJobs: 5, windowMinutes: 60,
-    slots: ['gh-01', 'gh-02', 'gh-03', 'gh-04', 'gh-05'],
-    repo: 'edge-node-kit', workflowId: 'build.yml', ref: 'build',
+    weight: 80, repo: 'edge-node-kit', workflowId: 'test.yml', ref: 'main',
   })).json();
-  assert.equal(goodGa.config.maxConcurrentJobs, 5);
-  assert.equal(goodGa.config.windowMinutes, 60);
+  assert.equal(goodGa.config.weight, 80);
   assert.equal(goodGa.config.repo, 'edge-node-kit');
-  assert.equal(goodGa.config.workflowId, 'build.yml');
-  assert.equal(goodGa.config.ref, 'build');
-  assert.equal(goodGa.config.slots.length, 5);
+  assert.equal(goodGa.config.workflowId, 'test.yml');
+  assert.equal(goodGa.config.ref, 'main');
+  assert.ok(!('slots' in goodGa.config) && !('enabled' in goodGa.config));
   assert.ok(!JSON.stringify(goodGa).includes(ghToken), 'ga-config 响应不回显 token');
-  // 未传字段不被覆盖
-  assert.equal(goodGa.config.maxConcurrentRuns, 5);
+  // 未传字段保持当前值
 
-  // 3) 真实执行三个单元：pc-1 一个 passed + 一个仍在 running，gh-01（GA）一个 failed
+  // 3) 真实执行三个单元：pc-1 一个 passed + 一个仍在 running，pc-2（GA）一个 failed
   const sidPhys = initSidPhys, sidGa = initSidGa;
   await sockPhys.call('health', { sessionId: sidPhys, cpuPercent: 5, cpus: 16, busy: false, gpu: { model: 'Intel UHD Graphics 770', kind: 'integrated' } });
   await sockGa.call('health', { sessionId: sidGa, cpuPercent: 8, cpus: 4, busy: false, gpu: { model: 'Red Hat Virtio GPU', kind: 'virtual' } });
@@ -237,7 +235,7 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
     assert.equal((await http('POST', `/v1/nodes/${id}/policy`, adminToken, { enabled })).status, 200);
   };
   // 初始只放行 pc-1，保证全局择优目标唯一
-  await setEnabled('gh-01', false);
+  await setEnabled('pc-2', false);
   await sockPhys.call('health', { sessionId: sidPhys, cpuPercent: 5, cpus: 16, busy: false, gpu: { model: 'Intel UHD Graphics 770', kind: 'integrated' } });
 
   await submitBatch('a.test.mjs');
@@ -259,8 +257,8 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
 
   const grantRunningA = await pullAndAccept(sockPhys, sidPhys, { sessionId: sidPhys, cpuPercent: 5, cpus: 16, busy: false, gpu: { model: 'Intel UHD Graphics 770', kind: 'integrated' } });
 
-  // 切换为只放行 gh-01，gh-01 拉取单元 B 并跑成 failed（pc-1 已领 A 不受影响）
-  await setEnabled('gh-01', true);
+  // 切换为只放行 pc-2，pc-2 拉取单元 B 并跑成 failed（pc-1 已领 A 不受影响）
+  await setEnabled('pc-2', true);
   await setEnabled('pc-1', false);
   await submitBatch('b.test.mjs');
   const grantFailed = await pullAndAccept(sockGa, sidGa, { sessionId: sidGa, cpuPercent: 8, cpus: 4, busy: false, gpu: { model: 'Red Hat Virtio GPU', kind: 'virtual' } });
@@ -269,7 +267,7 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
 
   // 切回只放行 pc-1：pc-1 完成 A 为 passed，再领 C 保持在跑验证 live 合并
   await setEnabled('pc-1', true);
-  await setEnabled('gh-01', false);
+  await setEnabled('pc-2', false);
   await sockPhys.call('done', { ...grantRunningA, result: { code: 0, durationMs: 1250, error: null, progress: { total: 8, passed: 8, failed: 0, skipped: 0 } } });
   await sockPhys.call('health', { sessionId: sidPhys, cpuPercent: 5, cpus: 16, busy: false, gpu: { model: 'Intel UHD Graphics 770', kind: 'integrated' } });
 
@@ -286,9 +284,9 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
   assert.ok(!JSON.stringify(allRuns).includes(ghToken));
   const byPc = allRuns.items.filter((it) => it.machineId === 'pc-1');
   assert.ok(byPc.some((it) => it.status === 'passed' && it.live === false && it.passedCount === 8));
-  const gaItem = allRuns.items.find((it) => it.machineId === 'gh-01' && !it.live);
-  assert.ok(gaItem, 'GA 单元也进入统一结构');
-  assert.equal(gaItem.machineKind, 'ga');
+  const gaItem = allRuns.items.find((it) => it.machineId === 'pc-2' && !it.live);
+  assert.ok(gaItem, '第二台物理机结果同样进入统一结构');
+  assert.equal(gaItem.machineKind, 'physical');
   assert.equal(gaItem.status, 'failed');
   assert.equal(gaItem.failedCount, 1);
   assert.ok(String(gaItem.error).includes('assert-fail-boom-99'));
@@ -298,17 +296,17 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
   assert.ok(qPcOnly.items.some((it) => it.live === true && it.unitId === grantLive.ledgerUnitId), '正在运行的单元可通过 __active 查到');
 
   const qGaKind = await (await http('GET', '/v1/runs?machineKind=ga', adminToken)).json();
-  assert.ok(qGaKind.items.every((it) => it.machineKind === 'ga') && qGaKind.items.some((it) => it.machineId === 'gh-01'));
+  assert.ok(qGaKind.items.every((it) => it.machineKind === 'ga') && !qGaKind.items.some((it) => it.machineId === 'pc-2'));
 
   const qErr = await (await http('GET', '/v1/runs?q=assert-fail-boom', adminToken)).json();
   assert.equal(qErr.items.length, 1);
-  assert.equal(qErr.items[0].machineId, 'gh-01');
+  assert.equal(qErr.items[0].machineId, 'pc-2');
 
   // viewer /api/runs 鉴权：Basic viewer 可用，匿名 401，POST 405
-  const vRuns = await http('GET', '/api/runs?machine=gh-01', viewerBasic);
+  const vRuns = await http('GET', '/api/runs?machine=pc-2', viewerBasic);
   assert.equal(vRuns.status, 200);
   const vRunsBody = await vRuns.json();
-  assert.ok(vRunsBody.items.length >= 1 && vRunsBody.items.every((it) => it.machineId === 'gh-01'));
+  assert.ok(vRunsBody.items.length >= 1 && vRunsBody.items.every((it) => it.machineId === 'pc-2'));
   assert.equal((await http('GET', '/api/runs', null)).status, 401);
   assert.equal((await http('POST', '/api/runs', viewerBasic, {})).status, 405);
 
@@ -317,7 +315,7 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
   const vStatus = await (await http('GET', '/api/status', viewerBasic)).json();
   const pcStatus = vStatus.nodes.find((n) => n.machineId === 'pc-1');
   assert.equal(pcStatus.gpu.model, 'Intel UHD Graphics 770');
-  const gaStatus = vStatus.nodes.find((n) => n.machineId === 'gh-01');
+  const gaStatus = vStatus.nodes.find((n) => n.machineId === 'pc-2');
   assert.equal(gaStatus.gpu.kind, 'virtual');
   assert.ok(vStatus.deployments && Array.isArray(vStatus.deployments.items));
   const gItem = vStatus.deployments.items.find((it) => it.key === 'game-server');

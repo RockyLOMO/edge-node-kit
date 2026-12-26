@@ -398,7 +398,6 @@ test('D2 shared/ 纯净：相对 import 不指向 game-client/、game-server/、
 test('D4 TestAgent 传递依赖不触碰 Hub 专属模块', (t) => {
   const entries = [
     'test-hub/testagent/agent.mjs',
-    'test-hub/testagent/run-cloud.mjs',
     'test-hub/testagent/warm-servers.mjs',
   ];
   for (const entry of entries) {
@@ -411,8 +410,7 @@ test('D4 TestAgent 传递依赖不触碰 Hub 专属模块', (t) => {
     'test-hub/cpu-budget.mjs',
     'test-hub/node-policy.mjs',
     'test-hub/shard-balance.mjs',
-    'test-hub/gh-dispatch.mjs',
-    'test-hub/gh-runs.mjs',
+    'test-hub/dispatch-policy.mjs',
   ];
 
   const resolveRelative = (fromRel, spec) => {
@@ -475,7 +473,7 @@ test('D4 TestAgent 传递依赖不触碰 Hub 专属模块', (t) => {
   assert.deepEqual(violations, [], `D4 违反 TestAgent 轻量分层约束：\n${violations.join('\n')}`);
 });
 
-test('DASH 看板安全守卫：禁表单/WS/SSE/浏览器存储，写请求仅收口 settingsWrite 白名单', () => {
+test('DASH 看板安全守卫：禁表单/WS/SSE/浏览器存储，写请求收口 settingsWrite 白名单与固定错误上报入口', () => {
   const htmlRel = 'test-hub/dashboard.html';
   const jsRel = 'test-hub/dashboard.js';
   const cssRel = 'test-hub/dashboard.css';
@@ -493,52 +491,49 @@ test('DASH 看板安全守卫：禁表单/WS/SSE/浏览器存储，写请求仅�
     if (text.includes('EventSource')) violations.push(`${label} 含有 'EventSource'`);
   }
 
-  // 2026-12-25 用户明确要求设置弹框可编辑备注/策略/GA 参数：
-  // 写请求必须收口在唯一 settingsWrite(path, body) 中（POST、Bearer adminToken 来自内存变量、路径白名单正则），其他位置只允许 GET。
-  let fnStart = -1;
-  let fnEnd = -1;
-  const fnAnchor = jsCode.indexOf('async function settingsWrite(');
-  if (fnAnchor < 0) {
-    violations.push(`${jsRel} 缺少统一的 settingsWrite 管理写入口`);
-  } else {
-    fnStart = fnAnchor;
-    const braceStart = jsCode.indexOf('{', fnAnchor);
+
+  // 管理设置写收口 settingsWrite；页面错误自动上报唯一例外 reportPageError（固定错误遥测端点、不带凭据）。
+  const sliceFn = (name) => {
+    const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
+    const match = re.exec(jsCode);
+    const fnStartIdx = match ? match.index : -1;
+    if (fnStartIdx < 0) return null;
+    const braceStart = jsCode.indexOf('{', fnStartIdx);
     let depth = 0;
     for (let i = braceStart; i < jsCode.length; i += 1) {
       if (jsCode[i] === '{') depth += 1;
       else if (jsCode[i] === '}') {
         depth -= 1;
-        if (depth === 0) { fnEnd = i + 1; break; }
+        if (depth === 0) return { start: fnStartIdx, end: i + 1, body: jsCode.slice(fnStartIdx, i + 1) };
       }
     }
-    if (fnEnd < 0) {
-      violations.push(`${jsRel} settingsWrite 函数体解析失败`);
-      fnStart = -1;
-    }
-  }
-
+    return null;
+  };
+  const settingsFn = sliceFn('settingsWrite');
+  const reportFn = sliceFn('reportPageError');
+  if (!settingsFn) violations.push('缺少统一设置写入口 settingsWrite');
+  if (!reportFn) violations.push('缺少页面错误上报入口 reportPageError');
   const postLiterals = jsCode.match(/'POST'|"POST"|`POST`/g) || [];
-  if (postLiterals.length !== 1 || fnStart < 0 || postLiterals.length !== (jsCode.slice(fnStart, fnEnd).match(/'POST'|"POST"|`POST`/g) || []).length) {
-    violations.push(`'POST' 字面量必须且只能出现 1 次且在 settingsWrite 内（实际共 ${postLiterals.length} 次）`);
+  const inSettings = settingsFn ? (settingsFn.body.match(/'POST'|"POST"|`POST`/g) || []).length : 0;
+  const inReport = reportFn ? (reportFn.body.match(/'POST'|"POST"|`POST`/g) || []).length : 0;
+  if (postLiterals.length !== inSettings + inReport || inSettings !== 1 || inReport !== 1) {
+    violations.push(`'POST' 只允许各出现 1 次在 settingsWrite 与 reportPageError 内（总 ${postLiterals.length}，设置内 ${inSettings}，上报内 ${inReport}）`);
   }
-  if (fnStart >= 0 && !jsCode.slice(fnStart, fnEnd).includes('SETTINGS_WRITE_PATH_RE.test(path)')) {
+  if (settingsFn && !settingsFn.body.includes('SETTINGS_WRITE_PATH_RE.test(path)')) {
     violations.push('settingsWrite 必须先用 SETTINGS_WRITE_PATH_RE.test(path) 校验目标路径');
   }
-
-  for (const method of ['PUT', 'DELETE', 'PATCH']) {
-    for (const quote of ["'", '"', '`']) {
-      const token = `${quote}${method}${quote}`;
-      if (jsCode.includes(token)) violations.push(`${jsRel} 含有非 PUT/PATCH/DELETE 允许范围的写请求方法 ${token}`);
-    }
+  if (reportFn && (reportFn.body.includes('adminToken') || reportFn.body.includes('SETTINGS_WRITE_PATH_RE') || !reportFn.body.includes('ERROR_REPORT_ENDPOINT'))) {
+    violations.push('reportPageError 不得引用管理令牌/设置白名单，且只能使用固定 ERROR_REPORT_ENDPOINT');
   }
-
   const fetchCallRe = /\bfetch\s*\([^;]*?\)/g;
   let m;
   while ((m = fetchCallRe.exec(jsCode)) !== null) {
     const methodMatch = m[0].match(/\bmethod\s*:\s*(['"`])([^'"`]*)\1/);
     if (methodMatch && methodMatch[2].toUpperCase() !== 'GET') {
-      if (fnStart < 0 || m.index < fnStart || m.index >= fnEnd) {
-        violations.push(`${jsRel}:${lineNumberAt(jsCode, m.index)} settingsWrite 之外的 fetch() 使用了非 GET 方法 '${methodMatch[2]}'`);
+      const inSettingsRange = settingsFn && m.index >= settingsFn.start && m.index < settingsFn.end;
+      const inReportRange = reportFn && m.index >= reportFn.start && m.index < reportFn.end;
+      if (!inSettingsRange && !inReportRange) {
+        violations.push(`${jsRel}:${lineNumberAt(jsCode, m.index)} 非收口函数的 fetch() 使用了非 GET 方法`);
       }
     }
   }

@@ -13,6 +13,7 @@ import type { Auth, Session } from '../auth/auth.ts';
 import type { Db } from '../db.ts';
 import { AppError, notFound, validationFailed } from '../errors.ts';
 import type { ServerConfig } from '../config.ts';
+import { DEVICE_ACTIVE_WINDOW_MS } from '../../../shared/protocol.ts';
 import {
   PLAY_BATCH_MAX_ACTIONS,
   PLAY_BATCH_MAX_BYTES,
@@ -140,12 +141,14 @@ interface WriterSessionLookup {
   created_at: string;
   last_seen_at: string;
   closed_at: string | null;
+  device_id: string | null;
+  device_label: string | null;
 }
 
 function writerSessionRow(db: Db, userId: string, characterId: string, sessionId: string): WriterSessionLookup | undefined {
   return db.raw
     .prepare(
-      `SELECT user_id, character_id, session_id, writer_epoch, active, created_at, last_seen_at, closed_at
+      `SELECT user_id, character_id, session_id, writer_epoch, active, created_at, last_seen_at, closed_at, device_id, device_label
        FROM character_writer_sessions WHERE user_id = ? AND character_id = ? AND session_id = ?`,
     )
     .get(userId, characterId, sessionId) as WriterSessionLookup | undefined;
@@ -501,15 +504,26 @@ export class PlayService {
         const holder = head.writer_session_id
           ? writerSessionRow(this.db, session.userId, characterId, head.writer_session_id)
           : undefined;
+        const lastSeenMs = holder ? Date.parse(holder.last_seen_at) : NaN;
+        const holderFresh = Number.isFinite(lastSeenMs) && nowMs - lastSeenMs <= DEVICE_ACTIVE_WINDOW_MS;
         const holderActive = Boolean(
-          holder && holder.active === 1 && holder.writer_epoch === head.writer_epoch && holder.session_id !== body.sessionId,
+          holder && holder.active === 1 && holder.writer_epoch === head.writer_epoch && holder.session_id !== body.sessionId && holderFresh,
         );
         if (holderActive && body.takeover !== true) {
-          throw new AppError('TAKEOVER_REQUIRED', 409, '这个角色正在另一个页面写入，需要明确接管才能继续', {
-            characterId,
-            writerEpoch: head.writer_epoch,
-            current: true,
-          });
+          const sameDevice = Boolean(holder!.device_id && holder!.device_id === session.deviceId);
+          throw new AppError(
+            'TAKEOVER_REQUIRED',
+            409,
+            sameDevice ? '这个角色正在当前设备的另一个标签页写入，需要明确接管才能继续' : '这个角色正在另一台设备上玩，需要明确接管才能继续',
+            {
+              characterId,
+              writerEpoch: head.writer_epoch,
+              current: true,
+              sameDevice,
+              otherDeviceLabel: sameDevice ? '当前设备的另一个标签页' : (holder!.device_label || '另一台设备'),
+              otherDeviceLastSeenAt: holder!.last_seen_at,
+            },
+          );
         }
         writerEpoch = head.writer_epoch + 1;
         this.db.raw
@@ -517,22 +531,24 @@ export class PlayService {
           .run(nowIso, session.userId, characterId);
         this.db.raw
           .prepare(
-            `INSERT INTO character_writer_sessions (user_id, character_id, session_id, writer_epoch, active, created_at, last_seen_at, closed_at)
-             VALUES (?, ?, ?, ?, 1, ?, ?, NULL)
+            `INSERT INTO character_writer_sessions (user_id, character_id, session_id, writer_epoch, active, created_at, last_seen_at, closed_at, device_id, device_label)
+             VALUES (?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)
              ON CONFLICT(user_id, character_id, session_id) DO UPDATE SET
                writer_epoch = excluded.writer_epoch,
                active = 1,
                last_seen_at = excluded.last_seen_at,
-               closed_at = NULL`,
+               closed_at = NULL,
+               device_id = excluded.device_id,
+               device_label = excluded.device_label`,
           )
-          .run(session.userId, characterId, body.sessionId, writerEpoch, nowIso, nowIso);
+          .run(session.userId, characterId, body.sessionId, writerEpoch, nowIso, nowIso, session.deviceId, session.deviceLabel);
         this.db.raw
           .prepare('UPDATE character_heads SET writer_epoch = ?, writer_session_id = ?, updated_at = ? WHERE user_id = ? AND character_id = ?')
           .run(writerEpoch, body.sessionId, nowIso, session.userId, characterId);
       } else {
         this.db.raw
-          .prepare('UPDATE character_writer_sessions SET last_seen_at = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
-          .run(nowIso, session.userId, characterId, body.sessionId);
+          .prepare('UPDATE character_writer_sessions SET last_seen_at = ?, device_id = ?, device_label = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
+          .run(nowIso, session.deviceId, session.deviceLabel, session.userId, characterId, body.sessionId);
       }
       const updatedHead = requireActiveHead(this.db, session.userId, characterId);
       const mapId = isPlayMapId(updatedHead.map_id) ? updatedHead.map_id : 'home';
@@ -651,7 +667,7 @@ export class PlayService {
         serverTimeMs: nowMs,
       };
     }
-    // 非删除角色：加载投影与签发预备票前校验标签页写入会话、writerEpoch 与 dataEpoch。
+    // 非删除角色：加载投影与签发预备票前校验标签页写入会话、writerEpoch 与 dataEpoch，并刷新活跃时间。
     if (sessionHeaders) {
       assertWriter(
         this.db,
@@ -660,23 +676,31 @@ export class PlayService {
         sessionHeaders.writerEpoch,
         sessionHeaders.dataEpoch,
       );
+      this.db.raw
+        .prepare('UPDATE character_writer_sessions SET last_seen_at = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
+        .run(nowIsoAt(nowMs), session.userId, characterId, sessionHeaders.playSessionId);
     }
-    const bundle = loadBundle(this.db, session.userId, characterId);
     const rows = readDomainRows(this.db, session.userId, characterId);
+    const pendingRows = rows.filter((row) => {
+      if (row.last_changed_version <= knownVersion) return false;
+      return !filtered || filtered.has(row.domain_key as PlayDomainKey);
+    });
     const changed: PlayDomainDeltaDto[] = [];
-    for (const row of rows) {
-      if (row.last_changed_version <= knownVersion) continue;
-      const domainKey = row.domain_key as PlayDomainKey;
-      if (filtered && !filtered.has(domainKey)) continue;
-      const view = buildDomainDeltaView(bundle, domainKey, isPlayMapId(head.map_id) ? head.map_id : 'home');
-      changed.push({
-        domainKey,
-        mapId: row.map_id === '*' ? '*' : (row.map_id as PlayMapId),
-        version: row.domain_version,
-        deleted: false,
-        // 已通过会话/写入代次/数据代次校验；只有核心域差量带 inventory。
-        view: withFashionInventoryProjection(this.db, session.userId, characterId, nowMs, view),
-      });
+    if (pendingRows.length > 0) {
+      const bundle = loadBundle(this.db, session.userId, characterId);
+      const mapId = isPlayMapId(head.map_id) ? head.map_id : 'home';
+      for (const row of pendingRows) {
+        const domainKey = row.domain_key as PlayDomainKey;
+        const view = buildDomainDeltaView(bundle, domainKey, mapId);
+        changed.push({
+          domainKey,
+          mapId: row.map_id === '*' ? '*' : (row.map_id as PlayMapId),
+          version: row.domain_version,
+          deleted: false,
+          // 已通过会话/写入代次/数据代次校验；只有核心域差量带 inventory。
+          view: withFashionInventoryProjection(this.db, session.userId, characterId, nowMs, view),
+        });
+      }
     }
     let prepTicket: string | undefined;
     if (query.prepareMapId !== undefined && query.prepareMapId !== '') {
@@ -717,6 +741,9 @@ export class PlayService {
       auth.assertCharacterAccess(session, characterId);
       const head = requireActiveHead(this.db, session.userId, characterId);
       assertWriter(this.db, head, body.sessionId, body.writerEpoch, body.dataEpoch);
+      this.db.raw
+        .prepare('UPDATE character_writer_sessions SET last_seen_at = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
+        .run(nowIso, session.userId, characterId, body.sessionId);
 
       // 先在内存里解析每个信封；能识别 opId 的坏动作只拒绝该项，缺 opId 的整批 400。
       interface ParsedItem {
@@ -926,9 +953,6 @@ export class PlayService {
           dataEpoch: head.data_epoch,
           nowIso,
         });
-        this.db.raw
-          .prepare('UPDATE character_writer_sessions SET last_seen_at = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
-          .run(nowIso, session.userId, characterId, body.sessionId);
       }
       const results = body.actions.map((_, i) => {
         const result = resultsByIndex.get(i);
@@ -1004,6 +1028,9 @@ export class PlayService {
       auth.assertCharacterAccess(session, characterId);
       const head = requireActiveHead(this.db, session.userId, characterId);
       assertWriter(this.db, head, body.sessionId, body.writerEpoch, body.dataEpoch);
+      this.db.raw
+        .prepare('UPDATE character_writer_sessions SET last_seen_at = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
+        .run(nowIso, session.userId, characterId, body.sessionId);
       const existing = this.db.raw
         .prepare(
           `SELECT payload_hash, status, reason, result_json FROM character_transitions

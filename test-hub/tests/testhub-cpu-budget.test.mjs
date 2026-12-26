@@ -64,18 +64,30 @@ test('multi-instance CPU target loop: expands below band, holds in band, holds a
   assert.equal(computeMachineSlots({ labels: [tag], budget, cpuPercent: 10, activeCount: 1, freeMemMb: null, nowMs: 90000 }).freeSlots, 1);
 });
 
-test('normalize clamps hardCap <= 70 and target <= hardCap, and file roundtrip works', (t) => {
-  const n = normalizeCpuBudget({ targetPercent: 90, hardCapPercent: 95, maxInstances: 99, enabled: true });
-  assert.equal(n.hardCapPercent, 70);
-  assert.equal(n.targetPercent, 70);
-  assert.equal(n.maxInstances, 8);
+test('normalize keeps defaults (65/70) while allowing unconstrained values up to 100%, and file roundtrip works', (t) => {
+  const d = normalizeCpuBudget(null);
+  assert.equal(d.targetPercent, 65);
+  assert.equal(d.hardCapPercent, 70);
+  assert.equal(d.maxInstances, 3);
+  const n = normalizeCpuBudget({ targetPercent: 100, hardCapPercent: 100, maxInstances: 16, deadbandPercent: 0, minExpandIntervalMs: 0, minFreeMemMbPerInstance: 0, enabled: true });
+  assert.equal(n.hardCapPercent, 100);
+  assert.equal(n.targetPercent, 100);
+  assert.equal(n.maxInstances, 16);
+  assert.equal(n.minFreeMemMbPerInstance, 0);
+  const clamped = normalizeCpuBudget({ targetPercent: 150, hardCapPercent: 120, deadbandPercent: 150, maxInstances: 0, minExpandIntervalMs: -5, minFreeMemMbPerInstance: -10 });
+  assert.equal(clamped.hardCapPercent, 100);
+  assert.equal(clamped.targetPercent, 100);
+  assert.equal(clamped.deadbandPercent, 100);
+  assert.equal(clamped.maxInstances, 1);
+  assert.equal(clamped.minExpandIntervalMs, 0);
+  assert.equal(clamped.minFreeMemMbPerInstance, 0);
   const dir = mkdtempSync(join(tmpdir(), 'xw-cpubudget-'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = join(dir, 'cpu-budget.json');
   assert.equal(readCpuBudgetFile(file).targetPercent, 65);
-  writeJsonAtomic(file, { enabled: true, targetPercent: 60, hardCapPercent: 68, maxInstances: 2 });
+  writeJsonAtomic(file, { enabled: true, targetPercent: 60, hardCapPercent: 100, maxInstances: 12 });
   const loaded = readCpuBudgetFile(file);
   assert.equal(loaded.targetPercent, 60);
-  assert.equal(loaded.hardCapPercent, 68);
-  assert.equal(loaded.maxInstances, 2);
+  assert.equal(loaded.hardCapPercent, 100);
+  assert.equal(loaded.maxInstances, 12);
 });

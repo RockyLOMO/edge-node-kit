@@ -30,8 +30,8 @@ export function validateMachineCpuBudgetPatch(raw) {
   if (raw === null) return null;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('cpuBudget must be an object or null');
   const ranges = {
-    targetPercent: [20, 70], hardCapPercent: [20, 70], maxInstances: [1, 8],
-    deadbandPercent: [0, 30], minExpandIntervalMs: [0, 120000], minFreeMemMbPerInstance: [512, 32768],
+    targetPercent: [1, 100], hardCapPercent: [1, 100], maxInstances: [1, Infinity],
+    deadbandPercent: [0, 100], minExpandIntervalMs: [0, Infinity], minFreeMemMbPerInstance: [0, Infinity],
   };
   const patch = {};
   for (const key of Object.keys(raw)) {
@@ -39,7 +39,7 @@ export function validateMachineCpuBudgetPatch(raw) {
     const v = Number(raw[key]);
     const [min, max] = ranges[key];
     if (!Number.isFinite(v) || v < min || v > max || (key === 'maxInstances' && !Number.isInteger(v))) {
-      throw new Error(`${key} must be within ${min}..${max}`);
+      throw new Error(max === Infinity ? `${key} must be >= ${min}` : `${key} must be within ${min}..${max}`);
     }
     patch[key] = v;
   }

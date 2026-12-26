@@ -510,7 +510,7 @@ export function renderEquippedBagsLayers(
       const canopy = itemId==='umbrella_basic' ?
         '<path d="M-108 -205Q-82 -262 0 -262T108 -205Q81 -220 54 -205Q27 -220 0 -205Q-27 -220 -54 -205Q-81 -220 -108 -205Z" fill="#6ADADF" stroke="#387A98" stroke-width="3"/><path d="M-54 -205Q-46 -249 0 -262Q-17 -236 0 -205Q-27 -220 -54 -205M54 -205Q46 -249 0 -262Q17 -236 0 -205Q27 -220 54 -205" fill="#FFF5B8"/><path d="M0 -259V-268" stroke="#387A98" stroke-width="6"/>' :
         '<path d="M-12 9L0 72L12 9Q0 17 -12 9" fill="#6ADADF" stroke="#387A98" stroke-width="3"/>';
-      const lift = itemId === 'umbrella_basic' ? -42 : 0;
+      const lift = itemId === 'umbrella_basic' ? 18 : 0;
       return `<g class="layer-equipped-handheld" data-handheld-id="${itemId}" data-grip-point="0,0" pointer-events="none" data-hand="${hand}" transform="translate(${x} ${y})"><path d="M0 ${lift ? lift - 257 : -16}V${itemId==='umbrella_basic'?10:23}q0 15 12 10" fill="none" stroke="#665B78" stroke-width="6" stroke-linecap="round"/><g transform="translate(0 ${lift})">${canopy}</g></g>`;
     }
     const inner = scopeIds(renderHandheldArtworkInner(itemId), svgUid());

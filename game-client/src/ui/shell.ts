@@ -6,7 +6,7 @@
  * - 顶部右上方为角色随身装备快捷栏（钱包仅显示图标、点击展开随身钱包浮层，星光手机带未读角标与来信抖动）；
  * - 未拥有或未实现的装备（如未来背包）不展示空槽位；
  * - 去掉常驻星星数值、去掉顶部独立心愿板入口（心愿板唯一入口在星光手机内）；
- * - 齿轮 ⚙️ 是全场景唯一家长中心入口（长按 3 秒 + 家长验证），不得出现两个齿轮或重复旧锁入口；
+ * - 齿轮 ⚙️ 是全场景唯一家长中心入口（点按直接进入家长验证），不得出现两个齿轮或重复旧锁入口；
  * - 保留声音开关与魔法相册/贴纸图鉴等儿童可触达功能。
  */
 import type { Game } from '../game';
@@ -14,7 +14,7 @@ import type { SceneId } from '../core/types';
 import { resolveCarrySlots } from '../core/inventory/carrySlots';
 import { WALLET_TIERS, sumCash, type WalletTierId } from '../core/economy/currency';
 import { deriveCarriedItemCounts, getEquippedBags, normalizePhysicalInventory } from '../core/inventory/inventory';
-import { h, longPress, mount, svgNode, type Child } from './dom';
+import { h, mount, svgNode, type Child } from './dom';
 import { bilingual } from './education/bilingual';
 import { bumpCoinHud, coinsLanding, openModal, toast, type ModalHandle } from './feedback';
 import { npcAvatar, sceneName } from './kit';
@@ -93,7 +93,7 @@ function renderMapIconSVG(size = 24): string {
   </svg>`;
 }
 
-/** 顶部栏里会随存档变化的图标和状态：每次保存后同步一次（按钮本身不重建，长按计时不受影响） */
+/** 顶部栏里会随存档变化的图标和状态：每次保存后同步一次（按钮本身不重建） */
 function paintHud(game: Game, hud: HTMLElement): void {
   if (!game.hasProfile) return;
   const s = game.s;
@@ -289,8 +289,7 @@ export function renderHud(game: Game, sceneId: ShellScene, statusEl?: HTMLElemen
     fullscreenController.isActive() ? '🗗' : '⛶',
   ) as HTMLButtonElement;
 
-  // 唯一家长中心入口：齿轮 ⚙️ 长按 3 秒，外圈有进度环；短按温和提示，不出现第二个齿轮或旧锁图标
-  let heldTriggered = false;
+  // 唯一家长中心入口：齿轮 ⚙️ 点按直接进入家长验证，不出现第二个齿轮或旧锁图标
   const parentGear = h(
     'button',
     {
@@ -298,28 +297,15 @@ export function renderHud(game: Game, sceneId: ShellScene, statusEl?: HTMLElemen
       class: 'icon-pill-btn hud-btn parent-btn hud-parent-gear',
       'data-hud': 'parent',
       'data-parent-gear': 'true',
-      title: 'Parent Center 家长中心（按住 3 秒进入）',
-      'aria-label': '家长中心（按住 3 秒）',
+      title: 'Parent Center 家长中心',
+      'aria-label': '家长中心',
       onclick: () => {
-        if (heldTriggered) {
-          heldTriggered = false;
-          return;
-        }
-        toast('按住齿轮 3 秒进入家长中心（Hold 3s for Parent Center）', 'info', 1800);
+        game.audio.click();
+        void game.go('parent');
       },
     },
     h('span', { class: 'hud-gear-ico', 'aria-hidden': 'true' }, '⚙️'),
   ) as HTMLButtonElement;
-
-  longPress(
-    parentGear,
-    3000,
-    () => {
-      heldTriggered = true;
-      void game.go('parent');
-    },
-    (ratio) => parentGear.style.setProperty('--hold', String(ratio)),
-  );
 
   // 49 号 §4：体力小条贴在左上角胶囊下方，不占 HUD 行内宽度
   const staminaBar = isImmersive ? mountStaminaBar(s.settings.languageMode) : null;
@@ -434,7 +420,7 @@ export function renderGuideButton(game: Game): HTMLElement {
 }
 
 // ───────────────────── 家长验证 ─────────────────────
-/** 长按 3 秒之后的一道门：家长自设 PIN，或一道高年级乘法题。只是防孩子误触，不是安全认证。 */
+/** 家长验证门：家长自设 PIN，或一道高年级乘法题。只是防孩子误触，不是安全认证。 */
 export function requireParent(game: Game): Promise<boolean> {
   const pin = game.s.settings.parentPin;
   return pin ? pinGate(pin) : mathGate();

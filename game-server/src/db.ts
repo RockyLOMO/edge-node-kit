@@ -597,6 +597,15 @@ CREATE TABLE domain_migrations (
     // 结构只在本域 game-server/src/boutique/fashion.ts 维护一份；普通存档 PUT / 旧快照恢复不写这些表。
     sql: FASHION_SCHEMA,
   },
+  {
+    version: 15,
+    // 角色写入会话记录所属设备信息，结合活跃时间窗区分同设备多标签页、非活跃会话与跨设备实时占用
+    sql: `
+ALTER TABLE character_writer_sessions ADD COLUMN device_id TEXT;
+ALTER TABLE character_writer_sessions ADD COLUMN device_label TEXT;
+CREATE INDEX character_writer_sessions_device ON character_writer_sessions(device_id) WHERE active = 1;
+`,
+  },
 ];
 
 export const LATEST_DB_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

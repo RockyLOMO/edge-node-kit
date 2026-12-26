@@ -9,7 +9,7 @@
  * - 玩具箱支持开盖/合盖与箱内小物品展示；
  * - 所有可点击小物品自带 ≥46 世界单位透明热区，移动端不误触、不裁切。
  */
-import { homePropTransform } from '../home/homeStyle';
+import { HOME_STYLE, homePropTransform } from '../home/homeStyle';
 import type { Content } from '../../core/content';
 import type { FacingDir, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
 import {
@@ -32,8 +32,8 @@ function sparkleStar(cx: number, cy: number, r: number, fill: string): string {
 /** 卧室粉色椭圆地毯（宠物与玩具常驻区，位于地毯层不阻挡人物） */
 export function renderBedroomRugSVG(): string {
   return `<g class="bedroom-rug" data-bedroom-rug="true" transform="translate(-292 316)">
-    <ellipse cx="0" cy="0" rx="46" ry="18" fill="#F9A8D4" stroke="#FFFFFF" stroke-width="2.6" opacity="0.92"/>
-    <ellipse cx="0" cy="0" rx="36" ry="12" fill="#FBCFE8" opacity="0.65"/>
+    <ellipse cx="0" cy="0" rx="46" ry="18" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.white}" stroke-width="2.6" opacity="0.92"/>
+    <ellipse cx="0" cy="0" rx="36" ry="12" fill="${HOME_STYLE.pink.fill}" opacity="0.68"/>
   </g>`;
 }
 
@@ -41,31 +41,31 @@ export function renderBedroomRugSVG(): string {
 export function renderBedroomNightstandAndLampSVG(lightOn: boolean, tag: string): string {
   const glow = lightOn
     ? `<defs><radialGradient id="bedLampHalo_${tag}" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.68"/>
-        <stop offset="55%" stop-color="#FDE68A" stop-opacity="0.24"/>
-        <stop offset="100%" stop-color="#FDE68A" stop-opacity="0"/>
+        <stop offset="0%" stop-color="${HOME_STYLE.gold.fill}" stop-opacity="0.64"/>
+        <stop offset="55%" stop-color="${HOME_STYLE.gold.light}" stop-opacity="0.24"/>
+        <stop offset="100%" stop-color="${HOME_STYLE.gold.light}" stop-opacity="0"/>
       </radialGradient></defs>
       <circle cx="0" cy="-64" r="56" fill="url(#bedLampHalo_${tag})" pointer-events="none"/>`
     : '';
   return `<g class="room-prop home-zone-prop bedroom-nightstand" data-home-prop="bedroom_nightstand" data-surface-anchor="bedroom_nightstand:top" data-word-en="Nightstand" data-word-zh="床头柜" data-sort-y="272" transform="${homePropTransform('bedroom_nightstand')}">
     ${glow}
     <g pointer-events="none" transform="translate(-22 -40) rotate(-5)">
-      <rect width="18" height="6" rx="2" fill="#fff4cf" stroke="#6984ab" stroke-width="1.6"/>
-      <path d="M13 1v8l2-2 2 2V1" fill="#f68a87"/>
+      <rect width="18" height="6" rx="2" fill="${HOME_STYLE.gold.light}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.6"/>
+      <path d="M13 1v8l2-2 2 2V1" fill="${HOME_STYLE.pink.trim}"/>
     </g>
     <!-- 床头柜主体 -->
-    <rect x="-24" y="-34" width="48" height="24" rx="8" fill="#F9A8D4" stroke="#DB2777" stroke-width="2"/>
-    <rect x="-18" y="-28" width="36" height="12" rx="4" fill="#FCE7F3" stroke="#F472B6" stroke-width="1.3"/>
-    <circle cx="0" cy="-22" r="2.6" fill="#FDE047" stroke="#B45309" stroke-width="1"/>
-    <rect x="-18" y="-10" width="6" height="12" rx="3" fill="#EC4899"/>
-    <rect x="12" y="-10" width="6" height="12" rx="3" fill="#EC4899"/>
+    <rect x="-24" y="-34" width="48" height="24" rx="8" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2"/>
+    <rect x="-18" y="-28" width="36" height="12" rx="4" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.3"/>
+    <circle cx="0" cy="-22" r="2.6" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1"/>
+    <rect x="-18" y="-10" width="6" height="12" rx="3" fill="${HOME_STYLE.pink.trim}"/>
+    <rect x="12" y="-10" width="6" height="12" rx="3" fill="${HOME_STYLE.pink.trim}"/>
     <!-- 可开关床头台灯 -->
     <g class="bedroom-lamp${lightOn ? ' is-on' : ''}" data-bedroom-lamp="true" data-light-on="${lightOn ? 'true' : 'false'}" data-word-en="Lamp" data-word-zh="床头灯" tabindex="0" role="button" aria-pressed="${lightOn ? 'true' : 'false'}" aria-label="${lightOn ? 'Turn off the light 关床头灯' : 'Turn on the light 开床头灯'}">
       <path data-scene-hit="" d="M-14 -53L-10 -79H10L14 -53H5V-39L10 -37V-33H-10V-37L-5 -39V-53Z" fill="transparent"/>
-      <rect x="-3" y="-56" width="6" height="22" rx="2.5" fill="#D97706"/>
-      <ellipse cx="0" cy="-35" rx="10" ry="3.5" fill="#FBBF24" stroke="#B45309" stroke-width="1.4"/>
-      <path d="M-13 -54 L-9 -78 H9 L13 -54 Z" fill="${lightOn ? '#FEF08A' : '#FDE68A'}" stroke="#D97706" stroke-width="2" stroke-linejoin="round"/>
-      ${lightOn ? `<ellipse cx="0" cy="-54" rx="10" ry="3.2" fill="#FFFFFF" opacity="0.85"/>` : ''}
+      <rect x="-3" y="-56" width="6" height="22" rx="2.5" fill="${HOME_STYLE.gold.deep}"/>
+      <ellipse cx="0" cy="-35" rx="10" ry="3.5" fill="${HOME_STYLE.gold.mid}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.4"/>
+      <path d="M-13 -54 L-9 -78 H9 L13 -54 Z" fill="${lightOn ? HOME_STYLE.gold.light : HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="2" stroke-linejoin="round"/>
+      ${lightOn ? `<ellipse cx="0" cy="-54" rx="10" ry="3.2" fill="${HOME_STYLE.white}" opacity="0.85"/>` : ''}
     </g>
   </g>`;
 }
@@ -81,11 +81,11 @@ export function renderBedroomWardrobeSVG(opts: {
 
   if (!open) {
     return `<g class="room-prop home-zone-prop bedroom-wardrobe is-closed" data-home-prop="wardrobe" data-wardrobe-open="false" data-word-en="Wardrobe" data-word-zh="大衣柜" data-sort-y="168" tabindex="0" role="button" aria-expanded="false" aria-label="Open the wardrobe 打开大衣柜" transform="${homePropTransform('wardrobe')}">
-      <rect x="-34" y="-114" width="68" height="114" rx="12" fill="#FBCFE8" stroke="#DB2777" stroke-width="2.4"/>
-      <rect x="-28" y="-106" width="24" height="98" rx="6" fill="#FCE7F3" stroke="#F472B6" stroke-width="1.4"/>
-      <rect x="4" y="-106" width="24" height="98" rx="6" fill="#FCE7F3" stroke="#F472B6" stroke-width="1.4"/>
-      <circle cx="-8" cy="-56" r="4" fill="#FDE047" stroke="#B45309" stroke-width="1.2"/>
-      <circle cx="8" cy="-56" r="4" fill="#FDE047" stroke="#B45309" stroke-width="1.2"/>
+      <rect x="-34" y="-114" width="68" height="114" rx="12" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.4"/>
+      <rect x="-28" y="-106" width="24" height="98" rx="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.4"/>
+      <rect x="4" y="-106" width="24" height="98" rx="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.4"/>
+      <circle cx="-8" cy="-56" r="4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
+      <circle cx="8" cy="-56" r="4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
     </g>`;
   }
 
@@ -121,21 +121,21 @@ export function renderBedroomWardrobeSVG(opts: {
 
   return `<g class="room-prop home-zone-prop bedroom-wardrobe is-open" data-home-prop="wardrobe" data-wardrobe-open="true" data-word-en="Wardrobe" data-word-zh="大衣柜" data-sort-y="168" transform="${homePropTransform('wardrobe')}">
     <!-- 打开的左右柜门 -->
-    <polygon points="-34,-112 -49,-104 -49,-4 -34,0" fill="#F9A8D4" stroke="#DB2777" stroke-width="2" data-wardrobe-close="true"/>
-    <polygon points="34,-112 49,-104 49,-4 34,0" fill="#F9A8D4" stroke="#DB2777" stroke-width="2" data-wardrobe-close="true"/>
+    <polygon points="-34,-112 -49,-104 -49,-4 -34,0" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2" data-wardrobe-close="true"/>
+    <polygon points="34,-112 49,-104 49,-4 34,0" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2" data-wardrobe-close="true"/>
     <!-- 柜体内部 -->
-    <rect x="-34" y="-114" width="68" height="114" rx="12" fill="#FFF7FB" stroke="#DB2777" stroke-width="2.4"/>
-    <rect x="-28" y="-106" width="56" height="98" rx="7" fill="#E9D5FF" opacity="0.65"/>
+    <rect x="-34" y="-114" width="68" height="114" rx="12" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.4"/>
+    <rect x="-28" y="-106" width="56" height="98" rx="7" fill="${HOME_STYLE.lavender.fill}" opacity="0.7"/>
     <!-- 挂衣杆 -->
-    <line x1="-24" y1="-92" x2="24" y2="-92" stroke="#9D174D" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="-24" y1="-92" x2="24" y2="-92" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.6" stroke-linecap="round"/>
     ${rackMarkup}
     <!-- 下层鞋帽隔层 -->
-    <rect x="-25" y="-42" width="50" height="30" rx="6" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.5"/>
+    <rect x="-25" y="-42" width="50" height="30" rx="6" fill="${HOME_STYLE.gold.light}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="1.5"/>
     ${shelfMarkup}
     <!-- 顶部关门小拉手 -->
     <g class="wardrobe-close-handle" data-wardrobe-close="true" tabindex="0" role="button" aria-label="Close the wardrobe 关上衣柜">
       <circle cx="38" cy="-56" r="10" fill="transparent"/>
-      <circle cx="41" cy="-56" r="3.6" fill="#FDE047" stroke="#B45309" stroke-width="1.3"/>
+      <circle cx="41" cy="-56" r="3.6" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3"/>
     </g>
   </g>`;
 }
@@ -151,35 +151,35 @@ export function renderBedroomBedSVG(opts: {
   const emptyBlanket = !sleeping
     ? blanketOn
       ? `<g class="bedroom-bed-blanket is-up" data-bed-quilt="true" data-bed-id="bedroom_bed" data-blanket-on="true" tabindex="0" role="button" aria-label="Pull down the blanket 掀开被子">
-          <path d="M-36 -50 Q-18 -57 0 -50 Q18 -57 36 -50 L36 -8 Q0 -2 -36 -8 Z" fill="#C4B5FD" stroke="#7C3AED" stroke-width="2"/>
-          ${sparkleStar(-18, -32, 4.5, '#FFFFFF')}${sparkleStar(0, -32, 4.5, '#FFFFFF')}${sparkleStar(18, -32, 4.5, '#FFFFFF')}
-          ${sparkleStar(-18, -16, 4.2, '#FEF08A')}${sparkleStar(0, -16, 4.2, '#FFFFFF')}${sparkleStar(18, -16, 4.2, '#FEF08A')}
+          <path d="M-36 -50 Q-18 -57 0 -50 Q18 -57 36 -50 L36 -8 Q0 -2 -36 -8 Z" fill="${HOME_STYLE.lavender.mid}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2"/>
+          ${sparkleStar(-18, -32, 4.5, HOME_STYLE.white)}${sparkleStar(0, -32, 4.5, HOME_STYLE.white)}${sparkleStar(18, -32, 4.5, HOME_STYLE.white)}
+          ${sparkleStar(-18, -16, 4.2, HOME_STYLE.gold.fill)}${sparkleStar(0, -16, 4.2, HOME_STYLE.white)}${sparkleStar(18, -16, 4.2, HOME_STYLE.gold.fill)}
         </g>`
       : `<g class="bedroom-bed-blanket is-folded" data-bed-quilt="true" data-bed-id="bedroom_bed" data-blanket-on="false" tabindex="0" role="button" aria-label="Pull up the blanket 盖好被子">
-          <rect x="-36" y="-26" width="72" height="20" rx="7" fill="#C4B5FD" stroke="#7C3AED" stroke-width="2"/>
-          <path d="M-32 -20 Q0 -14 32 -20" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
-          ${sparkleStar(-16, -13, 3.6, '#FEF08A')}${sparkleStar(16, -13, 3.6, '#FFFFFF')}
+          <rect x="-36" y="-26" width="72" height="20" rx="7" fill="${HOME_STYLE.lavender.mid}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2"/>
+          <path d="M-32 -20 Q0 -14 32 -20" fill="none" stroke="${HOME_STYLE.white}" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+          ${sparkleStar(-16, -13, 3.6, HOME_STYLE.gold.fill)}${sparkleStar(16, -13, 3.6, HOME_STYLE.white)}
         </g>`
     : '';
 
   return `<g class="room-prop home-zone-prop bedroom-bed" data-home-prop="bedroom_bed" data-surface-anchor="bedroom_bed:bed_top" data-word-en="Bed" data-word-zh="卧室大床" data-sort-y="284" tabindex="0" role="button" aria-label="Bed 卧室大床" transform="${homePropTransform('bedroom_bed')}">
     <!-- 床头板 -->
-    <rect x="-42" y="-116" width="84" height="36" rx="14" fill="#DDD6FE" stroke="#7C3AED" stroke-width="2.4"/>
-    <circle cx="-31" cy="-106" r="9" fill="#C4B5FD" stroke="#7C3AED" stroke-width="2"/>
-    <circle cx="31" cy="-106" r="9" fill="#C4B5FD" stroke="#7C3AED" stroke-width="2"/>
-    ${sparkleStar(0, -100, 6, '#FDE047')}
+    <rect x="-42" y="-116" width="84" height="36" rx="14" fill="${HOME_STYLE.lavender.fill}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2.4"/>
+    <circle cx="-31" cy="-106" r="9" fill="${HOME_STYLE.lavender.mid}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2"/>
+    <circle cx="31" cy="-106" r="9" fill="${HOME_STYLE.lavender.mid}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2"/>
+    ${sparkleStar(0, -100, 6, HOME_STYLE.gold.fill)}
     <!-- 床垫 -->
-    <rect x="-39" y="-84" width="78" height="78" rx="12" fill="#FFFDF7" stroke="#C4B5FD" stroke-width="2.4"/>
+    <rect x="-39" y="-84" width="78" height="78" rx="12" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.lavender.mid}" stroke-width="2.4"/>
     <!-- 双枕头（点击轻调，含透明连体热区避免两枕间隙漏点） -->
     <g class="bedroom-bed-pillow" data-bed-pillow="true" data-bed-id="bedroom_bed" data-pillow-side="${pillowSide}" tabindex="0" role="button" aria-label="Fluff the pillow 拍拍枕头">
       <rect x="-35" y="-82" width="70" height="26" fill="transparent"/>
-      <rect x="-33" y="-79" width="30" height="20" rx="8" fill="#FFF1F5" stroke="#F472B6" stroke-width="1.8"/>
-      <rect x="3" y="-79" width="30" height="20" rx="8" fill="#FFF1F5" stroke="#F472B6" stroke-width="1.8"/>
+      <rect x="-33" y="-79" width="30" height="20" rx="8" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.8"/>
+      <rect x="3" y="-79" width="30" height="20" rx="8" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.8"/>
     </g>
     ${emptyBlanket}
     <!-- 床脚 -->
-    <rect x="-34" y="-6" width="10" height="8" rx="3" fill="#A78BFA"/>
-    <rect x="24" y="-6" width="10" height="8" rx="3" fill="#A78BFA"/>
+    <rect x="-34" y="-6" width="10" height="8" rx="3" fill="${HOME_STYLE.lavender.trim}"/>
+    <rect x="24" y="-6" width="10" height="8" rx="3" fill="${HOME_STYLE.lavender.trim}"/>
   </g>`;
 }
 
@@ -201,7 +201,8 @@ export interface MirrorReflectionVisibility {
 
 /**
  * 依据镜面真实可见互动区域判定人物与宠物镜像（B09 修复 / §7.5）：
- * - 只有处于镜面前方合理范围（|dx| <= 76, y in [132..258]）且未睡在床上时才映出镜像；
+ * - 只有站在镜面前方（pt.y > my && pt.y <= my + 90，|dx| <= 76）且未睡在床上时才映出镜像；
+ *   站在镜面后方或与镜面齐平时不映出镜像（所有使用 MirrorLayer 的镜子统一继承）；
  * - 宠物走近镜子时同样映出真实品种/配色/配饰，离开即清除。
  */
 export function resolveMirrorReflection(input: MirrorReflectionInput): MirrorReflectionVisibility {
@@ -209,7 +210,7 @@ export function resolveMirrorReflection(input: MirrorReflectionInput): MirrorRef
   const my = input.mirrorY ?? 168;
   const inZone = (pt?: { x: number; y: number }): boolean => {
     if (!pt) return false;
-    return Math.abs(pt.x - mx) <= 76 && pt.y >= my - 36 && pt.y <= my + 90;
+    return Math.abs(pt.x - mx) <= 76 && pt.y > my && pt.y <= my + 90;
   };
   const showPlayer = Boolean(input.twirling || (!input.playerSleeping && inZone(input.playerPose)));
   const showPet = inZone(input.petPose);
@@ -288,10 +289,10 @@ export function renderBedroomMirrorSVG(opts: MirrorInput & { tag: string }): str
         <rect x="-17" y="-93" width="34" height="86" rx="17"/>
       </clipPath>
     </defs>
-    <rect x="-20" y="-96" width="40" height="92" rx="20" fill="#E0F2FE" stroke="#F59E0B" stroke-width="3.2"/>
+    <rect x="-20" y="-96" width="40" height="92" rx="20" fill="${HOME_STYLE.sky.light}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="3.2"/>
     ${reflection}
-    <path d="M-10 -78 L8 -60 M-10 -56 L10 -36" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.65" pointer-events="none"/>
-    <path d="M-14 -4 L14 -4" stroke="#D97706" stroke-width="4" stroke-linecap="round"/>
+    <path d="M-10 -78 L8 -60 M-10 -56 L10 -36" stroke="${HOME_STYLE.white}" stroke-width="2.6" stroke-linecap="round" opacity="0.65" pointer-events="none"/>
+    <path d="M-14 -4 L14 -4" stroke="${HOME_STYLE.gold.deep}" stroke-width="4" stroke-linecap="round"/>
   </g>`;
 }
 
@@ -299,19 +300,19 @@ export function renderBedroomMirrorSVG(opts: MirrorInput & { tag: string }): str
 export function renderBedroomToyboxSVG(opts: { open: boolean; itemCount: number; capacity: number }): string {
   const { open, itemCount, capacity } = opts;
   const lid = open
-    ? `<path d="M-28 -30 L-32 -52 Q0 -58 32 -52 L28 -30 Z" fill="#FDE047" stroke="#D97706" stroke-width="2"/>
-       <rect x="-24" y="-32" width="48" height="10" rx="4" fill="#9D174D" opacity="0.25"/>`
-    : `<rect x="-30" y="-36" width="60" height="10" rx="5" fill="#FDE047" stroke="#D97706" stroke-width="2"/>`;
+    ? `<path d="M-28 -30 L-32 -52 Q0 -58 32 -52 L28 -30 Z" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="2"/>
+       <rect x="-24" y="-32" width="48" height="10" rx="4" fill="${HOME_STYLE.pink.stroke}" opacity="0.24"/>`
+    : `<rect x="-30" y="-36" width="60" height="10" rx="5" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="2"/>`;
   return `<g class="room-prop home-zone-prop bedroom-toybox${open ? ' is-open' : ''}" data-bedroom-toybox="true" data-home-prop="bedroom_toybox" data-toybox-open="${open ? 'true' : 'false'}" data-container-owner="builtin:bedroom_toybox" data-word-en="Toy Box" data-word-zh="玩具箱" data-sort-y="292" tabindex="0" role="button" aria-expanded="${open ? 'true' : 'false'}" aria-label="${open ? 'Close the toy box 合上玩具箱' : 'Open the toy box 打开玩具箱'}" transform="${homePropTransform('bedroom_toybox')}">
     ${lid}
     ${open && itemCount > 0 ? `<g pointer-events="none">
-      <circle cx="-13" cy="-32" r="8" fill="#8ec5fa" stroke="#526cab" stroke-width="1.5"/>
-      ${itemCount > 1 ? '<rect x="2" y="-40" width="13" height="14" rx="2" fill="#b1db91" stroke="#679a74" stroke-width="1.5"/>' : ''}
+      <circle cx="-13" cy="-32" r="8" fill="${HOME_STYLE.sky.fill}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.5"/>
+      ${itemCount > 1 ? `<rect x="2" y="-40" width="13" height="14" rx="2" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.5"/>` : ''}
     </g>` : ''}
-    <rect x="-28" y="-28"  width="56" height="28" rx="7" fill="#F9A8D4" stroke="#DB2777" stroke-width="2.2"/>
-    <rect x="-18" y="-20" width="36" height="12" rx="5" fill="#FFF1F5" stroke="#F472B6" stroke-width="1.3"/>
-    ${sparkleStar(0, -14, 4.2, '#FBBF24')}
-    <circle cx="24" cy="-26" r="9.5" fill="${itemCount >= capacity ? '#F43F5E' : '#8B5CF6'}" stroke="#FFFFFF" stroke-width="1.8"/>
+    <rect x="-28" y="-28"  width="56" height="28" rx="7" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.2"/>
+    <rect x="-18" y="-20" width="36" height="12" rx="5" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.3"/>
+    ${sparkleStar(0, -14, 4.2, HOME_STYLE.gold.mid)}
+    <circle cx="24" cy="-26" r="9.5" fill="${itemCount >= capacity ? '#EC4899' : HOME_STYLE.lavender.trim}" stroke="${HOME_STYLE.white}" stroke-width="1.8"/>
     <text x="24" y="-22.5" text-anchor="middle" font-size="9" font-weight="900" fill="#FFFFFF">${itemCount}</text>
   </g>`;
 }

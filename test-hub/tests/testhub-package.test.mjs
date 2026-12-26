@@ -58,7 +58,6 @@ test('offline app.tgz unpacks into isolated dir with zero shared node_modules: H
     import assert from 'node:assert/strict';
     const serverMod = await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'server.mjs')).href)});
     await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'testagent', 'agent.mjs')).href)});
-    await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'testagent', 'run-cloud.mjs')).href)});
     const { createSocket } = await import(${JSON.stringify(pathToFileURL(join(appDir, 'test-hub', 'socket.mjs')).href)});
     const { randomUUID, randomBytes } = await import('node:crypto');
     const { mkdirSync } = await import('node:fs');
@@ -77,7 +76,7 @@ test('offline app.tgz unpacks into isolated dir with zero shared node_modules: H
       assert.equal(nodes[0].machineKind, 'physical');
       assert.equal(nodes[0].transport, 'socket.io');
       const vs = await (await fetch(baseUrl + '/v1/viewer-status', { headers: { authorization: 'Bearer ' + adminToken } })).json();
-      assert.ok(vs.githubRuns && vs.github && vs.cpuBudget && Array.isArray(vs.nodes));
+      assert.ok(vs.github && vs.github.weight === 100 && !('githubRuns' in vs) && vs.anzhiServer && vs.anzhiServer.displayOnly === true && vs.cpuBudget && Array.isArray(vs.nodes));
       assert.ok(!JSON.stringify(vs).includes(agentToken) && !JSON.stringify(vs).includes(adminToken));
       c.close();
       console.log('ISOLATED_OK');

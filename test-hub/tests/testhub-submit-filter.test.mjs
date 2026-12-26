@@ -150,12 +150,12 @@ test('CLI buildRequest validates new submit/result flags and rejects bad input',
     opts: {
       repo: 'xiaowang', branch: ['test/a'], test: ['game-client/tests/e2e/a.spec.ts'],
       domains: ['home,supermarket'], 'visual-shard': ['game-client/tests/e2e/a.spec.ts=0,3'],
-      'require-label': ['perf'],
+      prefer: 'physical',
     },
   });
   assert.deepEqual(submit.body.domains, ['home', 'supermarket']);
   assert.deepEqual(submit.body.visualShards, { 'game-client/tests/e2e/a.spec.ts': [0, 3] });
-  assert.deepEqual(submit.body.requireLabels, ['perf']);
+  assert.equal(submit.body.prefer, 'physical');
 
   const retryOnly = buildRequest({
     command: 'submit',

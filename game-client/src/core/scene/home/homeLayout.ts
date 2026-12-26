@@ -158,9 +158,9 @@ export const BUILT_IN_HOME_FOOTPRINTS: readonly BuiltInFootprint[] = [
   // 宠物小屋：px 1760..1888；中间第 45 列是门洞（能走进去），两侧是屋身
   { id: 'garden_pet_house', blocksNav: true, minX: 44, maxX: 45, minY: 0, maxY: 2 },
   { id: 'garden_pet_house', blocksNav: true, minX: 46, maxX: 47, minY: 0, maxY: 2 },
-  // 长椅：摆放占地 px 1280..1360, y 240..320（两排，含椅背后的空隙）；落地碰撞只有座面和椅腿（y 290..318），
-  // 所以寻路只挡第 4 行——椅背后的路能走，和 buildHomeNavGrid 按真实形状挡的结果一致；坐的人从前面（下面）走近
-  { id: 'garden_bench', blocksNav: true, minX: 32, maxX: 34, minY: 3, maxY: 5, nav: { minX: 32, maxX: 34, minY: 4, maxY: 5 } },
+  // 长椅：移到草坪中央两片花坛之间（px 1480..1560, y 240..320），右侧留出 col 39 通路避免被两侧花坛围死；
+  // 落地碰撞只有座面和椅腿（y 290..318），寻路只挡第 4 行——椅背后和前方都能走
+  { id: 'garden_bench', blocksNav: true, minX: 37, maxX: 39, minY: 3, maxY: 5, nav: { minX: 37, maxX: 39, minY: 4, maxY: 5 } },
   // 树：只挡树干所在的那一格
   { id: 'garden_tree_shade_01', blocksNav: true, minX: 32, maxX: 33, minY: 0, maxY: 1 },
   { id: 'garden_tree_blossom_01', blocksNav: true, minX: 33, maxX: 34, minY: 0, maxY: 1 },
@@ -234,12 +234,12 @@ export const GARDEN = {
     { x: 1831, y: 273 },
   ],
   bench: {
-    minX: 1280,
-    maxX: 1360,
-    approach: { x: 1370, y: 333 },
+    minX: 1480,
+    maxX: 1560,
+    approach: { x: 1520, y: 336 },
     seats: [
-      { x: 1324, y: 295 },
-      { x: 1358, y: 295 },
+      { x: 1504, y: 295 },
+      { x: 1538, y: 295 },
     ],
   },
   /** 树：脚点 + 点它时主角走过去站的那块空地（最下面那棵树的下方是围栏边，所以站到树干上方） */

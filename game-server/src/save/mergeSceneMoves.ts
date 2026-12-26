@@ -54,7 +54,7 @@ export function mergeSceneMoves<
         `物品 defId 不可变更: ${move.instanceId} (${current.defId} -> ${move.defId})`,
       );
     }
-    if (!isDeepStrictEqual(move.state, current.state)) {
+    if (!isDeepStrictEqual(move.state ?? {}, current.state ?? {})) {
       return reject(
         'invalid_state',
         `物品 state 不能通过移动变更，请使用独立状态命令: ${move.instanceId}`,

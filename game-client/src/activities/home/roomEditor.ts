@@ -15,7 +15,7 @@ import type { Child } from '../../ui/dom';
 import type { Action, AlbumRecord, FurnitureDef, ItemDef, PetActionId, PetSpot, PlacedFurniture, RoomId, RoomRecord, RoomTime, Slot } from '../../core/types';
 import { CELL, COLS, FLOOR_ROWS, HOME_MAX_COL, HOME_MIN_COL, HOME_VIEW_W, HOME_WORLD_W, HOME_ZONES, ROOM_H, ROOM_W, WALL_ROWS, artTransform, canPlace, findFreeSpot, homeWindowFrame, neighborStandAnchors, normalizeRotation, sizeOf, windowApproachAnchors, windowBubbleAnchor, zoneBounds, type HomeZoneId, type RoomColBounds } from '../../core/home/room';
 import { applyClothingSelection } from '../../../../shared/actor/clothing';
-import { BUILT_IN_HOME_OBJECT_MAP, bedSleepSpec, chairSeatSpec, functionOfFurniture, gardenWordOf } from '../../core/home/homeObjects';
+import { BUILT_IN_HOME_OBJECT_MAP, bedSleepSpec, builtInInspectionOf, chairSeatSpec, functionOfFurniture, gardenWordOf } from '../../core/home/homeObjects';
 import { photoFramesForRender, photoWallFramesOf } from '../../core/home/photoWall';
 import {
   BEDROOM_GENTLE_WISHES,
@@ -452,6 +452,15 @@ export class RoomEditor {
     dragging: boolean;
     cleanups: Array<() => void>;
   } | null = null;
+  private externalToyDrag: {
+    pointerId: number;
+    instanceId: string;
+    defId: string;
+    startLogX: number;
+    startLogY: number;
+    dragging: boolean;
+    cleanups: Array<() => void>;
+  } | null = null;
   private ghost: { x: number; y: number; rotation: number; valid: boolean } | null = null;
   private overlay: { svg: SVGSVGElement; rect: SVGRectElement; art: SVGGElement } | null = null;
   private undoStack: (Placement | PlacedFurniture[])[] = [];
@@ -787,8 +796,9 @@ export class RoomEditor {
       this.ghostDrag = new DragGhostController(this.scope);
       const overlayCbs = {
         onTakeOutItem: (instanceId: string) => this.takeItemOutOfToybox(instanceId),
+        onStartItemDrag: (instanceId: string, e: PointerEvent) => this.beginExternalToyboxItemDrag(instanceId, e),
         onPutPickedInBox: () => {
-          const picked = this.interaction.pickedItemId;
+          const picked = this.heldSceneItemId();
           if (picked) this.requestPlaceSceneItem(picked, { kind: 'container', owner: TOYBOX_OWNER });
         },
         onCloseToybox: () => {
@@ -1129,7 +1139,7 @@ export class RoomEditor {
   }
 
   private hasActivePlayGesture(): boolean {
-    return Boolean(this.itemDrag || this.garmentDrag || this.bagDrag || this.curtainDrag || this.quiltDrag || this.handHold || this.camPan);
+    return Boolean(this.itemDrag || this.garmentDrag || this.bagDrag || this.externalToyDrag || this.curtainDrag || this.quiltDrag || this.handHold || this.camPan);
   }
 
   private cancelAllGestures(): void {
@@ -1140,6 +1150,10 @@ export class RoomEditor {
     if (this.bagDrag) {
       this.bagDrag.cleanups.forEach((fn) => fn());
       this.bagDrag = null;
+    }
+    if (this.externalToyDrag) {
+      this.externalToyDrag.cleanups.forEach((fn) => fn());
+      this.externalToyDrag = null;
     }
     if (this.itemDrag) {
       try {
@@ -1576,7 +1590,7 @@ export class RoomEditor {
     this.renderFloatingOrbs();
     this.renderZoneBar();
     this.syncHomeHudTitle();
-    this.toyboxStrip?.sync(false, this.currentSceneItems(), this.interaction.pickedItemId);
+    this.toyboxStrip?.sync(false, this.currentSceneItems(), this.heldSceneItemId());
     this.renderEnvPopover();
     this.renderBottomDrawer();
     this.refreshActiveDock();
@@ -3414,7 +3428,7 @@ export class RoomEditor {
       this.speakGroupAndBubble(obj.x, obj.y - 92, 'pool', '🏊', 'pool');
       this.tweenPlayer({ x: start.x, y: start.y }, edge, 'up', half, () => {
         enterWater();
-        this.tweenPlayer(edge, inside, 'up', half, () => this.sim?.spawnBathBubbles(inside.x, inside.y - 6, 7), true);
+        this.tweenPlayer(edge, inside, 'up', half, () => this.sim?.spawnWaterSplash(inside.x, inside.y - 2, 6), true);
       });
     } else if (kind === 'get_out') {
       if (this.activeSeat?.id !== obj.id) return;
@@ -3434,7 +3448,7 @@ export class RoomEditor {
     } else {
       const at = this.sim?.getPlayerPose() ?? inside;
       this.speakGroupAndBubble(obj.x, obj.y - 92, 'splash', '💧', 'pool');
-      this.sim?.spawnBathBubbles(at.x, at.y - 8, 10);
+      this.sim?.spawnWaterSplash(at.x, at.y - 2, 8);
     }
     this.refreshOpenObjectMenu();
   }
@@ -4492,7 +4506,7 @@ export class RoomEditor {
     }
     const t = e.target as Element;
     if (this.mode !== 'arrange' && t.closest('[data-tv-screen]')) {
-      this.voiceQueue?.inspect({ en: 'Television', zh: '电视' });
+      this.voiceQueue?.inspect({ en: 'Television', zh: '电视', defId: 'tv_console', kind: 'tv_console' });
       return;
     }
     // 戳破彩虹洗澡泡泡（泡泡自身 pointerdown 已处理）
@@ -4516,7 +4530,7 @@ export class RoomEditor {
         const at = this.sim.getPlayerPose();
         const ms = Math.max(160, (Math.hypot(pt.x - at.x, pt.y - at.y) / PLAYER_SWIM_SPEED) * 1000);
         this.game.audio.click();
-        this.tweenPlayer({ x: at.x, y: at.y }, { x: pt.x, y: pt.y }, 'up', ms, () => this.sim?.spawnBathBubbles(pt.x, pt.y - 6, 4), true);
+        this.tweenPlayer({ x: at.x, y: at.y }, { x: pt.x, y: pt.y }, 'up', ms, () => this.sim?.spawnWaterSplash(pt.x, pt.y - 2, 4), true);
         return;
       }
       if (!t.closest('.room-character')) return this.interactBuiltIn('garden_pool');
@@ -4529,7 +4543,7 @@ export class RoomEditor {
       if (item && canEquipWardrobeItem(item, this.game.s.inventory.ownedItems)) {
         const cat = WARDROBE_TAB_BY_SLOT[item.slot];
         if (!cat) return;
-        this.voiceQueue?.inspect(item);
+        this.voiceQueue?.inspect({ en: item.en, zh: item.zh, defId: item.id, kind: item.slot });
         this.wardrobeCategory = cat;
         const selKey =
           item.slot === 'bag'
@@ -4554,7 +4568,7 @@ export class RoomEditor {
 
     // 3) 点击卧室床头灯 → 先走近床头柜旁的合法近邻站位再开关独立局部灯
     if (this.isLiveHome && t.closest('[data-bedroom-lamp]')) {
-      this.voiceQueue?.inspect({ en: 'Lamp', zh: '台灯' });
+      this.voiceQueue?.inspect({ en: 'Lamp', zh: '台灯', defId: 'bedroom_nightstand', kind: 'light' });
       const lampObj = BUILT_IN_HOME_OBJECT_MAP.get('bedroom_nightstand');
       if (!lampObj) return;
       const { stand, alternates } = this.resolveApproachStands(neighborStandAnchors({ x: lampObj.standX, y: lampObj.standY }));
@@ -4599,7 +4613,7 @@ export class RoomEditor {
     const framePlaced = frameWall?.dataset.id ? this.room.furniture.find((x) => x.instanceId === frameWall.dataset.id) : undefined;
     if (frameEl && framePlaced) {
       const frameDef = this.defs.get(framePlaced.furnitureId);
-      if (frameDef) this.voiceQueue?.inspect({ en: frameDef.en, zh: frameDef.name });
+      if (frameDef) this.voiceQueue?.inspect({ en: frameDef.en, zh: frameDef.name, defId: frameDef.id, kind: functionOfFurniture(frameDef) });
       const frame = Number(frameEl.dataset.photoFrame);
       this.envOpen = false;
       this.renderEnvPopover();
@@ -4620,10 +4634,13 @@ export class RoomEditor {
         return;
       }
       const tbObj = BUILT_IN_HOME_OBJECT_MAP.get('bedroom_toybox');
-      if (tbObj) this.voiceQueue?.inspect({ en: tbObj.wordEn, zh: tbObj.wordZh });
+      if (tbObj) this.voiceQueue?.inspect(builtInInspectionOf(tbObj));
+      const { stand, alternates } = this.resolveApproachStands(
+        neighborStandAnchors({ x: tbObj?.standX ?? -66, y: tbObj?.standY ?? 304 }),
+      );
       this.approachAndPerform(
         { sceneId: 'home', kind: 'builtin', id: 'bedroom_toybox' },
-        { x: tbObj?.standX ?? -66, y: tbObj?.standY ?? 304 },
+        stand,
         tbObj?.x ?? -156,
         'toggle_toybox',
         () => {
@@ -4639,6 +4656,7 @@ export class RoomEditor {
             this.objectMenu.close(false);
           }
         },
+        { alternates },
       );
       return;
     }
@@ -4646,7 +4664,7 @@ export class RoomEditor {
     // 8) 点击客厅/卧室窗帘 → 先走近对应窗户的合法近邻站位再开关（卧室拉帘绝不让客厅变暗！）
     const curtainEl = this.isLiveHome ? t.closest<SVGGElement>('[data-curtains]') : null;
     if (curtainEl) {
-      this.voiceQueue?.inspect({ en: 'Curtains', zh: '窗帘' });
+      this.voiceQueue?.inspect({ en: 'Curtains', zh: '窗帘', defId: 'star_curtain', kind: 'curtains' });
       const zone = (curtainEl.dataset.curtainZone as HomeZoneId | undefined) ?? (curtainEl.dataset.curtains === 'bedroom' ? 'bedroom' : 'living');
       this.approachWindowAndPerform(
         zone,
@@ -4663,7 +4681,7 @@ export class RoomEditor {
     // 9) 点击窗玻璃（窗帘打开时）→ 先走近窗边合法近邻站位再看天气读英语
     const glassEl = this.isLiveHome ? t.closest<SVGElement>('[data-window-glass]') : null;
     if (glassEl) {
-      this.voiceQueue?.inspect({ en: 'Window', zh: '窗户' });
+      this.voiceQueue?.inspect({ en: 'Window', zh: '窗户', defId: 'window', kind: 'window' });
       const zone = (glassEl.dataset.windowZone as HomeZoneId | undefined) ?? (glassEl.dataset.windowGlass as HomeZoneId | undefined) ?? 'living';
       this.approachWindowAndPerform(
         zone,
@@ -4726,7 +4744,7 @@ export class RoomEditor {
       // 花坛平铺在地面，点击即可观察。
       const gardenWord = this.isLiveHome ? gardenWordOf(propId) : null;
       if (gardenWord) {
-        const line = this.voiceQueue?.inspect(gardenWord);
+        const line = this.voiceQueue?.inspect({ ...gardenWord, defId: propId, kind: 'garden_deco' });
         const box = zoneProp.getBoundingClientRect();
         if (this.canvas && line) {
           const point = svgPoint(this.canvas, box.left + box.width / 2, box.top);
@@ -4738,7 +4756,7 @@ export class RoomEditor {
 
     // 点击客厅星光存钱罐 → 先走近再打开拟真钱包与换零钱弹窗
     if (this.isLiveHome && t.closest('[data-piggy-bank]')) {
-      this.voiceQueue?.inspect({ en: 'Piggy Bank', zh: '存钱罐' });
+      this.voiceQueue?.inspect({ en: 'Piggy Bank', zh: '存钱罐', defId: 'piggy_bank', kind: 'piggy_bank' });
       this.approachAndPerform(
         { sceneId: 'home', kind: 'builtin', id: 'piggy-bank' },
         { x: 300, y: 246 },
@@ -4754,7 +4772,7 @@ export class RoomEditor {
 
     // 点击客厅星光手机 → 先走近再打开镇长来电与联系人
     if (this.isLiveHome && t.closest('[data-star-phone]')) {
-      this.voiceQueue?.inspect({ en: 'Star Phone', zh: '星光手机' });
+      this.voiceQueue?.inspect({ en: 'Star Phone', zh: '星光手机', defId: 'star_phone', kind: 'star_phone' });
       this.approachAndPerform(
         { sceneId: 'home', kind: 'builtin', id: 'star-phone' },
         { x: 346, y: 246 },
@@ -4814,7 +4832,7 @@ export class RoomEditor {
       if (this.isLiveHome && this.sim) {
         this.envOpen = false;
         this.renderEnvPopover();
-        const line = this.voiceQueue?.inspect({ en: def.en, zh: def.name });
+        const line = this.voiceQueue?.inspect({ en: def.en, zh: def.name, defId: def.id, kind: functionOfFurniture(def) });
         if (line) this.showFurnitureBubble(p, def, line.en, line.zh, '🔊');
         const furnTargetId = `furn:${p.instanceId}`;
         if (this.activeSeat?.id === furnTargetId || this.sleepBed?.id === furnTargetId) {
@@ -5185,7 +5203,7 @@ export class RoomEditor {
   private interactBuiltIn(propId: string): void {
     const obj = BUILT_IN_HOME_OBJECT_MAP.get(propId);
     if (!obj) return;
-    const line = this.voiceQueue?.inspect({ en: obj.wordEn, zh: obj.wordZh });
+    const line = this.voiceQueue?.inspect(builtInInspectionOf(obj));
     if (line) this.showBubbleAt(obj.x, Math.max(54, obj.y - 96), line.en, line.zh, '🔊', 'word-click', false);
     const targetRef: SceneEntityRef = { sceneId: 'home', kind: 'builtin', id: propId };
 
@@ -6547,6 +6565,10 @@ export class RoomEditor {
     return this.room.sceneItems?.length ? this.room.sceneItems : defaultBedroomItems();
   }
 
+  private heldSceneItemId(): string | null {
+    return this.interaction.pickedItemId ?? itemInHand(this.currentSceneItems(), 'player', 'right')?.instanceId ?? null;
+  }
+
   private setWardrobeOpenState(open: boolean, worldX = -318, worldY = 120, targetId = 'builtin:wardrobe'): void {
     if (targetId === 'builtin:wardrobe') {
       this.interaction = toggleWardrobeOpen(this.interaction, open);
@@ -7041,12 +7063,81 @@ export class RoomEditor {
     };
   }
 
+  private beginExternalToyboxItemDrag(instanceId: string, e: PointerEvent): void {
+    if (!this.isLiveHome || this.mode !== 'play') return;
+    if (this.hasActivePlayGesture()) return;
+    const item = this.currentSceneItems().find((it) => it.instanceId === instanceId);
+    const def = item ? SCENE_ITEM_DEF_MAP.get(item.defId) : undefined;
+    if (!item || !def) return;
+    const log = this.clientToLogical(e.clientX, e.clientY);
+    const threshold = e.pointerType === 'touch' ? 11 : 7;
+
+    const onWinMove = (ev: PointerEvent) => {
+      if (!this.externalToyDrag || ev.pointerId !== this.externalToyDrag.pointerId) return;
+      const cur = this.clientToLogical(ev.clientX, ev.clientY);
+      if (!this.externalToyDrag.dragging && Math.hypot(cur.x - this.externalToyDrag.startLogX, cur.y - this.externalToyDrag.startLogY) >= threshold) {
+        this.externalToyDrag.dragging = true;
+        const art = svgNode(
+          `<svg viewBox="-22 -30 44 38" width="44" height="38" xmlns="http://www.w3.org/2000/svg">${renderSceneItemArtwork(def.id)}</svg>`,
+        );
+        this.ghostDrag?.start(art, cur.x, cur.y, def.en);
+      }
+      if (this.externalToyDrag.dragging) {
+        this.ghostDrag?.move(cur.x, cur.y);
+      }
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinCancel);
+    };
+    const onWinUp = (ev: PointerEvent) => {
+      if (!this.externalToyDrag || ev.pointerId !== this.externalToyDrag.pointerId) return;
+      const drag = this.externalToyDrag;
+      this.externalToyDrag = null;
+      cleanup();
+      this.ghostDrag?.clear();
+      if (drag.dragging && this.canvas) {
+        this.suppressClick = true;
+        this.scope.after(260, () => {
+          this.suppressClick = false;
+        });
+        const pt = svgPoint(this.canvas, ev.clientX, ev.clientY);
+        const anchors = collectRoomAnchors(this.defs, this.room.furniture);
+        const pPose = this.sim?.getPlayerPose() ?? { x: -160, y: 240 };
+        const petPose = this.sim?.getPetPose() ?? { x: -168, y: 314 };
+        const target = findBestDropTarget(pt, anchors, pPose, petPose);
+        this.objectMenu?.close(false);
+        this.requestPlaceSceneItem(drag.instanceId, target);
+      }
+    };
+    const onWinCancel = () => {
+      if (!this.externalToyDrag) return;
+      this.externalToyDrag = null;
+      cleanup();
+      this.ghostDrag?.clear();
+    };
+
+    window.addEventListener('pointermove', onWinMove, { passive: true });
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinCancel);
+    this.externalToyDrag = {
+      pointerId: e.pointerId,
+      instanceId,
+      defId: def.id,
+      startLogX: log.x,
+      startLogY: log.y,
+      dragging: false,
+      cleanups: [cleanup],
+    };
+  }
+
   private openToyboxUnifiedPanel(worldX = -156, worldY = 266): void {
     this.openObjectMenu(() =>
       buildToyboxPanelConfig({
         game: this.game,
         items: this.currentSceneItems(),
-        pickedItemId: this.interaction.pickedItemId,
+        pickedItemId: this.heldSceneItemId(),
         worldX,
         worldY,
         onListenNoun: () => {
@@ -7054,8 +7145,9 @@ export class RoomEditor {
           this.showBubbleAt(worldX, worldY - 58, 'Toy Box', '玩具箱', '🎁', 'word-click', true, 'Toy Box');
         },
         onTakeOutItem: (instanceId) => this.takeItemOutOfToybox(instanceId),
+        onStartItemDrag: (instanceId, e) => this.beginExternalToyboxItemDrag(instanceId, e),
         onPutPickedInBox: () => {
-          const picked = this.interaction.pickedItemId;
+          const picked = this.heldSceneItemId();
           if (picked) this.requestPlaceSceneItem(picked, { kind: 'container', owner: TOYBOX_OWNER });
         },
         onToggleLid: () => {
@@ -7071,7 +7163,7 @@ export class RoomEditor {
     if (!canEquipWardrobeItem(item, this.game.s.inventory.ownedItems)) return;
     const slot = item.slot as Slot;
     if (this.game.s.profile.outfit[slot] === item.id) {
-      const line = this.voiceQueue?.inspect(item);
+      const line = this.voiceQueue?.inspect({ en: item.en, zh: item.zh, defId: item.id, kind: item.slot });
       if (line) this.showBubbleAt(-148, 138, line.en, line.zh, '✨', 'wardrobe');
       return;
     }
@@ -7399,7 +7491,7 @@ export class RoomEditor {
     const def = SCENE_ITEM_DEF_MAP.get(item.defId);
     if (!def) return;
 
-    const inspection = this.voiceQueue?.inspect(def);
+    const inspection = this.voiceQueue?.inspect({ en: def.en, zh: def.zh, defId: def.id, kind: def.kind, lines: def.tapLines });
     if (inspection) {
       const { visual } = this.itemWorldAnchor(item);
       this.showBubbleAt(visual.x, Math.max(54, visual.y - 48), inspection.en, inspection.zh, '🔊', 'word-click', false);
@@ -7539,20 +7631,20 @@ export class RoomEditor {
             this.interaction = toggleToyboxOpen(this.interaction, true);
           }
         }
-        // 手满时不把旧手持物瞬移到远处来源，而是先原地轻轻放到玩家脚边地板
-        const curHeld = itemInHand(latestItems, 'player', 'right');
+        // 手满时不发未等待的旁路请求：在 commitPick 里严格先落旧物、再拿新物，避免并发抢占 right hand
         const pPose = this.sim?.getPlayerPose() ?? { x: src.approach.x, y: src.approach.y, facing: 1 as const };
-        if (curHeld && curHeld.instanceId !== instanceId) {
-          const dropRes = applyItemDrop(latestItems, curHeld.instanceId, { kind: 'floor', x: pPose.x - 16, y: pPose.y + 4 });
-          if (dropRes.ok) {
-            void this.game.do({ type: 'setSceneItems', room: 'home', items: dropRes.items });
+        const commitPick = async (): Promise<boolean> => {
+          const currentItems = this.currentSceneItems();
+          const curHeld = itemInHand(currentItems, 'player', 'right');
+          if (curHeld && curHeld.instanceId !== instanceId) {
+            const pose = this.sim?.getPlayerPose() ?? pPose;
+            const dropped = await this.commitSceneItemDrop(curHeld.instanceId, { kind: 'floor', x: pose.x - 16, y: pose.y + 4 }, false);
+            if (!dropped || !this.root.isConnected) return false;
           }
-        }
-        const commitPick = (): Promise<boolean> =>
-          this.commitSceneItemDrop(instanceId, { kind: 'actor', actorId: 'player', slot: 'right' }, true).then((ok) => {
-            if (ok && this.root.isConnected) onPicked?.();
-            return ok;
-          });
+          const ok = await this.commitSceneItemDrop(instanceId, { kind: 'actor', actorId: 'player', slot: 'right' }, true);
+          if (ok && this.root.isConnected) onPicked?.();
+          return ok;
+        };
         const handPt = { x: pPose.x + 18 * pPose.facing, y: pPose.y - 34 };
         if (this.itemMotion) {
           const artwork = renderSceneItemArtwork(def.id, false);

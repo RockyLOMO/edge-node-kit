@@ -48,19 +48,22 @@ import type { ClockObservation, WorldClockSnapshot } from '../../../shared/gm/gm
 import type { GmAuditPage, GmClockWrite, GmOverview, GmSettingsView, GmSettingsWrite, GmWriteReceipt } from '../../../shared/gm/adminProtocol';
 import { commandShopPolicy } from '../../../shared/clock/worldSchedule';
 import type { ShopVisitDto, ShopVisitRequest } from '../../../shared/protocol';
-import { apiGroupForPath, reportApiStatus, reportApiTimeout } from '../ui/scene/platform/clientErrors';
+import { apiGroupForPath, recordClientErrorLog, reportApiStatus, reportApiTimeout } from '../ui/scene/platform/clientErrors';
+import { normalizeTraceIdValue } from '../../../shared/gm/clientError';
 
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
   readonly details: Record<string, unknown> | undefined;
+  readonly traceId: string | undefined;
 
-  constructor(code: ApiErrorCode, status: number, message: string, details?: Record<string, unknown>) {
+  constructor(code: ApiErrorCode, status: number, message: string, details?: Record<string, unknown>, traceId?: string) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.details = details;
+    this.traceId = normalizeTraceIdValue(traceId);
   }
 
   /** 会话没了：没登录、过期，或者被别的设备接管 */
@@ -160,20 +163,44 @@ export class ApiClient {
     }
     if (response.status === 204) return undefined as T;
     if (!response.ok) {
-      if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), apiGroupForPath(path));
+      const traceId = normalizeTraceIdValue(response.headers.get('x-b3-traceid'));
+      const group = apiGroupForPath(path);
+      if (response.status >= 500) reportApiStatus(response.status, traceId, group);
       let parsed: ApiErrorBody | undefined;
       try {
         parsed = JSON.parse(text) as ApiErrorBody;
       } catch {
         parsed = undefined;
       }
-      if (parsed?.error?.code === 'CLOCK_CHANGED' || parsed?.error?.code === 'SETTINGS_CHANGED') this.refreshWorldClock?.();
+      const code = parsed?.error?.code ?? 'TEMPORARY_UNAVAILABLE';
+      const message = parsed?.error?.message ?? `服务器返回了 ${response.status}`;
+      recordClientErrorLog({ kind: 'api', group, status: response.status, code, traceId, message });
+      if (code === 'CLOCK_CHANGED' || code === 'SETTINGS_CHANGED') this.refreshWorldClock?.();
       const after = response.headers.get('retry-after');
       const retryAfterMs = after ? (Number.isFinite(Number(after)) ? Number(after) * 1000 : Date.parse(after) - Date.now()) : 0;
       const details = retryAfterMs > 0 ? { ...parsed?.error?.details, retryAfterMs } : parsed?.error?.details;
-      throw new ApiError(parsed?.error?.code ?? 'TEMPORARY_UNAVAILABLE', response.status, parsed?.error?.message ?? `服务器返回了 ${response.status}`, details);
+      throw new ApiError(code, response.status, message, details, traceId);
     }
     const result = (text ? JSON.parse(text) : undefined) as T;
+    if (method === 'POST' && /^characters\/[^/?]+\/actions$/.test(path)) {
+      const actionResults = (result as { results?: Array<{ opId?: string; status?: string; reason?: string }> } | undefined)?.results;
+      if (Array.isArray(actionResults)) {
+        const traceId = normalizeTraceIdValue(response.headers.get('x-b3-traceid'));
+        for (const item of actionResults) {
+          if (item?.status === 'rejected') {
+            recordClientErrorLog({
+              kind: 'action',
+              group: 'save',
+              status: response.status,
+              reason: item.reason,
+              opId: item.opId,
+              traceId,
+              message: '这一步没有完成',
+            });
+          }
+        }
+      }
+    }
     const serverTimeMs = (result as { serverTimeMs?: unknown } | undefined)?.serverTimeMs;
     if (typeof serverTimeMs === 'number' && serverTimeMs > 0 && owner === this.clockOwner?.() && path !== 'world-clock') this.onServerTime?.(serverTimeMs);
     return result;
@@ -274,6 +301,21 @@ export class ApiClient {
   }
   closeCharacter(id: string, input: CloseCharacterRequest): Promise<CloseCharacterResult> {
     return this.request('POST', `characters/${encodeURIComponent(id)}/close`, input);
+  }
+  /** 页面卸载/刷新时的尽力释放：带 keepalive 与 CSRF 头，不阻塞关闭也不弹错 */
+  closeCharacterKeepalive(id: string, input: CloseCharacterRequest): void {
+    try {
+      void this.fetchImpl(new URL(`characters/${encodeURIComponent(id)}/close`, this.root).href, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { [CSRF_HEADER]: CSRF_VALUE, 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+        keepalive: true,
+        cache: 'no-store',
+      }).catch(() => undefined);
+    } catch {
+      /* 卸载期尽力发送，失败交给服务端活跃时间窗自动回收 */
+    }
   }
   deleteCharacter(id: string, input: DeleteCharacterRequest): Promise<DeleteCharacterResult> {
     return this.request('DELETE', `characters/${encodeURIComponent(id)}`, input);
@@ -421,7 +463,8 @@ export class ApiClient {
     clearTimeout(connectTimer);
     try {
       if (!response.ok) {
-        if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), 'phone');
+        const traceId = normalizeTraceIdValue(response.headers.get('x-b3-traceid'));
+        if (response.status >= 500) reportApiStatus(response.status, traceId, 'phone');
         const body = await response.text().catch(() => '');
         let parsed: ApiErrorBody | undefined;
         try {
@@ -429,7 +472,10 @@ export class ApiClient {
         } catch {
           parsed = undefined;
         }
-        throw new ApiError(parsed?.error?.code ?? 'TEMPORARY_UNAVAILABLE', response.status, parsed?.error?.message ?? `服务器返回了 ${response.status}`, parsed?.error?.details);
+        const code = parsed?.error?.code ?? 'TEMPORARY_UNAVAILABLE';
+        const message = parsed?.error?.message ?? `服务器返回了 ${response.status}`;
+        recordClientErrorLog({ kind: 'api', group: 'phone', status: response.status, code, traceId, message });
+        throw new ApiError(code, response.status, message, parsed?.error?.details, traceId);
       }
       const reader = response.body?.getReader();
       if (!reader) throw new NetworkError('服务器没有返回回答');
@@ -497,7 +543,8 @@ export class ApiClient {
       clearTimeout(timer);
     }
     if (!response.ok) {
-      if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), 'photo');
+      const traceId = normalizeTraceIdValue(response.headers.get('x-b3-traceid'));
+      if (response.status >= 500) reportApiStatus(response.status, traceId, 'photo');
       const text = await response.text().catch(() => '');
       let parsed: ApiErrorBody | undefined;
       try {
@@ -505,7 +552,10 @@ export class ApiClient {
       } catch {
         parsed = undefined;
       }
-      throw new ApiError(parsed?.error?.code ?? 'TEMPORARY_UNAVAILABLE', response.status, parsed?.error?.message ?? `服务器返回了 ${response.status}`, parsed?.error?.details);
+      const code = parsed?.error?.code ?? 'TEMPORARY_UNAVAILABLE';
+      const message = parsed?.error?.message ?? `服务器返回了 ${response.status}`;
+      recordClientErrorLog({ kind: 'api', group: 'photo', status: response.status, code, traceId, message });
+      throw new ApiError(code, response.status, message, parsed?.error?.details, traceId);
     }
     return (await response.json()) as PhotoUploadResult;
   }
@@ -530,8 +580,10 @@ export class ApiClient {
       clearTimeout(timer);
     }
     if (!response.ok) {
-      if (response.status >= 500) reportApiStatus(response.status, response.headers.get('x-b3-traceid'), 'photo');
-      throw new ApiError('NOT_FOUND', response.status, '照片图片取不回来');
+      const traceId = normalizeTraceIdValue(response.headers.get('x-b3-traceid'));
+      if (response.status >= 500) reportApiStatus(response.status, traceId, 'photo');
+      recordClientErrorLog({ kind: 'api', group: 'photo', status: response.status, code: 'NOT_FOUND', traceId, message: '照片图片取不回来' });
+      throw new ApiError('NOT_FOUND', response.status, '照片图片取不回来', undefined, traceId);
     }
     return response.blob();
   }

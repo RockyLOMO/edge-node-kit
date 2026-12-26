@@ -32,6 +32,7 @@ import { BEDROOM_BUILT_IN_ANCHORS, type SceneItemInstance } from '../../../src/c
 import { collectAllBeds, findBedAtPoint, wakePointForBed } from '../../../src/activities/bedroom/bed';
 import { isZoneCurtainsOpen, isZoneLightOn, weatherPhraseForWindow, zoneCurtainRatio } from '../../../src/activities/bedroom/lighting';
 import { blockCountPhrase } from '../../../src/activities/bedroom/toys';
+import { itemsForWardrobeTab } from '../../../src/ui/actor/wardrobeCatalogView';
 import { freshSave, loadContent } from '../../helpers';
 
 const content = loadContent();
@@ -160,6 +161,12 @@ describe('M2/M3 统一放回校验、容器上限、手部交换、积木数数�
     expect(canEquipWardrobeItem(ownedDress, owned)).toBe(true);
     expect(canEquipWardrobeItem(unownedDress, owned)).toBe(false);
     expect(canEquipWardrobeItem(undefined, owned)).toBe(false);
+    const freeShoe = content.raw.items.items.find((it) => !it.none && it.price === 0 && (it.slot === 'shoes' || it.slot === 'socks'));
+    expect(freeShoe, '目录里应存在 0 元鞋袜条目用于回归验证').toBeDefined();
+    const ownedWithoutFree = owned.filter((id) => id !== freeShoe!.id);
+    expect(canEquipWardrobeItem(freeShoe, ownedWithoutFree)).toBe(false);
+    const visibleShoes = itemsForWardrobeTab(content.raw.items.items, 'shoes', new Set(ownedWithoutFree));
+    expect(visibleShoes.some((it) => it.id === freeShoe!.id)).toBe(false);
   });
 });
 

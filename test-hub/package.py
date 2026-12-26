@@ -15,12 +15,12 @@ def include(f):
     if p.suffix!='.mjs':return
     for path in re.findall(r"""(?:from\s+|import\s*\(\s*|new URL\(\s*)['"](\.{1,2}/[^'"]+\.(?:mjs|json|ps1))['"]""",(root/p).read_text(encoding="utf-8")):
         include(root/p.parent/path)
-for f in ['register.ps1','activate.ps1','server.mjs','cli.mjs','submit-plan.mjs','node-policy.mjs','job-policy.mjs','dashboard.js','dashboard.css','dashboard.html','agent-protocol.mjs','gh-runs.mjs']:
+for f in ['register.ps1','activate.ps1','server.mjs','cli.mjs','submit-plan.mjs','node-policy.mjs','job-policy.mjs','dashboard.js','dashboard.css','dashboard.html','agent-protocol.mjs']:
     include(root/'test-hub'/f)
+include(root/'tools'/'diagnostics'/'client-error-core.mjs')
 include(root/'test-hub'/'vendor'/'socketio-server.mjs')
 include(root/'test-hub'/'vendor'/'socketio-client.mjs')
 include(root/'test-hub'/'testagent'/'agent.mjs')
-include(root/'test-hub'/'testagent'/'run-cloud.mjs')
 include(root/'tools'/'agent'/'resources.mjs')
 with tarfile.open(Path(sys.argv[1]),'x:gz') as tf:
     for p in sorted(included):tf.add(root/p,arcname=p.as_posix(),recursive=False)

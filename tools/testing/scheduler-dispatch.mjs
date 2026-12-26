@@ -128,18 +128,6 @@ export function machineEligibility(unit, machine) {
     // 标签不满足属于「当前可用容量不满足」，用 NO_CAPACITY 排队等带标签的机器上线，而不是 machine-not-allowed 触发永久 blocked。
     if (missing.length) return { ok: false, code: 'NO_CAPACITY', reason: `machine lacks required labels: ${missing.join(',')}` };
   }
-  // 云 runner（gh-runner 标签）只接显式标记为云端可跑的单测（或显式 requireLabels 点名 gh-runner 的单元），
-  // 拒绝码一律用 NO_CAPACITY，绝不返回 machine-not-allowed 触发账本永久 blocked；视觉分片与 E2E 默认不上云。
-  const mLabels = Array.isArray(machine.labels) ? machine.labels : [];
-  if (mLabels.includes('gh-runner')) {
-    const spec = unit?.spec && typeof unit.spec === 'object' ? unit.spec : {};
-    const unitCloudEligible = unit?.cloudEligible === true || spec.cloudEligible === true
-      || (Array.isArray(requireLabels) && requireLabels.includes('gh-runner'));
-    const isVisual = Boolean(unit?.visual ?? spec.visual);
-    if (!unitCloudEligible || isVisual) {
-      return { ok: false, code: 'NO_CAPACITY', reason: 'gh-runner machine only runs cloud-eligible non-visual units' };
-    }
-  }
   if (unit.exclusive && (machine.activeCount ?? 0) > 0) return { ok: false, code: 'NO_CAPACITY', reason: 'exclusive unit needs an idle machine' };
   if (machine.exclusiveActive && !unit.exclusive) return { ok: false, code: 'NO_CAPACITY', reason: 'machine is reserved by an exclusive measurement' };
   const resources = [...(unit.resources ?? []), ...(unit.exclusiveResources ?? [])];

@@ -154,6 +154,9 @@ export function assertBusinessWriterForHead(
       mapId: head.map_id,
     });
   }
+  db.raw
+    .prepare('UPDATE character_writer_sessions SET last_seen_at = ? WHERE user_id = ? AND character_id = ? AND session_id = ?')
+    .run(new Date().toISOString(), userId, characterId, headers.playSessionId);
 }
 
 /** 只校验写入权（不需要读取完整正文的业务，如店铺来访登记），返回当前 head。 */

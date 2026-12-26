@@ -467,22 +467,9 @@ body:has(#app[data-game-scene="town"], #app[data-game-scene="home"], #app[data-g
 }
 .icon-pill-btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #f4b4d3; }
 
-/* 家长入口：按住 3 秒，外圈用进度环反馈 */
+/* 家长入口 */
 .parent-btn {
   position: relative;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: none;
-}
-.parent-btn::before {
-  content: '';
-  position: absolute;
-  inset: -6px;
-  border-radius: 999px;
-  background: conic-gradient(#f59e0b calc(var(--hold, 0) * 360deg), rgba(0, 0, 0, 0) 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
-  pointer-events: none;
 }
 
 /* 标签页 */

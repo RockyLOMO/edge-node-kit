@@ -36969,12 +36969,12 @@
       "name": "草莓小屋",
       "price": 0,
       "starter": true,
-      "wall": "#FFF5EA",
+      "wall": "#FFF0F6",
       "wallPattern": "#FFC2DF",
-      "floor": "#FAD9B8",
-      "floorLine": "#EFC09A",
-      "curtain": "#FF8AC2",
-      "accent": "#FF8AC2",
+      "floor": "#FFE8D6",
+      "floorLine": "#F2C6B6",
+      "curtain": "#FF6FA8",
+      "accent": "#FF6FA8",
       "assetId": "theme.strawberry"
     },
     {

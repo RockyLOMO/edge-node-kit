@@ -39,7 +39,7 @@ function invalid(message: string): never {
 }
 
 function allowedInteractKeys(content: ReturnType<typeof gameContent>): Set<string> {
-  const keys = new Set<string>(FIXED_INTERACT_KEYS);
+  const keys = new Set<string>([...FIXED_INTERACT_KEYS, ...HOME_INTERACT_KEYS]);
   for (const template of content.templates.values()) {
     const steps = Array.isArray(template.steps) ? template.steps : [];
     for (const step of steps) {

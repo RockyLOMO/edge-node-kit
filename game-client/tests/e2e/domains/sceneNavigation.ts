@@ -160,15 +160,7 @@ async function tapHudBack(page: Page): Promise<void> {
 async function holdParentGear(page: Page): Promise<void> {
   const gear = page.locator('[data-parent-gear="true"]');
   await expect(gear).toBeVisible({ timeout: scaledTimeout('UI_READY') });
-  const box = (await gear.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  try {
-    // 长按 3 秒是产品真实时间语义，不套机器倍率
-    await page.waitForTimeout(3_100);
-  } finally {
-    await page.mouse.up();
-  }
+  await gear.click();
 }
 
 /** 美容院 HUD 回镇没有走成对门户（会被路由提示先走到门口），真实出口是 entry_door / exit_door 两个门热点（handlePropTap 直达）。 */

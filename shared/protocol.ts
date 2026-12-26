@@ -17,6 +17,10 @@ export type { FashionCommand } from './service/fashionWork.ts';
 
 /** 相对部署根目录的接口路径：页面在 / 或 /xiaowang/ 下都解析成同源的 <base>api/v1/ */
 export const API_ROOT = 'api/v1/';
+/** 角色写入与设备活跃时间窗：超过此时间未心跳/活动，视为非活跃，允许新设备直接进入而不弹接管框 */
+export const DEVICE_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+/** 前台在线且可见时发送轻量活跃心跳的间隔（明显小于 DEVICE_ACTIVE_WINDOW_MS） */
+export const DEVICE_HEARTBEAT_MS = 45_000;
 /** 所有会改动状态的请求都要带这个头（跨站表单和图片标签都带不了自定义头） */
 export const CSRF_HEADER = 'x-dreamtown-request';
 export const CSRF_VALUE = '1';
@@ -126,6 +130,7 @@ export type CharacterClaimResult =
       characterId: string;
       otherDeviceLabel: string;
       otherDeviceLastSeenAt: string | null;
+      sameDevice?: boolean;
     };
 
 export interface CharacterReleaseRequest {
@@ -136,6 +141,8 @@ export interface DeviceSessionDto {
   deviceId: string;
   deviceLabel: string;
   current: boolean;
+  /** 最近 DEVICE_ACTIVE_WINDOW_MS 内是否有活动 */
+  active: boolean;
   remember: boolean;
   createdAt: string;
   lastSeenAt: string;

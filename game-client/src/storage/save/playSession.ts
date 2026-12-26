@@ -2,12 +2,14 @@ import type { KitchenSubmitCommand } from '../kitchenGateway';
 import { KitchenPlan, kitchenAccessId } from './kitchenPlan';
 import { handSlotsAfterSceneItemTransfer } from '../../../../shared/inventory/inventory';
 import { roomKey } from '../../core/home/room';
+import { defaultBedroomItems } from '../../core/interaction/location';
 import { ApiError, NetworkError, type ApiClient } from '../../auth/api';
 import { applyAction } from '../../core/rules';
 import { validPieceProjection } from '../../core/interaction/fashionPieces';
 import { validStudioDraft } from '../../core/interaction/fashionSteps';
 import type { Content } from '../../core/content';
 import { RuleError, type Action, type AlbumRecord, type SaveData, type SceneId } from '../../core/types';
+import { DEVICE_HEARTBEAT_MS } from '../../../../shared/protocol';
 import type { EconomyProjectionDto, GetCharacterChangesResult, OpenCharacterResult, PlayActionEnvelope,
   PlayDomainDeltaDto, PlayViewDto, TransitionResult } from '../../../../shared/protocol';
 import { PLAY_MAP_IDS } from '../../../../shared/save/playProtocol';
@@ -77,9 +79,14 @@ function preview(base: SaveData, action: Action, content: Content, now: number):
     const patch = action;
     const room = base.rooms.find(r => r.roomId === roomKey(base.profile.characterId, patch.room));
     const hands = base.inventory.physical?.hands;
-    if (!room?.sceneItems || !hands) throw new RuleError('MAP_NOT_READY');
+    const baseItems = room?.sceneItems?.length
+      ? room.sceneItems
+      : room?.roomId.endsWith(':home')
+        ? defaultBedroomItems()
+        : null;
+    if (!baseItems || !hands) throw new RuleError('MAP_NOT_READY');
     const updates = new Map(action.items.map(item => [item.instanceId, item]));
-    const items = room.sceneItems.map(item => updates.get(item.instanceId) ?? item);
+    const items = baseItems.map(item => updates.get(item.instanceId) ?? item);
     action = { ...patch, items, hands: handSlotsAfterSceneItemTransfer(hands, items) };
   }
   applyAction(next, action, content, { now, journal: [], preview: true });
@@ -110,6 +117,8 @@ export class PlaySession {
   private pendingTransition = false;
   private readonly uncertainTransactions = new Set<string>();
   private readonly domainVersions = new Map<string, number>();
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatBusy = false;
   albumState: PageState = 'notLoaded';
   albumCursor?: string;
 
@@ -163,9 +172,10 @@ export class PlaySession {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.wake);
       window.addEventListener('offline', this.offline);
-      window.addEventListener('pagehide', this.suspend);
+      window.addEventListener('pagehide', this.onPageHide);
       window.addEventListener('pageshow', this.wake);
       document.addEventListener('visibilitychange', this.visibility);
+      this.heartbeatTimer = setInterval(this.heartbeat, DEVICE_HEARTBEAT_MS);
     }
   }
 
@@ -196,6 +206,35 @@ export class PlaySession {
   private readonly wake = () => this.pump.resume();
   private readonly offline = () => this.pump.offline();
   private readonly suspend = () => this.pump.suspend();
+  private readonly onPageHide = (event: PageTransitionEvent): void => {
+    this.suspend();
+    if (!event.persisted && this.active && !this.pump.frozen && !this.pending) {
+      this.api.closeCharacterKeepalive(this.id, { sessionId: this.sessionId, writerEpoch: this.writerEpoch });
+    }
+  };
+  private readonly heartbeat = (): void => {
+    if (!this.active || this.heartbeatBusy || this.pump.frozen || this.pump.connection !== 'online' || this.pending) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.heartbeatBusy = true;
+    void this.api.changes(this.id, this.version)
+      .then(result => {
+        if (!this.active || this.pump.frozen) return;
+        this.check(result);
+        if (result.mapId === this.mapId && result.changed.length) {
+          this.patch(result.version, result.changed);
+          return this.replay();
+        }
+        return undefined;
+      })
+      .catch(error => {
+        if (!this.active || this.pump.frozen) return;
+        if (error instanceof ApiError && ([401, 403].includes(error.status) ||
+            ['WRITER_EPOCH_STALE', 'DATA_EPOCH_STALE', 'CHARACTER_KICKED', 'SESSION_REVOKED'].includes(error.code))) {
+          this.pump.freeze(error.status === 401 ? 'expired' : 'revoked');
+        }
+      })
+      .finally(() => { this.heartbeatBusy = false; });
+  };
   private readonly visibility = () => document.hidden ? this.suspend() : this.wake();
   private changed(): void {
     if (!this.active) return;
@@ -465,10 +504,14 @@ export class PlaySession {
     this.subscriptions.clear();
     this.kitchen.clear();
     this.uncertainTransactions.clear();
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.wake);
       window.removeEventListener('offline', this.offline);
-      window.removeEventListener('pagehide', this.suspend);
+      window.removeEventListener('pagehide', this.onPageHide);
       window.removeEventListener('pageshow', this.wake);
       window.removeEventListener('beforeunload', this.leave);
       document.removeEventListener('visibilitychange', this.visibility);

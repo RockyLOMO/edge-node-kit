@@ -210,10 +210,10 @@ export function countBlockGroup(items: readonly SceneItemInstance[], instanceId:
   return 1;
 }
 
-/** 严格服饰所有权检查：衣柜直接穿戴 / 拖拽穿戴绝不能绕过购买解锁 */
+/** 严格服饰所有权检查：衣柜直接穿戴 / 拖拽穿戴绝不能绕过购买解锁（与 rules.ts::assertOwnedItem / actionService 统一） */
 export function canEquipWardrobeItem(item: ItemDef | undefined, ownedItems: readonly string[]): boolean {
   if (!item) return false;
-  if (item.none || item.price === 0) return true;
+  if (item.none) return true;
   return ownedItems.includes(item.id);
 }
 

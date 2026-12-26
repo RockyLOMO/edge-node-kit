@@ -27,15 +27,22 @@ export async function openCharacterWithTakeover(
     return false;
   }
   const lastSeen = res.otherDeviceLastSeenAt
-    ? `，最后一次操作：${formatTime(new Date(res.otherDeviceLastSeenAt).getTime())}`
+    ? `，最近活动：${formatTime(new Date(res.otherDeviceLastSeenAt).getTime())}`
     : '';
+  const sameDevice = Boolean(res.sameDevice);
   openModal({
-    title: '这个角色正在另一台设备上玩',
+    title: sameDevice ? '这个角色正在当前设备的另一个标签页打开' : '这个角色正在另一台设备上玩',
     className: 'modal-warn',
     content: h(
       'div',
       null,
-      h('p', null, `同一个角色同一时间只能在一台设备上玩（对方设备：${res.otherDeviceLabel}${lastSeen}）。`),
+      h(
+        'p',
+        null,
+        sameDevice
+          ? `同一个角色同一时间只能在一个页面写入（对方：${res.otherDeviceLabel}${lastSeen}）。`
+          : `同一个角色同一时间只能在一台设备上玩（对方设备：${res.otherDeviceLabel}${lastSeen}）。`,
+      ),
       h('p', { class: 'muted' }, '切换后，原来的页面可以继续练习。那里还未提交的进度不会自动合并。'),
     ),
     actions: [

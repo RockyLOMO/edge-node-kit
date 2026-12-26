@@ -10,6 +10,7 @@
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  DEVICE_ACTIVE_WINDOW_MS,
   type CharacterClaimResult,
   type DeviceListDto,
   type DeviceSessionDto,
@@ -58,6 +59,11 @@ const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8
 const newToken = (): string => randomBytes(32).toString('base64url');
 const newDeviceId = (): string => `dev_${randomBytes(12).toString('hex')}`;
 const nowIso = (): string => new Date().toISOString();
+const isFreshIso = (iso: string | null | undefined, nowMs = Date.now()): boolean => {
+  if (!iso) return false;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) && nowMs - parsed <= DEVICE_ACTIVE_WINDOW_MS;
+};
 const rateLimited = (): AppError => new AppError('RATE_LIMITED', 429, '尝试太多次了，请过一会儿再试');
 const invalidCredentials = (): AppError => new AppError('INVALID_CREDENTIALS', 401, '用户名或密码不对');
 
@@ -204,21 +210,23 @@ export class Auth {
     if (kicked) throw characterKicked();
     const holder = this.db.raw
       .prepare(
-        `SELECT cs.session_token_hash, s.revoked_at, s.expires_at, s.generation, u.session_version
+        `SELECT cs.session_token_hash, cs.last_seen_at, s.revoked_at, s.expires_at, s.generation, u.session_version
          FROM character_sessions cs
          JOIN sessions s ON s.token_hash = cs.session_token_hash
          JOIN users u ON u.id = s.user_id
          WHERE cs.user_id = ? AND cs.character_id = ?`,
       )
       .get(session.userId, characterId) as
-      | { session_token_hash: string; revoked_at: string | null; expires_at: string; generation: number; session_version: number }
+      | { session_token_hash: string; last_seen_at: string; revoked_at: string | null; expires_at: string; generation: number; session_version: number }
       | undefined;
+    const nowMs = Date.now();
     if (
       holder &&
       holder.session_token_hash !== session.tokenHash &&
       !holder.revoked_at &&
       holder.generation === holder.session_version &&
-      holder.expires_at > nowIso()
+      holder.expires_at > new Date(nowMs).toISOString() &&
+      isFreshIso(holder.last_seen_at, nowMs)
     ) {
       throw characterKicked();
     }
@@ -231,14 +239,33 @@ export class Auth {
     this.db.raw.prepare('DELETE FROM character_sessions WHERE user_id = ?').run(userId);
     this.db.raw.prepare('DELETE FROM character_kicks WHERE user_id = ?').run(userId);
     this.db.raw.prepare('DELETE FROM takeovers WHERE user_id = ?').run(userId);
+    this.db.raw.prepare('UPDATE character_writer_sessions SET active = 0, closed_at = ? WHERE user_id = ? AND active = 1').run(now, userId);
+    this.db.raw.prepare('UPDATE character_heads SET writer_session_id = NULL, updated_at = ? WHERE user_id = ? AND writer_session_id IS NOT NULL').run(now, userId);
     return Number(result.changes);
   }
 
-  /** 吊销单个设备会话（同一浏览器重新登录时替换旧 Cookie，或设备列表里主动注销） */
+  /** 吊销单个设备会话（同一浏览器重新登录时替换旧 Cookie，或设备列表里主动注销），同时释放该设备持有的活跃角色写入权 */
   private revokeSessionToken(tokenHash: string, now: string): void {
+    const row = this.db.raw
+      .prepare('SELECT user_id, device_id FROM sessions WHERE token_hash = ?')
+      .get(tokenHash) as { user_id: string; device_id: string | null } | undefined;
     this.db.raw.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL').run(now, tokenHash);
     this.db.raw.prepare('DELETE FROM character_sessions WHERE session_token_hash = ?').run(tokenHash);
     this.db.raw.prepare('DELETE FROM character_kicks WHERE session_token_hash = ?').run(tokenHash);
+    if (row?.device_id) {
+      const held = this.db.raw
+        .prepare('SELECT character_id, session_id, writer_epoch FROM character_writer_sessions WHERE user_id = ? AND device_id = ? AND active = 1')
+        .all(row.user_id, row.device_id) as Array<{ character_id: string; session_id: string; writer_epoch: number }>;
+      if (held.length) {
+        this.db.raw
+          .prepare('UPDATE character_writer_sessions SET active = 0, closed_at = ? WHERE user_id = ? AND device_id = ? AND active = 1')
+          .run(now, row.user_id, row.device_id);
+        const clearHead = this.db.raw.prepare(
+          'UPDATE character_heads SET writer_session_id = NULL, updated_at = ? WHERE user_id = ? AND character_id = ? AND writer_session_id = ? AND writer_epoch = ?',
+        );
+        for (const h of held) clearHead.run(now, row.user_id, h.character_id, h.session_id, h.writer_epoch);
+      }
+    }
   }
 
   /** 为当前设备建立新会话；不吊销同一账号下的其他在线设备。只能在事务里调用 */
@@ -358,11 +385,13 @@ export class Auth {
             session_version: number;
           }
         | undefined;
+      const nowMs = Date.now();
       const holderAlive = Boolean(
         holder &&
           !holder.revoked_at &&
           holder.generation === holder.session_version &&
-          holder.expires_at > now,
+          holder.expires_at > now &&
+          isFreshIso(holder.last_seen_at, nowMs),
       );
       if (holderAlive && holder!.session_token_hash !== session.tokenHash) {
         if (!takeover) {
@@ -371,6 +400,7 @@ export class Auth {
             characterId,
             otherDeviceLabel: holder!.device_label || '另一台设备',
             otherDeviceLastSeenAt: holder!.last_seen_at,
+            sameDevice: false,
           };
         }
         this.db.raw
@@ -413,17 +443,18 @@ export class Auth {
       .prepare('SELECT 1 AS ok FROM character_kicks WHERE user_id = ? AND character_id = ? AND session_token_hash = ?')
       .get(session.userId, characterId, session.tokenHash);
     if (kicked) return true;
-    const now = nowIso();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const holder = this.db.raw
       .prepare(
-        `SELECT cs.session_token_hash, s.revoked_at, s.expires_at, s.generation, u.session_version
+        `SELECT cs.session_token_hash, cs.last_seen_at, s.revoked_at, s.expires_at, s.generation, u.session_version
          FROM character_sessions cs
          JOIN sessions s ON s.token_hash = cs.session_token_hash
          JOIN users u ON u.id = s.user_id
          WHERE cs.user_id = ? AND cs.character_id = ?`,
       )
       .get(session.userId, characterId) as
-      | { session_token_hash: string; revoked_at: string | null; expires_at: string; generation: number; session_version: number }
+      | { session_token_hash: string; last_seen_at: string; revoked_at: string | null; expires_at: string; generation: number; session_version: number }
       | undefined;
     if (!holder) return false;
     if (holder.session_token_hash === session.tokenHash) {
@@ -432,13 +463,14 @@ export class Auth {
         .run(now, session.userId, characterId, session.tokenHash);
       return false;
     }
-    return !holder.revoked_at && holder.generation === holder.session_version && holder.expires_at > now;
+    return !holder.revoked_at && holder.generation === holder.session_version && holder.expires_at > now && isFreshIso(holder.last_seen_at, nowMs);
   }
 
   /** 列出这个账号当前所有活跃的登录设备及其正在游玩的角色 */
   listDevices(session: Session): DeviceListDto {
     this.assertCurrent(session);
-    const now = nowIso();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const rows = this.db.raw
       .prepare(
         `SELECT token_hash, device_id, device_label, remember, created_at, last_seen_at, expires_at
@@ -457,38 +489,66 @@ export class Auth {
     }>;
     const charRows = this.db.raw
       .prepare(
-        `SELECT cs.session_token_hash, cs.character_id, sv.summary_json
+        `SELECT cs.session_token_hash, cs.character_id, cs.last_seen_at, sv.summary_json
          FROM character_sessions cs
          LEFT JOIN saves sv ON sv.user_id = cs.user_id AND sv.character_id = cs.character_id AND sv.deleted_at IS NULL
          WHERE cs.user_id = ?`,
       )
-      .all(session.userId) as Array<{ session_token_hash: string; character_id: string; summary_json: string | null }>;
-    const charsByToken = new Map<string, Array<{ characterId: string; nickname: string }>>();
-    for (const c of charRows) {
-      let nickname = c.character_id;
-      if (c.summary_json) {
+      .all(session.userId) as Array<{ session_token_hash: string; character_id: string; last_seen_at: string; summary_json: string | null }>;
+    const writerRows = this.db.raw
+      .prepare(
+        `SELECT ws.device_id, ws.character_id, ws.last_seen_at, sv.summary_json
+         FROM character_writer_sessions ws
+         JOIN character_heads h ON h.user_id = ws.user_id AND h.character_id = ws.character_id
+           AND h.writer_session_id = ws.session_id AND h.writer_epoch = ws.writer_epoch AND h.deleted_at IS NULL
+         LEFT JOIN saves sv ON sv.user_id = ws.user_id AND sv.character_id = ws.character_id AND sv.deleted_at IS NULL
+         WHERE ws.user_id = ? AND ws.active = 1 AND ws.device_id IS NOT NULL`,
+      )
+      .all(session.userId) as Array<{ device_id: string; character_id: string; last_seen_at: string; summary_json: string | null }>;
+    const nicknameOf = (characterId: string, summaryJson: string | null): string => {
+      if (summaryJson) {
         try {
-          const parsed = JSON.parse(c.summary_json) as { nickname?: unknown };
-          if (typeof parsed.nickname === 'string' && parsed.nickname) nickname = parsed.nickname;
+          const parsed = JSON.parse(summaryJson) as { nickname?: unknown };
+          if (typeof parsed.nickname === 'string' && parsed.nickname) return parsed.nickname;
         } catch {
           /* ignore */
         }
       }
+      return characterId;
+    };
+    const charsByToken = new Map<string, Array<{ characterId: string; nickname: string }>>();
+    for (const c of charRows) {
+      if (!isFreshIso(c.last_seen_at, nowMs)) continue;
       const list = charsByToken.get(c.session_token_hash) ?? [];
-      list.push({ characterId: c.character_id, nickname });
+      list.push({ characterId: c.character_id, nickname: nicknameOf(c.character_id, c.summary_json) });
       charsByToken.set(c.session_token_hash, list);
     }
-    const devices: DeviceSessionDto[] = rows.map((row) => ({
-      deviceId: row.device_id ?? `dev_${row.token_hash.slice(0, 16)}`,
-      deviceLabel: row.device_label || '未知设备',
-      current: row.token_hash === session.tokenHash,
-      remember: row.remember === 1,
-      createdAt: row.created_at,
-      lastSeenAt: row.last_seen_at,
-      expiresAt: row.expires_at,
-      activeCharacters: charsByToken.get(row.token_hash) ?? [],
-    }));
-    return { devices, serverTimeMs: Date.now() };
+    const charsByDevice = new Map<string, Array<{ characterId: string; nickname: string }>>();
+    for (const w of writerRows) {
+      if (!isFreshIso(w.last_seen_at, nowMs)) continue;
+      const list = charsByDevice.get(w.device_id) ?? [];
+      list.push({ characterId: w.character_id, nickname: nicknameOf(w.character_id, w.summary_json) });
+      charsByDevice.set(w.device_id, list);
+    }
+    const devices: DeviceSessionDto[] = rows.map((row) => {
+      const deviceId = row.device_id ?? `dev_${row.token_hash.slice(0, 16)}`;
+      const merged = new Map<string, { characterId: string; nickname: string }>();
+      for (const c of charsByToken.get(row.token_hash) ?? []) merged.set(c.characterId, c);
+      for (const c of charsByDevice.get(deviceId) ?? []) merged.set(c.characterId, c);
+      const activeChars = [...merged.values()];
+      return {
+        deviceId,
+        deviceLabel: row.device_label || '未知设备',
+        current: row.token_hash === session.tokenHash,
+        active: isFreshIso(row.last_seen_at, nowMs) || activeChars.length > 0,
+        remember: row.remember === 1,
+        createdAt: row.created_at,
+        lastSeenAt: row.last_seen_at,
+        expiresAt: row.expires_at,
+        activeCharacters: activeChars,
+      };
+    });
+    return { devices, serverTimeMs: nowMs };
   }
 
   /** 在设备列表里注销指定设备（可以是其他设备，也可以是本机） */

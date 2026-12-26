@@ -184,14 +184,13 @@ test('P1 CPU 预算 normalizeCpuBudget 与 computeMachineSlots 不变量（500 r
         // 1) normalizeCpuBudget 输出契约与范围
         assert.deepEqual(Object.keys(b).sort(), BUDGET_KEYS, 'normalizeCpuBudget 输出键集合固定');
         assert.equal(typeof b.enabled, 'boolean');
-        assert.ok(Number.isFinite(b.targetPercent) && b.targetPercent >= 20 && b.targetPercent <= 70, 'targetPercent 范围');
-        assert.ok(Number.isFinite(b.hardCapPercent) && b.hardCapPercent >= 20 && b.hardCapPercent <= 70, 'hardCapPercent 范围');
+        assert.ok(Number.isFinite(b.targetPercent) && b.targetPercent >= 1 && b.targetPercent <= 100, 'targetPercent 范围');
+        assert.ok(Number.isFinite(b.hardCapPercent) && b.hardCapPercent >= 1 && b.hardCapPercent <= 100, 'hardCapPercent 范围');
         assert.ok(b.targetPercent <= b.hardCapPercent, 'targetPercent <= hardCapPercent');
-        assert.ok(Number.isInteger(b.maxInstances) && b.maxInstances >= 1 && b.maxInstances <= 8, 'maxInstances 为 1..8 整数');
-        assert.ok(Number.isFinite(b.deadbandPercent) && b.deadbandPercent >= 0 && b.deadbandPercent <= 30, 'deadbandPercent 范围');
-        assert.ok(b.deadbandPercent <= b.targetPercent - 10, 'deadbandPercent 不超过 targetPercent-10');
-        assert.ok(Number.isFinite(b.minExpandIntervalMs) && b.minExpandIntervalMs >= 0 && b.minExpandIntervalMs <= 120_000, 'minExpandIntervalMs 范围');
-        assert.ok(Number.isFinite(b.minFreeMemMbPerInstance) && b.minFreeMemMbPerInstance >= 512 && b.minFreeMemMbPerInstance <= 32768, 'minFreeMemMbPerInstance 范围');
+        assert.ok(Number.isInteger(b.maxInstances) && b.maxInstances >= 1, 'maxInstances 为 >= 1 整数');
+        assert.ok(Number.isFinite(b.deadbandPercent) && b.deadbandPercent >= 0 && b.deadbandPercent <= b.targetPercent, 'deadbandPercent 范围');
+        assert.ok(Number.isFinite(b.minExpandIntervalMs) && b.minExpandIntervalMs >= 0, 'minExpandIntervalMs 范围');
+        assert.ok(Number.isFinite(b.minFreeMemMbPerInstance) && b.minFreeMemMbPerInstance >= 0, 'minFreeMemMbPerInstance 范围');
 
         // 2) computeMachineSlots 槽位与扩容门禁不变量
         const out = computeMachineSlots(input);

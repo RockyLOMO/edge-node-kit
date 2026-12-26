@@ -259,7 +259,7 @@ async function handleRoute(path: string, parts: string[]): Promise<void> {
     if (valid()) {
       captureClientError('route', routeErr);
       restoreRoute(displayedPath);
-      toast('这个场景暂时没有加载成功，请稍后再试。', 'gentle');
+      toast('这个场景暂时没有加载成功，请稍后再试。', 'info');
     }
     return;
   }
@@ -342,7 +342,7 @@ async function boot(): Promise<void> {
       const now = Date.now();
       if (!game.account.ready || now - lastStorageNotice < 10_000) return;
       lastStorageNotice = now;
-      toast('这一步没有完成，请再试一次。', 'gentle');
+      toast('这一步没有完成，请再试一次。', 'info');
     },
   };
   // 浏览器要求先有用户操作才能出声

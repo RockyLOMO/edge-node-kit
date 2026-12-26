@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEVICE_ACTIVE_WINDOW_MS } from '../../../shared/protocol.ts';
 import { normalizeUsername, passwordProblem, verifyPassword } from '../../src/auth/auth.ts';
 import { resetPassword } from '../../src/admin.ts';
 import { openDb } from '../../src/db.ts';
@@ -297,6 +298,47 @@ describe('多设备在线、按角色互踢与设备列表管理', () => {
     expect((await send(ctx.app, 'GET', '/api/v1/auth/session', undefined, { cookie: second.cookie })).statusCode).toBe(200);
     const list = await send(ctx.app, 'GET', '/api/v1/auth/devices', undefined, { cookie: second.cookie });
     expect(list.json<{ devices: unknown[] }>().devices).toHaveLength(1);
+  });
+
+  it('非活跃设备/角色不阻塞认领；设备列表展示 active 与 character_writer_sessions 角色；注销设备释放其角色写入权', async () => {
+    ctx = await createTestApp(WIDE);
+    const deviceA = await register(ctx.app);
+    const deviceB = await login(ctx.app, 'alice', PASSWORD, false);
+
+    // 1) deviceA 认领 c1 但将其 last_seen_at 置为过期：deviceB 直接认领不弹 takeover
+    expect((await send(ctx.app, 'POST', '/api/v1/auth/character/claim', { characterId: 'c1' }, { cookie: deviceA.cookie })).json()).toEqual({ status: 'ok', characterId: 'c1' });
+    const db = openDb(ctx.config.dbFile);
+    try {
+      const staleIso = new Date(Date.now() - DEVICE_ACTIVE_WINDOW_MS - 10_000).toISOString();
+      db.raw.prepare('UPDATE character_sessions SET last_seen_at = ? WHERE character_id = ?').run(staleIso, 'c1');
+      db.raw.prepare('UPDATE sessions SET last_seen_at = ? WHERE remember = 0 AND token_hash IN (SELECT session_token_hash FROM character_sessions WHERE character_id = ?)').run(staleIso, 'c1');
+    } finally {
+      db.close();
+    }
+    const claimB = await send(ctx.app, 'POST', '/api/v1/auth/character/claim', { characterId: 'c1' }, { cookie: deviceB.cookie });
+    expect(claimB.statusCode).toBe(200);
+    expect(claimB.json()).toEqual({ status: 'ok', characterId: 'c1' });
+
+    // 2) deviceA 打开真实游玩角色 c_play：listDevices 展示 activeCharacters 与 active 状态，注销后立即释放 writer 会话
+    const created = await send(ctx.app, 'POST', '/api/v1/characters', {
+      characterId: 'c_play',
+      nickname: '小测试',
+      appearance: { skin: 'peach', eyes: 'violet' },
+      pet: { kind: 'cat', name: '咪咪' },
+    }, { cookie: deviceA.cookie });
+    expect(created.statusCode).toBe(200);
+    const opened = await send(ctx.app, 'POST', '/api/v1/characters/c_play/open', { sessionId: 'sess_dev_a_001' }, { cookie: deviceA.cookie });
+    expect(opened.statusCode).toBe(200);
+
+    const listRes = await send(ctx.app, 'GET', '/api/v1/auth/devices', undefined, { cookie: deviceB.cookie });
+    const devices = listRes.json<{ devices: Array<{ deviceId: string; current: boolean; active: boolean; activeCharacters: Array<{ characterId: string }> }> }>().devices;
+    const remoteA = devices.find((d) => !d.current)!;
+    expect(remoteA.active).toBe(true);
+    expect(remoteA.activeCharacters.map((c) => c.characterId)).toContain('c_play');
+
+    expect((await send(ctx.app, 'DELETE', `/api/v1/auth/devices/${remoteA.deviceId}`, undefined, { cookie: deviceB.cookie })).statusCode).toBe(200);
+    const reopenedByB = await send(ctx.app, 'POST', '/api/v1/characters/c_play/open', { sessionId: 'sess_dev_b_001' }, { cookie: deviceB.cookie });
+    expect(reopenedByB.statusCode).toBe(200);
   });
 });
 

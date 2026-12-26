@@ -35,7 +35,7 @@ export function openDeviceListModal(game: Game, onSignOutCurrent: () => void): v
                     : e instanceof ApiError
                       ? e.message
                       : '注销没有成功，请再试一次。',
-                  'gentle',
+                  'info',
                 );
               });
           },
@@ -78,6 +78,11 @@ export function openDeviceListModal(game: Game, onSignOutCurrent: () => void): v
                   { class: 'row wrap' },
                   h('b', null, d.deviceLabel),
                   d.current ? h('span', { class: 'chip' }, '当前设备') : null,
+                  h(
+                    'span',
+                    { class: `chip${d.active ? ' chip-active' : ' chip-idle'}`, 'data-device-active': d.active ? 'true' : 'false' },
+                    d.active ? '活跃' : '空闲',
+                  ),
                   d.remember ? h('span', { class: 'chip' }, '记住登录 30 天') : null,
                 ),
                 h(

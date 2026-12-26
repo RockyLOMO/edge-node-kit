@@ -1977,7 +1977,7 @@ export class RoomSimulation {
           this.cb.onPetReactDone?.(ev.kind);
         } else if (ev.type === 'surface_phase') {
           // 49 号 §6：进水 / 出水是水花，跳上床、桌是几点小星，落地是一小团尘
-          if (ev.kind === 'water') this.spawnBathBubbles(ev.x, ev.y - 10, ev.phase === 'ground' ? 5 : 7);
+          if (ev.kind === 'water') this.spawnWaterSplash(ev.x, ev.y - 8, ev.phase === 'ground' ? 5 : 7);
           else if (ev.phase === 'ground') this.spawnDust(ev.x, ev.y);
           else this.spawnSparkles(ev.x, ev.y - 12, 3);
         }
@@ -2002,7 +2002,7 @@ export class RoomSimulation {
       };
       const onScreen = (x: number): boolean => x >= camX - 64 && x <= camX + viewW + 64;
       const dust = allowMotion ? (x: number, y: number): void => this.spawnDust(x, y) : undefined;
-      const splash = allowMotion ? (x: number, y: number): void => this.spawnBathBubbles(x, y - 6, 3) : undefined;
+      const splash = allowMotion ? (x: number, y: number): void => this.spawnWaterSplash(x, y - 4, 4) : undefined;
       // 57 号 C11：落脚点压进实体（桌腿 / 家具 / 关着的门叶）、落在泳池水面上、出了地板的印不画——只压不合法的那一枚，并记进 footprintSuppression
       const landing = footprintLandingRule({
         colliders: () => this.homeColliders,
@@ -2138,6 +2138,17 @@ export class RoomSimulation {
       // 走还是跑（追上走远的主人、追球）：脚步的节奏跟着换
       const gait = isMoving && petIsRunning(this.pet, Math.hypot(this.player.pos.x - this.pet.x, this.player.pos.y - this.pet.y)) ? 'run' : 'walk';
       if (this.petEl.dataset.petGait !== gait) this.petEl.dataset.petGait = gait;
+      const duckInPool = this.pet.species === 'duck' && this.extendedHome && isPoolWaterPoint(this.pet);
+      if (this.petEl.dataset.swimming !== String(duckInPool)) {
+        this.petEl.dataset.swimming = String(duckInPool);
+      }
+      this.petEl.classList.toggle('is-swimming', duckInPool);
+      const swimWrap = this.petEl.querySelector<SVGGElement>('.pet-swim-wrap');
+      const clipId = swimWrap?.dataset.swimClipId;
+      if (swimWrap && clipId) {
+        if (duckInPool) swimWrap.setAttribute('clip-path', `url(#${clipId})`);
+        else swimWrap.removeAttribute('clip-path');
+      }
       const nextReact = this.pet.reactKind ?? '';
       if (this.petEl.dataset.react !== nextReact) {
         this.petEl.dataset.react = nextReact;
@@ -2427,6 +2438,41 @@ export class RoomSimulation {
       anchor.appendChild(txt);
       fx.appendChild(anchor);
       this.scope.after(1050, () => anchor.remove());
+    }
+  }
+
+  /** 泳池水花与波纹圈（淡蓝白水滴 + 扩散水环，避免在泳池里生成紫色/粉色澡盆大泡泡） */
+  spawnWaterSplash(cx: number, cy: number, count = 5): void {
+    const fx = this.fxLayer;
+    if (!fx) return;
+    const minX = this.extendedHome ? HOME_WORLD_MIN_X + 20 : 24;
+    const maxX = this.extendedHome ? HOME_WORLD_MAX_X - 20 : ROOM_W - 24;
+    const sx = Math.max(minX, Math.min(maxX, cx));
+    const sy = Math.max(130, Math.min(ROOM_H - 24, cy));
+    const ring = document.createElementNS(SVG_NS, 'ellipse');
+    ring.setAttribute('class', 'water-splash-ring');
+    ring.setAttribute('cx', sx.toFixed(1));
+    ring.setAttribute('cy', sy.toFixed(1));
+    ring.setAttribute('rx', '8');
+    ring.setAttribute('ry', '3.5');
+    ring.setAttribute('fill', 'none');
+    ring.setAttribute('stroke', 'rgba(255,255,255,0.88)');
+    ring.setAttribute('stroke-width', '1.8');
+    fx.appendChild(ring);
+    this.scope.after(680, () => ring.remove());
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * (0.18 + (0.64 * i) / Math.max(1, count - 1));
+      const dist = 10 + (i % 3) * 5;
+      const drop = document.createElementNS(SVG_NS, 'circle');
+      drop.setAttribute('class', 'water-splash-drop');
+      drop.setAttribute('cx', (sx + Math.cos(ang) * dist).toFixed(1));
+      drop.setAttribute('cy', (sy + Math.sin(ang) * dist * 0.7).toFixed(1));
+      drop.setAttribute('r', (1.8 + (i % 2) * 1.1).toFixed(1));
+      drop.setAttribute('fill', i % 2 === 0 ? '#FFFFFF' : '#BAE6FD');
+      drop.setAttribute('stroke', '#38BDF8');
+      drop.setAttribute('stroke-width', '0.8');
+      fx.appendChild(drop);
+      this.scope.after(520, () => drop.remove());
     }
   }
 

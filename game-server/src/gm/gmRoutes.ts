@@ -5,6 +5,15 @@ import { hasKeys, validateGameSettings } from '../../../shared/gm/gameSettings.t
 import type { Auth } from '../auth/auth.ts';
 import { AppError, validationFailed } from '../errors.ts';
 import type { GmClock } from './gmClock.ts';
+import { normalizeTraceId } from '../trace-context.ts';
+import {
+  TRACE_QUERY_DEFAULT_DAYS,
+  TRACE_QUERY_DEFAULT_LIMIT,
+  TRACE_QUERY_MAX_DAYS,
+  TRACE_QUERY_MAX_LIMIT,
+  queryLogsByTraceId,
+  type TraceLogQueryOptions,
+} from './traceLogs.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -67,11 +76,38 @@ function guardedWrite<T extends { requestId: string }, R>(
   }
 }
 
-export function gmRoutes(app: FastifyInstance, auth: Auth, service: GmClock): void {
+function parseTraceLogQuery(query: unknown): TraceLogQueryOptions {
+  if (!hasKeys(query, [], ['days', 'limit'])) throw validationFailed();
+  const { days, limit } = query;
+  let parsedDays = TRACE_QUERY_DEFAULT_DAYS;
+  let parsedLimit = TRACE_QUERY_DEFAULT_LIMIT;
+  if (days !== undefined) {
+    if (typeof days !== 'string' || !/^\d+$/.test(days)) throw validationFailed(`days 须为 1–${TRACE_QUERY_MAX_DAYS} 的整数`);
+    parsedDays = Number(days);
+    if (parsedDays < 1 || parsedDays > TRACE_QUERY_MAX_DAYS) throw validationFailed(`days 须为 1–${TRACE_QUERY_MAX_DAYS} 的整数`);
+  }
+  if (limit !== undefined) {
+    if (typeof limit !== 'string' || !/^\d+$/.test(limit)) throw validationFailed(`limit 须为 1–${TRACE_QUERY_MAX_LIMIT} 的整数`);
+    parsedLimit = Number(limit);
+    if (parsedLimit < 1 || parsedLimit > TRACE_QUERY_MAX_LIMIT) throw validationFailed(`limit 须为 1–${TRACE_QUERY_MAX_LIMIT} 的整数`);
+  }
+  return { days: parsedDays, limit: parsedLimit };
+}
+
+export function gmRoutes(app: FastifyInstance, auth: Auth, service: GmClock, logDir?: string): void {
   app.get('/world-clock', async request => service.playerSnapshot(auth.require(request).userId));
   app.get('/gm/overview', async request => service.overview(auth.require(request).userId));
   app.get('/gm/settings', async request => service.gameSettings(auth.require(request).userId));
   app.get('/gm/audit', async request => service.audit(auth.require(request).userId, parseAudit(request.query)));
+  app.get<{ Params: { traceId: string } }>('/gm/logs/trace/:traceId', async request => {
+    const userId = auth.require(request).userId;
+    service.requireAdmin(userId);
+    const traceId = normalizeTraceId(request.params.traceId);
+    if (!traceId) throw validationFailed('traceId 须为 16 或 32 位非全零十六进制字符串');
+    const opts = parseTraceLogQuery(request.query);
+    if (!logDir) return { traceId, days: opts.days ?? TRACE_QUERY_DEFAULT_DAYS, scannedFiles: [], totalMatches: 0, truncated: false, invalidLines: 0, entries: [] };
+    return queryLogsByTraceId(logDir, traceId, opts);
+  });
   app.put('/gm/clock', async request => guardedWrite(request, auth, parseClock, (id, input) => service.changeClock(id, input)));
   app.put('/gm/settings', async request => guardedWrite(request, auth, parseSettings, (id, input) => service.changeSettings(id, input)));
 }

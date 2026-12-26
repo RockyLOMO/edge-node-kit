@@ -17,31 +17,31 @@ export const MULTI_INSTANCE_LABEL = 'multi-instance';
 
 export const DEFAULT_CPU_BUDGET = Object.freeze({
   enabled: true,          // 总开关（false 时所有机器一律退回严格单实例）；机器还必须带 multi-instance 标签才会多实例
-  targetPercent: 65,      // 目标 CPU 百分比（20..70，且不超过 hardCapPercent）
-  hardCapPercent: 70,     // 硬上限百分比（20..70；不超过平台受管租约 verifyManagedLeaseSync 的 70 上限）
-  maxInstances: 3,        // 打了 multi-instance 标签的机器允许的最大并发实例数（1..8）
-  deadbandPercent: 10,    // 目标区间下沿 = targetPercent - deadbandPercent
-  minExpandIntervalMs: 15000, // 两次向上加路的最小间隔（让新起的构建/浏览器负载反映到 CPU 采样后再决定是否继续加）
-  minFreeMemMbPerInstance: 2048, // 向上扩路所需的最低可用内存 MB（已实现内存准入保留；不杀在跑任务）
+  targetPercent: 65,      // 目标 CPU 百分比（1..100，默认 65，且不超过 hardCapPercent）
+  hardCapPercent: 70,     // 硬上限百分比（1..100，默认 70）
+  maxInstances: 3,        // 打了 multi-instance 标签的机器允许的最大并发实例数（>= 1）
+  deadbandPercent: 10,    // 目标区间下沿 = targetPercent - deadbandPercent（0..targetPercent）
+  minExpandIntervalMs: 15000, // 两次向上加路的最小间隔（>= 0）
+  minFreeMemMbPerInstance: 2048, // 向上扩路所需的最低可用内存 MB（>= 0，0 表示不限内存准入）
 });
 
 export function normalizeCpuBudget(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  const num = (key, fallback, min, max) => {
+  const num = (key, fallback, min, max = Infinity) => {
     const v = Number(src[key]);
     return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
   };
-  const hardCapPercent = num('hardCapPercent', DEFAULT_CPU_BUDGET.hardCapPercent, 20, 70);
-  const targetPercent = Math.min(hardCapPercent, num('targetPercent', DEFAULT_CPU_BUDGET.targetPercent, 20, 70));
-  const deadbandPercent = Math.min(num('deadbandPercent', DEFAULT_CPU_BUDGET.deadbandPercent, 0, 30), Math.max(0, targetPercent - 10));
+  const hardCapPercent = num('hardCapPercent', DEFAULT_CPU_BUDGET.hardCapPercent, 1, 100);
+  const targetPercent = Math.min(hardCapPercent, num('targetPercent', DEFAULT_CPU_BUDGET.targetPercent, 1, 100));
+  const deadbandPercent = Math.min(num('deadbandPercent', DEFAULT_CPU_BUDGET.deadbandPercent, 0, 100), targetPercent);
   return {
     enabled: src.enabled === undefined ? DEFAULT_CPU_BUDGET.enabled : src.enabled === true,
     targetPercent,
     hardCapPercent,
-    maxInstances: Math.round(num('maxInstances', DEFAULT_CPU_BUDGET.maxInstances, 1, 8)),
+    maxInstances: Math.max(1, Math.round(num('maxInstances', DEFAULT_CPU_BUDGET.maxInstances, 1))),
     deadbandPercent,
-    minExpandIntervalMs: num('minExpandIntervalMs', DEFAULT_CPU_BUDGET.minExpandIntervalMs, 0, 120000),
-    minFreeMemMbPerInstance: num('minFreeMemMbPerInstance', DEFAULT_CPU_BUDGET.minFreeMemMbPerInstance, 512, 32768),
+    minExpandIntervalMs: num('minExpandIntervalMs', DEFAULT_CPU_BUDGET.minExpandIntervalMs, 0),
+    minFreeMemMbPerInstance: num('minFreeMemMbPerInstance', DEFAULT_CPU_BUDGET.minFreeMemMbPerInstance, 0),
   };
 }
 

@@ -36,13 +36,11 @@ const etaSecondsOf = (unit,medians) => {
 
 // Project the shared single-writer ledger onto the HTTP contract. No host owns a queue.
 export class HubEngine {
-  constructor({dir, now=Date.now, policyOf=()=>({enabled:true,delivery:"auto"}),paused=id=>false,cpuBudgetOf=null,extraLabelsOf=null,isGaMachineOf=null,gaConcurrencyOf=null} = {}) {
+  constructor({dir, now=Date.now, policyOf=()=>({enabled:true,delivery:"auto"}),paused=id=>false,cpuBudgetOf=null,extraLabelsOf=null} = {}) {
     this.dir = dir;
     this.policyOf=policyOf;
     this.paused=paused;
     this.now=now;
-    this.isGaMachineOf=typeof isGaMachineOf==='function'?isGaMachineOf:null;
-    this.gaConcurrencyOf=typeof gaConcurrencyOf==='function'?gaConcurrencyOf:null;
     this.cpuBudgetOf=typeof cpuBudgetOf==='function'?cpuBudgetOf:()=>normalizeCpuBudget(null);
     this.extraLabelsOf=typeof extraLabelsOf==='function'?extraLabelsOf:()=>[];
     this.agentLabels=new Map();
@@ -62,12 +60,15 @@ export class HubEngine {
       const base=median!==undefined?median*(isVisualUnit(unit)?1:files):(unit.standardSeconds ?? unit?.spec?.seconds);
       const {snapshot}=this.ledger.getMachine(view.machineId);
       const rawEstimate=base / (snapshot?.multiInstance===true?1:Math.max(.1,1-(snapshot?.machineCpuPercent ?? 100)/100));
+      const rawWeight=Number(policyOf(view.machineId)?.weight);
+      const weight=Number.isFinite(rawWeight)&&rawWeight>=1?rawWeight:5;
+      const weightedEstimate=rawEstimate*(5/weight);
       // FPS/渲染性能 E2E：物理机内部优先有独显（discrete）的机器，其次集显；estimate 越大 predictFinishSeconds 的 F 越靠后
       if(isFpsGpuUnit(unit)){
         const gk=snapshot?.gpu?.kind;
-        if(gk!=='discrete')return rawEstimate*(gk==='integrated'?2.5:3);
+        if(gk!=='discrete')return weightedEstimate*(gk==='integrated'?2.5:3);
       }
-      return rawEstimate;
+      return weightedEstimate;
     }}).load({resumeGrants:true});
     for(const m of Object.values(this.ledger.state.machines)){
       if(m && Array.isArray(m.snapshot?.labels))this.agentLabels.set(m.machineId,[...m.snapshot.labels]);
@@ -81,12 +82,10 @@ export class HubEngine {
   }
   isFpsAllowedMachine(unit,mid){
     if(!isFpsGpuUnit(unit))return true;
-    // FPS/帧率性能测试只分配物理节点（不派 GA 云槽位 / ga-ci / gh-runner 标签 / 虚拟无显卡环境）
-    if(mid==='ga-ci'||(this.isGaMachineOf&&this.isGaMachineOf(mid)===true))return false;
+    // FPS/帧率性能测试只分配有物理显示适配器的物理节点（不派虚拟显卡环境；GA 池已在 Hub 统一调度层排除）
+    if(mid==='ga-ci')return false;
     const m=this.ledger.getMachine(mid);
     if(!m)return false;
-    const labels=[...(Array.isArray(m.snapshot?.labels)?m.snapshot.labels:[]),...this.labelsFor(mid)];
-    if(labels.includes('gh-runner'))return false;
     if(m.snapshot?.gpu?.kind==='virtual')return false;
     return true;
   }
@@ -132,7 +131,7 @@ export class HubEngine {
     return this.ledger.getQueueSnapshot().machines.map(m=>{
       const s=this.ledger.getMachine(m.machineId).snapshot;
       const policy=this.policyOf(m.machineId);
-      return {...m,...policy,...(this.coolingDown(m.machineId)?{available:false,freeSlots:0,reason:'prepare-backoff'}:{}),...(!policy.enabled?{available:false,freeSlots:0,reason:'disabled'}:{}),elevated:s?.elevated===true,visualShards:s?.visualShards===true,labels:s?.labels??[],cpuPercent:s?.machineCpuPercent,
+      return {...m,...policy,weight:policy.weight??5,...(this.coolingDown(m.machineId)?{available:false,freeSlots:0,reason:'prepare-backoff'}:{}),...(!policy.enabled?{available:false,freeSlots:0,reason:'disabled'}:{}),elevated:s?.elevated===true,visualShards:s?.visualShards===true,labels:s?.labels??[],cpuPercent:s?.machineCpuPercent,
         freeMemMb:s?.freeMemMb??null,totalMemMb:s?.totalMemMb??null,diskFreeBytes:s?.diskFreeBytes??null,diskTotalBytes:s?.diskTotalBytes??null,diskDrive:s?.diskDrive??null,
         cpus:s?.cpus??null,cpuModel:s?.cpuModel??null,workDir:s?.workDir??null,gpu:s?.gpu??null,
         targetSlots:s?.targetSlots??null,multiInstance:s?.multiInstance===true,online:m.snapshotAgeMs!==null && m.snapshotAgeMs<=this.ledger.policy.lease.dispatchStaleMs};
@@ -230,27 +229,13 @@ export class HubEngine {
         this.agentLabels.set(machineId,filtered);
       }
       const labels=this.labelsFor(machineId);
-      let slots;
-      if(this.isGaMachineOf&&this.gaConcurrencyOf&&this.isGaMachineOf(machineId)===true){
-        // GA 云端机器按配置的固定任务并发槽位派单（不走物理机 multi-instance 的 CPU 死区扩路与最小间隔规则），
-        // 也不修改物理机既有单实例/多实例计算逻辑。
-        const policyEnabled=this.policyOf(machineId).enabled;
-        const cooling=this.coolingDown(machineId);
-        const rawC=Number(this.gaConcurrencyOf(machineId));
-        const target=(policyEnabled&&!cooling)?Math.max(1,Math.min(8,Number.isFinite(rawC)?Math.floor(rawC):1)):1;
-        const active=m.running.length+m.reserved.length;
-        const multi=target>1;
-        const freeSlots=multi?Math.max(0,target-active):(!busy&&!cooling&&active===0&&cpuPercent<l.policy.cpu.targetPercent?1:0);
-        slots={multiInstance:multi,targetSlots:target,freeSlots,shouldRecordExpand:false};
-      }else{
-        slots=computeMachineSlots({
-          labels,budget:this.cpuBudgetOf(machineId),cpuPercent,
-          freeMemMb:Number.isFinite(body.freeMemMb)?body.freeMemMb:null,
-          activeCount:m.running.length+m.reserved.length,nowMs:this.now(),
-          lastExpandAtMs:this.lastExpandAt.get(machineId)??null,
-          coolingDown:this.coolingDown(machineId),policyEnabled:this.policyOf(machineId).enabled,
-        });
-      }
+      const slots=computeMachineSlots({
+        labels,budget:this.cpuBudgetOf(machineId),cpuPercent,
+        freeMemMb:Number.isFinite(body.freeMemMb)?body.freeMemMb:null,
+        activeCount:m.running.length+m.reserved.length,nowMs:this.now(),
+        lastExpandAtMs:this.lastExpandAt.get(machineId)??null,
+        coolingDown:this.coolingDown(machineId),policyEnabled:this.policyOf(machineId).enabled,
+      });
       if(slots.shouldRecordExpand===true)this.lastExpandAt.set(machineId,this.now());
       const freeSlots=slots.multiInstance?slots.freeSlots:(!busy&&!this.coolingDown(machineId)&&cpuPercent<l.policy.cpu.targetPercent&&!m.running.length&&!m.reserved.length?1:0);
       return l.machineSnapshot({machineId,sessionId,snapshot:{seq:(m.snapshotSeq??0)+1,machineCpuPercent:cpuPercent,elevated:body.elevated===true,visualShards:body.visualShards===true,

@@ -29,7 +29,7 @@ export const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 
 const SELECTOR_RE = new RegExp(`^[A-Za-z0-9_@./+-]{1,${MAX_SELECTOR_LENGTH}}$`);
 const LEVEL_RE = /^T[0-3]$/;
-const OPTION_KINDS = Object.freeze({ branch: 'one', id: 'one', 'after-job':'one', plan: 'many', 'dry-run': 'bool' });
+const OPTION_KINDS = Object.freeze({ branch: 'one', id: 'one', 'after-job':'one', prefer: 'one', plan: 'many', 'dry-run': 'bool' });
 
 const USAGE = `TestHub submit-plan（仅用于已核对来源并整合到 test/* 分支的合并候选；不 merge/git/push、不接外部命令、不放宽范围）
   node.exe testhub/submit-plan.mjs --branch test/... --id <uuid> --plan <path> [--plan <path> ...] [--after-job <UUID>] [--dry-run]
@@ -91,7 +91,8 @@ export function parseSubmitArgs(argv) {
   if (opts.branch === undefined) throw new Error('缺少必填参数 --branch test/...');
   if (opts.id === undefined) throw new Error('缺少必填参数 --id <uuid>（不自动生成或改写 UUID）');
   if (!Array.isArray(opts.plan) || opts.plan.length === 0) throw new Error('缺少必填参数 --plan <path>（至少 1 个）');
-  return { help: false, branch: opts.branch, id: opts.id, ...(opts['after-job']?{afterJob:opts['after-job']}:{}), plans: [...opts.plan], dryRun: opts['dry-run'] === true };
+  if (opts.prefer !== undefined && opts.prefer !== 'ga' && opts.prefer !== 'physical') throw new Error('--prefer 只能是 ga 或 physical');
+  return { help: false, branch: opts.branch, id: opts.id, ...(opts['after-job']?{afterJob:opts['after-job']}:{}), ...(opts.prefer ? { prefer: opts.prefer } : {}), plans: [...opts.plan], dryRun: opts['dry-run'] === true };
 }
 
 /** 解开 distribute --dry-run --json 外层 {plan:...} 或直接返回 plan 对象。 */
@@ -177,7 +178,8 @@ export function selectorsForStage(stage) {
  * 纯函数：合并多份已解析计划文档（{plan:...} 包装或直接 plan 均可），稳定去重并生成 cli.mjs submit 的数组参数。
  * 返回 { repo, branch, id, tests, uniqueTotal, occurrences, duplicateCount, planCount, stageCounts, cliArgv }。
  */
-export function mergeSubmitPlans({ branch, id, plans, afterJob } = {}) {
+export function mergeSubmitPlans({ branch, id, plans, afterJob, prefer } = {}) {
+  if (prefer !== undefined && prefer !== 'ga' && prefer !== 'physical') throw new Error('prefer 只能是 ga 或 physical');
   if (!Array.isArray(plans) || plans.length === 0) throw new Error('至少需要 1 份 --plan 计划');
   if (typeof branch !== 'string' || !branch.startsWith('test/') || branch.length <= 5) {
     throw new Error(`--branch 必须是已核对合并来源的 test/* 分支：${brief(branch)}`);
@@ -221,7 +223,7 @@ export function mergeSubmitPlans({ branch, id, plans, afterJob } = {}) {
   // 复用 cli.mjs 自身的 submit 参数/UUID/路径规范化与上限校验（纯函数，不发请求）。
   const request = buildRequest({
     command: 'submit',
-    opts: { repo: REPO, branch: [branch], test: tests, id, 'after-job':afterJob },
+    opts: { repo: REPO, branch: [branch], test: tests, id, 'after-job':afterJob, ...(prefer ? { prefer } : {}) },
     positionals: [],
   });
 
@@ -229,6 +231,7 @@ export function mergeSubmitPlans({ branch, id, plans, afterJob } = {}) {
   for (const b of request.body.branches) cliArgv.push('--branch', b);
   if (request.body.id !== undefined) cliArgv.push('--id', request.body.id);
   if(request.body.afterJob)cliArgv.push('--after-job',request.body.afterJob);
+  if (prefer) cliArgv.push('--prefer', prefer);
   for (const t of request.body.tests) cliArgv.push('--test', t);
 
   return {
@@ -274,7 +277,7 @@ export async function runSubmitPlan(argv = process.argv.slice(2), io = {}) {
       const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
       docs.push(parsePlanJson(text, file));
     }
-    selection = mergeSubmitPlans({ branch: opts.branch, id: opts.id, afterJob:opts.afterJob, plans: docs });
+    selection = mergeSubmitPlans({ branch: opts.branch, id: opts.id, afterJob:opts.afterJob, ...(opts.prefer ? { prefer: opts.prefer } : {}), plans: docs });
     const review = [...new Set(docs.flatMap(doc => doc.unmapped ?? []).map(brief))];
     if (review.length) writeErr(JSON.stringify({ review, warning: '仅执行 domain 计划已列出的项目，未映射输入仍待审核' })+'\n');
   } catch (error) {

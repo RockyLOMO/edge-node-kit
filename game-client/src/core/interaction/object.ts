@@ -63,6 +63,8 @@ export interface SceneItemDef {
   capabilities: readonly Capability[];
   pickLineEn: string;
   useLineEn: string;
+  /** 底层对象点击语境句轮换列表（全部复用已入库双音色 ready 音频） */
+  tapLines?: readonly { readonly en: string; readonly zh: string }[];
   /**
    * 57 号 §3.1：这件小物品的实体几何定义 id。没写 = core/scene/itemGeometryRef.ts 按 id 推断（item_<id>）；
    * 注册表里没有这个定义时这件物品没有世界几何（小物品落地本来就不独立占地，57 号 §3.3）。
@@ -82,6 +84,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A soft teddy bear!',
     useLineEn: 'Hug the teddy bear!',
+    tapLines: [
+      { en: 'A soft teddy bear!', zh: '一只软软的毛绒熊！' },
+      { en: 'Hug the teddy bear!', zh: '抱抱毛绒熊！' },
+      { en: "I'd like to hug the teddy bear.", zh: '我想抱抱毛绒熊。' },
+    ],
   },
   {
     id: 'bouncy_ball',
@@ -93,6 +100,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'Here is the blue ball!',
     useLineEn: 'Bounce the ball!',
+    tapLines: [
+      { en: 'Here is the blue ball!', zh: '蓝色皮球在这里！' },
+      { en: 'Bounce the ball!', zh: '拍拍皮球吧！' },
+      { en: "Let's toss the ball.", zh: '我们来抛皮球吧！' },
+    ],
   },
   {
     id: 'story_book',
@@ -104,6 +116,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'readable', 'speakable'],
     pickLineEn: 'Open the storybook.',
     useLineEn: 'Read a story!',
+    tapLines: [
+      { en: 'Open the storybook.', zh: '打开故事书。' },
+      { en: "Let's read a story.", zh: '我们一起读故事吧。' },
+      { en: "I'd like to read a book.", zh: '我想读一本书。' },
+    ],
   },
   {
     id: 'block_red',
@@ -115,6 +132,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A red block.',
     useLineEn: 'Stack the blocks!',
+    tapLines: [
+      { en: 'A red block.', zh: '一块红色积木。' },
+      { en: 'Stack the blocks!', zh: '我们来搭积木吧！' },
+      { en: "Let's count the blocks.", zh: '我们来数一数积木吧。' },
+    ],
   },
   {
     id: 'block_blue',
@@ -126,6 +148,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A blue block.',
     useLineEn: 'Stack the blocks!',
+    tapLines: [
+      { en: 'A blue block.', zh: '一块蓝色积木。' },
+      { en: 'Stack the blocks!', zh: '我们来搭积木吧！' },
+      { en: "Let's count the blocks.", zh: '我们来数一数积木吧。' },
+    ],
   },
   {
     id: 'block_yellow',
@@ -137,6 +164,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A yellow block.',
     useLineEn: 'Stack the blocks!',
+    tapLines: [
+      { en: 'A yellow block.', zh: '一块黄色积木。' },
+      { en: 'Stack the blocks!', zh: '我们来搭积木吧！' },
+      { en: "Let's count the blocks.", zh: '我们来数一数积木吧。' },
+    ],
   },
   {
     id: 'block_pink',
@@ -148,6 +180,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A pink block.',
     useLineEn: 'Stack the blocks!',
+    tapLines: [
+      { en: 'A pink block.', zh: '一块粉色积木。' },
+      { en: 'Stack the blocks!', zh: '我们来搭积木吧！' },
+      { en: "Let's count the blocks.", zh: '我们来数一数积木吧。' },
+    ],
   },
   {
     id: 'music_box',
@@ -159,6 +196,11 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     capabilities: ['pickable', 'toggleable', 'usable', 'speakable'],
     pickLineEn: 'Play the music box.',
     useLineEn: 'Play the music box.',
+    tapLines: [
+      { en: 'Play the music box.', zh: '播放八音盒吧。' },
+      { en: "Let's play some music.", zh: '我们来放一首音乐吧。' },
+      { en: "I'd like to hear a song.", zh: '我想听一首歌。' },
+    ],
   },
 ];
 

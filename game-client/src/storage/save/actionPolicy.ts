@@ -2,6 +2,7 @@ import { PLAY_ACTION_FIELDS } from '../../../../shared/save/playProtocol';
 import { isProgressIntentType, validateProgressIntent } from '../../../../shared/save/progressIntents';
 import type { EconomyCommandPayload } from '../../../../shared/protocol';
 import { roomKey } from '../../core/home/room';
+import { defaultBedroomItems } from '../../core/interaction/location';
 import type { Action, SaveData } from '../../core/types';
 import { RuleError } from '../../core/types';
 import { makeId } from '../../core/rng';
@@ -126,7 +127,12 @@ export function draftFor(source: Action, view: SaveData): ActionDraft {
   } else if (preview.type === 'setSceneItems') {
     const room = view.rooms.find(r => r.roomId === roomKey(view.profile.characterId, preview.room));
     if (!room) throw new RuleError('MAP_NOT_READY');
-    const previous = new Map((room.sceneItems ?? []).map(item => [item.instanceId, item]));
+    const baseItems = room.sceneItems?.length
+      ? room.sceneItems
+      : room.roomId.endsWith(':home')
+        ? defaultBedroomItems()
+        : [];
+    const previous = new Map(baseItems.map(item => [item.instanceId, item]));
     const changed = preview.items.filter(item => JSON.stringify(previous.get(item.instanceId)) !== JSON.stringify(item));
     const touched = new Set<string>();
     for (const item of changed) {

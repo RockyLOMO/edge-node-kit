@@ -74,6 +74,10 @@ export class GmClock {
     return role;
   }
 
+  requireAdmin(userId: string): void {
+    if (this.access(userId) !== 'admin') throw forbidden();
+  }
+
   read(userId: string, realNowMs: number): WorldClockSnapshot {
     // One SQLite statement gives both layers and the complete settings snapshot from one read.
     const enabled = this.config.gmRoles.size > 0;

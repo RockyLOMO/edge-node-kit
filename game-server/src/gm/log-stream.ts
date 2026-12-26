@@ -8,7 +8,7 @@ import { createWriteStream, mkdirSync, readdirSync, unlinkSync, type WriteStream
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 
-const LOG_FILE_RE = /^game-server-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+export const LOG_FILE_RE = /^game-server-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 const RETENTION_MS = 31 * 86_400_000;
 
 export function createDailyLogStream(dir: string, nowMs: () => number = () => Date.now()): Writable {

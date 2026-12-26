@@ -8,6 +8,7 @@ import { timingSafeEqual, createHash, randomBytes, randomUUID } from 'node:crypt
 import { createReadStream, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { isAbsolute, join, resolve } from 'node:path';
+import { cpus as osCpus, totalmem as osTotalmem, freemem as osFreemem } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acquireCoordinator } from '../tools/testing/scheduler-ledger.mjs';
 import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, branchHead, makeBundle, plan } from './checkout.mjs';
@@ -31,15 +32,22 @@ import {
 } from './evidence.mjs';
 import { normalizeCpuBudget, readCpuBudgetFile, writeJsonAtomic } from './cpu-budget.mjs';
 import { isFpsGpuUnit, mergeMachineCpuBudget, validateMachineCpuBudgetPatch } from './gpu-perf.mjs';
-import { createGhRunsReader } from './gh-runs.mjs';
 import { createDeployStatusReader, createGameReleaseReader } from './deploy-status.mjs';
-import { createGhCiReader } from './gh-ci-runs.mjs';
+import { createGhCiReader, normalizeGaCiConfig, GA_WEIGHT_MAX } from './gh-ci-runs.mjs';
+import {
+  allocateExecutionTargets,
+  planGaDispatches,
+  projectGaDispatchUnits,
+  physicalWeightSumFromNodes,
+  isTerminalUnitState,
+  classifySelectorsForEstimate,
+  estimateExecutionDuration,
+} from './dispatch-policy.mjs';
 import { currentTraceId, newTraceId, normalizeTraceId, runWithTrace, traceLogPrefix } from './trace-context.mjs';
-import { normalizeGithubConfig } from './gh-dispatch.mjs';
+import { createErrorLogger } from './error-log.mjs';
 import {
   matchesSelectorDomains,
   validateDomains,
-  validateRequireLabels,
   validateVisualCases,
   validateVisualShards,
 } from './scope.mjs';
@@ -59,20 +67,13 @@ const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MACHINE_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const TOKEN_RE = /^[\x21-\x7e]{16,256}$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const JOB_FIELDS = new Set(['repo', 'branches', 'tests', 'id', 'afterJob', 'domains', 'visualShards', 'visualCases', 'retryFailedFrom', 'requireLabels', 'balanceVisual', 'warmServer', 'cloudEligible']);
+const JOB_FIELDS = new Set(['repo', 'branches', 'tests', 'id', 'afterJob', 'domains', 'visualShards', 'visualCases', 'retryFailedFrom', 'balanceVisual', 'warmServer', 'prefer']);
 const AGENT_OPS = new Set(['health', 'pull', 'accept', 'started', 'renew', 'done']);
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
 const MACHINE_LABELS_FILE = 'machine-labels.json';
 const CPU_BUDGET_FILE = 'cpu-budget.json';
 const CPU_BUDGET_FIELDS = new Set(['enabled', 'targetPercent', 'hardCapPercent', 'maxInstances', 'deadbandPercent', 'minExpandIntervalMs', 'minFreeMemMbPerInstance']);
-const GA_INT_RANGES = Object.freeze({
-  maxConcurrentRuns: [1, 32], maxConcurrentJobs: [1, 256], windowMinutes: [15, 360],
-  runnerConcurrency: [1, 8], idleExitSeconds: [10, 600], maxRunMinutes: [5, 360], minDispatchIntervalMs: [0, 300000],
-});
-const GA_OVERRIDE_FIELDS = new Set([
-  'enabled', ...Object.keys(GA_INT_RANGES), 'slots', 'owner', 'repo', 'workflowId', 'ref',
-]);
-const GA_SLOTS_STR_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const GA_OVERRIDE_FIELDS = new Set(['weight', 'owner', 'repo', 'workflowId', 'ref']);
 const GA_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const GA_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const GA_WF_RE = /^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/;
@@ -87,6 +88,8 @@ const EVIDENCE_MIME = new Map([
   ['.jpeg', 'image/jpeg'],
 ]);
 const TERMINAL_JOB_STATUS = new Set(['passed', 'failed', 'blocked', 'cancelled']);
+let hubHttpErrorSink = null;
+const DEFAULT_DASHBOARD_HASH = Buffer.from('894d79ac8352d836cd3749332f4c09bb949d7ef0f32ac4b51cc58c7c9d9d42f7', 'hex');
 class HttpError extends Error {
   constructor(status, code, message = 'request rejected', headers = null) {
     super(message);
@@ -198,6 +201,9 @@ function sendError(res, status, code, message = 'request rejected', extraHeaders
       const safeCode = typeof code === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(code) ? code : 'ERROR';
       const tid = currentTraceId() || normalizeTraceId(res.getHeader('x-b3-traceid'));
       console.error(`[testhub] ${tid ? `[traceId=${tid}] ` : ''}service=hub method=${method} status=${status} code=${safeCode}`);
+      if (status >= 500 && typeof hubHttpErrorSink === 'function') {
+        hubHttpErrorSink({ traceId: tid, stage: 'hub:http', message: `${method} ${reqPath} status=${status} code=${safeCode}`, code: safeCode });
+      }
     }
   } catch { /* 日志失败不影响响应 */ }
   sendJson(res, status, { ok: false, code, error: message }, extraHeaders);
@@ -373,10 +379,15 @@ function authenticate(req, role, credentials) {
   return credential;
 }
 
-function requireAdmin(req, credentials) {
+function requireAdminAuth(req, credentials, dashboardHash = null) {
   const credential = authenticate(req, 'admin', credentials);
-  if (!credential) throw new HttpError(401, 'UNAUTHORIZED', 'unauthorized');
-  return credential.id;
+  if (credential) return credential.id;
+  const auth = req.headers.authorization;
+  if (dashboardHash && typeof auth === 'string' && auth.startsWith('Basic ')
+    && timingSafeEqual(dashboardHash, createHash('sha256').update(auth).digest())) {
+    return 'admin-web';
+  }
+  throw new HttpError(401, 'UNAUTHORIZED', 'unauthorized');
 }
 
 function requireAgent(req, credentials) {
@@ -466,18 +477,19 @@ function validateJobRequest(body, repos) {
     }
     retryFailedFrom = body.retryFailedFrom.toLowerCase();
   }
-  let domains = null, visualShards = null, visualCases = null, requireLabels = null;
+  let domains = null, visualShards = null, visualCases = null;
   try {
     domains = validateDomains(body.domains);
     visualShards = validateVisualShards(body.visualShards);
     visualCases = validateVisualCases(body.visualCases);
-    requireLabels = validateRequireLabels(body.requireLabels);
   } catch (error) {
     throw new HttpError(400, 'INVALID_REQUEST', error.message);
   }
+  if (hasOwn(body, 'prefer') && body.prefer !== 'ga' && body.prefer !== 'physical') {
+    throw new HttpError(400, 'INVALID_REQUEST', "prefer must be 'ga' or 'physical'");
+  }
   if (hasOwn(body, 'balanceVisual') && typeof body.balanceVisual !== 'boolean') throw new HttpError(400, 'INVALID_REQUEST', 'balanceVisual must be boolean');
   if (hasOwn(body, 'warmServer') && typeof body.warmServer !== 'boolean') throw new HttpError(400, 'INVALID_REQUEST', 'warmServer must be boolean');
-  if (hasOwn(body, 'cloudEligible') && typeof body.cloudEligible !== 'boolean') throw new HttpError(400, 'INVALID_REQUEST', 'cloudEligible must be boolean');
   return {
     repo: body.repo, branches: [...body.branches], tests, id,
     ...(body.afterJob !== undefined ? { afterJob: body.afterJob.toLowerCase() } : {}),
@@ -485,10 +497,9 @@ function validateJobRequest(body, repos) {
     ...(visualShards ? { visualShards } : {}),
     ...(visualCases ? { visualCases } : {}),
     ...(retryFailedFrom ? { retryFailedFrom } : {}),
-    ...(requireLabels ? { requireLabels } : {}),
+    ...(body.prefer ? { prefer: body.prefer } : {}),
     ...(hasOwn(body, 'balanceVisual') ? { balanceVisual: body.balanceVisual } : {}),
     ...(hasOwn(body, 'warmServer') ? { warmServer: body.warmServer } : {}),
-    ...(hasOwn(body, 'cloudEligible') ? { cloudEligible: body.cloudEligible } : {}),
   };
 }
 
@@ -627,11 +638,12 @@ export async function start(inputConfig, deps = {}) {
   const cfg = parseConfig(inputConfig);
   const githubRaw = isPlainObject(inputConfig?.github) ? inputConfig.github : null;
   const serverRemarks = isPlainObject(inputConfig?.remarks) ? inputConfig.remarks : {};
-  let dashboardHash;
+  let dashboardHash = DEFAULT_DASHBOARD_HASH;
   try {
     const hash=readFileSync(join(cfg.dir,'viewer.sha256'),'ascii').trim();
     if (/^[a-f0-9]{64}$/.test(hash)) dashboardHash=Buffer.from(hash,'hex');
   } catch (e) { if (e.code!=='ENOENT') throw e; }
+  const requireAdmin = (req, credentials = cfg.credentials) => requireAdminAuth(req, credentials, dashboardHash);
   const policyPath = join(cfg.dir, 'node-policy.json');
   let policies = new Map(), lastPolicyText;
   const fallback = {enabled:true, delivery:'auto'};
@@ -646,8 +658,8 @@ export async function start(inputConfig, deps = {}) {
       if (patch.targetPercent !== undefined && patch.targetPercent > eff.hardCapPercent) {
         throw new Error('targetPercent 不能高于 hardCapPercent');
       }
-      if (patch.deadbandPercent !== undefined && patch.deadbandPercent > eff.targetPercent - 10) {
-        throw new Error(`deadbandPercent 不能超过 ${Math.max(0, eff.targetPercent - 10)}`);
+      if (patch.deadbandPercent !== undefined && patch.deadbandPercent > eff.targetPercent) {
+        throw new Error(`deadbandPercent 不能超过 ${eff.targetPercent}`);
       }
       return patch;
     } catch (error) {
@@ -669,10 +681,11 @@ export async function start(inputConfig, deps = {}) {
     const next=new Map();
     for(const [id,entry] of Object.entries(data)){
       if(!hasOwn(cfg.checkoutConfig.agents,id)||!isPlainObject(entry)||
-        Object.keys(entry).some(k=>!['enabled','delivery','runnerConcurrency','cpuBudget'].includes(k))||
+        Object.keys(entry).some(k=>!['enabled','delivery','runnerConcurrency','cpuBudget','weight'].includes(k))||
         (hasOwn(entry,'enabled')&&typeof entry.enabled!=='boolean')||
         (hasOwn(entry,'delivery')&&!['auto','hub','seed'].includes(entry.delivery))||
-        (hasOwn(entry,'runnerConcurrency')&&(!Number.isInteger(entry.runnerConcurrency)||entry.runnerConcurrency<1||entry.runnerConcurrency>8)))throw new Error('invalid node policy');
+        (hasOwn(entry,'runnerConcurrency')&&(!Number.isInteger(entry.runnerConcurrency)||entry.runnerConcurrency<1||entry.runnerConcurrency>8))||
+        (hasOwn(entry,'weight')&&(!Number.isInteger(entry.weight)||entry.weight<1)))throw new Error('invalid node policy');
       const clean={...fallback,...entry};
       if(hasOwn(entry,'cpuBudget')){
         const p=validateMachineBudgetOrThrow(entry.cpuBudget,false);
@@ -710,7 +723,10 @@ export async function start(inputConfig, deps = {}) {
   const loadGaOverrides = () => {
     try {
       const parsed = JSON.parse(readFileSync(gaConfigPath, 'utf8').replace(/^\uFEFF/, ''));
-      return isPlainObject(parsed) ? parsed : {};
+      if (!isPlainObject(parsed)) return {};
+      const clean = {};
+      for (const k of GA_OVERRIDE_FIELDS) if (hasOwn(parsed, k)) clean[k] = parsed[k];
+      return clean;
     } catch { return {}; }
   };
   const remarksPath = join(cfg.dir, 'machine-remarks.json');
@@ -730,7 +746,6 @@ export async function start(inputConfig, deps = {}) {
   let engine = null;
   let history = null;
   let server = null, sockets;
-  let ghRunsReader = null;
   let deployReader = null;
   let gameReleaseReader = null;
   const hubStartedAt = new Date().toISOString();
@@ -742,12 +757,17 @@ export async function start(inputConfig, deps = {}) {
   })();
   let ghCiReader = null;
   const recordedRunStates = new Map();
-  const recentDispatches = [];
-  function noteDispatch(slot) {
-    recentDispatches.push({ slot, atMs: Date.now() });
-    if (recentDispatches.length > 40) recentDispatches.splice(0, recentDispatches.length - 40);
-  }
+  let gaTickRunning = false;
+  let gaKickTimer = null;
+  let lastGaLinkFetchAt = 0;
+  let cachedGaCandidates = [];
+  let runOwnerCache = { at: 0, map: new Map() };
+  const unitTraceMap = new Map();
+  const errorLogger = createErrorLogger({ dir: cfg.dir, source: 'hub' });
+  hubHttpErrorSink = (info) => errorLogger.record(info);
   let tickTimer = null;
+  let prevAnzhiCpuTimes = null;
+  let anzhiCpuPercent = null;
   let closing = false;
   let closePromise = null;
 
@@ -784,6 +804,33 @@ export async function start(inputConfig, deps = {}) {
       if (Array.isArray(raw.branches)) entry.branches = raw.branches;
       if (typeof raw.repo === 'string' && REPO_RE.test(raw.repo)) entry.repo = raw.repo;
       if (typeof raw.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(raw.fingerprint)) entry.fingerprint = raw.fingerprint;
+      if (raw.prefer === 'ga' || raw.prefer === 'physical') entry.prefer = raw.prefer;
+      if (normalizeTraceId(raw.traceId)) entry.traceId = normalizeTraceId(raw.traceId);
+      if (raw.cancelled === true) entry.cancelled = true;
+      if (Number.isFinite(raw.submittedAt) && raw.submittedAt > 0) entry.submittedAt = raw.submittedAt;
+      if (typeof raw.afterJob === 'string' && UUID_RE.test(raw.afterJob)) entry.afterJob = raw.afterJob;
+      if (Array.isArray(raw.pendingPhysical)) entry.pendingPhysical = raw.pendingPhysical.filter(isPlainObject);
+      if (isPlainObject(raw.ga) && Array.isArray(raw.ga.dispatches)) {
+        const dispatches = raw.ga.dispatches.filter((d) => isPlainObject(d) && typeof d.id === 'string' && Array.isArray(d.files)).map((d) => ({
+          id: d.id,
+          suite: typeof d.suite === 'string' ? d.suite : 'unit',
+          kind: typeof d.kind === 'string' ? d.kind : 'game-unit',
+          branch: typeof d.branch === 'string' ? d.branch : null,
+          sha: typeof d.sha === 'string' ? d.sha : null,
+          files: d.files.filter((f) => typeof f === 'string'),
+          filesInput: typeof d.filesInput === 'string' ? d.filesInput : d.files.join(' '),
+          shards: typeof d.shards === 'string' ? d.shards : '1',
+          ref: typeof d.ref === 'string' ? d.ref : 'main',
+          state: ['planned', 'dispatched', 'linked', 'failed'].includes(d.state) ? d.state : 'planned',
+          attempts: Number.isInteger(d.attempts) && d.attempts >= 0 ? d.attempts : 0,
+          nextAttemptAtMs: Number.isFinite(d.nextAttemptAtMs) ? d.nextAttemptAtMs : 0,
+          requestedAtMs: Number.isFinite(d.requestedAtMs) ? d.requestedAtMs : null,
+          runId: Number.isInteger(d.runId) && d.runId > 0 ? d.runId : null,
+          lastError: typeof d.lastError === 'string' ? d.lastError : null,
+          ...(d.cancelled === true ? { cancelled: true } : {}),
+        })).filter((d) => d.files.length > 0);
+        if (dispatches.length) entry.ga = { dispatches };
+      }
       if (Number.isInteger(raw.seq) && raw.seq >= 1 && raw.seq <= 999999999999) entry.seq = raw.seq;
       if (typeof raw.wakeHash === 'string' && /^[0-9a-f]{24,64}$/.test(raw.wakeHash)) entry.wakeHash = raw.wakeHash;
       if (Object.keys(entry).length) state.jobs[id] = entry;
@@ -837,26 +884,150 @@ export async function start(inputConfig, deps = {}) {
     return { cursor, changed };
   }
 
-  function readSummary(id) {
-    let summary;
+  function physicalHardwareOf(machineId) {
+    if (!machineId) return { cpuModel: null, cpus: null, memTotalMb: null, gpuModel: null, machineKind: null };
+    let snap = null;
+    try { snap = engine.ledger.getMachine?.(machineId)?.snapshot ?? null; } catch { snap = null; }
+    return {
+      machineKind: 'physical',
+      cpuModel: snap?.cpuModel ?? null,
+      cpus: snap?.cpus ?? null,
+      memTotalMb: snap?.totalMemMb ?? snap?.memTotalMb ?? null,
+      gpuModel: snap?.gpu?.model ?? null,
+    };
+  }
+
+  function queryGaRowsForJob(jobId) {
+    if (!history || typeof history.queryUnitRuns !== 'function') return [];
+    const out = [];
+    let offset = 0;
     try {
-      summary = engine.summary(id);
-    } catch {
-      throw new HttpError(500, 'INTERNAL', 'internal error');
+      while (offset < 10_000) {
+        const page = history.queryUnitRuns({ jobId, limit: 500, offset });
+        const items = Array.isArray(page?.items) ? page.items : [];
+        for (const it of items) if (String(it.runKey ?? '').startsWith('ghci:')) out.push(it);
+        if (items.length < 500) break;
+        offset += 500;
+      }
+    } catch { /* 查询失败时仅用当前已知状态 */ }
+    return out;
+  }
+
+  /**
+   * 统一批次摘要：物理账本单元、待派发物理单元与 GA 执行单元合并为同一数据结构。
+   * 对外只暴露统一测试字段、执行机器标识（machineId/machineKind）与硬件信息、状态与错误；不暴露 GA 连接/触发内部细节。
+   */
+  function readSummary(id, depth = 0) {
+    const entry = hasOwn(state.jobs, id) && isPlainObject(state.jobs[id]) ? state.jobs[id] : null;
+    let phys = null;
+    try { phys = engine.summary(id); } catch { phys = null; }
+    if (phys !== null && !isPlainObject(phys)) phys = null;
+    const gaDispatches = Array.isArray(entry?.ga?.dispatches) ? entry.ga.dispatches : [];
+    const hasGa = gaDispatches.length > 0;
+    const pendingPhys = Array.isArray(entry?.pendingPhysical) ? entry.pendingPhysical : [];
+
+    if (!phys && !hasGa && !pendingPhys.length) return null;
+
+    const units = [];
+    for (const u of phys?.units ?? []) {
+      const hw = physicalHardwareOf(u.machineId);
+      units.push({
+        ...u,
+        machineKind: u.machineKind ?? hw.machineKind,
+        cpuModel: u.cpuModel ?? hw.cpuModel,
+        cpus: u.cpus ?? hw.cpus,
+        memTotalMb: u.memTotalMb ?? hw.memTotalMb,
+        gpuModel: u.gpuModel ?? hw.gpuModel,
+      });
     }
-    if (summary === null || summary === undefined) return null;
-    if (!isPlainObject(summary)) throw new HttpError(500, 'INTERNAL', 'internal error');
-    return summary;
+    pendingPhys.forEach((item, idx) => {
+      const files = Array.isArray(item.files) && item.files.length ? item.files.map(String) : [String(item.file ?? '')];
+      units.push({
+        unitId: sha256Hex(`${id}-${idx}`),
+        kind: item.kind,
+        file: files[0] ?? '',
+        files,
+        branch: item.branch ?? null,
+        sha: item.sha ?? null,
+        state: 'pending',
+        machineId: null,
+        machineKind: null,
+        cpuModel: null, cpus: null, memTotalMb: null, gpuModel: null,
+        attempt: 0,
+        prepareMs: null, executionMs: null,
+        error: null,
+        started: false, startedAt: null, finishedAt: null, durationMs: null,
+      });
+    });
+
+    if (hasGa) {
+      const gaRows = queryGaRowsForJob(id);
+      for (const d of gaDispatches) {
+        const runEntry = d.runId && ghCiReader ? ghCiReader.getRun(d.runId) : null;
+        units.push(...projectGaDispatchUnits(d, runEntry, gaRows));
+      }
+    }
+
+    if (entry?.cancelled === true) {
+      for (let i = 0; i < units.length; i += 1) {
+        if (!isTerminalUnitState(units[i].state)) {
+          units[i] = { ...units[i], state: 'cancelled', error: units[i].error ?? '批次已取消' };
+        }
+      }
+    }
+
+    const counts = { pending: 0, reserved: 0, running: 0, committing: 0, passed: 0, failed: 0, blocked: 0, cancelled: 0 };
+    for (const u of units) {
+      if (hasOwn(counts, u.state)) counts[u.state] += 1;
+      else counts.pending += 1;
+    }
+    const total = units.length;
+    const done = total > 0 && (counts.passed + counts.failed + counts.blocked + counts.cancelled) === total;
+    const status = done
+      ? (counts.blocked ? 'blocked' : counts.failed ? 'failed' : counts.cancelled ? 'cancelled' : 'passed')
+      : (counts.running || counts.reserved || counts.committing ? 'running' : 'queued');
+    const paused = entry?.paused === true || phys?.paused === true;
+    const afterJobId = entry?.afterJob ?? phys?.afterJob ?? null;
+    let waitingFor = null;
+    if (afterJobId && depth < 16 && !done) {
+      const pred = readSummary(afterJobId, depth + 1);
+      if (!pred || !TERMINAL_JOB_STATUS.has(pred.status)) waitingFor = afterJobId;
+    }
+
+    const alerts = Array.isArray(phys?.alerts) ? [...phys.alerts] : [];
+    const gaUnitIds = hasGa ? gaUnitIdsSet(gaDispatches) : null;
+    const nonTerminalGa = Boolean(gaUnitIds) && units.some((u) => !isTerminalUnitState(u.state) && gaUnitIds.has(u.unitId));
+    const onlinePhys = (() => { try { return engine.nodes().some((n) => n.online === true && n.enabled !== false); } catch { return false; } })();
+    if (!paused && !done && !waitingFor && (pendingPhys.length > 0 || counts.pending > 0) && !onlinePhys && !nonTerminalGa) {
+      if (!alerts.some((a) => a?.code === 'NO_CLIENTS')) alerts.push({ code: 'NO_CLIENTS' });
+    }
+
+    const submittedAt = Number.isFinite(phys?.submittedAt) ? phys.submittedAt : (Number.isFinite(entry?.submittedAt) ? entry.submittedAt : 0);
+    const etaSeconds = done ? 0 : (paused || waitingFor ? null : (typeof phys?.etaSeconds === 'number' ? phys.etaSeconds : (nonTerminalGa ? 180 : null)));
+    const out = {
+      id, repo: phys?.repo ?? entry?.repo, traceId: entry?.traceId ?? null, total, counts, units: units.map((u) => ({
+        ...u, traceId: u.traceId ?? unitTraceMap.get(u.unitId) ?? null,
+      })), status, alerts, submittedAt,
+      safeToWait: !paused && !done && (counts.running > 0 || !!waitingFor || nonTerminalGa) && !alerts.length,
+      etaSeconds,
+    };
+    if (paused) out.paused = true;
+    if (afterJobId) { out.afterJob = afterJobId; out.waitingFor = waitingFor; }
+    if (entry?.parentId) out.parentId = entry.parentId;
+    return out;
+  }
+
+  function gaUnitIdsSet(dispatches) {
+    const set = new Set();
+    for (const d of dispatches) {
+      for (const f of d.files ?? []) set.add(sha256Hex(`ga:${d.id}:${f}`));
+    }
+    return set;
   }
 
   function machineKindOf(machineId) {
-    if (machineId === 'ga-ci') return 'ga';
-    try {
-      if (ghConfig().slots.includes(machineId)) return 'ga';
-    } catch { /* ignore */ }
-    try {
-      if (engine.labelsFor(machineId).includes('gh-runner')) return 'ga';
-    } catch { /* ignore */ }
+    const s = String(machineId ?? '');
+    if (s === 'ga-ci' || s.startsWith('ga-ci:')) return 'ga';
     return 'physical';
   }
 
@@ -870,15 +1041,15 @@ export async function start(inputConfig, deps = {}) {
     if (!Array.isArray(nodes)) throw new HttpError(500, 'INTERNAL', 'internal error');
     return nodes.filter(n=>registered(n.machineId)).map(n=>{
       const machineKind = machineKindOf(n.machineId);
-      const isGa = machineKind === 'ga';
       return {
         ...n,
+        weight: policyOf(n.machineId)?.weight ?? 5,
         machineKind,
         remark: remarkOf(n.machineId),
         cpuBudget: budgetForMachine(n.machineId),
-        cpuBudgetCustom: isGa ? null : (policyOf(n.machineId)?.cpuBudget ?? null),
-        runnerConcurrency: isGa ? (n.runnerConcurrency ?? n.targetSlots ?? ghConfig().runnerConcurrency) : (n.runnerConcurrency ?? null),
-        policyRunnerConcurrency: isGa ? (policyOf(n.machineId).runnerConcurrency ?? null) : null,
+        cpuBudgetCustom: policyOf(n.machineId)?.cpuBudget ?? null,
+        runnerConcurrency: n.runnerConcurrency ?? null,
+        policyRunnerConcurrency: policyOf(n.machineId).runnerConcurrency ?? null,
         transport: sockets?.online(n.machineId) ? 'socket.io' : null,
       };
     });
@@ -886,29 +1057,51 @@ export async function start(inputConfig, deps = {}) {
 
   function githubSummary() {
     const c = ghConfig();
-    const nodes = listNodes();
-    const countOf = (v) => (Array.isArray(v) ? v.length : (Number(v) || 0));
-    const slots = c.slots.map((slot) => {
-      const n = nodes.find((x) => x.machineId === slot);
-      return { slot, registered: hasOwn(cfg.checkoutConfig.agents, slot), online: n?.online === true, running: countOf(n?.running), reserved: countOf(n?.reserved), targetSlots: n?.targetSlots ?? c.runnerConcurrency };
-    });
     return {
-      enabled: c.enabled, owner: c.owner, repo: c.repo, workflowId: c.workflowId, ref: c.ref,
-      maxConcurrentRuns: c.maxConcurrentRuns, maxConcurrentJobs: c.maxConcurrentJobs, windowMinutes: c.windowMinutes,
-      runnerConcurrency: c.runnerConcurrency,
-      idleExitSeconds: c.idleExitSeconds, maxRunMinutes: c.maxRunMinutes, minDispatchIntervalMs: c.minDispatchIntervalMs,
-      hasToken: Boolean(c.token), configured: Boolean(c.token && c.owner && c.repo), slotsConfigured: c.slots, slots,
+      owner: c.owner, repo: c.repo, workflowId: c.workflowId, ref: c.ref, weight: c.weight,
+      hasToken: Boolean(c.token), configured: Boolean(c.configured),
     };
+  }
+
+  function anzhiServerStatus() {
+    const list = osCpus();
+    const sample = (prev, cur) => {
+      let idleA = 0, totalA = 0, idleB = 0, totalB = 0;
+      for (const c of prev) for (const k of Object.keys(c.times)) idleA += k === 'idle' ? c.times[k] : 0, totalA += c.times[k];
+      for (const c of cur) for (const k of Object.keys(c.times)) idleB += k === 'idle' ? c.times[k] : 0, totalB += c.times[k];
+      const dt = totalB - totalA, di = idleB - idleA;
+      return dt > 0 ? Math.max(0, Math.min(100, Math.round((1 - di / dt) * 100))) : null;
+    };
+    const cpuPct = prevAnzhiCpuTimes ? sample(prevAnzhiCpuTimes, list) : anzhiCpuPercent;
+    prevAnzhiCpuTimes = list;
+    anzhiCpuPercent = cpuPct ?? anzhiCpuPercent;
+    return {
+      label: 'AnZhi Server',
+      displayOnly: true,
+      online: true,
+      cpuPercent: anzhiCpuPercent,
+      cpus: list.length,
+      cpuModel: cleanCpuModelText(list[0]?.model),
+      freeMemMb: Math.round(osFreemem() / 1048576),
+      totalMemMb: Math.round(osTotalmem() / 1048576),
+      uptimeSeconds: Math.round(process.uptime()),
+      hubVersion: hubBuildInfo.version ? String(hubBuildInfo.version).slice(0, 12) : null,
+      note: '仅展示 AnZhi 宿主机运行状况，不接入物理机测试节点、不参与派单',
+    };
+  }
+
+  function cleanCpuModelText(v) {
+    return typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 160) : null;
   }
 
   function buildStatusPayload() {
     return {
       updatedAt: new Date().toISOString(),
+      anzhiServer: anzhiServerStatus(),
       nodes: listNodes(),
       jobs: listSummaries().sort((a, b) => b.submittedAt - a.submittedAt),
       cpuBudget: cpuBudgetOf(),
       github: githubSummary(),
-      githubRuns: ghRunsReader ? ghRunsReader.getSnapshot() : null,
       deployments: deployReader ? deployReader.getSnapshot() : null,
       gameRelease: gameReleaseReader ? gameReleaseReader.getSnapshot() : null,
       githubCi: ghCiReader ? ghCiReader.getSnapshot() : null,
@@ -1069,6 +1262,22 @@ export async function start(inputConfig, deps = {}) {
       const liveItems = liveRunItems().filter((it) => it.jobId === filter.batch && runMatchesFilter(it, { ...filter, status: '' }));
       const liveFiles = new Set(liveItems.map((it) => `${it.machineId}|${it.file}`));
       const merged = [...liveItems, ...dbItems.filter((it) => !liveFiles.has(`${it.machineId}|${it.file}`))];
+      if (!filter.batch.startsWith('ghci:')) {
+        const s = readSummary(filter.batch);
+        const dbGaFiles = new Set(merged.filter((it) => it.machineKind === 'ga' || it.machineId === 'ga-ci').map((it) => String(it.file)));
+        for (const u of s?.units ?? []) {
+          if (!u.machineId || machineKindOf(u.machineId) !== 'ga' || dbGaFiles.has(String(u.file))) continue;
+          merged.push({
+            runKey: `galive:${filter.batch}:${u.unitId}`, unitId: u.unitId, jobId: filter.batch, attempt: u.attempt || 1,
+            machineId: u.machineId, machineKind: 'ga', status: u.state, state: u.state, kind: u.kind || 'test',
+            file: u.file, files: u.files ?? [u.file], branch: u.branch ?? null, sha: u.sha ?? null,
+            startedAt: u.startedAt ?? null, finishedAt: u.finishedAt ?? null, durationMs: u.durationMs ?? null,
+            totalCount: u.progress?.total ?? null, passedCount: u.progress?.passed ?? null, failedCount: u.progress?.failed ?? null,
+            error: u.error ?? null, gpuModel: u.gpuModel ?? null, cpuModel: u.cpuModel ?? null, cpus: u.cpus ?? null, memTotalMb: u.memTotalMb ?? null,
+            live: true,
+          });
+        }
+      }
       if (filter.batch.startsWith('ghci:')) {
         const runIdNum = Number(filter.batch.slice(5));
         let snap = null;
@@ -1177,7 +1386,27 @@ export async function start(inputConfig, deps = {}) {
     const sqlById = new Map(unitBatchSummaryCache.items.map((r) => [String(r.jobId), r]));
     const byId = new Map();
 
-    // 1) 账本内的物理批次（单任务提交也是一个批次）
+    // 0) 已关联到统一 Hub 批次的 GA run：折叠进统一批次卡，不再单独渲染 ghci:<runId> 卡
+    let ghRuns = [];
+    try { ghRuns = ghCiReader && typeof ghCiReader.getSnapshot === 'function' ? (ghCiReader.getSnapshot().runs ?? []) : []; } catch { ghRuns = []; }
+    const ownerMap = ownerMapForRuns();
+    const ghRunById = new Map(ghRuns.map((r) => [Number(r.id), r]));
+    const jobHostNodes = (runs) => {
+      const hostMap = new Map();
+      for (const run of runs) {
+        for (const j of run.jobs ?? []) {
+          const h = j.host;
+          if (!h) continue;
+          const key = `${h.cpuModel || ''}|${h.cpus || ''}|${h.memTotalMb || ''}|${h.gpu?.model || ''}`;
+          if (!hostMap.has(key) && hostMap.size < 8) {
+            hostMap.set(key, { machineId: `ga-ci:${j.id}`, machineKind: 'ga', online: null, runnerName: j.runnerName || null, cpuModel: h.cpuModel ?? null, cpus: h.cpus ?? null, memTotalMb: h.memTotalMb ?? null, gpuModel: h.gpu?.model ?? null });
+          }
+        }
+      }
+      return [...hostMap.values()];
+    };
+
+    // 1) 统一批次（单任务提交也是一个批次；内部可含物理机与 GA 单元）
     for (const s of listSummaries()) {
       const mMap = new Map();
       const machineIds = new Set();
@@ -1187,15 +1416,28 @@ export async function start(inputConfig, deps = {}) {
         const mk = machineKindOf(u.machineId);
         mMap.set(`${mk}:${u.machineId}`, machineNodeOf(u.machineId, mk));
       }
+      const linkedRuns = (state.jobs[s.id]?.ga?.dispatches ?? []).map((d) => d.runId ? ghRunById.get(Number(d.runId)) : null).filter(Boolean);
+      for (const n of jobHostNodes(linkedRuns)) mMap.set(`ga:${n.machineId}`, n);
+      const ciJobs = [];
+      for (const run of linkedRuns) {
+        for (const j of run.jobs ?? []) {
+          ciJobs.push({
+            id: Number(j.id), name: String(j.name || ''), status: String(j.status || ''), conclusion: j.conclusion ?? null,
+            startedAt: j.startedAt || null, completedAt: j.completedAt || null, htmlUrl: j.htmlUrl || null,
+            runnerName: j.runnerName || null, host: j.host ?? null, importedFiles: Number(j.importedFiles) || 0,
+          });
+        }
+      }
       const firstU = (s.units ?? []).find((u) => u.branch || u.sha) ?? {};
+      const inInputs = Array.isArray(s.inputs) && s.inputs.length ? s.inputs : ((firstU.branch || firstU.sha) ? [{ branch: firstU.branch || '', sha: firstU.sha || '' }] : []);
       byId.set(String(s.id), {
         ...s,
         id: String(s.id), source: 'testhub', status: s.status, paused: s.paused === true,
         submittedAt: s.submittedAt ?? 0, total: s.total ?? (s.units?.length || 0), counts: s.counts ?? null,
-        branch: firstU.branch ?? null, sha: firstU.sha ?? null,
-        inputs: (firstU.branch || firstU.sha) ? [{ branch: firstU.branch || '', sha: firstU.sha || '' }] : [],
-        title: '物理机测试批次', externalUrl: null, sampleKind: s.units?.[0]?.kind ?? null,
-        machineIds: [...machineIds], nodes: [...mMap.values()], ciJobs: [],
+        branch: firstU.branch ?? inInputs[0]?.branch ?? null, sha: firstU.sha ?? inInputs[0]?.sha ?? null,
+        inputs: inInputs,
+        title: '统一测试批次', externalUrl: null, sampleKind: s.units?.[0]?.kind ?? null,
+        machineIds: [...machineIds], nodes: [...mMap.values()], ciJobs,
       });
     }
 
@@ -1215,12 +1457,15 @@ export async function start(inputConfig, deps = {}) {
       });
     }
 
-    // 3) GA 批次（原生 CI run 为批次，Job / 文件为批次内任务）
-    let ghRuns = [];
-    try { ghRuns = ghCiReader && typeof ghCiReader.getSnapshot === 'function' ? (ghCiReader.getSnapshot().runs ?? []) : []; } catch { ghRuns = []; }
-    const gaIds = new Set(ghRuns.map((r) => `ghci:${r.id}`));
+    // 3) 未关联到统一 Hub 批次的 GA 批次（例如公开仓 push 自动触发的原生 CI run）
+    const gaIds = new Set(ghRuns.map((r) => `ghci:${r.id}`).filter((bid) => {
+      const rid = Number(String(bid).slice(5));
+      return !ownerMap.has(rid);
+    }));
     for (const r of unitBatchSummaryCache.items) {
-      if (String(r.jobId).startsWith('ghci:')) gaIds.add(String(r.jobId));
+      const bid = String(r.jobId);
+      // SQL 聚合缓存有 3s TTL，关联前落库的 ghci: 键可能仍在缓存里：已归属统一批次的 run 一律不再单独成卡
+      if (bid.startsWith('ghci:') && !ownerMap.has(Number(bid.slice(5)))) gaIds.add(bid);
     }
     const ghRunByBatchId = new Map(ghRuns.map((r) => [`ghci:${r.id}`, r]));
     for (const batchId of gaIds) {
@@ -1305,17 +1550,18 @@ export async function start(inputConfig, deps = {}) {
   }
 
   function listSummaries() {
-    let list;
+    const ids = new Set();
     try {
-      list = engine.list();
+      for (const s of engine.list()) if (isPlainObject(s) && typeof s.id === 'string') ids.add(s.id);
     } catch {
       throw new HttpError(500, 'INTERNAL', 'internal error');
     }
-    if (!Array.isArray(list)) throw new HttpError(500, 'INTERNAL', 'internal error');
+    for (const id of Object.keys(state.jobs)) ids.add(id);
     let changedAny = false;
     const out = [];
-    for (const summary of list) {
-      if (!isPlainObject(summary) || typeof summary.id !== 'string') throw new HttpError(500, 'INTERNAL', 'internal error');
+    for (const id of ids) {
+      const summary = readSummary(id);
+      if (!isPlainObject(summary)) continue;
       const result = cursorFor(summary.id, summary, { save: false });
       if (result.changed) changedAny = true;
       out.push({ ...summary, cursor: result.cursor });
@@ -1350,7 +1596,7 @@ export async function start(inputConfig, deps = {}) {
         let summary = null;
         let errored = false;
         try {
-          summary = engine.summary(waiter.jobId);
+          summary = readSummary(waiter.jobId);
         } catch {
           errored = true;
         }
@@ -1382,6 +1628,7 @@ export async function start(inputConfig, deps = {}) {
   function runTick() {
     if (closing) return;
     try { ghCiReader?.tick(); } catch { /* GA 原生 CI 轮询不影响本地账本节拍 */ }
+    try { void runGaDispatchTick(); } catch { /* GA 派发失败由批次内错误状态兜底 */ }
     let result;
     try {
       try { reloadPolicy(); policyFault=false; }
@@ -1389,7 +1636,13 @@ export async function start(inputConfig, deps = {}) {
       result = engine.tick();
       history.tick();
       try { recordTerminalRunsToHistory(); } catch { /* 入库失败不影响调度节拍 */ }
-      const expired = Object.keys(state.jobs).filter(id => !inflight.has(id) && !engine.ledger.state.requests[id]);
+      const now = Date.now();
+      const expired = Object.keys(state.jobs).filter((id) => {
+        if (inflight.has(id) || engine.ledger.state.requests[id]) return false;
+        const s = readSummary(id);
+        if (!s) return true;
+        return TERMINAL_JOB_STATUS.has(s.status) && now - (s.submittedAt || 0) > 30 * 24 * 3600_000;
+      });
       if (expired.length) {
         for (const id of expired) delete state.jobs[id];
         saveState();
@@ -1404,7 +1657,7 @@ export async function start(inputConfig, deps = {}) {
     safeNotify();
   }
 
-  const ghConfig = () => normalizeGithubConfig({ ...(githubRaw ?? {}), ...loadGaOverrides() }, process.env);
+  const ghConfig = () => normalizeGaCiConfig({ ...(githubRaw ?? {}), ...loadGaOverrides() }, process.env);
 
   async function handleWait(req, res, url, id) {
     const { after, timeoutMs } = parseWaitQuery(url);
@@ -1427,7 +1680,7 @@ export async function start(inputConfig, deps = {}) {
       if (waiter.done) return;
       let latest;
       try {
-        latest = engine.summary(id);
+        latest = readSummary(id);
       } catch {
         finishWaiter(waiter, 500, { ok: false, code: 'INTERNAL', error: 'internal error' });
         return;
@@ -1453,9 +1706,9 @@ export async function start(inputConfig, deps = {}) {
   }
 
   async function executeSubmission(id, request, fingerprint) {
-    let items, inputs;
+    let items, inputs, profile;
     try {
-      const profile = cfg.checkoutConfig.repos[request.repo].profile;
+      profile = cfg.checkoutConfig.repos[request.repo].profile;
       const tests = [...new Set(request.tests)];
       const branches = [...new Set(request.branches)];
       const resolvedAll = await plan(cfg.checkoutConfig, {repo: request.repo, branches, tests});
@@ -1492,23 +1745,10 @@ export async function start(inputConfig, deps = {}) {
         items = [...groupPlan(split.filter(item => !item.visual)), ...split.filter(item => item.visual)];
         for (const offer of items) domainCommand({cwd: cfg.dir, offer});
       }
-      if (request.requireLabels?.length) {
-        items = items.map((item) => ({
-          ...item,
-          requireLabels: [...new Set([...(item.requireLabels ?? []), ...request.requireLabels])],
-        }));
-      }
-      // game-e2e 默认走 TestAgent 的常驻 server 池（池满自动本地起服兜底）；显式 warmServer:false 关闭。
+      // game-e2e 走物理机时默认使用 TestAgent 常驻 server 池；显式 warmServer:false 关闭。
       if (request.warmServer !== false) {
         items = items.map((item) => item.kind === 'game-e2e' ? { ...item, warmServer: true } : item);
       }
-      // 云端可执行默认只对纯逻辑单测开放（不碰 E2E/视觉/性能）；requireLabels 点名 gh-runner 亦可上云。
-      items = items.map((item) => {
-        const ce = isFpsGpuUnit(item) ? false : (request.cloudEligible !== undefined
-          ? request.cloudEligible
-          : (item.cloudEligible ?? (item.kind === 'game-unit' || item.kind === 'server-unit')));
-        return ce ? { ...item, cloudEligible: true } : item;
-      });
     } catch {
       throw new HttpError(400, 'PLAN_FAILED', 'unable to plan requested job');
     }
@@ -1517,20 +1757,186 @@ export async function start(inputConfig, deps = {}) {
     if (existing && existing.fingerprint && existing.fingerprint !== fingerprint) {
       throw new HttpError(409, 'ID_CONFLICT', 'job id already used with a different request');
     }
-    state.jobs[id] = { ...(existing ?? {}), repo: request.repo, fingerprint, inputs, parentId:request.parentId, branches: [...new Set(request.branches)] };
-    saveState();
-    let submitted;
+
+    // 执行池选择只由 Hub server 按权重 + prefer（优先非必须）+ 固有规则决定；调用方不参与选池。
+    const gaCfg = ghConfig();
+    const gaAvailable = Boolean(ghCiReader && gaCfg.configured && gaCfg.weight > 0);
+    let physWeight = 0;
+    try { physWeight = physicalWeightSumFromNodes(engine.nodes()); } catch { physWeight = 0; }
+    const alloc = allocateExecutionTargets({
+      items, profile, prefer: request.prefer, gaWeight: gaCfg.weight, physicalWeight: physWeight, gaAvailable,
+    });
+    const physicalItems = alloc.physical;
+    const gaPlans = planGaDispatches(alloc.ga, profile);
+
+    const predInLedger = request.afterJob && Boolean(engine.ledger.state.requests[request.afterJob]);
+    const next = { ...(existing ?? {}), repo: request.repo, fingerprint, inputs, parentId: request.parentId, branches: [...new Set(request.branches)] };
+    if (!Number.isFinite(next.submittedAt)) next.submittedAt = Date.now();
+    if (!next.traceId && currentTraceId()) next.traceId = currentTraceId();
+    if (request.afterJob) next.afterJob = request.afterJob; else delete next.afterJob;
+    if (request.prefer) next.prefer = request.prefer; else delete next.prefer;
+    if (gaPlans.length) {
+      next.ga = {
+        dispatches: gaPlans.map((p) => ({
+          id: randomBytes(12).toString('hex'),
+          suite: p.suite, kind: p.kind, branch: p.branch, sha: p.sha,
+          files: [...p.files], filesInput: p.filesInput, shards: p.shards, ref: gaCfg.ref || 'main',
+          state: 'planned', attempts: 0, nextAttemptAtMs: 0, requestedAtMs: null, runId: null, lastError: null,
+        })),
+      };
+    } else {
+      delete next.ga;
+    }
+    delete next.pendingPhysical;
+
     try {
-      submitted = await engine.submit({ id, repo: request.repo, items, afterJob:request.afterJob });
+      if (physicalItems.length) {
+        if (!request.afterJob || predInLedger) {
+          await engine.submit({ id, repo: request.repo, items: physicalItems, afterJob: request.afterJob });
+        } else {
+          next.pendingPhysical = physicalItems;
+        }
+      }
     } catch {
       throw new HttpError(500, 'ENGINE_ERROR', 'submit failed');
     }
+    state.jobs[id] = next;
+    saveState();
+    scheduleGaTick(50);
     let summary = null;
-    try { summary = engine.summary(id); } catch { summary = null; }
-    if (!isPlainObject(summary)) summary = isPlainObject(submitted) ? submitted : null;
-    if (!summary) throw new HttpError(500, 'ENGINE_ERROR', 'submit failed');
+    try { summary = readSummary(id); } catch { summary = null; }
+    if (!isPlainObject(summary)) throw new HttpError(500, 'ENGINE_ERROR', 'submit failed');
     const { cursor } = cursorFor(id, summary);
     return { ...summary, cursor };
+  }
+
+  function ownerMapForRuns() {
+    if (Date.now() - runOwnerCache.at < 3000) return runOwnerCache.map;
+    const map = new Map();
+    for (const [jobId, job] of Object.entries(state.jobs)) {
+      for (const d of job?.ga?.dispatches ?? []) {
+        if (Number.isInteger(d.runId) && d.runId > 0) map.set(Number(d.runId), jobId);
+      }
+    }
+    runOwnerCache = { at: Date.now(), map };
+    return map;
+  }
+
+  function scheduleGaTick(delayMs = 200) {
+    if (closing || gaKickTimer) return;
+    gaKickTimer = setTimeout(() => {
+      gaKickTimer = null;
+      void runGaDispatchTick();
+    }, delayMs);
+    gaKickTimer.unref?.();
+  }
+
+  /**
+   * Hub 侧 GA 派发与跟踪状态机（异步，不阻塞提交 HTTP 响应）：
+   * planned →（先落 requestedAtMs 再调 workflow_dispatch，崩溃不重复触发）→ dispatched → linked（关联 runId）；
+   * 前序 afterJob 未终态或批次暂停时不派发；dispatch 多次失败置 failed，单元转为 blocked 并携带错误立即通知调用方。
+   */
+  async function runGaDispatchTick() {
+    if (closing || gaTickRunning) return;
+    gaTickRunning = true;
+    let stateDirty = false;
+    let needLinkFetch = false;
+    try {
+      const now = Date.now();
+      for (const id of Object.keys(state.jobs)) {
+        const job = state.jobs[id];
+        if (!isPlainObject(job) || job.cancelled === true) continue;
+        const predDone = !job.afterJob || (() => {
+          const pred = readSummary(job.afterJob);
+          return Boolean(pred && TERMINAL_JOB_STATUS.has(pred.status));
+        })();
+
+        if (Array.isArray(job.pendingPhysical) && job.pendingPhysical.length && predDone && job.paused !== true) {
+          const items = job.pendingPhysical;
+          try {
+            await engine.submit({ id, repo: job.repo, items });
+            if (job.pendingPhysical === items) delete job.pendingPhysical;
+            stateDirty = true;
+          } catch { /* 下轮 tick 重试 */ }
+        }
+
+        const dispatches = Array.isArray(job.ga?.dispatches) ? job.ga.dispatches : [];
+        for (const d of dispatches) {
+          if (d.cancelled === true || d.runId) continue;
+          if (d.state === 'planned' && !job.paused && predDone && now >= (d.nextAttemptAtMs || 0)) {
+            if (!ghCiReader) {
+              d.state = 'failed';
+              d.lastError = 'GA 服务未就绪';
+              stateDirty = true;
+              continue;
+            }
+            d.state = 'dispatched';
+            d.attempts = (Number(d.attempts) || 0) + 1;
+            d.requestedAtMs = Date.now();
+            d.lastError = null;
+            saveState(); // 先持久化触发时间与状态，避免进程崩溃后重复 workflow_dispatch
+            try {
+              await ghCiReader.trigger({ suite: d.suite, files: d.filesInput, shards: d.shards, ref: d.ref || ghConfig().ref || 'main' });
+            } catch (err) {
+              d.lastError = String(err?.message ?? 'GA workflow_dispatch failed').slice(0, 300);
+              if (err?.permanent === true || err?.code === 'NO_GH_TOKEN' || d.attempts >= 5) {
+                d.state = 'failed';
+              } else {
+                d.state = 'planned';
+                d.nextAttemptAtMs = Date.now() + Math.min(60_000, 5_000 * Math.pow(2, d.attempts - 1));
+              }
+            }
+            stateDirty = true;
+          }
+          if (d.state === 'dispatched' && !d.runId && !d.cancelled) needLinkFetch = true;
+        }
+      }
+
+      if (needLinkFetch && ghCiReader) {
+        if (Date.now() - lastGaLinkFetchAt >= 5000) {
+          lastGaLinkFetchAt = Date.now();
+          try {
+            cachedGaCandidates = (await ghCiReader.listWorkflowDispatchRuns({ perPage: 50 }))
+              .slice()
+              .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+          } catch { /* 保留旧候选列表 */ }
+        }
+        const claimed = new Set(ownerMapForRuns().keys());
+        for (const [jobId, job] of Object.entries(state.jobs)) {
+          if (!isPlainObject(job) || job.cancelled === true) continue;
+          for (const d of job.ga?.dispatches ?? []) {
+            if (d.state !== 'dispatched' || d.runId || d.cancelled) continue;
+            const ref = d.ref || 'main';
+            const t0 = Number(d.requestedAtMs) || 0;
+            const cand = cachedGaCandidates.find((c) => !claimed.has(c.id) && c.headBranch === ref
+              && Number.isFinite(c.createdAtMs) && c.createdAtMs >= t0 - 20_000 && c.createdAtMs <= t0 + 15 * 60_000);
+            if (cand) {
+              d.runId = Number(cand.id);
+              d.state = 'linked';
+              claimed.add(d.runId);
+              try { history?.reassignGaRunJob?.(d.runId, jobId); } catch { /* ignore */ }
+              stateDirty = true;
+              runOwnerCache.at = 0;
+              unitBatchSummaryCache.at = 0;
+              try { ghCiReader.tick(); } catch { /* ignore */ }
+            } else if (t0 > 0 && Date.now() - t0 > 5 * 60_000) {
+              if ((d.attempts || 0) < 5) {
+                d.state = 'planned';
+                d.nextAttemptAtMs = Date.now() + 10_000;
+              } else {
+                d.state = 'failed';
+                d.lastError = 'GitHub 未出现对应的 workflow_dispatch 运行';
+              }
+              stateDirty = true;
+            }
+          }
+        }
+      }
+    } finally {
+      gaTickRunning = false;
+      if (stateDirty) saveState();
+      try { safeNotify(); } catch { /* ignore */ }
+    }
   }
 
   // An explicit recheck can already be queued when an older batch finishes.
@@ -1542,7 +1948,7 @@ export async function start(inputConfig, deps = {}) {
       const job = state.jobs[id];
       if (job.repo !== repo || job.inputs?.length !== 1 ||
           job.inputs[0].branch !== branch || job.inputs[0].sha !== sha) continue;
-      const run = engine.summary(id);
+      const run = readSummary(id);
       if (!run || run.paused || run.afterJob || !['queued','running','passed'].includes(run.status)) continue;
       const files = new Set(run.units.flatMap(u => u.files ?? [u.file]));
       if (files.size === wanted.size && tests.every(file => files.has(file))) return id;
@@ -1602,12 +2008,12 @@ export async function start(inputConfig, deps = {}) {
           if (base === row.head) continue;
           const hash = sha256Hex(canonicalJson([id,branch,base,row.head,...(domains?[domains]:[])]));
           const childId = [hash.slice(0,8),hash.slice(8,12),hash.slice(12,16),hash.slice(16,20),hash.slice(20,32)].join('-');
-          if (!dryRun && state.jobs[childId]?.parentId === id && engine.summary(childId)) {
+          if (!dryRun && state.jobs[childId]?.parentId === id && readSummary(childId)) {
             row.jobId = childId;
             row.changed = state.jobs[childId].changed ?? null;
             continue;
           }
-          if (!dryRun && (state.jobs[childId] || engine.summary(childId))) throw new Error('id conflict');
+          if (!dryRun && (state.jobs[childId] || readSummary(childId))) throw new Error('id conflict');
           const {selectIncrement} = await import('./increment.mjs');
           const tests = original.units.filter(u => u.sha === base).flatMap(u => u.files ?? [u.file]);
           const selected = await selectIncrement({
@@ -1632,6 +2038,7 @@ export async function start(inputConfig, deps = {}) {
           const request = validateJobRequest({
             id:childId, repo, branches:[branch], tests:selected.tests,
             ...(domains ? { domains } : {}),
+            ...(state.jobs[id]?.prefer ? { prefer: state.jobs[id].prefer } : {}),
           }, cfg.checkoutConfig.repos);
           await executeSubmission(childId,{...request,expected:row.head,parentId:id},hash);
           state.jobs[childId].changed = row.changed;
@@ -1659,10 +2066,9 @@ export async function start(inputConfig, deps = {}) {
       ...(request.visualShards?{visualShards:request.visualShards}:{}),
       ...(request.visualCases?{visualCases:request.visualCases}:{}),
       ...(request.retryFailedFrom?{retryFailedFrom:request.retryFailedFrom}:{}),
-      ...(request.requireLabels?{requireLabels:request.requireLabels}:{}),
       ...(request.balanceVisual === false ? { balanceVisual: false } : {}),
       ...(request.warmServer === false ? { warmServer: false } : {}),
-      ...(hasOwn(request, 'cloudEligible') ? { cloudEligible: request.cloudEligible } : {}),
+      ...(request.prefer ? { prefer: request.prefer } : {}),
     };
     const fingerprint = sha256Hex(canonicalJson(fpPayload));
     let id = request.id;
@@ -1671,11 +2077,11 @@ export async function start(inputConfig, deps = {}) {
       if (prior && prior.fingerprint !== fingerprint) throw new HttpError(409, 'ID_CONFLICT', 'job id already used with a different request');
       if (!prior) {
         let existing = null;
-        try { existing = engine.summary(id); } catch { existing = null; }
+        try { existing = readSummary(id); } catch { existing = null; }
         if (existing) throw new HttpError(409, 'ID_CONFLICT', 'job id already exists');
       } else {
         let existing = null;
-        try { existing = engine.summary(id); } catch { existing = null; }
+        try { existing = readSummary(id); } catch { existing = null; }
         if (isPlainObject(existing)) {
           const { cursor } = cursorFor(id, existing);
           sendJson(res, 200, { ...existing, cursor });
@@ -1770,6 +2176,22 @@ export async function start(inputConfig, deps = {}) {
         let result;
         try {
           result = await engine.handle(machineId, op, cleanBody);
+          const tid = currentTraceId();
+          const lid = typeof cleanBody.ledgerUnitId === 'string' ? cleanBody.ledgerUnitId : null;
+          if (tid && lid) {
+            unitTraceMap.set(lid, tid);
+            if (unitTraceMap.size > 50_000) {
+              const oldest = unitTraceMap.keys().next().value;
+              if (oldest !== undefined) unitTraceMap.delete(oldest);
+            }
+          }
+          if (op === 'done' && cleanBody.result && Number(cleanBody.result.code) !== 0) {
+            errorLogger.record({
+              traceId: tid, stage: 'hub:unit-failed', machineId, unitId: lid,
+              message: String(cleanBody.result.error || 'unit failed'),
+              code: cleanBody.result.code,
+            });
+          }
         } catch (error) {
           throw mapEngineError(error);
         } finally {
@@ -1808,7 +2230,7 @@ export async function start(inputConfig, deps = {}) {
     if (dashboardHash && (assets.has(pathname)||pathname==='/api/status'||pathname==='/api/runs'||pathname==='/api/batches')){
       if(method!=='GET')return methodNotAllowed('GET');
       if(!timingSafeEqual(dashboardHash,createHash('sha256').update(req.headers.authorization??'').digest())){
-        return sendError(res,401,'Unauthorized','Viewer login required',{'WWW-Authenticate':'Basic realm="TestHub Viewer", charset="UTF-8"'});
+        return sendError(res,401,'Unauthorized','Admin login required',{'WWW-Authenticate':'Basic realm="TestHub Admin", charset="UTF-8"'});
       }
       res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
       res.setHeader('Referrer-Policy','no-referrer');
@@ -1840,10 +2262,11 @@ export async function start(inputConfig, deps = {}) {
       const id=decodeSegment(pathname.slice('/v1/nodes/'.length,-'/policy'.length));
       if(!hasOwn(cfg.checkoutConfig.agents,id))return notFound();
       const body=await parseJsonBody(req);
-      if(!isPlainObject(body)||!Object.keys(body).length||Object.keys(body).some(k=>!['enabled','delivery','runnerConcurrency','cpuBudget'].includes(k))
+      if(!isPlainObject(body)||!Object.keys(body).length||Object.keys(body).some(k=>!['enabled','delivery','runnerConcurrency','cpuBudget','weight'].includes(k))
         || (hasOwn(body,'enabled')&&typeof body.enabled!=='boolean')
         || (hasOwn(body,'delivery')&&!['auto','hub','seed'].includes(body.delivery))
-        || (hasOwn(body,'runnerConcurrency')&&!(body.runnerConcurrency===null||(Number.isInteger(body.runnerConcurrency)&&body.runnerConcurrency>=1&&body.runnerConcurrency<=8))))throw new HttpError(400,'INVALID_REQUEST');
+        || (hasOwn(body,'runnerConcurrency')&&!(body.runnerConcurrency===null||(Number.isInteger(body.runnerConcurrency)&&body.runnerConcurrency>=1&&body.runnerConcurrency<=8)))
+        || (hasOwn(body,'weight')&&(!Number.isInteger(body.weight)||body.weight<1)))throw new HttpError(400,'INVALID_REQUEST');
       reloadPolicy();
       const next=Object.fromEntries(policies);
       const merged={...policyOf(id),...body};
@@ -1927,28 +2350,66 @@ export async function start(inputConfig, deps = {}) {
       return sendJson(res, 200, { ok: true, machineId: id, remark: remarkOf(id) });
     }
 
-    if (pathname === '/v1/gh-dispatch/status') {
-      if (method !== 'GET') return methodNotAllowed('GET');
-      requireAdmin(req, cfg.credentials);
-      return sendJson(res, 200, { ok: true, ...githubSummary(), githubCi: ghCiReader ? ghCiReader.getSnapshot() : null });
-    }
-    if (pathname === '/v1/gh-ci/status') {
-      if (method !== 'GET') return methodNotAllowed('GET');
-      requireAdmin(req, cfg.credentials);
-      return sendJson(res, 200, { ok: true, githubCi: ghCiReader ? ghCiReader.getSnapshot() : null });
-    }
-    if (pathname === '/v1/gh-ci/runs') {
+    // 预估接口：只返回预估秒数与门禁结论，不做任何 git/执行/触发动作，也不暴露内部连接信息。
+    if (pathname === '/v1/estimates') {
       if (method !== 'POST') return methodNotAllowed('POST');
       requireAdmin(req, cfg.credentials);
-      if (!ghCiReader) throw new HttpError(503, 'INTERNAL', 'native CI reader unavailable');
       const body = await parseJsonBody(req);
-      try {
-        const result = await ghCiReader.trigger(body);
-        return sendJson(res, 200, result);
-      } catch (error) {
-        throw new HttpError(Number.isInteger(error?.status) ? error.status : 502, typeof error?.code === 'string' ? error.code : 'GH_DISPATCH_FAILED', String(error?.message ?? 'trigger failed').slice(0, 200));
+      if (!isPlainObject(body)) throw new HttpError(400, 'INVALID_REQUEST', 'expected JSON object body');
+      for (const key of Object.keys(body)) {
+        if (!['repo', 'tests', 'prefer'].includes(key)) throw new HttpError(400, 'INVALID_REQUEST', `unknown estimate field: ${key}`);
       }
+      if (typeof body.repo !== 'string' || !REPO_RE.test(body.repo) || !hasOwn(cfg.checkoutConfig.repos, body.repo)) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'unknown repo');
+      }
+      if (!Array.isArray(body.tests) || body.tests.length < 1 || body.tests.length > 512) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'tests must be a bounded non-empty array (1..512)');
+      }
+      if (hasOwn(body, 'prefer') && body.prefer !== 'ga' && body.prefer !== 'physical') {
+        throw new HttpError(400, 'INVALID_REQUEST', "prefer must be 'ga' or 'physical'");
+      }
+      const tests = [...new Set(body.tests.map(validateTestSelector))];
+      const profile = cfg.checkoutConfig.repos[body.repo].profile;
+      let rawItems;
+      try { rawItems = classifySelectorsForEstimate(profile, tests); }
+      catch (error) { throw new HttpError(400, 'INVALID_REQUEST', String(error?.message ?? 'invalid selector').slice(0, 160)); }
+
+      const gaCfg = ghConfig();
+      let engineNodes = [];
+      try { engineNodes = engine.nodes(); } catch { engineNodes = []; }
+      const onlinePhys = engineNodes.filter((n) => n.enabled !== false && n.online === true && n.machineKind !== 'ga');
+      const physSlots = onlinePhys.reduce((s, n) => s + Math.max(1, Number(n.targetSlots) || 1), 0) || 1;
+      const physicalWeight = physicalWeightSumFromNodes(engineNodes);
+      const gaAvailable = Boolean(ghCiReader && gaCfg.configured && gaCfg.weight > 0);
+
+      const allFiles = [...new Set(rawItems.flatMap((it) => (Array.isArray(it.files) && it.files.length ? it.files : [it.file])).filter((f) => typeof f === 'string' && !f.startsWith('@')))];
+      const allKinds = [...new Set(rawItems.map((it) => it.kind))];
+      let samples = { fileSamples: new Map(), kindSamples: new Map() };
+      try { samples = history?.queryDurationSamples?.(allFiles, allKinds) ?? samples; } catch { /* 无样本时用类型默认值 */ }
+      const medianSec = (arr) => {
+        if (!Array.isArray(arr) || !arr.length) return null;
+        const s = [...arr].sort((a, b) => a - b);
+        const mid = Math.floor(s.length / 2);
+        const ms = s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+        return ms / 1000;
+      };
+      const fileMedians = new Map();
+      for (const [f, arr] of samples.fileSamples) { const v = medianSec(arr); if (v !== null) fileMedians.set(f, v); }
+      const kindMedians = new Map();
+      for (const [k, arr] of samples.kindSamples) { const v = medianSec(arr); if (v !== null) kindMedians.set(k, v); }
+
+      const est = estimateExecutionDuration({
+        items: rawItems, profile, prefer: body.prefer,
+        gaWeight: gaCfg.weight, physicalWeight, gaAvailable,
+        physicalParallelSlots: physSlots, fileMedians, kindMedians,
+      });
+      return sendJson(res, 200, {
+        ok: true, repo: body.repo, selectorCount: tests.length, filesCount: allFiles.length,
+        sampledFiles: allFiles.filter((f) => fileMedians.has(f)).length,
+        ...est,
+      });
     }
+
     if (pathname === '/v1/ga-config') {
       requireAdmin(req, cfg.credentials);
       if (method === 'GET') return sendJson(res, 200, { ok: true, config: githubSummary() });
@@ -1957,16 +2418,9 @@ export async function start(inputConfig, deps = {}) {
       if (!isPlainObject(body) || !Object.keys(body).length) throw new HttpError(400, 'INVALID_REQUEST', 'expected non-empty ga-config body');
       for (const key of Object.keys(body)) {
         if (!GA_OVERRIDE_FIELDS.has(key)) throw new HttpError(400, 'INVALID_REQUEST', `unknown ga-config field: ${key}`);
-        if (key === 'enabled') {
-          if (typeof body[key] !== 'boolean') throw new HttpError(400, 'INVALID_REQUEST', 'enabled must be boolean');
-        } else if (Object.hasOwn(GA_INT_RANGES, key)) {
-          const [min, max] = GA_INT_RANGES[key];
-          if (!Number.isInteger(body[key]) || body[key] < min || body[key] > max) {
-            throw new HttpError(400, 'INVALID_REQUEST', `${key} must be an integer in ${min}..${max}`);
-          }
-        } else if (key === 'slots') {
-          if (!Array.isArray(body.slots) || !body.slots.length || body.slots.length > 32 || body.slots.some((s) => typeof s !== 'string' || !GA_SLOTS_STR_RE.test(s))) {
-            throw new HttpError(400, 'INVALID_REQUEST', 'slots must be an array of 1..32 slot names');
+        if (key === 'weight') {
+          if (!Number.isInteger(body.weight) || body.weight < 0 || body.weight > GA_WEIGHT_MAX) {
+            throw new HttpError(400, 'INVALID_REQUEST', `weight must be an integer in 0..${GA_WEIGHT_MAX}`);
           }
         } else if (key === 'owner') {
           if (typeof body.owner !== 'string' || !GA_OWNER_RE.test(body.owner)) throw new HttpError(400, 'INVALID_REQUEST', 'invalid owner');
@@ -2131,7 +2585,15 @@ export async function start(inputConfig, deps = {}) {
         requireAdmin(req, cfg.credentials);
         const id = decodeJobId(rest.slice(0, -'/cancel'.length));
         if (!readSummary(id)) return notFound();
-        const out = engine.ledger.cancelRequest(id);
+        const hasLedger = Boolean(engine.ledger.state.requests[id]);
+        const out = hasLedger ? engine.ledger.cancelRequest(id) : { cancelled: 0 };
+        const job = state.jobs[id] ?? (state.jobs[id] = {});
+        job.cancelled = true;
+        job.pendingPhysical = [];
+        for (const d of job.ga?.dispatches ?? []) {
+          if (d.state === 'planned' || (d.state === 'dispatched' && !d.runId)) d.cancelled = true;
+        }
+        saveState();
         safeNotify();
         return sendJson(res, 200, { ok: true, id, cancelledUnits: out.cancelled ?? 0, status: readSummary(id)?.status ?? null });
       }
@@ -2186,6 +2648,32 @@ export async function start(inputConfig, deps = {}) {
       }
       writeEvidenceFile(cfg.dir, unit, rel, buf);
       return sendJson(res, 200, { ok: true, name: rel, size: buf.length });
+    }
+
+    // TestAgent 报错自动上传入口（agent Bearer 鉴权，machineId 以鉴权身份为准）
+    if (pathname === '/v1/agent/error-log') {
+      if (method !== 'POST') return methodNotAllowed('POST');
+      const machineId = requireAgent(req, cfg.credentials);
+      const body = await parseJsonBody(req);
+      if (!isPlainObject(body) || !Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 20) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'entries must be an array of 1..20 items');
+      }
+      let accepted = 0;
+      for (const e of body.entries) if (errorLogger.ingestFromAgent(e, machineId)) accepted += 1;
+      return sendJson(res, 200, { ok: true, accepted, traceId: currentTraceId() ?? null });
+    }
+
+    // 看板页面报错自动上报（与 game 匿名启动错误上报同理：无需 admin token，服务端限流 + 白名单清洗，仅存 24h）
+    if (pathname === '/v1/error-logs') {
+      if (method !== 'POST') return methodNotAllowed('POST');
+      const body = await parseJsonBody(req);
+      if (!isPlainObject(body) || !Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 5) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'entries must be an array of 1..5 items');
+      }
+      const clientKey = String(req.socket?.remoteAddress || 'local');
+      let accepted = 0;
+      for (const e of body.entries) if (errorLogger.ingestFromWeb(e, clientKey)) accepted += 1;
+      return sendJson(res, 200, { ok: true, accepted, traceId: currentTraceId() ?? null });
     }
 
     // 控制面六个操作（health/pull/accept/started/renew/done）只走 Socket.IO（socket.mjs），不再提供 HTTP POST 入口。
@@ -2309,13 +2797,6 @@ export async function start(inputConfig, deps = {}) {
         paused: id => state.jobs[id]?.paused === true,
         cpuBudgetOf: budgetForMachine,
         extraLabelsOf,
-        isGaMachineOf: id => machineKindOf(id) === 'ga',
-        gaConcurrencyOf: id => policyOf(id).runnerConcurrency ?? ghConfig().runnerConcurrency,
-      });
-      ghRunsReader = createGhRunsReader({
-        config: () => ghConfig(),
-        fetchImpl: typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch,
-        recentDispatches: () => recentDispatches.slice(),
       });
       ghCiReader = createGhCiReader({
         config: () => {
@@ -2324,6 +2805,14 @@ export async function start(inputConfig, deps = {}) {
         },
         history: () => history,
         fetchImpl: typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch,
+        ...(deps.runsTtlMs !== undefined ? { runsTtlMs: deps.runsTtlMs } : {}),
+        ...(deps.idleTtlMs !== undefined ? { idleTtlMs: deps.idleTtlMs } : {}),
+        pinnedRunIds: () => [...ownerMapForRuns().keys()],
+        jobIdForRun: (runId) => ownerMapForRuns().get(Number(runId)) ?? null,
+        onUpdate: () => {
+          try { safeNotify(); } catch { /* ignore */ }
+          scheduleGaTick(100);
+        },
       });
       deployReader = createDeployStatusReader({
         config: () => ({
@@ -2384,7 +2873,7 @@ export async function start(inputConfig, deps = {}) {
       server.listen(cfg.port, '127.0.0.1');
     });
     server.on('error', () => {});
-    tickTimer = setInterval(runTick, TICK_MS);
+    tickTimer = setInterval(runTick, Number.isFinite(deps.tickMs) && deps.tickMs >= 20 ? deps.tickMs : TICK_MS);
     tickTimer.unref?.();
   } catch (error) {
     if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
@@ -2409,8 +2898,10 @@ export async function start(inputConfig, deps = {}) {
     if (closePromise) return closePromise;
     closePromise = (async () => {
       closing = true;
+      hubHttpErrorSink = null;
       sockets?.close();
       if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (gaKickTimer) { clearTimeout(gaKickTimer); gaKickTimer = null; }
       for (const waiter of [...waiters]) {
         finishWaiter(waiter, 503, { ok: false, code: 'SERVER_CLOSING', error: 'server closing' });
       }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { createClientErrorLimiter as createLimiterCore } from '../../../tools/diagnostics/client-error-core.mjs';
 import {
   CLIENT_ERROR_BODY_LIMIT,
   CLIENT_ERROR_GROUPS,
@@ -94,49 +95,14 @@ export interface ClientErrorRateLimiter {
 export const CLIENT_ERROR_LIMITS = Object.freeze({ perUserPerMin: 10, perIpPerMin: 3, globalPerMin: 120, maxKeys: 4096 });
 
 /** 进程内、固定分钟窗口、懒清理的有界计数器（实例在 api 插件外创建，双前缀共享同一实例）。 */
+/** 固定分钟窗口有界限流器：单一实现位于 tools/diagnostics/client-error-core.mjs（TestHub 同用）。 */
 export function createClientErrorLimiter(opts: { maxKeys?: number; globalPerMin?: number } = {}): ClientErrorRateLimiter {
-  const counts = new Map<string, { minute: number; count: number }>();
-  const maxKeys = opts.maxKeys ?? CLIENT_ERROR_LIMITS.maxKeys;
-  const globalPerMin = opts.globalPerMin ?? CLIENT_ERROR_LIMITS.globalPerMin;
-  let currentMinute = -1;
-
-  const ensureWindow = (minute: number) => {
-    if (minute === currentMinute) return;
-    for (const [k, v] of counts) if (v.minute !== minute) counts.delete(k);
-    currentMinute = minute;
-  };
-
-  return {
-    hit(userId, ip, realNowMs) {
-      const now = Number.isFinite(realNowMs) ? realNowMs : Date.now();
-      const minute = Math.floor(now / 60_000);
-      ensureWindow(minute);
-
-      const needed: { key: string; max: number }[] = [
-        { key: 'g:', max: globalPerMin },
-        userId !== null
-          ? { key: `u:${userId}`, max: CLIENT_ERROR_LIMITS.perUserPerMin }
-          : { key: `ip:${ip}`, max: CLIENT_ERROR_LIMITS.perIpPerMin },
-      ];
-
-      let newKeys = 0;
-      for (const n of needed) {
-        const cur = counts.get(n.key);
-        if (cur && cur.minute === minute) {
-          if (cur.count >= n.max) return false;
-        } else {
-          if (counts.size + newKeys >= maxKeys) return false; // 表满拒绝新键
-          newKeys += 1;
-        }
-      }
-      for (const n of needed) {
-        const cur = counts.get(n.key);
-        if (cur && cur.minute === minute) cur.count += 1;
-        else counts.set(n.key, { minute, count: 1 });
-      }
-      return true;
-    },
-  };
+  return createLimiterCore({
+    maxKeys: opts.maxKeys ?? CLIENT_ERROR_LIMITS.maxKeys,
+    globalPerMin: opts.globalPerMin ?? CLIENT_ERROR_LIMITS.globalPerMin,
+    perUserPerMin: CLIENT_ERROR_LIMITS.perUserPerMin,
+    perIpPerMin: CLIENT_ERROR_LIMITS.perIpPerMin,
+  });
 }
 
 export interface ClientErrorRouteDeps {

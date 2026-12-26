@@ -8,7 +8,7 @@
  * - 快速切换目标或取消动作时立即清空旧待播队列，优先最新有效动作；
  * - 重听（replayLast）严格复播同一变体或同一动态计划，绝不消耗轮换游标。
  */
-import { inspectionLine, type ObjectInspection } from '../../../core/interaction/voiceBinding';
+import { inspectionLinesFor, type ObjectInspection } from '../../../core/interaction/voiceBinding';
 import type { Game } from '../../../game';
 import type { SceneScope } from '../../scope';
 import { SpeechVariantRotator, type SpeechVariant } from '../../../core/scene/voice/speechGroups.mjs';
@@ -24,6 +24,7 @@ export interface SpokenOutcome {
 
 export class SceneVoiceQueue {
   readonly rotator: SpeechVariantRotator;
+  private readonly inspectCursors = new Map<string, number>();
   private lastSpoken: SpokenOutcome | null = null;
   private queuedTimer: (() => void) | null = null;
   private activeToken = 0;
@@ -70,9 +71,18 @@ export class SceneVoiceQueue {
     };
   }
 
-  /** 每次实际激活只调用一次。点击声与句子各自遵循音量设置，不阻塞接近和提交。 */
+  /** 每次实际激活只调用一次。按对象语境列表轮换且不连续重复，点击声与句子各自遵循音量设置，不阻塞接近和提交。 */
   inspect(target: ObjectInspection): SpokenOutcome {
-    const line = inspectionLine(target);
+    const lines = inspectionLinesFor(target);
+    const key = target.defId ?? target.en.toLowerCase();
+    let line: Pick<SpeechVariant, 'en' | 'zh'>;
+    if (lines.length <= 1) {
+      line = lines[0];
+    } else {
+      const idx = this.inspectCursors.get(key) ?? 0;
+      line = lines[idx % lines.length];
+      this.inspectCursors.set(key, (idx + 1) % lines.length);
+    }
     this.clearPending();
     this.lastSpoken = line;
     this.game.audio.click();

@@ -1,6 +1,6 @@
 /**
- * 家长中心：入口需要长按 3 秒，再通过 PIN 或一道乘法题（只防孩子误触，不是安全认证）。
- * 角色管理、练习报告、课程与休息设置、登录设备与删除。
+ * 家长中心：通过 PIN 或乘法题进入（只防孩子误触，不是安全认证）。
+ * 账号与登录设备、角色管理、练习报告、课程与声音设置、错误日志。
  */
 import type { Game } from '../../game';
 import type { SkillStat } from '../../core/types';
@@ -17,6 +17,7 @@ import { openCharacterWithTakeover } from '../../auth/characterTakeover';
 import { openDeviceListModal } from '../../auth/deviceListModal';
 import { confirmSignOut } from '../auth/profiles';
 import { performanceOverlay, type PerfOverlayMode } from '../../ui/scene/platform/performanceOverlay';
+import { clearClientErrorLogs, formatClientErrorLogs, getClientErrorLogs } from '../../ui/scene/platform/clientErrors';
 
 type Tab = 'account' | 'profiles' | 'report' | 'settings';
 
@@ -25,7 +26,7 @@ const OUTCOME_LABEL: Record<string, string> = { independent: '独立完成', hin
 const REST_OPTIONS: Array<[number, string]> = [
   [0, '不提醒'],
   [10, '10 分钟'],
-  [15, '15 分钟（默认）'],
+  [15, '15 分钟'],
   [20, '20 分钟'],
   [30, '30 分钟'],
   [45, '45 分钟'],
@@ -34,7 +35,7 @@ const REST_OPTIONS: Array<[number, string]> = [
 
 function skillLabel(game: Game, id: string): string {
   if (id.startsWith('en.pet.')) {
-    const action = game.content.raw.scenes.petActions.find(a => a.id === id.slice(7));
+    const action = game.content.raw.scenes.petActions.find((a) => a.id === id.slice(7));
     if (action) return `${action.en}（${action.label}）`;
   }
   if (id.startsWith('en.word.')) {
@@ -42,9 +43,7 @@ function skillLabel(game: Game, id: string): string {
     return w ? `${w.en}（${w.zh}）` : id;
   }
   if (id.startsWith('math.')) return mathLabel(id.slice(5));
-  // 59 号：服务工作里的英语任务（美容院接待、收银对话）记在这个技能下；不写名字会在家长中心显示成原始 id
   if (id === 'en.service') return '工作英语（Service English）';
-  if (id === 'legacy.english') return '英语任务（旧版存档迁移）';
   return id;
 }
 
@@ -59,6 +58,15 @@ function sumOf(skills: Record<string, SkillStat>, prefix: string): SkillStat {
   return out;
 }
 
+function cardHeader(title: string, badge?: HTMLElement | null): HTMLElement {
+  return h(
+    'div',
+    { class: 'parent-card-head' },
+    h('h3', { class: 'section-title' }, title),
+    badge ?? null,
+  );
+}
+
 export function parentScene(game: Game): Scene {
   const c = () => game.content;
   let root: HTMLElement | null = null;
@@ -70,10 +78,38 @@ export function parentScene(game: Game): Scene {
   const toggle = (label: string, value: boolean, onChange: (next: boolean) => void): HTMLElement =>
     h(
       'label',
-      { class: 'setting-row' },
-      h('span', null, label),
+      { class: 'setting-row parent-toggle-row' },
+      h('span', { class: 'parent-toggle-text' }, label),
       h('input', { type: 'checkbox', checked: value, onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked) }),
     );
+
+  const rangeRow = (
+    label: string,
+    value: number,
+    onLive: (v: number) => void,
+    onCommit: (v: number) => void,
+  ): HTMLElement => {
+    const pct = h('span', { class: 'parent-range-val' }, `${Math.round(value * 100)}%`);
+    const slider = h('input', {
+      type: 'range',
+      class: 'parent-range',
+      min: '0',
+      max: '100',
+      value: String(Math.round(value * 100)),
+      'aria-label': label,
+      oninput: (e: Event) => {
+        const next = Number((e.target as HTMLInputElement).value) / 100;
+        pct.textContent = `${Math.round(next * 100)}%`;
+        onLive(next);
+      },
+      onchange: (e: Event) => {
+        const next = Number((e.target as HTMLInputElement).value) / 100;
+        pct.textContent = `${Math.round(next * 100)}%`;
+        onCommit(next);
+      },
+    }) as HTMLInputElement;
+    return h('div', { class: 'parent-range-row' }, h('span', { class: 'parent-range-label' }, label), slider, pct);
+  };
 
   const choiceRow = (label: string, options: Array<{ value: string; text: string }>, current: string, onPick: (v: string) => void): HTMLElement =>
     h(
@@ -84,7 +120,43 @@ export function parentScene(game: Game): Scene {
         'div',
         { class: 'row wrap' },
         ...options.map((o) =>
-          h('button', { type: 'button', class: `mini-chip${o.value === current ? ' active' : ''}`, 'aria-pressed': o.value === current ? 'true' : 'false', onclick: () => onPick(o.value) }, o.text),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `mini-chip${o.value === current ? ' active' : ''}`,
+              'aria-pressed': o.value === current ? 'true' : 'false',
+              onclick: () => onPick(o.value),
+            },
+            o.text,
+          ),
+        ),
+      ),
+    );
+
+  // ───────────────────── 账号 ─────────────────────
+  const accountTab = (): HTMLElement =>
+    h(
+      'div',
+      { class: 'parent-tab parent-single-col', 'data-account-tab': game.account.status },
+      h(
+        'section',
+        { class: 'glass-card parent-card' },
+        cardHeader(
+          '👤 当前账号',
+          h(
+            'span',
+            { class: `chip${game.account.remember ? ' chip-active' : ' chip-idle'}` },
+            game.account.remember ? '记住登录 30 天' : '普通会话',
+          ),
+        ),
+        h('div', { class: 'parent-account-name' }, game.account.user?.username ?? '（未登录）'),
+        h('p', { class: 'muted small' }, '同一账号可以在不同设备游玩不同角色，同一角色只在一个页面记录进度。'),
+        h(
+          'div',
+          { class: 'row wrap' },
+          candyBtn('📱 查看设备列表', 'purple', () => openDeviceListModal(game, () => confirmSignOut(game))),
+          candyBtn('退出登录', 'cream', () => confirmSignOut(game)),
         ),
       ),
     );
@@ -96,48 +168,71 @@ export function parentScene(game: Game): Scene {
     if (!list) return h('p', { class: 'muted center' }, 'Connect to manage characters / 联网后管理角色');
     if (!game.hasProfile) return h('p', { class: 'muted center' }, '角色已被切走……');
     const current = game.s.profile.characterId;
-    const nameInput = h('input', { class: 'text-input', type: 'text', maxlength: NICKNAME_MAX, value: game.s.profile.nickname, 'aria-label': '角色昵称' }) as HTMLInputElement;
-    const body = h('div', { class: 'parent-tab' },
-      h('section', { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, `当前角色：${game.s.profile.nickname}`),
-        h('div', { class: 'row' }, nameInput, candyBtn('保存昵称', 'purple', () => void game.do({ type: 'setNickname', nickname: nameInput.value }))),
+    const nameInput = h('input', {
+      class: 'text-input',
+      type: 'text',
+      maxlength: NICKNAME_MAX,
+      value: game.s.profile.nickname,
+      'aria-label': '角色昵称',
+    }) as HTMLInputElement;
+    return h(
+      'div',
+      { class: 'parent-tab' },
+      h(
+        'section',
+        { class: 'glass-card parent-card' },
+        cardHeader(`当前角色：${game.s.profile.nickname}`),
+        h('div', { class: 'row wrap' }, nameInput, candyBtn('保存昵称', 'purple', () => void game.do({ type: 'setNickname', nickname: nameInput.value }))),
         h('p', { class: 'muted small' }, `创建于 ${formatTime(game.s.profile.createdAt)} · 上次去了${sceneName(game, game.s.profile.lastScene)}`),
       ),
       h(
         'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, `全部角色（${list.length} / ${c().raw.economy.maxProfiles}）`),
+        { class: 'glass-card parent-card' },
+        cardHeader(
+          `全部角色（${list.length} / ${c().raw.economy.maxProfiles}）`,
+          candyBtn('✨ 新建角色', 'purple', () => game.go('create'), { class: 'btn-sm' }),
+        ),
         h('p', { class: 'muted small' }, '每个角色的进度互相隔离。删除角色需要输入昵称确认，删除后无法恢复。'),
-        ...list.map((p) =>
-          h(
-            'div',
-            { class: 'profile-row' },
-            bustNode(game, { appearance: p.appearance, outfit: p.outfit }, 60),
-            h('div', { class: 'profile-row-info' }, h('b', null, p.nickname), h('div', { class: 'muted small' }, `${p.coins} 星星币 · 上次去了${sceneName(game, p.lastScene)}`)),
-            p.characterId === current
-              ? h('span', { class: 'chip' }, '正在游玩')
-              : candyBtn('切换到这个角色', 'cream', () => void openCharacterWithTakeover(game, p.characterId, () => game.go(game.s.profile.lastScene))),
-            candyBtn('删除', 'pink', () => confirmDelete(p.characterId, p.nickname, p.version), { class: 'btn-danger' }),
+        h(
+          'div',
+          { class: 'parent-profile-list' },
+          ...list.map((p) =>
+            h(
+              'div',
+              { class: `profile-row${p.characterId === current ? ' is-current' : ''}` },
+              bustNode(game, { appearance: p.appearance, outfit: p.outfit }, 56),
+              h(
+                'div',
+                { class: 'profile-row-info' },
+                h('b', null, p.nickname),
+                h('div', { class: 'muted small' }, `${p.coins} 星光币 · 上次去了${sceneName(game, p.lastScene)}`),
+              ),
+              p.characterId === current
+                ? h('span', { class: 'chip chip-active' }, '正在游玩')
+                : candyBtn('切换到这个角色', 'cream', () => void openCharacterWithTakeover(game, p.characterId, () => game.go(game.s.profile.lastScene)), { class: 'btn-sm' }),
+              candyBtn('删除', 'pink', () => confirmDelete(p.characterId, p.nickname, p.version), { class: 'btn-danger btn-sm' }),
+            ),
           ),
         ),
-        candyBtn('✨ 新建角色', 'purple', () => {
-          game.go('create');
-        }),
       ),
     );
-    return body;
   };
 
   const confirmDelete = (characterId: string, nickname: string, version: number): void => {
     const input = h('input', { class: 'text-input', type: 'text', 'aria-label': '输入昵称以确认删除' }) as HTMLInputElement;
     openModal({
       title: `删除角色「${nickname}」？`,
-      content: h('div', null, h('p', null, '这个角色的金币、家具、贴纸、照片和练习记录都会被删除，且无法恢复。'), h('label', { class: 'field-label' }, '请输入这个角色的昵称以确认：'), input),
+      content: h(
+        'div',
+        null,
+        h('p', null, '这个角色的金币、家具、贴纸、照片和练习记录都会被删除，且无法恢复。'),
+        h('label', { class: 'field-label' }, '请输入这个角色的昵称以确认：'),
+        input,
+      ),
       actions: [
         {
           label: '确认删除',
           variant: 'pink',
-          // 昵称不对时弹窗留着，让家长接着改；真的删了才关
           keepOpen: true,
           onClick: () => {
             if (input.value.trim() !== nickname) {
@@ -146,14 +241,20 @@ export function parentScene(game: Game): Scene {
             }
             void (async () => {
               const play = game.play;
-              if (!play || !play.online) { toast('请联网后再删除角色。', 'gentle'); return; }
+              if (!play || !play.online) {
+                toast('请联网后再删除角色。', 'info');
+                return;
+              }
               try {
-                const result = await play.pump.exclusive(() => game.account.api.deleteCharacter(characterId, {
-                  requestId: crypto.randomUUID(), expectedVersion: characterId === play.id ? play.version : version,
-                }));
+                const result = await play.pump.exclusive(() =>
+                  game.account.api.deleteCharacter(characterId, {
+                    requestId: crypto.randomUUID(),
+                    expectedVersion: characterId === play.id ? play.version : version,
+                  }),
+                );
                 if (game.play !== play || !result.deleted) return;
               } catch {
-                toast('没有确认删除，请联网后核对角色列表。', 'gentle');
+                toast('没有确认删除，请联网后核对角色列表。', 'info');
                 return;
               }
               closeModal();
@@ -178,9 +279,7 @@ export function parentScene(game: Game): Scene {
     const s = game.s;
     const en = sumOf(s.learning.skills, 'en.');
     const math = sumOf(s.learning.skills, 'math.');
-    const legacy = sumOf(s.learning.skills, 'legacy.');
     const rows = Object.entries(s.learning.skills)
-      .filter(([id]) => id !== 'legacy.english')
       .sort((a, b) => b[1].independent + b[1].hinted + b[1].skipped - (a[1].independent + a[1].hinted + a[1].skipped))
       .slice(0, 16);
     const recent = [...s.learning.recent].reverse().slice(0, 10);
@@ -190,9 +289,17 @@ export function parentScene(game: Game): Scene {
       { class: 'parent-tab' },
       h(
         'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '📊 练习情况（独立完成 / 提示后完成 / 跳过）'),
-        h('p', { class: 'muted small' }, '报告只描述练习情况，不是能力评价。看了提示才完成的不计为独立完成；自由装扮和自由厨房不计入这里。'),
+        { class: 'glass-card parent-card' },
+        cardHeader('📊 练习情况'),
+        h('p', { class: 'muted small' }, '报告只描述练习情况，不是能力评价。看了提示才完成的不计为独立完成。'),
+        h(
+          'div',
+          { class: 'stat-tiles' },
+          h('div', { class: 'stat-tile' }, h('b', null, String(m.wishes ?? 0)), '完成的心愿'),
+          h('div', { class: 'stat-tile' }, h('b', null, String(m.cooks ?? 0)), '做过的甜品'),
+          h('div', { class: 'stat-tile' }, h('b', null, String(s.inventory.recipes.length)), '学会的食谱'),
+          h('div', { class: 'stat-tile' }, h('b', null, String(s.progress.stickers.length)), '收集的贴纸'),
+        ),
         h(
           'table',
           { class: 'report-table' },
@@ -202,53 +309,119 @@ export function parentScene(game: Game): Scene {
             null,
             h('tr', null, h('td', null, '英语'), h('td', null, String(en.independent)), h('td', null, String(en.hinted)), h('td', null, String(en.skipped))),
             h('tr', null, h('td', null, '数学'), h('td', null, String(math.independent)), h('td', null, String(math.hinted)), h('td', null, String(math.skipped))),
-            legacy.independent ? h('tr', null, h('td', null, '旧版存档带来的记录'), h('td', null, String(legacy.independent)), h('td', null, '—'), h('td', null, '—')) : null,
           ),
-        ),
-        h('div', { class: 'stat-tiles' },
-          h('div', { class: 'stat-tile' }, h('b', null, String(m.wishes ?? 0)), '完成的心愿'),
-          h('div', { class: 'stat-tile' }, h('b', null, String(m.cooks ?? 0)), '做过的甜品'),
-          h('div', { class: 'stat-tile' }, h('b', null, String(s.inventory.recipes.length)), '学会的食谱'),
-          h('div', { class: 'stat-tile' }, h('b', null, String(s.progress.stickers.length)), '收集的贴纸'),
         ),
       ),
       rows.length
         ? h(
             'section',
-            { class: 'glass-card' },
-            h('h3', { class: 'section-title' }, '练习最多的内容'),
-            h('p', { class: 'muted small' }, '「提示后完成」和「跳过」较多的内容，可能是孩子最近需要多陪一陪的地方。'),
+            { class: 'glass-card parent-card' },
+            cardHeader('练习最多的内容'),
             h(
               'table',
               { class: 'report-table' },
               h('thead', null, h('tr', null, h('th', null, '内容'), h('th', null, '独立'), h('th', null, '提示后'), h('th', null, '跳过'))),
-              h('tbody', null, ...rows.map(([id, st]) => h('tr', null, h('td', null, skillLabel(game, id)), h('td', null, String(st.independent)), h('td', null, String(st.hinted)), h('td', null, String(st.skipped))))),
+              h(
+                'tbody',
+                null,
+                ...rows.map(([id, st]) =>
+                  h('tr', null, h('td', null, skillLabel(game, id)), h('td', null, String(st.independent)), h('td', null, String(st.hinted)), h('td', null, String(st.skipped))),
+                ),
+              ),
             ),
           )
-        : h('section', { class: 'glass-card' }, h('p', { class: 'muted' }, '还没有练习记录。接客人心愿或做订单时会出现英语和数学的练习。')),
+        : h('section', { class: 'glass-card parent-card' }, h('p', { class: 'muted' }, '还没有练习记录。接客人心愿或做订单时会出现英语和数学的练习。')),
       recent.length
-        ? h('section', { class: 'glass-card' }, h('h3', { class: 'section-title' }, '最近'), h('ul', { class: 'recent-list' }, ...recent.map((r) => h('li', null, formatTime(r.at), ' · ', OUTCOME_LABEL[r.outcome] ?? r.outcome, r.label ? ` · ${r.label}` : ''))))
+        ? h(
+            'section',
+            { class: 'glass-card parent-card' },
+            cardHeader('最近'),
+            h('ul', { class: 'recent-list' }, ...recent.map((r) => h('li', null, formatTime(r.at), ' · ', OUTCOME_LABEL[r.outcome] ?? r.outcome, r.label ? ` · ${r.label}` : ''))),
+          )
         : null,
+    );
+  };
+
+  // ───────────────────── 错误日志卡片 ─────────────────────
+  const errorLogCard = (): HTMLElement => {
+    const countBadge = h('span', { class: 'chip chip-idle' }, `${getClientErrorLogs().length} 条记录`);
+    const textarea = h('textarea', {
+      class: 'error-log-textarea',
+      readonly: true,
+      rows: 7,
+      spellcheck: 'false',
+      'data-error-log': 'true',
+      'aria-label': '错误日志',
+      placeholder: '暂无错误记录',
+    }) as HTMLTextAreaElement;
+
+    const refresh = (): void => {
+      const text = formatClientErrorLogs();
+      textarea.value = text;
+      countBadge.textContent = `${getClientErrorLogs().length} 条记录`;
+    };
+    refresh();
+
+    const copy = (): void => {
+      if (!textarea.value) {
+        toast('暂无错误记录', 'info', 1600);
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard
+          .writeText(textarea.value)
+          .then(() => toast('已复制错误日志', 'info', 1600))
+          .catch(() => {
+            textarea.focus();
+            textarea.select();
+            toast('已选中日志，请手动复制', 'info', 1800);
+          });
+      } else {
+        textarea.focus();
+        textarea.select();
+        toast('已选中日志，请手动复制', 'info', 1800);
+      }
+    };
+
+    return h(
+      'section',
+      { class: 'glass-card parent-card parent-card-wide' },
+      cardHeader(
+        '📋 错误日志',
+        h(
+          'div',
+          { class: 'row wrap parent-card-actions' },
+          countBadge,
+          candyBtn('复制', 'purple', copy, { class: 'btn-sm' }),
+          candyBtn('刷新', 'cream', refresh, { class: 'btn-sm' }),
+          candyBtn('清空', 'cream', () => {
+            clearClientErrorLogs();
+            refresh();
+            toast('已清空错误日志', 'info', 1400);
+          }, { class: 'btn-sm' }),
+        ),
+      ),
+      h('p', { class: 'muted small' }, '仅记录当前会话的异常与请求 traceId（不含密码或个人数据），可复制给开发者排查。'),
+      textarea,
     );
   };
 
   // ───────────────────── 设置 ─────────────────────
   const settingsTab = (): HTMLElement => {
     const s = game.s;
-    // 英语朗读的声音：音频已经入库的声音包各一项，再加一项「设备自带」。声音包里没有的句子和中文用设备自带的语音
     const voices = game.content.voices();
     const mainVoice = voices.find((v) => v.role === 'main') ?? voices[0];
     const chosen = voices.find((v) => v.id === s.settings.voiceEn);
-    // 换声音：先把新声音包下载好再切换；没下载成功就保留原来的声音
     const switchVoice = (id: string) =>
       void game.hooks.prepareVoice?.(id).then((ok) => {
         if (ok !== false) set({ voiceEn: id });
-        else toast('新声音没有下载成功，先保留原来的声音。', 'gentle');
+        else toast('新声音没有下载成功，先保留原来的声音。', 'info');
       });
+
     const voiceRows: HTMLElement[] = voices.length
       ? [
           choiceRow(
-            '英语用哪个声音读',
+            '英语朗读声音',
             [...voices.map((v) => ({ value: v.id, text: v.label })), { value: SYSTEM_VOICE, text: '设备自带' }],
             s.settings.voiceEn,
             (v) => {
@@ -259,211 +432,196 @@ export function parentScene(game: Game): Scene {
           h(
             'div',
             { class: 'row wrap' },
-            candyBtn('🔊 试听', 'cream', () => game.previewVoice(s.settings.voiceEn), { 'aria-label': '试听选中的英语单词声音' }),
-            h('span', { class: 'muted small' }, '全镇统一使用离线英文语音包（默认 maisie）朗读，界面保持英主中辅双语展示。'),
+            candyBtn('🔊 试听', 'cream', () => game.previewVoice(s.settings.voiceEn), { class: 'btn-sm', 'aria-label': '试听选中的英语单词声音' }),
+            mainVoice ? h('span', { class: 'muted small' }, `默认离线语音包：${mainVoice.label}`) : null,
           ),
-          // 旧声音（不再补新句子），或者默认声音换过之后还停在上一任默认声音上的角色：给一个明确的升级入口，不静默替换
           chosen && mainVoice && chosen.id !== mainVoice.id
             ? h(
                 'div',
-                { class: 'row wrap' },
+                { class: 'row wrap parent-upgrade-hint' },
                 h(
                   'span',
                   { class: 'muted small' },
                   chosen.role === 'legacy'
-                    ? '这套是旧声音，已经不再补新句子，新句子会改用设备自带的语音。'
+                    ? '这套是旧声音，不再补新句子，新句子会改用设备自带语音。'
                     : `默认的朗读声音现在是「${mainVoice.label}」。`,
                 ),
-                candyBtn('换成新声音', 'pink', () => switchVoice(mainVoice.id), { 'aria-label': '把朗读声音换成新的默认声音' }),
+                candyBtn('换成新声音', 'pink', () => switchVoice(mainVoice.id), { class: 'btn-sm', 'aria-label': '把朗读声音换成新的默认声音' }),
               )
             : null,
-          toggle('声音包里没有的句子，用设备自带的语音接着读', s.settings.voiceFallback, (voiceFallback) => set({ voiceFallback })),
+          toggle('缺句时用设备自带语音补读', s.settings.voiceFallback, (voiceFallback) => set({ voiceFallback })),
         ].filter((row): row is HTMLElement => row !== null)
-      : [h('p', { class: 'muted small' }, '朗读使用设备自带的语音，离线时不保证可用。')];
+      : [h('p', { class: 'muted small' }, '朗读使用设备自带语音，离线时不保证可用。')];
+
+    const mastery = normalizeMastery(s.progress.mastery);
+
     return h(
       'div',
-      { class: 'parent-tab' },
+      { class: 'parent-tab parent-grid' },
       h(
         'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '📚 课程范围'),
-        choiceRow('孩子目前在学的范围（决定题目难度）', [
-          { value: 'g1', text: '一年级' },
-          { value: 'g2', text: '二年级' },
-          { value: 'both', text: '两个都练' },
-        ], s.settings.curriculum, (v) => set({ curriculum: v })),
-        choiceRow('心愿板更常出现哪类任务', [
-          { value: 'even', text: '英语数学均衡' },
-          { value: 'math', text: '偏数学' },
-          { value: 'english', text: '偏英语' },
-        ], s.settings.subjectRatio, (v) => set({ subjectRatio: v })),
-        h('p', { class: 'muted small' }, '自适应难度由引擎静默管理：连续 5 关独立且快速过关自动升级，遇挫自动回落，不显示星级压力。'),
-      ),
-      (() => {
-        const mastery = normalizeMastery(s.progress.mastery);
-        return h(
-          'section',
-          { class: 'glass-card', 'data-mastery-panel': 'true' },
-          h('div', { class: 'row between wrap' },
-            h('h3', { class: 'section-title' }, '🎯 自适应动态难度（家长控制）'),
+        { class: 'glass-card parent-card' },
+        cardHeader('📚 课程与动态难度'),
+        choiceRow(
+          '学习范围',
+          [
+            { value: 'g1', text: '一年级' },
+            { value: 'g2', text: '二年级' },
+            { value: 'both', text: '两个都练' },
+          ],
+          s.settings.curriculum,
+          (v) => set({ curriculum: v }),
+        ),
+        choiceRow(
+          '心愿板偏好',
+          [
+            { value: 'even', text: '英语数学均衡' },
+            { value: 'math', text: '偏数学' },
+            { value: 'english', text: '偏英语' },
+          ],
+          s.settings.subjectRatio,
+          (v) => set({ subjectRatio: v }),
+        ),
+        h('p', { class: 'muted small' }, '连续 5 关独立且快速过关自动升级，遇挫自动回落。'),
+        h(
+          'div',
+          { class: 'parent-mastery-box', 'data-mastery-panel': 'true' },
+          h(
+            'div',
+            { class: 'row between wrap' },
+            h('span', { class: 'setting-label' }, '各维度上限与重置'),
             candyBtn('↺ 全部重置为 Lv.1', 'cream', () => void game.do({ type: 'setMasteryControl', op: 'reset' }), { class: 'btn-sm' }),
           ),
-          h('p', { class: 'muted small' }, '孩子端无手动选星，默认 Lv.1 起步；家长可查看各维度当前等级，并可锁定最高等级上限或重置。'),
           ...DIFFICULTY_DIMENSIONS.map((dim) => {
             const st = mastery[dim];
             const meta = DIMENSION_META[dim];
             return h(
               'div',
               { class: 'setting-row column mastery-dim-row', dataset: { dim } },
-              h('div', { class: 'row between wrap' },
-                h('span', null, h('b', null, `${meta.zh}（${meta.en}）`), ' · ', h('span', { class: 'chip', 'data-mastery-level': String(st.level) }, `当前 Lv.${st.level}`), ' ', h('span', { class: 'muted small' }, `连胜 ${st.streak}/5 · 累计 ${st.clears} 关`)),
+              h(
+                'div',
+                { class: 'row between wrap' },
+                h(
+                  'span',
+                  null,
+                  h('b', null, `${meta.zh}（${meta.en}）`),
+                  ' ',
+                  h('span', { class: 'chip', 'data-mastery-level': String(st.level) }, `Lv.${st.level}`),
+                  ' ',
+                  h('span', { class: 'muted small' }, `连胜 ${st.streak}/5 · 累计 ${st.clears} 关`),
+                ),
                 candyBtn('重置', 'cream', () => void game.do({ type: 'setMasteryControl', op: 'reset', dimension: dim }), { class: 'btn-sm' }),
               ),
-              h('div', { class: 'row wrap' },
-                h('span', { class: 'muted small' }, '最高等级上限：'),
+              h(
+                'div',
+                { class: 'row wrap' },
                 ...([1, 2, 3] as AdaptiveLevel[]).map((cap) =>
-                  h('button', {
-                    type: 'button',
-                    class: `mini-chip${st.maxLevel === cap ? ' active' : ''}`,
-                    'aria-pressed': st.maxLevel === cap ? 'true' : 'false',
-                    onclick: () => void game.do({ type: 'setMasteryControl', op: 'maxLevel', dimension: dim, maxLevel: cap }),
-                  }, `最高 Lv.${cap}`),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: `mini-chip${st.maxLevel === cap ? ' active' : ''}`,
+                      'aria-pressed': st.maxLevel === cap ? 'true' : 'false',
+                      onclick: () => void game.do({ type: 'setMasteryControl', op: 'maxLevel', dimension: dim, maxLevel: cap }),
+                    },
+                    `最高 Lv.${cap}`,
+                  ),
                 ),
               ),
             );
           }),
-        );
-      })(),
-      h(
-        'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '🌙 休息提醒'),
-        choiceRow('单次游玩多久后进入「晚安模式」', REST_OPTIONS.map(([value, text]) => ({ value: String(value), text })), String(s.settings.restMinutes), (v) => set({ restMinutes: Number(v) })),
-        h('p', { class: 'muted small' }, '到时间后角色会打哈欠去睡觉，需要家长验证才能继续。进度在每一步操作时都已经保存。'),
+        ),
       ),
       h(
         'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '🔊 声音与动效'),
+        { class: 'glass-card parent-card' },
+        cardHeader('🔊 声音与语言'),
         toggle('音效', s.settings.sound, (v) => set({ sound: v })),
-        h(
-          'div',
-          { class: 'toggle-row' },
-          h('span', null, `音效音量（${Math.round((s.settings.sfxVolume ?? 0.85) * 100)}%）`),
-          h('input', {
-            type: 'range',
-            min: '0',
-            max: '100',
-            value: String(Math.round((s.settings.sfxVolume ?? 0.85) * 100)),
-            oninput: (e: Event) => {
-              const v = Number((e.target as HTMLInputElement).value) / 100;
-              game.audio.setSfxVolume(v);
-              set({ sfxVolume: v });
-            },
-          }),
-        ),
-        toggle('背景音乐（八音盒）', s.settings.bgm, (v) => set({ bgm: v })),
-        h(
-          'div',
-          { class: 'toggle-row' },
-          h('span', null, `背景音乐音量（${Math.round((s.settings.bgmVolume ?? 0.55) * 100)}%）`),
-          h('input', {
-            type: 'range',
-            min: '0',
-            max: '100',
-            value: String(Math.round((s.settings.bgmVolume ?? 0.55) * 100)),
-            oninput: (e: Event) => {
-              const v = Number((e.target as HTMLInputElement).value) / 100;
-              game.audio.setBgmVolume(v);
-              set({ bgmVolume: v });
-            },
-          }),
-        ),
-        toggle('雨雪与晨雾环境音（低音量白噪音）', game.audio.getWeatherAmbientEnabled(), (v) => game.audio.setWeatherAmbientEnabled(v)),
+        rangeRow('音效音量', s.settings.sfxVolume ?? 0.85, (v) => game.audio.setSfxVolume(v), (v) => set({ sfxVolume: v })),
+        toggle('背景音乐', s.settings.bgm, (v) => set({ bgm: v })),
+        rangeRow('音乐音量', s.settings.bgmVolume ?? 0.55, (v) => game.audio.setBgmVolume(v), (v) => set({ bgmVolume: v })),
+        toggle('天气环境音', game.audio.getWeatherAmbientEnabled(), (v) => game.audio.setWeatherAmbientEnabled(v)),
         toggle('朗读', s.settings.voice, (v) => set({ voice: v })),
-        h(
-          'div',
-          { class: 'toggle-row' },
-          h('span', null, `朗读声音音量（${Math.round((s.settings.voiceVolume ?? 1) * 100)}%）`),
-          h('input', {
-            type: 'range',
-            min: '0',
-            max: '100',
-            value: String(Math.round((s.settings.voiceVolume ?? 1) * 100)),
-            oninput: (e: Event) => {
-              const v = Number((e.target as HTMLInputElement).value) / 100;
-              set({ voiceVolume: v });
-            },
-          }),
+        rangeRow('朗读音量', s.settings.voiceVolume ?? 1, () => undefined, (v) => set({ voiceVolume: v })),
+        choiceRow(
+          '界面语言',
+          [
+            { value: 'en-zh', text: 'English + 中文' },
+            { value: 'en', text: 'English only' },
+            { value: 'zh-en', text: '中文 + English' },
+          ] as const,
+          s.settings.languageMode,
+          (languageMode) => set({ languageMode }),
         ),
-        choiceRow('儿童界面语言', [
-          { value: 'en-zh', text: 'English + 中文' },
-          { value: 'en', text: 'English only' },
-          { value: 'zh-en', text: '中文 + English' },
-        ] as const, s.settings.languageMode, (languageMode) => set({ languageMode })),
         toggle('英语互动朗读', s.settings.actionVoice, (actionVoice) => set({ actionVoice })),
         ...voiceRows,
-        toggle('动画与粒子特效（设备较慢时可以关闭）', s.settings.motion, (v) => set({ motion: v })),
-        toggle('大宅镜头自动跟随主角（关闭时拖拽看其他房间不会自动拉回）', Boolean(s.settings.autoFollowCamera), (autoFollowCamera) => set({ autoFollowCamera })),
       ),
       h(
         'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '📱 登录设备管理'),
-        h(
-          'p',
-          { class: 'muted small' },
-          `当前账号允许多个设备同时在线并游玩不同角色。${game.account.remember ? '本机已开启「记住登录 30 天」，角色被其他设备接管时也会保持登录状态。' : '未开启 30 天记住登录（普通会话）。'}`,
-        ),
-        h(
-          'div',
-          { class: 'row wrap' },
-          candyBtn('📱 查看设备列表', 'purple', () => openDeviceListModal(game, () => confirmSignOut(game))),
-          candyBtn('退出当前设备登录', 'cream', () => confirmSignOut(game)),
-        ),
-      ),
-      h(
-        'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '🛠️ 开发者调试 · 性能监控'),
-        h('p', { class: 'muted small' }, '仅当前会话生效，刷新或退出账号后自动关闭。关闭时不产生额外逐帧采样或后台扫描；PC 已解锁时可按 F3 切换。'),
+        { class: 'glass-card parent-card' },
+        cardHeader('🌙 休息与界面'),
         choiceRow(
-          '浮层显示模式',
-          [
-            { value: 'off', text: '关闭' },
-            { value: 'compact', text: '精简（左上角）' },
-            { value: 'detail', text: '详细' },
-          ],
-          performanceOverlay.currentMode,
-          (next) => {
-            performanceOverlay.unlockFromParent();
-            performanceOverlay.setMode(next as PerfOverlayMode);
-            draw();
-          },
+          '晚安提醒',
+          REST_OPTIONS.map(([value, text]) => ({ value: String(value), text })),
+          String(s.settings.restMinutes),
+          (v) => set({ restMinutes: Number(v) }),
         ),
-        h(
-          'div',
-          { class: 'row wrap' },
-          candyBtn('录制 30 秒', 'cream', () => {
-            performanceOverlay.unlockFromParent();
-            performanceOverlay.startRecording(30);
-            toast('已开始 30 秒性能录制', 'gentle');
-          }),
-          candyBtn('录制 60 秒', 'cream', () => {
-            performanceOverlay.unlockFromParent();
-            performanceOverlay.startRecording(60);
-            toast('已开始 60 秒性能录制', 'gentle');
-          }),
-        ),
+        toggle('动画与粒子特效', s.settings.motion, (v) => set({ motion: v })),
+        toggle('镜头自动跟随主角', Boolean(s.settings.autoFollowCamera), (autoFollowCamera) => set({ autoFollowCamera })),
       ),
       h(
-        'section',
-        { class: 'glass-card' },
-        h('h3', { class: 'section-title' }, '🔒 家长 PIN'),
-        h('p', { class: 'muted small' }, s.settings.parentPin ? '已设置。PIN 随角色保存，用来防止孩子误入家长中心。' : '还没有设置。没有 PIN 时，进入家长中心需要算一道乘法题。'),
-        candyBtn(s.settings.parentPin ? '更换 PIN' : '设置 PIN', 'purple', pinModal),
-        s.settings.parentPin ? candyBtn('取消 PIN', 'cream', () => void game.do({ type: 'setSettings', patch: { parentPin: '' } })) : null,
+        'div',
+        { class: 'parent-side-stack' },
+        h(
+          'section',
+          { class: 'glass-card parent-card' },
+          cardHeader(
+            '🔒 家长 PIN',
+            h('span', { class: `chip${s.settings.parentPin ? ' chip-active' : ' chip-idle'}` }, s.settings.parentPin ? '已设置' : '未设置'),
+          ),
+          h('p', { class: 'muted small' }, s.settings.parentPin ? 'PIN 随角色保存，用于防孩子误入家长中心。' : '未设置时使用乘法题验证。'),
+          h(
+            'div',
+            { class: 'row wrap' },
+            candyBtn(s.settings.parentPin ? '更换 PIN' : '设置 PIN', 'purple', pinModal, { class: 'btn-sm' }),
+            s.settings.parentPin ? candyBtn('取消 PIN', 'cream', () => void game.do({ type: 'setSettings', patch: { parentPin: '' } }), { class: 'btn-sm' }) : null,
+          ),
+        ),
+        h(
+          'section',
+          { class: 'glass-card parent-card' },
+          cardHeader('🛠️ 性能监控'),
+          choiceRow(
+            '浮层模式',
+            [
+              { value: 'off', text: '关闭' },
+              { value: 'compact', text: '精简' },
+              { value: 'detail', text: '详细' },
+            ],
+            performanceOverlay.currentMode,
+            (next) => {
+              performanceOverlay.unlockFromParent();
+              performanceOverlay.setMode(next as PerfOverlayMode);
+              draw();
+            },
+          ),
+          h(
+            'div',
+            { class: 'row wrap' },
+            candyBtn('录制 30 秒', 'cream', () => {
+              performanceOverlay.unlockFromParent();
+              performanceOverlay.startRecording(30);
+              toast('已开始 30 秒性能录制', 'info', 1800);
+            }, { class: 'btn-sm' }),
+            candyBtn('录制 60 秒', 'cream', () => {
+              performanceOverlay.unlockFromParent();
+              performanceOverlay.startRecording(60);
+              toast('已开始 60 秒性能录制', 'info', 1800);
+            }, { class: 'btn-sm' }),
+          ),
+        ),
       ),
+      errorLogCard(),
     );
   };
 
@@ -476,7 +634,6 @@ export function parentScene(game: Game): Scene {
         {
           label: '保存',
           variant: 'purple',
-          // PIN 太短或没保存上时弹窗留着，可以接着改
           keepOpen: true,
           onClick: () => {
             const pin = input.value.replace(/\D/g, '');
@@ -486,7 +643,7 @@ export function parentScene(game: Game): Scene {
             }
             void game.do({ type: 'setSettings', patch: { parentPin: pin } }).then((ok) => {
               if (ok) closeModal();
-              else toast('PIN 没有保存上，请再试一次', 'gentle');
+              else toast('PIN 没有保存上，请再试一次', 'info');
             });
           },
         },
@@ -495,25 +652,17 @@ export function parentScene(game: Game): Scene {
     });
   };
 
-  const accountTab = (): HTMLElement => h('div', { class: 'parent-tab', 'data-account-tab': game.account.status },
-    h('section', { class: 'glass-card' },
-      h('h3', { class: 'section-title' }, '👤 当前账号'),
-      h('p', null, `账号名：${game.account.user?.username ?? '（未登录）'}`),
-      h('div', { class: 'row wrap' },
-        candyBtn('📱 查看设备列表', 'purple', () => openDeviceListModal(game, () => confirmSignOut(game))),
-        candyBtn('退出登录', 'cream', () => confirmSignOut(game)),
-      ),
-      h('p', { class: 'muted small' }, '同一账号可以在不同设备游玩不同角色，同一角色只在一个页面记录进度。'),
-    ));
-
   const draw = (): void => {
-    if (!root || !passed) return;
-    const body = h('div', { class: 'parent-body' }, h('p', { class: 'muted' }, '加载中…'));
-    const load = async () => {
-      const node = await (tab === 'account' ? accountTab() : tab === 'profiles' ? profilesTab() : tab === 'report' ? Promise.resolve(reportTab()) : settingsTab());
-      if (root && document.body.contains(body)) mount(body, node);
-    };
-    void load();
+    if (!root || !passed || !game.hasProfile) return;
+    const body = h('div', { class: 'parent-body' });
+    if (tab === 'profiles') {
+      mount(body, h('p', { class: 'muted center' }, '加载中…'));
+      void profilesTab().then((node) => {
+        if (root && document.body.contains(body)) mount(body, node);
+      });
+    } else {
+      mount(body, tab === 'account' ? accountTab() : tab === 'report' ? reportTab() : settingsTab());
+    }
     mount(
       root,
       h(
@@ -521,7 +670,7 @@ export function parentScene(game: Game): Scene {
         { class: 'parent' },
         h(
           'div',
-          { class: 'sub-header-row' },
+          { class: 'sub-header-row parent-header' },
           tabBar<Tab>(
             [
               { id: 'account', label: '☁️ 账号' },
@@ -536,7 +685,7 @@ export function parentScene(game: Game): Scene {
             },
             game,
           ),
-          h('span', { class: 'chip' }, `🔒 家长中心 · 账号 ${game.account.user?.username ?? ''}`),
+          h('span', { class: 'chip parent-badge' }, `🔒 家长中心 · 账号 ${game.account.user?.username ?? ''}`),
         ),
         body,
       ),

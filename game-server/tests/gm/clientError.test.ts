@@ -274,6 +274,7 @@ describe('服务端 JSONL 按日持久化落盘 + 5xx AppError 与 TraceId 关�
     });
     expect(lfRes.statusCode).toBe(204);
 
+    await app.inject({ method: 'GET', url: '/assets/audio/voice/noise-test.mp3' });
     await app.close();
     await new Promise<void>((resolve) => logStream.end(() => resolve()));
 
@@ -283,6 +284,9 @@ describe('服务端 JSONL 按日持久化落盘 + 5xx AppError 与 TraceId 关�
     const rawText = readFileSync(file, 'utf8');
     expect(rawText).not.toContain(cookie.split('=')[1]); // 敏感会话 token 绝不写进日志文件
     const lines = rawText.trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+    // /assets/ 下静态/音频请求不写 incoming request，但业务/API 请求保留 72 号 request.log traceId 行
+    expect(lines.filter((l) => l.msg === 'incoming request' && String((l.req as Record<string, unknown>)?.url || '').includes('noise-test.mp3'))).toHaveLength(0);
+    expect(lines.filter((l) => l.msg === 'incoming request' && typeof l.traceId === 'string').length).toBeGreaterThan(0);
 
     const l5 = lines.find((l) => l.traceId === tid5xx && l.msg === 'app error');
     expect(l5).toBeDefined();

@@ -37,8 +37,9 @@ test('FPS 测试文件识别与按机 CPU 预算补丁校验/合并', () => {
 
   assert.equal(validateMachineCpuBudgetPatch(null), null);
   assert.deepEqual(validateMachineCpuBudgetPatch({ targetPercent: 50, maxInstances: 4 }), { targetPercent: 50, maxInstances: 4 });
-  assert.throws(() => validateMachineCpuBudgetPatch({ targetPercent: 10 }));
-  assert.throws(() => validateMachineCpuBudgetPatch({ hardCapPercent: 85 }));
+  assert.deepEqual(validateMachineCpuBudgetPatch({ targetPercent: 100, hardCapPercent: 100, maxInstances: 16, minFreeMemMbPerInstance: 0 }), { targetPercent: 100, hardCapPercent: 100, maxInstances: 16, minFreeMemMbPerInstance: 0 });
+  assert.throws(() => validateMachineCpuBudgetPatch({ targetPercent: 0 }));
+  assert.throws(() => validateMachineCpuBudgetPatch({ hardCapPercent: 101 }));
   assert.throws(() => validateMachineCpuBudgetPatch({ maxInstances: 2.5 }));
   assert.throws(() => validateMachineCpuBudgetPatch({ unknownKey: 1 }));
   assert.throws(() => validateMachineCpuBudgetPatch([50]));
@@ -54,7 +55,6 @@ test('HubEngine：FPS 不派 GA/虚拟显卡节点、优先独显空闲物理机
   const calls = [];
   const hub = new HubEngine({
     dir: join(dir, 'engine'),
-    isGaMachineOf: (mid) => mid.startsWith('gh-'),
     cpuBudgetOf: (mid) => {
       calls.push(mid);
       return { enabled: true, targetPercent: mid === 'pc-dgpu' ? 55 : 65, hardCapPercent: mid === 'pc-dgpu' ? 60 : 70, maxInstances: 3, deadbandPercent: 5, minExpandIntervalMs: 0, minFreeMemMbPerInstance: 1024 };
@@ -80,6 +80,7 @@ test('HubEngine：FPS 不派 GA/虚拟显卡节点、优先独显空闲物理机
   assert.equal(hub.isFpsAllowedMachine(fpsUnitStub, 'pc-igpu'), true);
   assert.equal(hub.isFpsAllowedMachine(fpsUnitStub, 'pc-virt'), false);
   assert.equal(hub.isFpsAllowedMachine(fpsUnitStub, 'gh-01'), false);
+  assert.equal(hub.isFpsAllowedMachine(fpsUnitStub, 'ga-ci'), false);
   assert.equal(hub.isFpsAllowedMachine({ spec: { file: 'game-client/tests/unit/core/doc43Performance.test.ts' } }, 'gh-01'), true);
 
   // 1 个 FPS 任务：GA / 虚拟卡拉不到，空闲独显未被冷落前集显不抢
@@ -163,7 +164,7 @@ test('Hub 端到端：按机器 cpuBudget 设置与隔离、workDir 上报、统
     dir: svcDir, port: 0, adminToken,
     agents: { 'pc-1': token1, 'pc-2': token2 },
     repos: { repo: { path: repoDir, profile: 'node' } },
-    github: { enabled: false, owner: 'RockyLOMO', repo: 'edge-node-kit', token: 'ghp_' + key(), apiBase: 'https://api.github.test' },
+    github: { weight: 0, owner: 'RockyLOMO', repo: 'edge-node-kit', token: 'ghp_' + key(), apiBase: 'https://api.github.test' },
   }, { fetchImpl: async () => new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 }) });
 
   const base = 'http://127.0.0.1:' + svc.server.address().port;
@@ -215,17 +216,26 @@ test('Hub 端到端：按机器 cpuBudget 设置与隔离、workDir 上报、统
   assert.equal(n1c.cpuBudget.targetPercent, 48);
   assert.equal(n1c.cpuBudget.hardCapPercent, 60);
 
+  // 允许设置 CPU 100%、大实例数与 0 内存限制（无人工上限）
+  assert.equal((await http('POST', '/v1/nodes/pc-1/policy', adminToken, { cpuBudget: { targetPercent: 100, hardCapPercent: 100, maxInstances: 16, minFreeMemMbPerInstance: 0 } })).status, 200);
+  const n1Max = (await (await http('GET', '/v1/nodes', adminToken)).json()).find((n) => n.machineId === 'pc-1');
+  assert.equal(n1Max.cpuBudget.targetPercent, 100);
+  assert.equal(n1Max.cpuBudget.hardCapPercent, 100);
+  assert.equal(n1Max.cpuBudget.maxInstances, 16);
+  assert.equal(n1Max.cpuBudget.minFreeMemMbPerInstance, 0);
+
   // 非法预算拒绝且不清掉旧配置
   for (const bad of [
-    { cpuBudget: { targetPercent: 10 } },
+    { cpuBudget: { targetPercent: 0 } },
+    { cpuBudget: { hardCapPercent: 101 } },
     { cpuBudget: { targetPercent: 65, hardCapPercent: 40 } },
     { cpuBudget: { bogus: 1 } },
-    { cpuBudget: { maxInstances: 99 } },
+    { cpuBudget: { maxInstances: 2.5 } },
   ]) {
     assert.equal((await http('POST', '/v1/nodes/pc-1/policy', adminToken, bad)).status, 400, `should reject ${JSON.stringify(bad)}`);
   }
   const n1Still = (await (await http('GET', '/v1/nodes', adminToken)).json()).find((n) => n.machineId === 'pc-1');
-  assert.equal(n1Still.cpuBudget.targetPercent, 48);
+  assert.equal(n1Still.cpuBudget.targetPercent, 100);
 
   // 传 null 恢复默认
   assert.equal((await http('POST', '/v1/nodes/pc-1/policy', adminToken, { cpuBudget: null })).status, 200);
@@ -301,4 +311,68 @@ test('Hub 端到端：按机器 cpuBudget 设置与隔离、workDir 上报、统
   assert.ok(vBatches.items.some((b) => b.id === gaBatchId));
   const vRuns = await (await http('GET', `/api/runs?batch=${encodeURIComponent(gaBatchId)}`, viewerBasic)).json();
   assert.equal(vRuns.total, 2);
+
+  // 物理机默认权重 5；统一管理员 Basic 凭据可直接设置权重（无需 Bearer adminToken）
+  assert.equal(n1a.weight, 5);
+  assert.equal(n2a.weight, 5);
+  assert.equal((await http('POST', '/v1/nodes/pc-1/policy', viewerBasic, { weight: 10 })).status, 200);
+  const nodesWeighted = await (await http('GET', '/v1/nodes', viewerBasic)).json();
+  assert.equal(nodesWeighted.find((n) => n.machineId === 'pc-1').weight, 10);
+  assert.equal(nodesWeighted.find((n) => n.machineId === 'pc-2').weight, 5);
+  for (const badW of [0, -1, 1.5, '10']) {
+    assert.equal((await http('POST', '/v1/nodes/pc-1/policy', viewerBasic, { weight: badW })).status, 400);
+  }
+});
+
+test('HubEngine：物理机调度权重默认 5，高权重节点优先接单', async (t) => {
+  const { dir, onClose } = makeScope(t, 'th-weight-');
+  const weights = { 'pc-hi': 10, 'pc-lo': 2 };
+  const hub = new HubEngine({
+    dir: join(dir, 'engine'),
+    policyOf: (mid) => ({ enabled: true, delivery: 'auto', weight: weights[mid] ?? 5 }),
+  });
+  onClose(() => hub.close());
+
+  const sidHi = randomUUID(), sidLo = randomUUID();
+  await hub.handle('pc-hi', 'health', { sessionId: sidHi, cpuPercent: 10, cpus: 8, busy: false });
+  await hub.handle('pc-lo', 'health', { sessionId: sidLo, cpuPercent: 10, cpus: 8, busy: false });
+  assert.equal(hub.nodes().find((n) => n.machineId === 'pc-hi').weight, 10);
+  assert.equal(hub.nodes().find((n) => n.machineId === 'pc-lo').weight, 2);
+
+  hub.submit({ id: randomUUID(), repo: 'repo', items: [{ branch: 'main', sha: SHA, file: 'tests/w.test.mjs', kind: 'node', seconds: 30 }] });
+  assert.equal((await hub.handle('pc-lo', 'pull', { sessionId: sidLo })).offer, null, '低权重空闲机不抢高权重空闲机的任务');
+  const hiOffer = await hub.handle('pc-hi', 'pull', { sessionId: sidHi });
+  assert.ok(hiOffer.offer, '高权重物理机优先拿到任务');
+});
+
+test('Hub 默认管理员凭据（无 viewer.sha256 时）：可登录读取并修改策略，错误凭据拒绝', async (t) => {
+  const { dir, onClose } = makeScope(t, 'th-defauth-');
+  const repoDir = join(dir, 'repo');
+  mkdirSync(repoDir, { recursive: true });
+  const adminToken = key(), token1 = key();
+  const svc = await start({
+    dir: join(dir, 'svc'), port: 0, adminToken,
+    agents: { 'pc-1': token1 },
+    repos: { repo: { path: repoDir, profile: 'node' } },
+  });
+  onClose(() => svc.close());
+  const base = 'http://127.0.0.1:' + svc.server.address().port;
+  const defaultBasic = 'Basic ' + Buffer.from('viewer:0RlNWzG3loNRdMMJYT_UWhriuOLoaqtRSw').toString('base64');
+  const wrongBasic = 'Basic ' + Buffer.from('viewer:wrong-pass').toString('base64');
+
+  assert.equal((await fetch(base + '/api/status')).status, 401);
+  assert.equal((await fetch(base + '/api/status', { headers: { authorization: wrongBasic } })).status, 401);
+  assert.equal((await fetch(base + '/api/status', { headers: { authorization: defaultBasic } })).status, 200);
+  const upd = await fetch(base + '/v1/nodes/pc-1/policy', {
+    method: 'POST',
+    headers: { authorization: defaultBasic, 'content-type': 'application/json' },
+    body: JSON.stringify({ weight: 9 }),
+  });
+  assert.equal(upd.status, 200);
+  assert.equal((await upd.json()).weight, 9);
+  assert.equal((await fetch(base + '/v1/nodes/pc-1/policy', {
+    method: 'POST',
+    headers: { authorization: wrongBasic, 'content-type': 'application/json' },
+    body: JSON.stringify({ weight: 3 }),
+  })).status, 401);
 });

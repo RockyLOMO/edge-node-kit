@@ -194,7 +194,7 @@ export const HOME_KEEP_CLEAR: readonly BuiltInFootprint[] = [
   { id: 'keep:pool-side-exit', blocksNav: false, minX: 41, maxX: 42, minY: 1, maxY: 4 },
   { id: 'keep:pet-house-door', blocksNav: false, minX: 45, maxX: 46, minY: 0, maxY: 4 },
   { id: 'keep:fountain', blocksNav: false, minX: 41, maxX: 44, minY: 5, maxY: 6 },
-  { id: 'keep:bench', blocksNav: false, minX: 33, maxX: 35, minY: 3, maxY: 6 },
+  { id: 'keep:bench', blocksNav: false, minX: 37, maxX: 39, minY: 3, maxY: 6 },
 ];
 
 /** 明确能摆在院子里的东西（宠物垫、食盆、花盆、帐篷、滑梯、隧道这类不怕雨淋或本来就是户外的）；其余家具只能留在室内 */

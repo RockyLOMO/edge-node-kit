@@ -28,8 +28,8 @@ import { bouquetSequence, findQuestionLine, plateMathRound, sharingTargets, SORT
 import type { Game } from '../../../src/game';
 import { SceneScope } from '../../../src/ui/scope';
 import { SceneVoiceQueue } from '../../../src/ui/scene/voice/voiceQueue';
-import { inspectionLine } from '../../../src/core/interaction/voiceBinding';
-import { BUILT_IN_HOME_OBJECTS } from '../../../src/core/home/homeObjects';
+import { inspectionLine, inspectionLinesFor, OBJECT_TAP_SPEECH_LISTS } from '../../../src/core/interaction/voiceBinding';
+import { BUILT_IN_HOME_OBJECTS, builtInInspectionOf, functionOfFurniture } from '../../../src/core/home/homeObjects';
 import { SCENE_ITEM_DEFS } from '../../../src/core/interaction/object';
 import { SUPERMARKET_ITEMS } from '../../../src/core/inventory/shopCatalog';
 import { MARKET_PANORAMA_ZONES, MARKET_STATIONS } from '../../../src/core/scene/supermarket/marketCatalog';
@@ -317,6 +317,35 @@ describe('运行时规划器', () => {
     expect(plan('Look at my bathtub!')).toEqual(['fr-wish-look-at-my', ...plan('Bathtub')!]);
     expect(plan('Look at my non-existent object!')).toBeNull();
     expect(plan('You found it! Unknown fixture.')).toBeNull();
+  });
+
+  it('底层对象语境点击句列表（OBJECT_TAP_SPEECH_LISTS / 内置 / 小物品 / 家具）均在双音色 ready，且按对象轮换不连续重复', () => {
+    const contextLines = [
+      ...Object.values(OBJECT_TAP_SPEECH_LISTS).flat(),
+      ...BUILT_IN_HOME_OBJECTS.map(builtInInspectionOf).flatMap(inspectionLinesFor),
+      ...SCENE_ITEM_DEFS.flatMap((d) => inspectionLinesFor({ en: d.en, zh: d.zh, defId: d.id, kind: d.kind, lines: d.tapLines })),
+      ...content.raw.items.furniture.flatMap((f) => inspectionLinesFor({ en: f.en, zh: f.name, defId: f.id, kind: functionOfFurniture(f) })),
+    ];
+    expect(contextLines.filter((l) => !plan(l.en)?.length).map((l) => l.en)).toEqual([]);
+    for (const voice of ['maisie', 'cori-bright']) {
+      const missing = new Set(
+        contextLines
+          .flatMap((l) => plan(l.en) ?? [])
+          .filter((id) => content.assets.get(`voice.${voice}.${id}`)?.status !== 'ready'),
+      );
+      expect([...missing], voice).toEqual([]);
+    }
+    expect(inspectionLinesFor({ en: 'Television', zh: '电视', defId: 'tv_console', kind: 'tv_console' }).every((l) => !/storybook/i.test(l.en))).toBe(true);
+    const spoken: string[] = [];
+    const game = { speakAction: (s: string) => spoken.push(s), audio: { click: () => {} } } as unknown as Game;
+    const scope = new SceneScope();
+    const queue = new SceneVoiceQueue(game, scope);
+    const target = builtInInspectionOf(BUILT_IN_HOME_OBJECTS.find((o) => o.id === 'bath_tub')!);
+    const first = queue.inspect(target);
+    const second = queue.inspect(target);
+    expect(second.en).not.toBe(first.en);
+    expect(queue.replayLast()).toEqual(second);
+    scope.dispose();
   });
 
   it('整句优先于片段', () => {

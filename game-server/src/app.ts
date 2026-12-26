@@ -107,10 +107,12 @@ export async function buildApp({ config, db, logger = false, logStream, nowMs, w
     : false;
   const app = Fastify({
     logger: loggerOptions as never,
-    // 默认每请求 info 日志会把 2 万+ 音频 mp3 请求全写进 JSONL；关掉默认请求日志，5xx 统一在下方 setErrorHandler 落 error（带 traceId 与堆栈）。
-    disableRequestLogging: true,
     requestIdHeader: false,
-    logController: new LogController({ requestIdLogLabel: 'traceId' }),
+    // Fastify 5.12 请求日志由 LogController 管：只屏蔽 /assets/ 下 2 万+ 音频与静态资源请求日志；/api 与 /healthz 等保留 72 号 traceId 请求日志。
+    logController: new LogController({
+      requestIdLogLabel: 'traceId',
+      disableRequestLogging: (req: object) => /(^|\/)assets\//.test(String((req as { url?: string })?.url || '').split('?', 1)[0]),
+    }),
     genReqId: (req) => normalizeTraceId(req.headers['x-b3-traceid']) ?? newTraceId(),
     trustProxy: config.trustProxy,
     bodyLimit: 1024 * 1024,
@@ -186,7 +188,7 @@ export async function buildApp({ config, db, logger = false, logStream, nowMs, w
     playRoutes(scope as FastifyInstance, auth, play);
     lowFpsRoutes(scope as FastifyInstance, { auth, gm, limiter: lowFpsLimiter, logger: app.log, nowMs });
     clientErrorRoutes(scope as FastifyInstance, { auth, limiter: clientErrorLimiter, logger: app.log, nowMs });
-    gmRoutes(scope as FastifyInstance, auth, gm);
+    gmRoutes(scope as FastifyInstance, auth, gm, config.logDir ?? join(config.dataDir, 'logs'));
     economyRoutes(scope as FastifyInstance, auth, economy);
     phoneRoutes(scope as FastifyInstance, auth, phone);
     weatherRoutes(scope as FastifyInstance, auth, weather);

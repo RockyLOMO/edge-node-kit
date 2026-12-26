@@ -1218,29 +1218,188 @@ svg.english-picture, .english-picture.paint-svg { display: block; width: 104px; 
 .star-list li:not(.found) { color: var(--text-soft); }
 
 /* ───────── 家长中心 ───────── */
-.parent { display: flex; flex-direction: column; gap: 14px; }
-.parent-body { display: flex; flex-direction: column; gap: 14px; }
-.parent-tab { display: flex; flex-direction: column; gap: 14px; }
-.parent-tab .glass-card { display: flex; flex-direction: column; gap: 10px; }
+.parent {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  padding-bottom: 24px;
+}
+.parent-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 2px solid #f5d0e6;
+  box-shadow: 0 8px 24px rgba(168, 85, 247, 0.08);
+}
+.parent-badge {
+  background: #fdf2f8;
+  border-color: #f9a8d4;
+  color: #9d174d;
+  font-size: 13px;
+}
+.parent-body { display: flex; flex-direction: column; gap: 16px; }
+.parent-tab { display: flex; flex-direction: column; gap: 16px; }
+.parent-single-col { max-width: 640px; }
+.parent-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.parent-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.parent-card-wide { grid-column: 1 / -1; }
+@media (min-width: 860px) {
+  .parent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.parent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 24px;
+  border: 2px solid #f5d0e6;
+  background: linear-gradient(180deg, #ffffff 0%, #fffafd 100%);
+  box-shadow: 0 10px 26px rgba(168, 85, 247, 0.08);
+}
+.parent-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid #fce7f3;
+}
+.parent-card-head .section-title { margin: 0; font-size: 16.5px; color: #581c87; }
+.parent-card-actions { align-items: center; gap: 8px; }
+.parent-account-name {
+  font-size: 22px;
+  font-weight: 900;
+  color: #4a1d42;
+  letter-spacing: 0.2px;
+}
+.parent-mastery-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fdf7fb;
+  border: 1.5px solid #f5d0e6;
+}
+.parent-upgrade-hint {
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #fff1f2;
+  border: 1.5px solid #fecdd3;
+}
+.parent-toggle-row {
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.parent-toggle-text { flex: 1 1 auto; }
+.parent-range-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 2px 0;
+}
+.parent-range-label {
+  flex: 0 0 88px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+.parent-range {
+  flex: 1 1 auto;
+  min-width: 100px;
+  height: 28px;
+  accent-color: #ec4899;
+  cursor: pointer;
+}
+.parent-range-val {
+  flex: 0 0 46px;
+  text-align: right;
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #9d174d;
+}
+.parent-profile-list { display: flex; flex-direction: column; gap: 10px; }
+.profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: #fff7fa;
+  border: 2px solid #fce7f3;
+}
+.profile-row.is-current {
+  border-color: #f472b6;
+  background: #fff1f7;
+}
+.profile-row-info { flex: 1 1 160px; font-size: 14px; }
+.chip-active {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+.chip-idle {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+.error-log-textarea {
+  width: 100%;
+  min-height: 156px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 2px solid #f5d0e6;
+  background: #faf7fc;
+  color: #3b0764;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.error-log-textarea:focus-visible {
+  outline: none;
+  border-color: var(--purple-400);
+  box-shadow: 0 0 0 4px rgba(192, 132, 252, 0.25);
+}
 
-.profile-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px; border-radius: 16px; background: #fff7fa; border: 2px solid #fce7f3; }
-.profile-row-info { flex: 1 1 140px; font-size: 14px; }
-
-.report-table { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 14px; overflow: hidden; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 14px; overflow: hidden; border: 1.5px solid #fce7f3; }
 .report-table th,
-.report-table td { padding: 8px 10px; border-bottom: 1px solid #fce7f3; text-align: left; font-weight: 700; }
+.report-table td { padding: 9px 12px; border-bottom: 1px solid #fce7f3; text-align: left; font-weight: 700; }
 .report-table th { background: #fff1f7; color: #9d174d; font-size: 13px; }
 .report-table tr:last-child td { border-bottom: none; }
 .report-table td:not(:first-child) { text-align: center; font-variant-numeric: tabular-nums; }
 
-.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-.stat-tile { background: #fff; border: 2px solid #fce7f3; border-radius: 16px; padding: 10px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--text-soft); }
-.stat-tile b { display: block; font-size: 24px; color: var(--pink-600); }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.stat-tile { background: #fff; border: 2px solid #fce7f3; border-radius: 16px; padding: 12px 10px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--text-soft); }
+.stat-tile b { display: block; font-size: 26px; color: var(--pink-600); font-variant-numeric: tabular-nums; }
 
 .setting-row { padding: 8px 0; border-bottom: 1px dashed #fce7f3; font-size: 15px; }
 .setting-row:last-child { border-bottom: none; }
 .setting-row.column { align-items: stretch; gap: 8px; }
-.setting-label { font-weight: 800; }
+.setting-label { font-weight: 800; font-size: 14px; color: #581c87; }
 
 .backup-list { display: grid; gap: 6px; font-size: 14px; }
 .backup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -6722,6 +6881,99 @@ html[data-home-compact="true"] .szn-zh,
   0%, 100% { transform: translateY(0) rotate(-2deg); }
   50% { transform: translateY(3px) rotate(2deg); }
 }
+/* 泳池里的鸭子：隐藏接地阴影和蹼足，裁掉下半身，只保留漂浮波纹圈与柔和起伏 */
+.room-pet .pet-swim-ring { display: none; }
+.room-pet.is-swimming .pet-swim-ring {
+  display: block;
+  animation: petSwimRing 2.1s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.room-pet.is-swimming .pet-ground-shadow,
+.room-pet.is-swimming .pet-feet,
+.room-pet.is-swimming .pet-foot { display: none; }
+.room-pet.is-swimming .pet-body-anim {
+  animation: petSwimBob 1.9s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+@keyframes petSwimBob {
+  0%, 100% { transform: translateY(1px) rotate(-2deg); }
+  50% { transform: translateY(3.5px) rotate(2deg); }
+}
+@keyframes petSwimRing {
+  from { transform: scale(0.92); opacity: 0.72; }
+  to { transform: scale(1.12); opacity: 0.38; }
+}
+/* 泳池水花（轻量透明水滴与波纹环） */
+.water-splash-ring {
+  animation: waterSplashRing 0.65s ease-out forwards;
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+.water-splash-drop {
+  animation: waterSplashDrop 0.48s ease-out forwards;
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+@keyframes waterSplashRing {
+  from { transform: scale(0.6); opacity: 0.9; }
+  to { transform: scale(1.9); opacity: 0; }
+}
+@keyframes waterSplashDrop {
+  from { transform: translateY(0) scale(1); opacity: 0.95; }
+  to { transform: translateY(-7px) scale(0.45); opacity: 0; }
+}
+/* 院子会动的蝴蝶、蜜蜂与微风小花（纯 CSS 关键帧，不新增 rAF） */
+.garden-wildflower {
+  animation: gardenFlowerSway 3.4s ease-in-out infinite alternate;
+  animation-delay: var(--wf-delay, 0s);
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+@keyframes gardenFlowerSway {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+.garden-bf-drift {
+  animation: gardenButterflyDrift var(--fly-dur, 6.2s) ease-in-out infinite alternate;
+  animation-delay: var(--fly-delay, 0s);
+}
+.garden-bf-wing {
+  animation: gardenWingFlutter 0.34s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes gardenButterflyDrift {
+  0% { transform: translate(-12px, 6px) rotate(-8deg); }
+  50% { transform: translate(6px, -14px) rotate(6deg); }
+  100% { transform: translate(18px, -2px) rotate(-4deg); }
+}
+@keyframes gardenWingFlutter {
+  from { transform: scaleX(0.55); }
+  to { transform: scaleX(1.04); }
+}
+.garden-bee-drift {
+  animation: gardenBeeHover var(--fly-dur, 5s) ease-in-out infinite alternate;
+  animation-delay: var(--fly-delay, 0s);
+}
+.garden-bee-wing {
+  animation: gardenBeeBuzz 0.14s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+@keyframes gardenBeeHover {
+  0% { transform: translate(-9px, 3px); }
+  35% { transform: translate(0px, -8px); }
+  70% { transform: translate(10px, 2px); }
+  100% { transform: translate(3px, -5px); }
+}
+@keyframes gardenBeeBuzz {
+  from { transform: scaleY(0.45); }
+  to { transform: scaleY(1.05); }
+}
 /* 在自动门前等门开：脚下目的地圈改成一个小小的等待标记（不闪，不催） */
 .room-character.is-waiting-door .char-anim { animation: charDoorWait 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
 @keyframes charDoorWait {
@@ -6814,10 +7066,16 @@ html[data-home-compact="true"] .szn-zh,
   .wf-active .wf-end { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wf-fairy, .wf-wing-l, .wf-wing-r, .wf-star, .wf-spark, .window-fog .fog-band, .env-outside[data-env-magic="true"] .env-outside-icon { animation: none; }
+  .wf-fairy, .wf-wing-l, .wf-wing-r, .wf-star, .wf-spark, .window-fog .fog-band, .env-outside[data-env-magic="true"] .env-outside-icon,
+  .garden-wildflower, .garden-bf-drift, .garden-bf-wing, .garden-bee-drift, .garden-bee-wing,
+  .room-pet.is-swimming .pet-body-anim, .room-pet.is-swimming .pet-swim-ring, .water-splash-ring, .water-splash-drop { animation: none; }
 }
 :root[data-motion="off"] .wf-fairy, :root[data-motion="off"] .wf-wing-l, :root[data-motion="off"] .wf-wing-r,
-:root[data-motion="off"] .wf-star, :root[data-motion="off"] .wf-spark, :root[data-motion="off"] .window-fog .fog-band { animation: none; }
+:root[data-motion="off"] .wf-star, :root[data-motion="off"] .wf-spark, :root[data-motion="off"] .window-fog .fog-band,
+:root[data-motion="off"] .garden-wildflower, :root[data-motion="off"] .garden-bf-drift, :root[data-motion="off"] .garden-bf-wing,
+:root[data-motion="off"] .garden-bee-drift, :root[data-motion="off"] .garden-bee-wing,
+:root[data-motion="off"] .room-pet.is-swimming .pet-body-anim, :root[data-motion="off"] .room-pet.is-swimming .pet-swim-ring,
+:root[data-motion="off"] .water-splash-ring, :root[data-motion="off"] .water-splash-drop { animation: none; }
 
 /* ───────── 50 号 §9：户外的雨、雪、雾（ui/scene/weatherLayer.ts）───────── */
 /* 盖在场景画布上面、HUD 下面，不接收点击；viewBox 跟画布走 */

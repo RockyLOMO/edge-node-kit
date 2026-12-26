@@ -14,6 +14,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { resolveContentDirectory, type ContentDirOptions } from '../save/progress/content.ts';
 import type { FastifyInstance } from 'fastify';
 import {
   BANK_BUSINESSES,
@@ -662,17 +663,19 @@ const REWARD_CAP: Record<string, number> = {
   order: 24,
 };
 
-function loadAuthoritativeCatalog(): AuthoritativeCatalog {
+export function loadAuthoritativeCatalog(opts?: ContentDirOptions): AuthoritativeCatalog {
   const items = new Map<string, number>();
   const itemGrants = new Map<string, GrantSubject>();
   const themes = new Map<string, number>();
   const furniture = new Map<string, number>();
 
-  const candidates = [
-    resolve(process.cwd(), 'game-client/public/content/items.json'),
-    resolve(process.cwd(), '../game-client/public/content/items.json'),
-  ];
-  const file = candidates.find((p) => existsSync(p));
+  let file: string | undefined;
+  try {
+    const candidate = resolve(resolveContentDirectory(opts), 'items.json');
+    if (existsSync(candidate)) file = candidate;
+  } catch {
+    /* 找不到内容目录时使用内置价格兜底 */
+  }
   if (file) {
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8')) as {

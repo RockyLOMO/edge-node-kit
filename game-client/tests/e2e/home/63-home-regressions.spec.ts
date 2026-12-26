@@ -9,7 +9,7 @@ test('63 home · stable pages, shoes and real fridge states @home', async ({ pag
   await goHomeZone(page, 'entryway');
   const cabinet = page.locator('[data-home-prop="entryway_shoe_cabinet"]');
   await whenSettled(cabinet);
-  await expectClip(page, 'Shoe Cabinet', () => cabinet.tap());
+  await expectClip(page, 'I want to try this on.', () => cabinet.tap());
   const menu = page.locator('[data-object-menu="true"]');
   await expect(menu).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED') });
   await page.screenshot({ path: info.outputPath('02-shoes.png') });

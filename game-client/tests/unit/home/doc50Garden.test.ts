@@ -202,7 +202,7 @@ describe('50 号 §4 / 49↔50 联动：摆放禁区', () => {
     expect([...OUTDOOR_FURNITURE]).toEqual(expect.arrayContaining(['petbed', 'dog_cushion', 'paw_bowl', 'pet_fountain', 'plant', 'flower', 'star_tent', 'bunny_slide', 'toy_tunnel']));
     for (const id of OUTDOOR_FURNITURE) expect(defs.has(id), id).toBe(true);
     expect(canPlace(defs, [], sofa, 35, 5, 0, undefined, bounds), '沙发在院子里').toBe(false);
-    expect(canPlace(defs, [], petbed, 37, 5, 0, undefined, bounds), '宠物垫在院子里').toBe(true);
+    expect(canPlace(defs, [], petbed, 34, 4, 0, undefined, bounds), '宠物垫在院子里').toBe(true);
     expect(canPlace(defs, [], petbed, 2, 4, 0, undefined, bounds), '宠物垫在客厅').toBe(true);
     expect(canPlace(defs, [], sofa, 1, 4, 0, undefined, bounds), '沙发在客厅').toBe(true);
     expect(canPlace(defs, [], painting, 35, -2, 0, undefined, bounds), '挂画在院子里').toBe(false);
@@ -223,7 +223,7 @@ describe('50 号 §4 / 49↔50 联动：摆放禁区', () => {
       ['宠物小屋门口', 45, 2],
       ['宠物小屋门洞', 45, 1],
       ['许愿池前', 42, 5],
-      ['长椅前', 34, 4],
+      ['长椅前', 38, 5],
     ];
     for (const [name, col, row] of forbidden) {
       expect(canPlace(defs, [], petbed, col, row, 0, undefined, bounds), name).toBe(false);
@@ -235,7 +235,7 @@ describe('50 号 §4 / 49↔50 联动：摆放禁区', () => {
       ['宠物小屋屋身', 44, 0],
       ['花坛', 35, 5],
       ['树干', 33, 0],
-      ['长椅', 33, 3],
+      ['长椅', 37, 3],
       ['许愿池', 42, 4],
     ] as const) {
       expect(canPlace(defs, [], petbed, col, row, 0, undefined, bounds), name).toBe(false);
@@ -588,19 +588,19 @@ describe('57 号 T04：院子里的真实形状（树干圆 / 泳池八边形 / 
     expect(grid.walkable[4][43 - HOME_MIN_COL], '池盘压着的那一格挡').toBe(false);
   });
 
-  it('长椅是座面占地（1280..1360 × 290..318）：靠背后面那条能走，座面上站不了；两个座位 + 一个接近点', () => {
+  it('长椅是座面占地（1480..1560 × 290..318）：靠背后面那条能走，座面上站不了；两个座位 + 一个接近点', () => {
     const bench = byOwner('garden_bench')[0]!;
     const body = bench.colliders[0]!;
-    expect(body.aabb).toEqual({ minX: 1280, minY: 290, maxX: 1360, maxY: 318 });
-    expect(canOccupy({ x: 1324, y: 295 }, PLAYER_FOOTPRINT, colliders), '座面上').toBe(false);
-    expect(canOccupy({ x: 1324, y: 290 - 11 - 0.5 }, PLAYER_FOOTPRINT, [body]), '靠背后一个身位').toBe(true);
-    expect(canOccupy({ x: 1324, y: 340 }, PLAYER_FOOTPRINT, [body]), '椅子前面').toBe(true);
+    expect(body.aabb).toEqual({ minX: 1480, minY: 290, maxX: 1560, maxY: 318 });
+    expect(canOccupy({ x: 1504, y: 295 }, PLAYER_FOOTPRINT, colliders), '座面上').toBe(false);
+    expect(canOccupy({ x: 1504, y: 290 - 11 - 0.5 }, PLAYER_FOOTPRINT, [body]), '靠背后一个身位').toBe(true);
+    expect(canOccupy({ x: 1520, y: 336 }, PLAYER_FOOTPRINT, colliders), '椅子前面接近点').toBe(true);
     expect(bench.anchors.map((a) => [a.id, a.kind, a.point.x, a.point.y])).toEqual([
-      ['seat_1', 'seat', 1324, 295],
-      ['seat_2', 'seat', 1358, 295],
-      ['approach', 'approach', 1370, 333],
+      ['seat_1', 'seat', 1504, 295],
+      ['seat_2', 'seat', 1538, 295],
+      ['approach', 'approach', 1520, 336],
     ]);
-    expect(BUILT_IN_HOME_OBJECT_MAP.get('garden_bench')).toMatchObject({ standX: 1370, standY: 333 });
+    expect(BUILT_IN_HOME_OBJECT_MAP.get('garden_bench')).toMatchObject({ standX: 1520, standY: 336 });
   });
 
   it('布局格从注册表派生：院子里的路照常能走——从厨房穿门到泳池 / 长椅 / 许愿池 / 宠物小屋门口', () => {

@@ -332,7 +332,7 @@ export function renderPetSVG(kind: PetKind, def: PetDef, opts: PetRenderOptions 
 
   const frontInner = sleeping
     ? `
-    <ellipse cx="50" cy="94" rx="36" ry="4.5" fill="rgba(219,39,119,0.12)"/>
+    <ellipse class="pet-ground-shadow" cx="50" cy="94" rx="36" ry="4.5" fill="rgba(219,39,119,0.12)"/>
     <ellipse cx="50" cy="80" rx="31" ry="14" fill="${c}" stroke="${s}" stroke-width="2.2"/>
     <ellipse cx="50" cy="84" rx="16" ry="6" fill="#FFF" opacity="0.55"/>
     ${TAIL[kind](c, s)}
@@ -340,7 +340,7 @@ export function renderPetSVG(kind: PetKind, def: PetDef, opts: PetRenderOptions 
     <g transform="translate(0 15) rotate(-5 50 46)">${headInner()}</g>
     ${zzz}`
     : `
-    <ellipse cx="50" cy="94" rx="25" ry="4.5" fill="rgba(219,39,119,0.12)"/>
+    <ellipse class="pet-ground-shadow" cx="50" cy="94" rx="25" ry="4.5" fill="rgba(219,39,119,0.12)"/>
     ${part('pet-tail', TAIL[kind](c, s))}
     ${rigFeet ? part('pet-feet', feet) : ''}
     <g class="pet-chest"><ellipse cx="50" cy="76" rx="21" ry="17" fill="${c}" stroke="${s}" stroke-width="2.2"/></g>
@@ -353,7 +353,7 @@ export function renderPetSVG(kind: PetKind, def: PetDef, opts: PetRenderOptions 
   const sideInner = renderPetSideInner(kind, c, s, dark, sleeping, happy, opts.accessory, opts.hideZzz, matching);
   const body =
     facing === 'up' && !sleeping ? `
-      <ellipse cx="50" cy="94" rx="25" ry="4.5" fill="rgba(219,39,119,0.12)"/>
+      <ellipse class="pet-ground-shadow" cx="50" cy="94" rx="25" ry="4.5" fill="rgba(219,39,119,0.12)"/>
       ${part('pet-head',part('pet-ears',EAR[kind](c,s))+`<circle cx="50" cy="46" r="24" fill="${c}" stroke="${s}" stroke-width="2.2"/>${spots}${matching}`)}
       ${part('pet-feet',feet)}
       <g class="pet-chest"><ellipse cx="50" cy="74" rx="23" ry="18" fill="${c}" stroke="${s}" stroke-width="2.2"/></g>
@@ -408,7 +408,7 @@ function renderPetSideInner(
   if (sleeping) {
     // 趴卧：身体摊平贴地，四条跑动的腿收成两只前爪，头放低枕在前爪后面。
     return `
-    <ellipse cx="50" cy="94" rx="38" ry="4.5" fill="rgba(219,39,119,0.12)"/>
+    <ellipse class="pet-ground-shadow" cx="50" cy="94" rx="38" ry="4.5" fill="rgba(219,39,119,0.12)"/>
     ${sideTail}
     <ellipse cx="44" cy="82" rx="33" ry="12.5" fill="${c}" stroke="${s}" stroke-width="2.2"/>
     <ellipse cx="46" cy="86" rx="18" ry="5.5" fill="#FFFFFF" opacity="0.45"/>
@@ -426,7 +426,7 @@ function renderPetSideInner(
   }
   const feet = sideFeet(kind, pawFill, pawStroke);
   return `
-    <ellipse cx="50" cy="94" rx="28" ry="4.5" fill="rgba(219,39,119,0.12)"/>
+    <ellipse class="pet-ground-shadow" cx="50" cy="94" rx="28" ry="4.5" fill="rgba(219,39,119,0.12)"/>
     ${part('pet-tail', sideTail)}
     <!-- 奔跑四足（真实物种足形） -->
     ${part('pet-feet pet-feet-hind', feet.hind)}${part('pet-feet pet-feet-front', feet.front)}

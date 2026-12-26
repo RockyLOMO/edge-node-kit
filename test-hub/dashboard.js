@@ -7,14 +7,81 @@
   const RUNS_ENDPOINT = './api/runs';
   const BATCHES_ENDPOINT = './api/batches';
   const RUNS_PAGE_SIZE = 30;
-  // 管理页写请求唯一收口：仅允许设置弹框内的白名单管理路径，且令牌只在内存中短暂存在
-  const SETTINGS_WRITE_PATH_RE = /^\.\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|ga-config|gh-ci\/runs)$/;
+  // 管理设置写请求收口于 settingsWrite（白名单设置路径）；页面错误自动上报走固定错误遥测端点 reportPageError（不带任何凭据）
+  const SETTINGS_WRITE_PATH_RE = /^\.\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|ga-config)$/;
+  const ERROR_REPORT_ENDPOINT = './v1/error-logs';
   const MAX_BATCH_ITEMS = 150;
   const DEFAULT_UNIT_LIMIT = 200;
   const EXPAND_ALL_CAP = 200;
   const ACTIVE_COLLAPSED_COUNT = 12;
   const FAIL_COLLAPSED_COUNT = 8;
-  const GA_COMPLETED_LIMIT = 20;
+
+  // ---------- 页面错误自动上报（复用 tools/diagnostics/client-error-core.mjs 的帧提取与限流思路；不带凭据、失败静默） ----------
+  const ERROR_CORE_MODULE_URL = './client-error-core.mjs';
+  const pageErrorState = { corePromise: null, recent: new Map(), countMinute: -1, countInMinute: 0 };
+
+  function pageErrorCore() {
+    if (!pageErrorState.corePromise) {
+      pageErrorState.corePromise = import(ERROR_CORE_MODULE_URL).catch(() => null);
+    }
+    return pageErrorState.corePromise;
+  }
+
+  function reportPageError(kind, err) {
+    try {
+      const now = Date.now();
+      const minute = Math.floor(now / 60000);
+      if (pageErrorState.countMinute !== minute) { pageErrorState.countMinute = minute; pageErrorState.countInMinute = 0; }
+      if (pageErrorState.countInMinute >= 10) return;
+      const msg = str(err && err.message !== undefined ? err.message : err, 'dashboard error').slice(0, 300) || 'dashboard error';
+      const key = `${kind}|${msg}`;
+      const prev = pageErrorState.recent.get(key) || 0;
+      if (now - prev < 30000) return;
+      pageErrorState.recent.set(key, now);
+      if (pageErrorState.recent.size > 100) {
+        for (const [k, t] of pageErrorState.recent) if (now - t > 60000) pageErrorState.recent.delete(k);
+      }
+      pageErrorState.countInMinute += 1;
+      const traceId = newPageTraceId();
+      void pageErrorCore().then((core) => {
+        let frames = [];
+        try { frames = core ? core.extractStackFrames(err, location.origin) : []; } catch { frames = []; }
+        const body = {
+          entries: [{
+            kind: str(kind, 'error').slice(0, 24) || 'error',
+            message: msg,
+            traceId,
+            ...(frames.length ? { frames } : {}),
+          }],
+        };
+        return fetch(ERROR_REPORT_ENDPOINT, {
+          method: 'POST',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json', ...(traceId ? { 'x-b3-traceid': traceId } : {}) },
+          body: JSON.stringify(body),
+        }).catch(() => {});
+      }).catch(() => {});
+    } catch { /* 错误上报自身绝不抛错 */ }
+  }
+
+  function newPageTraceId() {
+    try {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    } catch { return ''; }
+  }
+
+  function installPageErrorReporting() {
+    window.addEventListener('error', (ev) => {
+      reportPageError('error', ev.error || ev.message || 'script error');
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      reportPageError('unhandledrejection', ev.reason || 'unhandled rejection');
+    });
+  }
 
   const TERMINAL_JOB_STATES = new Set(['passed', 'failed', 'blocked', 'cancelled']);
   const TERMINAL_UNIT_STATES = new Set(['passed', 'failed', 'blocked', 'cancelled']);
@@ -134,8 +201,7 @@
   const els = {};
   const optionSigMap = new WeakMap();
 
-  // 管理令牌只存内存，绝不写入浏览器存储；保存设置后保留至本次页面关闭或手动修改
-  let adminTokenMemory = '';
+  // 统一管理员登录后沿用同源 Basic 认证，不再单独维护或输入 adminToken
   let activeModal = null;
   let runsMachineSig = '';
   let runsKindSig = '';
@@ -418,32 +484,6 @@
     }
   }
 
-  function gaRunStatusInfo(status) {
-    const st = str(status);
-    if (st === 'in_progress') return { label: '运行中', cls: 'b-running' };
-    if (st === 'queued') return { label: '排队中', cls: 'b-queued' };
-    return { label: st || '—', cls: 'b-muted' };
-  }
-
-  function gaConclusionInfo(conclusion) {
-    if (conclusion === null || conclusion === undefined || conclusion === '') {
-      return { label: '-', cls: 'ga-result ga-result-muted' };
-    }
-    const c = str(conclusion);
-    if (c === 'success') return { label: '成功', cls: 'ga-result ga-result-ok' };
-    if (c === 'failure') return { label: '失败', cls: 'ga-result ga-result-fail' };
-    if (c === 'cancelled') return { label: '已取消', cls: 'ga-result ga-result-muted' };
-    if (c === 'skipped') return { label: '跳过', cls: 'ga-result ga-result-muted' };
-    return { label: c, cls: 'ga-result ga-result-muted' };
-  }
-
-  function gaRunTitleText(run) {
-    const rawTitle = str(run && run.title).trim();
-    const runNum = run && run.runNumber !== null && run.runNumber !== undefined ? str(run.runNumber) : '';
-    if (rawTitle) return runNum ? `${rawTitle} #${runNum}` : rawTitle;
-    return runNum ? `Run #${runNum}` : str(run && run.id ? run.id : '—');
-  }
-
   function shortSha(sha) {
     const s = str(sha);
     return s ? s.slice(0, 8) : '—';
@@ -682,13 +722,13 @@
   function buildNodeActions(root) {
     const actions = el('div', 'node-actions');
     const filterBtn = makeFilterMachineButton(root);
-    const runsBtn = el('button', 'btn btn-xs btn-outline node-act-btn', '测试记录');
+    const runsBtn = el('button', 'btn btn-xs btn-outline node-act-btn', '记录');
     runsBtn.type = 'button';
-    runsBtn.title = '在左侧统一批次列表中筛选这台机器执行过的批次';
+    runsBtn.title = '在左侧批次列表中筛选这台机器执行过的批次';
     runsBtn.addEventListener('click', () => openRunsForMachine(root.dataset.machineId || ''));
-    const setBtn = el('button', 'btn btn-xs btn-outline node-act-btn');
+    const setBtn = el('button', 'btn btn-xs btn-outline node-act-btn node-set-btn');
     setBtn.type = 'button';
-    setBtn.title = '打开设置弹框修改备注、派单策略等参数';
+    setBtn.title = '修改备注、派单策略、标签与 CPU 预算';
     setBtn.append(iconSvg('settings'), el('span', '', '设置'));
     setBtn.addEventListener('click', () => openNodeSettings(root.dataset.machineId || ''));
     actions.append(filterBtn, runsBtn, setBtn);
@@ -725,17 +765,6 @@
     return node && node.machineKind === 'ga' ? 'ga' : 'physical';
   }
 
-  function activeRunForSlot(activeRuns, slotName) {
-    let fallback = null;
-    for (const run of activeRuns) {
-      if (!run || typeof run !== 'object' || !run.slot) continue;
-      if (str(run.slot) !== slotName) continue;
-      if (str(run.status) === 'in_progress') return run;
-      if (!fallback) fallback = run;
-    }
-    return fallback;
-  }
-
   function createNodeCard(node, key) {
     const root = el('article', 'node-card');
     const top = el('div', 'node-top');
@@ -743,7 +772,9 @@
     const dot = el('span', 'node-dot dot-off');
     dot.setAttribute('aria-hidden', 'true');
     const name = el('span', 'node-name', key);
-    idWrap.append(dot, name);
+    const remarkTag = el('span', 'node-remark-tag');
+    setHidden(remarkTag, true);
+    idWrap.append(dot, name, remarkTag);
     const badges = el('div', 'node-badges');
     const onlineBadge = el('span', 'status-badge b-muted');
     const policyBadge = el('span', 'status-badge b-muted');
@@ -776,8 +807,8 @@
     stats.append(sRun.cell, sRes.cell, sFree.cell);
 
     const resources = el('div', 'node-stats node-resources');
-    const sMem = makeStat('内存（可用 / 总量）');
-    const sDisk = makeStat('磁盘剩余 / 总量');
+    const sMem = makeStat('内存 可用/总量');
+    const sDisk = makeStat('磁盘 剩余/总量');
     sMem.val.classList.add('ns-val-sm');
     sDisk.val.classList.add('ns-val-sm');
     resources.append(sMem.cell, sDisk.cell);
@@ -789,36 +820,35 @@
     foot.append(reason, delivery);
 
     const subtype = el('div', 'node-subtype');
-    const subtypeHead = el('div', 'node-subtype-head');
-    const kindBadge = el('span', 'badge-chip node-kind-badge', '物理机');
-    subtypeHead.append(el('span', 'node-subtype-title', '子类型参数'), kindBadge);
-    const remarkLine = el('div', 'node-sub-line node-remark', '备注名：未设置');
     const gpu = makeGpuLine();
     const cpuModelLine = el('div', 'node-sub-line node-cpu-model');
-    const multiLine = el('div', 'node-sub-line node-multi');
-    const slotsLine = el('div', 'node-sub-line node-slots');
     const gaLine = el('div', 'node-sub-line node-ga-info');
     const gaRunLine = el('div', 'node-sub-line node-ga-run');
     const gaRunText = el('span', 'node-ga-run-text');
     const gaRunLink = makeGithubLink('查看');
     gaRunLine.append(gaRunText, gaRunLink);
     const budgetLine = el('div', 'node-sub-line node-budget');
-    subtype.append(subtypeHead, remarkLine, cpuModelLine, gpu.line, multiLine, slotsLine, gaLine, gaRunLine, budgetLine);
     const workDirLine = el('div', 'node-sub-line node-work-dir');
-    subtype.appendChild(workDirLine);
+    subtype.append(cpuModelLine, gpu.line, gaLine, gaRunLine, budgetLine, workDirLine);
 
     const { actions, filterBtn } = buildNodeActions(root);
     root.dataset.machineId = key;
     root.append(top, cpu, stats, resources, foot, labelsLine, subtype, actions);
     return {
-      root, dot, name, onlineBadge, policyBadge, cpuVal, meterFill, cpuSub,
+      root, dot, name, remarkTag, onlineBadge, policyBadge, cpuVal, meterFill, cpuSub,
       runVal: sRun.val, resVal: sRes.val, freeVal: sFree.val, memVal: sMem.val, diskVal: sDisk.val, diskLab: sDisk.lab,
       labelsLine, reason, delivery, actions, filterBtn,
-      subtype, kindBadge, remarkLine, cpuModelLine, gpuLine: gpu.line, gpuText: gpu.text, gpuBadge: gpu.badge, multiLine, slotsLine, budgetLine, workDirLine, gaLine, gaRunLine, gaRunText, gaRunLink,
+      subtype, cpuModelLine, gpuLine: gpu.line, gpuText: gpu.text, gpuBadge: gpu.badge, budgetLine, workDirLine, gaLine, gaRunLine, gaRunText, gaRunLink,
     };
   }
 
   function updateNodeCard(item, node, key, ctx) {
+    if (node && node.displayOnly === true) {
+      setClass(item.root, 'node-card');
+      renderDisplayOnlyNodeCard(item, node);
+      return;
+    }
+    delete item.root.dataset.displayOnly;
     item.root.dataset.machineId = key;
     const isEnabled = node.enabled !== false;
     const online = node.online === true;
@@ -842,9 +872,7 @@
       setText(item.policyBadge, draining ? '禁用·收尾中' : '已禁用');
       setClass(item.policyBadge, `status-badge ${draining ? 'b-warn' : 'b-muted'}`);
     } else if (!online) {
-      setHidden(item.policyBadge, false);
-      setText(item.policyBadge, '离线');
-      setClass(item.policyBadge, 'status-badge b-muted');
+      setHidden(item.policyBadge, true);
     } else if (runCount + resCount > 0) {
       setHidden(item.policyBadge, false);
       const runningLabel = `执行中 ${runCount + resCount}`;
@@ -883,18 +911,22 @@
     const fmtGb = (b) => b === null ? '—' : (b >= 10737418240 ? String(Math.round(b / 1073741824)) : (b / 1073741824).toFixed(1)) + 'G';
     setText(item.diskVal, diskFreeB === null && diskTotalB === null ? '—' : `${fmtGb(diskFreeB)} / ${fmtGb(diskTotalB)}`);
     const driveRaw = str(node.diskDrive).trim();
-    setText(item.diskLab, driveRaw ? `${driveRaw.replace(/[\\/]+$/, '')} 盘（剩余/总量）` : '工作盘（剩余/总量）');
+    setText(item.diskLab, driveRaw ? `${driveRaw.replace(/[\\/]+$/, '')} 盘 剩余/总量` : '工作盘 剩余/总量');
     item.diskVal.title = diskFreeB !== null ? `可用 ${Math.round(diskFreeB / 1048576)} MB` : '';
     item.memVal.title = memFreeMb !== null ? `可用 ${Math.round(memFreeMb)} MB` : '';
     const labelList = Array.isArray(node.labels) ? node.labels.filter((l) => typeof l === 'string' && l) : [];
-    setHidden(item.labelsLine, labelList.length === 0 && !node.multiInstance);
+    const hasMultiLabel = labelList.includes('multi-instance');
+    const multiAllowed = typeof node.multiInstance === 'boolean'
+      ? node.multiInstance
+      : (hasMultiLabel && (!ctx.cpuBudget || ctx.cpuBudget.enabled !== false));
+    setHidden(item.labelsLine, labelList.length === 0 && ctx.kind === 'ga');
     setText(item.labelsLine, labelList.length
-      ? `标签：${labelList.join('、')}${node.multiInstance ? '（多实例已启用）' : ''}`
-      : '多实例标签未配置（单实例运行）');
+      ? `标签：${labelList.join('、')}${multiAllowed ? '（多实例）' : ''}`
+      : '单实例运行');
 
     let reasonText = '';
     const reasonRaw = str(node.reason);
-    if (!isEnabled) reasonText = draining ? '已停止派单，等待在途单元收尾完成' : '已停用派单，不计入集群容量';
+    if (!isEnabled) reasonText = draining ? '已停派，等待在途任务收尾' : '已停派，不计入容量';
     else if (!online) reasonText = ageMs === null ? '未收到客户端心跳' : `离线，最后心跳 ${fmtDurMs(ageMs)} 前`;
     else if (reasonRaw) reasonText = REASON_LABELS[reasonRaw] || reasonRaw;
     else reasonText = available ? '可正常接单派发' : '在线但暂不可接单';
@@ -910,92 +942,105 @@
     setHidden(item.actions, false);
     setHidden(item.filterBtn, !currentJob);
 
-    // 子类型参数：备注名纯文本展示，匹配键始终为 machineId（root.dataset.machineId）；GPU 型号由 TestAgent 上报
+    // 备注直接展示在标题旁；未设置时隐藏不占位
     const remarkRaw = node.remark === null || node.remark === undefined ? '' : str(node.remark).trim();
-    setText(item.remarkLine, `备注名：${remarkRaw || '未设置'}`);
+    setHidden(item.remarkTag, !remarkRaw);
+    setText(item.remarkTag, remarkRaw);
+    item.remarkTag.title = remarkRaw ? `备注：${remarkRaw}` : '';
+
     const cpuModelRaw = node.cpuModel && str(node.cpuModel).trim() ? str(node.cpuModel).trim() : '';
-    const cpuModelText = cpuModelRaw ? `CPU：${cpuModelRaw}` : (ctx.kind === 'ga' ? 'CPU：待上报（Job 日志回收后显示）' : 'CPU：待上报（新版 TestAgent 上线后显示）');
+    const cpuModelText = cpuModelRaw ? `CPU：${cpuModelRaw}` : (ctx.kind === 'ga' ? 'CPU：待回收' : 'CPU：待上报');
     setText(item.cpuModelLine, cpuModelText + (cpuCores !== null ? ` · ${cpuCores} 线程` : ''));
     item.cpuModelLine.title = cpuModelRaw ? `CPU 型号：${cpuModelRaw} · 逻辑线程数：${cpuCores !== null ? cpuCores : '未知'}` : cpuModelText;
     updateGpuLine({ line: item.gpuLine, text: item.gpuText, badge: item.gpuBadge }, node, false);
     const freeText = node.freeSlots === null || node.freeSlots === undefined ? '—' : String(node.freeSlots);
-    const targetText = node.targetSlots === null || node.targetSlots === undefined ? '—' : String(node.targetSlots);
 
-    if (ctx.kind === 'ga') {
-      setText(item.kindBadge, 'GA（GitHub Actions）');
-      setHidden(item.multiLine, true);
-      setHidden(item.slotsLine, true);
-      setHidden(item.budgetLine, true);
-      setHidden(item.workDirLine, true);
+    setHidden(item.gaLine, true);
+    setHidden(item.gaRunLine, true);
+    updateGithubLink(item.gaRunLink, '');
 
-      setHidden(item.gaLine, false);
-      const taskLimit = node.targetSlots ?? (ctx.github ? ctx.github.runnerConcurrency : undefined) ?? 1;
-      setText(item.gaLine, `GA 槽位 ${key} · 任务并发上限 ${taskLimit} · 当前占用 ${runCount + resCount} · 可用 ${freeText}`);
-
-      const run = activeRunForSlot(ctx.activeRuns, key);
-      setHidden(item.gaRunLine, !run);
-      if (run) {
-        setText(item.gaRunText, `当前 GA Run：${str(run.title || (run.runNumber !== null && run.runNumber !== undefined ? `#${run.runNumber}` : run.id) || '—')}`);
-        updateGithubLink(item.gaRunLink, run.htmlUrl);
-      } else {
-        updateGithubLink(item.gaRunLink, '');
-      }
+    const nb = (node.cpuBudget && typeof node.cpuBudget === 'object') ? node.cpuBudget : ctx.cpuBudget;
+    const hasBudget = Boolean(nb && typeof nb === 'object');
+    setHidden(item.budgetLine, !hasBudget);
+    if (hasBudget) {
+      const weightVal = num(node.weight) !== null ? Number(node.weight) : 5;
+      setText(item.budgetLine, `权重 ${weightVal} · 预算：目标 ${dashVal(nb.targetPercent)}% · 硬顶 ${dashVal(nb.hardCapPercent)}% · 上限 ${dashVal(nb.maxInstances)} 路`);
+      item.budgetLine.title = `调度权重 ${weightVal}（默认 5，越大越优先） · 死区 ${dashVal(nb.deadbandPercent)}% · 扩路间隔 ${dashVal(nb.minExpandIntervalMs)} ms · 最小可用内存 ${dashVal(nb.minFreeMemMbPerInstance)} MB · 开关：${nb.enabled === false ? '关闭' : '开启'}`;
     } else {
-      setText(item.kindBadge, '物理机');
-      setHidden(item.gaLine, true);
-      setHidden(item.gaRunLine, true);
-      updateGithubLink(item.gaRunLink, '');
-
-      setHidden(item.multiLine, false);
-      const hasMultiLabel = labelList.includes('multi-instance');
-      const multiAllowed = typeof node.multiInstance === 'boolean'
-        ? node.multiInstance
-        : (hasMultiLabel && (!ctx.cpuBudget || ctx.cpuBudget.enabled !== false));
-      setText(item.multiLine, `多实例：标签 multi-instance ${hasMultiLabel ? '已配置' : '未配置'}（${multiAllowed ? '允许' : '单实例'}）`);
-
-      setHidden(item.slotsLine, false);
-      setText(item.slotsLine, `并发槽位：当前占用 ${runCount + resCount} · 可用 ${freeText} · 目标 ${targetText}`);
-
-      const nb = (node.cpuBudget && typeof node.cpuBudget === 'object') ? node.cpuBudget : ctx.cpuBudget;
-      const hasBudget = Boolean(nb && typeof nb === 'object');
-      setHidden(item.budgetLine, !hasBudget);
-      if (hasBudget) {
-        setText(item.budgetLine, `本机 CPU 预算${node.cpuBudgetCustom ? '（本机自定义）' : '（默认）'}：目标 ${dashVal(nb.targetPercent)}% · 硬顶 ${dashVal(nb.hardCapPercent)}% · 实例上限 ${dashVal(nb.maxInstances)} · 内存准入 ${dashVal(nb.minFreeMemMbPerInstance)} MB`);
-        item.budgetLine.title = `本机 CPU 预算总开关：${nb.enabled === false ? '关闭' : '开启'}（在节点「设置」中按机调整）`;
-      } else {
-        item.budgetLine.title = '';
-      }
-      const wd = node.workDir ? str(node.workDir).trim() : '';
-      setHidden(item.workDirLine, !wd);
-      setText(item.workDirLine, wd ? `跑测试目录：${wd}` : '');
-      item.workDirLine.title = wd ? `TestAgent 工作目录：${wd}` : '';
+      item.budgetLine.title = '';
     }
+    const wd = node.workDir ? str(node.workDir).trim() : '';
+    setHidden(item.workDirLine, !wd);
+    setText(item.workDirLine, wd ? `目录：${wd}` : '');
+    item.workDirLine.title = wd ? `TestAgent 工作目录：${wd}` : '';
+  }
+
+  function renderDisplayOnlyNodeCard(item, node) {
+    setText(item.name, 'AnZhi Server');
+    setHidden(item.remarkTag, false);
+    setText(item.remarkTag, '宿主机');
+    item.remarkTag.title = 'AnZhi 服务器（Hub 所在宿主机）';
+    setClass(item.dot, 'node-dot dot-ok');
+    setHidden(item.onlineBadge, false);
+    setText(item.onlineBadge, '在线');
+    setClass(item.onlineBadge, 'status-badge b-passed');
+    setHidden(item.policyBadge, false);
+    setText(item.policyBadge, '仅展示·不接入');
+    setClass(item.policyBadge, 'status-badge b-muted');
+
+    const cpuVal = num(node.cpuPercent);
+    setText(item.cpuVal, cpuVal === null ? '—' : `${Math.round(cpuVal)}%`);
+    setClass(item.cpuVal, `node-cpu-val mono ${cpuVal === null ? 'cpu-off' : cpuVal >= 90 ? 'cpu-crit' : cpuVal >= 75 ? 'cpu-warn' : 'cpu-ok'}`);
+    if (item.meterFill) item.meterFill.style.width = `${cpuVal === null ? 0 : Math.max(0, Math.min(100, cpuVal)).toFixed(1)}%`;
+    setClass(item.meterFill, `cpu-meter-fill ${cpuVal === null ? 'lv-off' : cpuVal >= 90 ? 'lv-crit' : cpuVal >= 75 ? 'lv-warn' : 'lv-ok'}`);
+    const cpuCores = num(node.cpus);
+    setText(item.cpuSub, '宿主机 CPU（Hub 所在机自采样）' + (cpuCores !== null ? ` · ${cpuCores} 线程` : ''));
+
+    setText(item.runVal, '—');
+    setText(item.resVal, '—');
+    setText(item.freeVal, '—');
+    const memFreeMb = num(node.freeMemMb), memTotalMb = num(node.totalMemMb);
+    setText(item.memVal, `${memFreeMb === null ? '—' : (memFreeMb / 1024).toFixed(1)}G / ${memTotalMb === null ? '—' : (memTotalMb / 1024).toFixed(1)}G`);
+    setText(item.diskLab, '内存 可用/总量');
+    setText(item.diskVal, node.hubVersion ? `Hub ${str(node.hubVersion)}` : 'Hub');
+
+    setText(item.reason, str(node.note, '仅展示运行状况，不接入测试节点'));
+    item.reason.title = str(node.note, '');
+    setText(item.delivery, num(node.uptimeSeconds) !== null ? `Hub 进程运行 ${fmtSpanMs(num(node.uptimeSeconds) * 1000)}` : '');
+    if (item.labelsLine) {
+      setHidden(item.labelsLine, false);
+      item.labelsLine.replaceChildren(el('span', 'node-sub-line', '仅显示状态 · 非测试节点 · 不接收任务'));
+    }
+    setHidden(item.actions, true);
+    setHidden(item.filterBtn, true);
+    setHidden(item.gaLine, true);
+    setHidden(item.gaRunLine, true);
+    setHidden(item.budgetLine, true);
+    setHidden(item.workDirLine, true);
+    setHidden(item.gpuLine, true);
+    const cpuModelRaw = node.cpuModel && str(node.cpuModel).trim() ? str(node.cpuModel).trim() : '';
+    setText(item.cpuModelLine, cpuModelRaw ? `CPU：${cpuModelRaw}` : 'CPU：待采样');
+    item.cpuModelLine.title = cpuModelRaw;
+    updateGpuLine({ line: item.gpuLine, text: item.gpuText, badge: item.gpuBadge }, {}, true);
+    item.root.dataset.displayOnly = 'true';
   }
 
   function renderGaPoolSummary(github, fieldMissing) {
     if (!els.gaPoolSummary) return;
     if (!github || typeof github !== 'object') {
-      const text = fieldMissing ? '未配置 GitHub Actions 云端池（旧版 Hub 未提供该数据）' : '未配置 GitHub Actions 云端池';
+      const text = fieldMissing ? '未配置 GA（GitHub Actions 公开原生 CI）' : '未配置 GA（GitHub Actions 公开原生 CI）';
       if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(el('div', 'ga-pool-line ga-pool-empty', text));
       return;
     }
+    const w = github.weight !== undefined && github.weight !== null ? github.weight : 100;
     const line1 = el('div', 'ga-pool-line ga-pool-trigger',
-      `原生 CI 目标：${str(github.owner) || '—'}/${str(github.repo) || '—'} · workflow ${dashVal(github.workflowId)} · ref ${dashVal(github.ref)} · GitHub Token ${github.hasToken === true ? '已配置' : '未配置'}`);
-    const line2 = el('div', 'ga-pool-line ga-pool-concurrency',
-      `并发与预算：账号并发 Job 预算 ${dashVal(github.maxConcurrentJobs)} · 官方单 Job 最长 6h（仓库 workflow 硬超时控制）· 并发同时受仓库 workflow max-parallel 约束`);
-    const line3 = el('div', 'ga-pool-line ga-pool-slots',
-      '原生公开 CI 模式：GA 直接运行公开仓自身代码与 Playwright 测试，不连 TestHub；结果与硬件从公开 Job 日志自动回收入库');
+      `权重 ${w}（默认 100，0 为不按权重派 GA） · 目标：${str(github.owner) || '—'}/${str(github.repo) || '—'} · ${dashVal(github.workflowId)} · ref ${dashVal(github.ref)} · Token ${github.hasToken === true ? '已配置' : '未配置'}`);
     const ci = state.data && state.data.githubCi && typeof state.data.githubCi === 'object' ? state.data.githubCi : null;
     const hs = ci && ci.hostSummary && typeof ci.hostSummary === 'object' ? ci.hostSummary : null;
     const hostLine = (hs && (hs.cpuModel || (hs.gpu && hs.gpu.model)))
-      ? el('div', 'ga-pool-line ga-pool-host', `GA 实测硬件（最新 Job 日志回收）：${ciHostText(hs)}`)
-      : el('div', 'ga-pool-line ga-pool-host ga-pool-muted', 'GA 实测硬件：暂无已回收的 runner 硬件记录（触发 GA 任务后自动显示 CPU 型号、线程数与显卡）');
-    const actions = el('div', 'ga-pool-actions');
-    const setBtn = el('button', 'btn btn-xs btn-outline', '修改 GA CI 设置');
-    setBtn.type = 'button';
-    setBtn.addEventListener('click', () => openGaPoolSettings());
-    actions.appendChild(setBtn);
-    if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(line1, line2, line3, hostLine, actions);
+      ? el('div', 'ga-pool-line ga-pool-host', `实测硬件：${ciHostText(hs)}`)
+      : el('div', 'ga-pool-line ga-pool-host ga-pool-muted', '实测硬件：分配 GA 任务后自动回收显示 CPU 与显卡');
+    if (!selectionTouches(els.gaPoolSummary)) els.gaPoolSummary.replaceChildren(line1, hostLine);
   }
 
   function renderNodes(data) {
@@ -1005,10 +1050,6 @@
 
     const github = data.github && typeof data.github === 'object' ? data.github : null;
     const cpuBudget = data.cpuBudget && typeof data.cpuBudget === 'object' ? data.cpuBudget : null;
-    const githubRuns = data.githubRuns && typeof data.githubRuns === 'object' ? data.githubRuns : null;
-    const activeRuns = githubRuns && Array.isArray(githubRuns.active)
-      ? githubRuns.active.filter((r) => r && typeof r === 'object')
-      : [];
 
     const enabled = rawNodes.filter((n) => n.enabled !== false);
     const disabledCount = rawNodes.length - enabled.length;
@@ -1042,10 +1083,17 @@
 
     renderGaPoolSummary(github, !Object.prototype.hasOwnProperty.call(data, 'github'));
 
-    const ctx = { github, cpuBudget, activeRuns };
+    // AnZhi Server 展示卡：只排第一展示宿主机状况，不计入节点数/在线容量，不做节点接入与派单
+    const displayOnlyItems = [];
+    if (data.anzhiServer && typeof data.anzhiServer === 'object') {
+      displayOnlyItems.push({ key: '__anzhi_server__', node: { ...data.anzhiServer, displayOnly: true } });
+    }
+    const gridItems = [...displayOnlyItems, ...physicalItems];
+
+    const ctx = { github, cpuBudget };
     if (physicalNodeViews && els.physicalNodesGrid) {
       physicalNodeViews.render(
-        physicalItems,
+        gridItems,
         (it) => it.key,
         (item, it) => updateNodeCard(item, it.node, it.key, { ...ctx, kind: 'physical' }),
       );
@@ -1054,42 +1102,11 @@
       gaNodeViews.render([], (it) => `${it.rowKind === 'slot' ? 'slot' : 'node'}:${it.key}`, () => {});
     }
 
-    setHidden(els.physicalNodesEmpty, physicalItems.length > 0);
+    setHidden(els.physicalNodesEmpty, gridItems.length > 0);
     setHidden(els.gaNodesGrid, true);
     setHidden(els.gaNodesEmpty, true);
-    setHidden(els.nodesEmpty, nodeItems.length > 0);
+    setHidden(els.nodesEmpty, nodeItems.length > 0 || gridItems.length > 0);
     setText(els.nodesEmpty, '服务端未返回节点信息');
-  }
-
-  // ---------- GitHub Actions 运行记录（只读） ----------
-  function buildGaRunTitleCell(run) {
-    const td = el('td', 'ga-col-run');
-    const span = el('span', 'ga-run-title', gaRunTitleText(run));
-    span.title = `标题：${str(run.title || '—')} · 分支：${str(run.headBranch || '—')} · SHA：${str(run.headSha || '—')}${run.runAttempt !== null && run.runAttempt !== undefined ? ` · 第 ${run.runAttempt} 次尝试` : ''}`;
-    td.appendChild(span);
-    if (run.hostLabel) td.appendChild(el('div', 'ga-run-host', run.hostLabel));
-    return td;
-  }
-
-  function buildGaActionCell(htmlUrl) {
-    const td = el('td', 'ga-col-action');
-    const href = safeGithubUrl(htmlUrl);
-    if (href) {
-      const a = makeGithubLink('查看 ↗');
-      setAttr(a, 'href', href);
-      td.appendChild(a);
-    } else {
-      setText(td, '-');
-    }
-    return td;
-  }
-
-  function buildGaEmptyRow(text) {
-    const tr = el('tr', 'ga-runs-empty-row');
-    const td = el('td', null, text);
-    setAttr(td, 'colspan', '6');
-    tr.appendChild(td);
-    return tr;
   }
 
   function ciHostText(h) {
@@ -1102,109 +1119,14 @@
     return parts.join(' · ');
   }
 
-  function ciJobsHostLabel(r) {
-    const jobs = r && Array.isArray(r.jobs) ? r.jobs : [];
-    const seen = new Set();
-    for (const j of jobs) {
-      if (j && j.host && (j.host.cpuModel || (j.host.gpu && j.host.gpu.model))) {
-        const t = ciHostText(j.host);
-        if (t) seen.add(t);
-      }
-    }
-    return seen.size ? [...seen].join(' / ').slice(0, 180) : '';
-  }
-
-  function ciRunSuiteLabel(r) {
-    const raw = str(r && (r.title || r.displayTitle || r.name)).trim();
-    if (!raw) return 'CI';
-    const m = /^Tests\s+(.+)$/i.exec(raw);
-    return (m ? m[1].trim() : raw).slice(0, 24) || 'CI';
-  }
-
-  function renderGaRuns(data) {
-    if (!els.gaActiveTbody || !els.gaCompletedTbody) return;
-    const github = data.github && typeof data.github === 'object' ? data.github : null;
-    let runs = data.githubRuns && typeof data.githubRuns === 'object' ? data.githubRuns : null;
-    const ci = data.githubCi && typeof data.githubCi === 'object' ? data.githubCi : null;
-    if (ci && typeof ci.configured === 'boolean') {
-      const all = (Array.isArray(ci.runs) ? ci.runs : []).filter((r) => r && typeof r === 'object').map((r) => ({
-        id: r.id, slot: ciRunSuiteLabel(r), title: r.title, hostLabel: ciJobsHostLabel(r), headBranch: r.headBranch, headSha: r.headSha,
-        runAttempt: r.runAttempt, status: r.status, conclusion: r.conclusion,
-        createdAt: r.createdAt, updatedAt: r.updatedAt, htmlUrl: r.htmlUrl,
-      }));
-      runs = {
-        configured: ci.configured,
-        fetchedAt: ci.fetchedAt,
-        stale: ci.stale,
-        errorCode: ci.errorCode,
-        active: all.filter((r) => r.status !== 'completed'),
-        completed: all.filter((r) => r.status === 'completed'),
-      };
-    }
-    const configured = Boolean(github && runs && runs.configured !== false);
-
-    setHidden(els.gaRunsUnconfigured, configured);
-    setText(els.gaRunsUnconfigured, '未配置 GitHub token，暂无法查询 GitHub 运行记录');
-    setHidden(els.gaRunsSync, !configured);
-    setText(els.gaRunsStale, '数据非实时（后台刷新中/缓存）');
-    if (!configured) {
-      setHidden(els.gaRunsStale, true);
-      setHidden(els.gaRunsError, true);
-    } else {
-      const fetchedMs = num(runs.fetchedAt);
-      setText(els.gaRunsSync, `最近同步：${fetchedMs !== null && fetchedMs > 0 ? fmtClock(fetchedMs) : '—'}`);
-      setHidden(els.gaRunsStale, runs.stale !== true);
-      const hasError = Boolean(runs.errorCode);
-      setHidden(els.gaRunsError, !hasError);
-      if (hasError) setText(els.gaRunsError, `上游查询异常（${str(runs.errorCode)}），当前展示缓存/最近结果`);
-      else setText(els.gaRunsError, '');
-    }
-
-    const nowMs = Date.now();
-    const active = runs && Array.isArray(runs.active) ? runs.active.filter((r) => r && typeof r === 'object') : [];
-    setText(els.gaActiveHeading, `正在运行 / 排队中（${active.length}）`);
-    const activeNodes = active.map((run) => {
-      const tr = el('tr', 'ga-run-row');
-      const tdSlot = el('td', 'ga-col-slot mono', str(run.slot || '未识别'));
-      const tdStatus = el('td', 'ga-col-status');
-      const st = gaRunStatusInfo(run.status);
-      tdStatus.appendChild(el('span', `status-badge ${st.cls}`, st.label));
-      const tdCreated = el('td', 'ga-col-time mono', fmtDateTimeLocal(run.createdAt));
-      tdCreated.title = fmtFullTime(Date.parse(str(run.createdAt)));
-      const tdDur = el('td', 'ga-col-dur mono', fmtDurationCn(nowMs - Date.parse(str(run.createdAt))));
-      tr.append(tdSlot, buildGaRunTitleCell(run), tdStatus, tdCreated, tdDur, buildGaActionCell(run.htmlUrl));
-      return tr;
-    });
-    if (!activeNodes.length) activeNodes.push(buildGaEmptyRow('当前没有正在运行或排队的 GA 任务'));
-    if (!selectionTouches(els.gaActiveTbody)) els.gaActiveTbody.replaceChildren(...activeNodes);
-
-    const completedAll = runs && Array.isArray(runs.completed) ? runs.completed.filter((r) => r && typeof r === 'object') : [];
-    const completedSorted = completedAll.slice().sort((a, b) => {
-      const ta = Date.parse(str(a.updatedAt)) || num(a.id) || 0;
-      const tb = Date.parse(str(b.updatedAt)) || num(b.id) || 0;
-      return tb - ta;
-    });
-    const completed = completedSorted.slice(0, GA_COMPLETED_LIMIT);
-    setText(els.gaCompletedHeading, completedAll.length > completed.length
-      ? `已运行（最近 ${completed.length}/${completedAll.length} 条）`
-      : `已运行（最近 ${completed.length} 条）`);
-    const completedNodes = completed.map((run) => {
-      const tr = el('tr', 'ga-run-row');
-      const tdSlot = el('td', 'ga-col-slot mono', str(run.slot || '未识别'));
-      const tdResult = el('td', 'ga-col-result');
-      const res = gaConclusionInfo(run.conclusion);
-      tdResult.appendChild(el('span', res.cls, res.label));
-      const tdUpdated = el('td', 'ga-col-time mono', fmtDateTimeLocal(run.updatedAt));
-      tdUpdated.title = fmtFullTime(Date.parse(str(run.updatedAt)));
-      const endMs = Date.parse(str(run.updatedAt));
-      const startMs = Date.parse(str(run.createdAt));
-      const durMs = Number.isFinite(endMs) && Number.isFinite(startMs) ? endMs - startMs : null;
-      const tdDur = el('td', 'ga-col-dur mono', fmtDurationCn(durMs));
-      tr.append(tdSlot, buildGaRunTitleCell(run), tdResult, tdUpdated, tdDur, buildGaActionCell(run.htmlUrl));
-      return tr;
-    });
-    if (!completedNodes.length) completedNodes.push(buildGaEmptyRow('暂无已完成的 GA 运行记录'));
-    if (!selectionTouches(els.gaCompletedTbody)) els.gaCompletedTbody.replaceChildren(...completedNodes);
+  function ciHostText(h) {
+    if (!h || typeof h !== 'object') return '';
+    const parts = [];
+    if (h.cpuModel && str(h.cpuModel).trim()) parts.push(`CPU ${str(h.cpuModel).trim()}`);
+    if (num(h.cpus) !== null) parts.push(`${num(h.cpus)} 线程`);
+    if (num(h.memTotalMb) !== null) parts.push(`内存 ${(num(h.memTotalMb) / 1024).toFixed(1)}G`);
+    if (h.gpu && h.gpu.model) parts.push(`GPU ${str(h.gpu.model)}`);
+    return parts.join(' · ');
   }
 
   // ---------- 批次列表 ----------
@@ -2576,7 +2498,6 @@
     if (!state.data) return;
     renderJobsArea();
     renderNodes(state.data);
-    renderGaRuns(state.data);
     renderDeployments(state.data);
     renderRunsMachineOptions();
     renderOfflineAndStaleBanners();
@@ -2682,7 +2603,7 @@
         if (!Array.isArray(payload.nodes)) payload.nodes = [];
         if (!Array.isArray(payload.jobs)) payload.jobs = [];
         // 可选字段（旧版 Hub 可能缺失）：缺失或非对象一律安全置为 null，不阻断 machines/jobs 渲染
-        for (const key of ['cpuBudget', 'github', 'githubRuns', 'githubCi', 'deployments', 'hubInfo', 'gameRelease']) {
+        for (const key of ['cpuBudget', 'github', 'githubCi', 'deployments', 'hubInfo', 'gameRelease', 'anzhiServer']) {
           const v = payload[key];
           if (v !== undefined && v !== null && (typeof v !== 'object' || Array.isArray(v))) payload[key] = null;
         }
@@ -2704,6 +2625,7 @@
           : str(err && err.message, '网络请求失败');
         if (!state.loadedOnce) renderJobsArea();
         renderOfflineAndStaleBanners();
+        reportPageError("fetch", err);
       } finally {
         clearTimeout(timeoutId);
         state.inflight = null;
@@ -2810,8 +2732,6 @@
   // ---------- 设置弹框（节点 / GA 池共用骨架，单写入口 settingsWrite） ----------
   async function settingsWrite(path, body) {
     if (!SETTINGS_WRITE_PATH_RE.test(path)) throw new Error('该路径不在允许的管理设置范围内');
-    const token = str(adminTokenMemory).trim();
-    if (!token) throw new Error('请先输入 Hub 管理令牌（adminToken）');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
@@ -2824,7 +2744,6 @@
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(body),
       });
@@ -2832,7 +2751,7 @@
       let data = null;
       try { data = text ? JSON.parse(text) : null; } catch { data = null; }
       if (!resp.ok) {
-        if (resp.status === 401 || resp.status === 403) throw new Error('管理令牌无效或权限不足（只读 viewer 凭据不能写）');
+        if (resp.status === 401 || resp.status === 403) throw new Error('登录状态无效，请刷新页面重新登录管理员账号');
         const detail = data && (data.error || data.message) ? String(data.error || data.message) : `HTTP ${resp.status}`;
         throw new Error(`保存失败：${str(detail).slice(0, 200)}`);
       }
@@ -2889,14 +2808,13 @@
     return { wrap, checkbox: cb };
   }
 
-  function openSettingsShell(title, contentNodes, collect) {
-    activeModal = { collect, saving: false };
+  function openSettingsShell(title, contentNodes, collect, { saveLabel = '保存设置' } = {}) {
+    activeModal = { collect, saving: false, saveLabel };
     setText(els.settingsTitle, title);
     showModalError('');
     els.settingsBody.replaceChildren(...contentNodes);
-    els.settingsToken.value = adminTokenMemory;
     els.settingsSave.disabled = false;
-    setText(els.settingsSave, '保存设置');
+    setText(els.settingsSave, saveLabel);
     setHidden(els.settingsModal, false);
     document.body.style.overflow = 'hidden';
     const firstInput = els.settingsBody.querySelector('input:not([type="checkbox"]), select');
@@ -2909,7 +2827,6 @@
     activeModal = null;
     setHidden(els.settingsModal, true);
     if (els.settingsBody) els.settingsBody.replaceChildren();
-    if (els.settingsToken) els.settingsToken.value = '';
     document.body.style.overflow = '';
   }
 
@@ -2927,17 +2844,10 @@
       showToast('设置无变更');
       return;
     }
-    const token = str(els.settingsToken.value).trim();
-    if (!token) {
-      showModalError('请先输入 Hub 管理令牌（adminToken）后再保存');
-      try { els.settingsToken.focus(); } catch { /* ignore */ }
-      return;
-    }
-    adminTokenMemory = token;
     activeModal.saving = true;
     showModalError('');
     els.settingsSave.disabled = true;
-    setText(els.settingsSave, '保存中…');
+    setText(els.settingsSave, '提交中…');
     try {
       let toastMessage = '';
       for (const req of requests) {
@@ -2949,9 +2859,10 @@
       if (state.data) poll();
     } catch (err) {
       showModalError(str(err && err.message, '保存请求失败，请检查网络或令牌'));
+      const restoreLabel = activeModal && activeModal.saveLabel ? activeModal.saveLabel : '保存设置';
       if (activeModal) activeModal.saving = false;
       els.settingsSave.disabled = false;
-      setText(els.settingsSave, '保存设置');
+      setText(els.settingsSave, restoreLabel);
     }
   }
 
@@ -2972,175 +2883,113 @@
   function openNodeSettings(machineId) {
     if (!machineId) return;
     const node = findNodeById(machineId);
-    const github = state.data ? state.data.github : null;
-    const isGa = node ? machineKindOf(node) === 'ga' : false;
+    if (node && node.displayOnly === true) return;
 
     const origRemark = node && node.remark !== null && node.remark !== undefined ? str(node.remark) : '';
-    const remarkInput = makeTextInput(origRemark, { placeholder: '例如：3 号机（书房）/ 办公室独显机', maxLength: 32 });
-
+    const remarkInput = makeTextInput(origRemark, { placeholder: '例如：书房独显机', maxLength: 32 });
     const origEnabled = node ? node.enabled !== false : true;
-    const enabledSelect = makeSelectInput(String(origEnabled), [['true', '启用派单'], ['false', '停用派单（在途收尾后不再领新任务）']]);
-
+    const enabledSelect = makeSelectInput(String(origEnabled), [['true', '启用派单'], ['false', '停用派单（在途收尾）']]);
     const origDelivery = node && node.delivery ? str(node.delivery) : 'auto';
-    const deliverySelect = makeSelectInput(origDelivery, [['auto', 'auto · 自动投递（推荐）'], ['hub', 'hub · 仅 Hub 拉取'], ['seed', 'seed · 本地种子']]);
+    const deliverySelect = makeSelectInput(origDelivery, [['auto', 'auto · 自动（推荐）'], ['hub', 'hub · 仅 Hub 拉取'], ['seed', 'seed · 本地种子']]);
+    const origWeight = node && num(node.weight) !== null ? Number(node.weight) : 5;
+    const weightInput = makeTextInput(String(origWeight), { maxLength: 6, inputMode: 'numeric' });
+    const origLabels = node && Array.isArray(node.labels) ? node.labels.map(String) : [];
+    const labelsInput = makeTextInput(origLabels.join(', '), { placeholder: 'multi-instance', maxLength: 600 });
+
+    const row1 = el('div', 'modal-grid-3');
+    row1.append(makeModalField('备注名（留空清除）', remarkInput), makeModalField('派单开关', enabledSelect), makeModalField('调度权重', weightInput, '默认 5，越大越优先'));
+    const row2 = el('div', 'modal-grid-2');
+    row2.append(makeModalField('投递方式（delivery）', deliverySelect), makeModalField('标签（逗号分隔）', labelsInput));
 
     const bodyNodes = [
-      el('p', 'modal-section-note', `${isGa ? 'GA 槽位' : '物理机'} ${machineId} · 备注最长 32 字；策略修改立即热生效并落盘 node-policy.json。`),
-      makeModalField('备注名（留空清除备注）', remarkInput, '备注只用于看板辨识，调度和鉴权始终以 machineId 为准。'),
-      el('div', 'modal-grid-2', undefined),
+      el('p', 'modal-section-note', `物理机 ${machineId} · 修改保存后由 Hub 立即生效；权重用于服务端在物理机池与 GA 间分配。`),
+      row1,
+      row2,
     ];
-    const grid = bodyNodes[2];
-    grid.append(makeModalField('派单开关', enabledSelect), makeModalField('投递方式（delivery）', deliverySelect));
 
-    let inheritConc = null;
-    let concInput = null;
-    const origOverride = node && node.policyRunnerConcurrency !== undefined && node.policyRunnerConcurrency !== null
-      ? Number(node.policyRunnerConcurrency) : null;
-    if (isGa) {
-      concInput = makeTextInput(origOverride !== null ? String(origOverride) : String(node && node.runnerConcurrency ? node.runnerConcurrency : (github && github.runnerConcurrency) || 1), { maxLength: 2, inputMode: 'numeric' });
-      const concRow = el('div');
-      concRow.appendChild(makeModalField('单槽任务并发覆盖（1..8）', concInput));
-      const inhCheck = makeModalCheck('跟随 GA 池默认并发（不单独覆盖此槽位）', origOverride === null);
-      inheritConc = inhCheck.checkbox;
-      concInput.disabled = origOverride === null;
-      inheritConc.addEventListener('change', () => { concInput.disabled = inheritConc.checked; });
-      concRow.appendChild(inhCheck.wrap);
-      bodyNodes.push(concRow);
-    }
+    const multiChk = makeModalCheck('启用多实例并发（multi-instance）', origLabels.includes('multi-instance'));
+    multiChk.checkbox.addEventListener('change', () => {
+      const parts = labelsInput.value.split(/[,，\s]+/).map((s) => s.trim()).filter((s) => s && s !== 'multi-instance');
+      if (multiChk.checkbox.checked) parts.push('multi-instance');
+      labelsInput.value = parts.join(', ');
+    });
+    labelsInput.addEventListener('input', () => {
+      multiChk.checkbox.checked = labelsInput.value.split(/[,，\s]+/).includes('multi-instance');
+    });
+    bodyNodes.push(multiChk.wrap);
 
-    const origLabels = node && Array.isArray(node.labels) ? node.labels.map(String) : [];
-    const labelsInput = makeTextInput(origLabels.join(', '), { placeholder: 'multi-instance（英文逗号分隔）', maxLength: 600 });
-    bodyNodes.push(makeModalField('标签（新增/删除按差量生效）', labelsInput, '物理机多实例标签为 multi-instance。节点重启上报后标签会自动合并。'));
+    const wd = node && node.workDir ? str(node.workDir).trim() : '';
+    const wdInfo = el('div', 'modal-kv-info');
+    wdInfo.append(el('span', 'modal-kv-label', '跑测试目录'), el('code', 'modal-kv-val mono', wd || '待 TestAgent 上报'));
+    bodyNodes.push(wdInfo);
 
-    let useDefaultBudgetChk = null;
-    let budgetInputs = null;
-    let initBudgetVals = null;
-    let origCustomBudget = null;
-    if (!isGa) {
-      const multiChk = makeModalCheck('启用物理机多实例并发（multi-instance）', origLabels.includes('multi-instance'), '勾选后自动把 multi-instance 同步进上方标签；实际并发受本机 CPU 预算、实例上限、CPU 目标/硬顶与可用内存准入约束。');
-      multiChk.checkbox.addEventListener('change', () => {
-        const parts = labelsInput.value.split(/[,，\s]+/).map((s) => s.trim()).filter((s) => s && s !== 'multi-instance');
-        if (multiChk.checkbox.checked) parts.push('multi-instance');
-        labelsInput.value = parts.join(', ');
-      });
-      labelsInput.addEventListener('input', () => {
-        multiChk.checkbox.checked = labelsInput.value.split(/[,，\s]+/).includes('multi-instance');
-      });
-      bodyNodes.push(multiChk.wrap);
+    const curB = (node && node.cpuBudget && typeof node.cpuBudget === 'object') ? node.cpuBudget : ((state.data && state.data.cpuBudget) || {});
+    const initBudgetVals = {
+      targetPercent: Number(curB.targetPercent ?? 65),
+      hardCapPercent: Number(curB.hardCapPercent ?? 70),
+      maxInstances: Number(curB.maxInstances ?? 3),
+      deadbandPercent: Number(curB.deadbandPercent ?? 10),
+      minExpandIntervalMs: Number(curB.minExpandIntervalMs ?? 15000),
+      minFreeMemMbPerInstance: Number(curB.minFreeMemMbPerInstance ?? 2048),
+    };
+    const bTarget = makeTextInput(String(initBudgetVals.targetPercent), { maxLength: 3, inputMode: 'numeric' });
+    const bHardCap = makeTextInput(String(initBudgetVals.hardCapPercent), { maxLength: 3, inputMode: 'numeric' });
+    const bMaxInst = makeTextInput(String(initBudgetVals.maxInstances), { maxLength: 4, inputMode: 'numeric' });
+    const bDeadband = makeTextInput(String(initBudgetVals.deadbandPercent), { maxLength: 3, inputMode: 'numeric' });
+    const bExpandMs = makeTextInput(String(initBudgetVals.minExpandIntervalMs), { maxLength: 8, inputMode: 'numeric' });
+    const bMemMb = makeTextInput(String(initBudgetVals.minFreeMemMbPerInstance), { maxLength: 8, inputMode: 'numeric' });
+    const budgetInputs = { bTarget, bHardCap, bMaxInst, bDeadband, bExpandMs, bMemMb };
 
-      const wd = node && node.workDir ? str(node.workDir).trim() : '';
-      const workDirInput = makeTextInput(wd || '待 TestAgent 上报（升级 TestAgent 后自动显示）', { maxLength: 300 });
-      workDirInput.readOnly = true;
-      workDirInput.classList.add('input-readonly');
-      bodyNodes.push(makeModalField('跑测试目录（TestAgent 工作目录）', workDirInput, 'TestAgent 实际上报的工作目录（agent.json 的 dir，例如 D:\\.runtime\\testhub\\work）；如需修改请在机器本地改 agent.json 后重启 TestAgent。'));
-
-      const curB = (node && node.cpuBudget && typeof node.cpuBudget === 'object') ? node.cpuBudget : ((state.data && state.data.cpuBudget) || {});
-      origCustomBudget = node && node.cpuBudgetCustom && typeof node.cpuBudgetCustom === 'object' ? { ...node.cpuBudgetCustom } : null;
-      initBudgetVals = {
-        targetPercent: Number(curB.targetPercent ?? 65),
-        hardCapPercent: Number(curB.hardCapPercent ?? 70),
-        maxInstances: Number(curB.maxInstances ?? 3),
-        deadbandPercent: Number(curB.deadbandPercent ?? 10),
-        minExpandIntervalMs: Number(curB.minExpandIntervalMs ?? 15000),
-        minFreeMemMbPerInstance: Number(curB.minFreeMemMbPerInstance ?? 2048),
-      };
-      const bTarget = makeTextInput(String(initBudgetVals.targetPercent), { maxLength: 4, inputMode: 'numeric' });
-      const bHardCap = makeTextInput(String(initBudgetVals.hardCapPercent), { maxLength: 4, inputMode: 'numeric' });
-      const bMaxInst = makeTextInput(String(initBudgetVals.maxInstances), { maxLength: 2, inputMode: 'numeric' });
-      const bDeadband = makeTextInput(String(initBudgetVals.deadbandPercent), { maxLength: 4, inputMode: 'numeric' });
-      const bExpandMs = makeTextInput(String(initBudgetVals.minExpandIntervalMs), { maxLength: 6, inputMode: 'numeric' });
-      const bMemMb = makeTextInput(String(initBudgetVals.minFreeMemMbPerInstance), { maxLength: 6, inputMode: 'numeric' });
-      budgetInputs = { bTarget, bHardCap, bMaxInst, bDeadband, bExpandMs, bMemMb };
-
-      const bGrid = el('div', 'modal-grid-2');
-      bGrid.append(
-        makeModalField('本机目标 CPU 百分比（20..70）', bTarget, '整机 CPU 达到该目标就不再向上加并发路数'),
-        makeModalField('本机 CPU 硬顶百分比（20..70）', bHardCap, '达到硬顶完全停领新单；平台 OS 硬顶最高 70%'),
-        makeModalField('本机最大实例数（1..8）', bMaxInst, '仅勾选 multi-instance 后生效'),
-      );
-      const bAdvGrid = el('div', 'modal-grid-2');
-      bAdvGrid.append(
-        makeModalField('目标死区百分比（0..30）', bDeadband, '低于（目标 - 死区）才平滑补 1 路'),
-        makeModalField('最小扩路间隔（毫秒，0..120000）', bExpandMs, '默认 15000（15 秒）'),
-        makeModalField('扩路最小可用内存（MB，512..32768）', bMemMb, '可用内存低于该值不向上扩路'),
-      );
-      const bAdv = el('details', 'modal-adv');
-      bAdv.append(el('summary', '', '高级 CPU 预算参数（死区 / 扩路间隔 / 内存准入）'), bAdvGrid);
-
-      const defChk = makeModalCheck('跟随默认 CPU 预算（清除本机自定义覆盖）', origCustomBudget === null, '默认预算取 Hub 全局默认值（看板不单独提供全局修改入口）；取消勾选即可为本台物理机单独设置。');
-      useDefaultBudgetChk = defChk.checkbox;
-      const syncBudgetDisabled = () => {
-        const dis = useDefaultBudgetChk.checked;
-        for (const inp of Object.values(budgetInputs)) inp.disabled = dis;
-      };
-      useDefaultBudgetChk.addEventListener('change', syncBudgetDisabled);
-      for (const inp of Object.values(budgetInputs)) {
-        inp.addEventListener('input', () => {
-          if (!useDefaultBudgetChk.checked) return;
-          useDefaultBudgetChk.checked = false;
-          syncBudgetDisabled();
-        });
-      }
-      syncBudgetDisabled();
-      bodyNodes.push(
-        el('div', 'ub-section-title', '本机多实例 CPU 预算（按机器独立设置）'),
-        defChk.wrap, bGrid, bAdv,
-      );
-    }
+    const bGrid = el('div', 'modal-grid-3');
+    bGrid.append(
+      makeModalField('目标 CPU (%)', bTarget, '默认 65，1..100'),
+      makeModalField('CPU 硬顶 (%)', bHardCap, '默认 70，可设 100'),
+      makeModalField('最大实例数', bMaxInst, '默认 3，≥ 1'),
+    );
+    const bAdvGrid = el('div', 'modal-grid-3');
+    bAdvGrid.append(
+      makeModalField('目标死区 (%)', bDeadband, '默认 10，0..100'),
+      makeModalField('扩路间隔 (ms)', bExpandMs, '默认 15000，≥ 0'),
+      makeModalField('最小内存 (MB)', bMemMb, '默认 2048，0 不限'),
+    );
+    const bAdv = el('details', 'modal-adv');
+    bAdv.append(el('summary', '', '高级参数（死区 / 扩路间隔 / 最小内存）'), bAdvGrid);
+    bodyNodes.push(el('div', 'modal-subhead', 'CPU 预算（默认继承 Hub，修改即生效）'), bGrid, bAdv);
 
     openSettingsShell(`节点设置 · ${machineId}`, bodyNodes, () => {
       const requests = [];
       const basePath = `./v1/nodes/${encodeURIComponent(machineId)}`;
       const cleanedRemark = remarkInput.value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 32);
-      if (cleanedRemark !== origRemark) {
-        requests.push({ path: `${basePath}/remark`, body: { remark: cleanedRemark } });
-      }
+      if (cleanedRemark !== origRemark) requests.push({ path: `${basePath}/remark`, body: { remark: cleanedRemark } });
 
       const policyBody = {};
       const nextEnabled = enabledSelect.value === 'true';
       if (!node || nextEnabled !== origEnabled) policyBody.enabled = nextEnabled;
       const nextDelivery = deliverySelect.value;
       if (!node || nextDelivery !== origDelivery) policyBody.delivery = nextDelivery;
-      if (isGa && concInput && inheritConc) {
-        if (inheritConc.checked) {
-          if (origOverride !== null || !node) policyBody.runnerConcurrency = null;
-        } else {
-          const raw = str(concInput.value).trim();
-          if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 8) throw new Error('单槽任务并发必须是 1..8 的整数');
-          const nextC = Number(raw);
-          if (origOverride !== nextC || !node) policyBody.runnerConcurrency = nextC;
+      const rawW = str(weightInput.value).trim();
+      if (!/^\d+$/.test(rawW) || Number(rawW) < 1) throw new Error('调度权重必须是 >= 1 的整数');
+      if (Number(rawW) !== origWeight) policyBody.weight = Number(rawW);
+
+      const readInt = (input, min, max, label) => {
+        const raw = str(input.value).trim();
+        if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) {
+          throw new Error(max === Infinity ? `${label} 必须是 >= ${min} 的整数` : `${label} 必须是 ${min}..${max} 的整数`);
         }
-      }
-      if (!isGa && budgetInputs && useDefaultBudgetChk && initBudgetVals) {
-        const readInt = (input, min, max, label) => {
-          const raw = str(input.value).trim();
-          if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) throw new Error(`${label} 必须是 ${min}..${max} 的整数`);
-          return Number(raw);
-        };
-        if (useDefaultBudgetChk.checked) {
-          if (origCustomBudget !== null) policyBody.cpuBudget = null;
-        } else {
-          const nextB = {
-            targetPercent: readInt(budgetInputs.bTarget, 20, 70, '目标 CPU'),
-            hardCapPercent: readInt(budgetInputs.bHardCap, 20, 70, 'CPU 硬顶'),
-            maxInstances: readInt(budgetInputs.bMaxInst, 1, 8, '单机最大实例数'),
-            deadbandPercent: readInt(budgetInputs.bDeadband, 0, 30, '目标死区'),
-            minExpandIntervalMs: readInt(budgetInputs.bExpandMs, 0, 120000, '最小扩路间隔'),
-            minFreeMemMbPerInstance: readInt(budgetInputs.bMemMb, 512, 32768, '扩路最小可用内存'),
-          };
-          if (nextB.targetPercent > nextB.hardCapPercent) throw new Error('目标 CPU 百分比不能高于 CPU 硬顶百分比');
-          if (nextB.deadbandPercent > nextB.targetPercent - 10) throw new Error(`目标死区不能超过 ${Math.max(0, nextB.targetPercent - 10)}`);
-          const cmp = { ...initBudgetVals, ...(origCustomBudget || {}) };
-          const changed = Object.keys(nextB).some((k) => Number(nextB[k]) !== Number(cmp[k]));
-          if (changed || origCustomBudget === null) {
-            if (changed || origCustomBudget !== null || JSON.stringify(nextB) !== JSON.stringify(initBudgetVals)) {
-              policyBody.cpuBudget = nextB;
-            } else if (origCustomBudget !== null) {
-              policyBody.cpuBudget = nextB;
-            }
-          }
-        }
-      }
+        return Number(raw);
+      };
+      const nextB = {
+        targetPercent: readInt(budgetInputs.bTarget, 1, 100, '目标 CPU'),
+        hardCapPercent: readInt(budgetInputs.bHardCap, 1, 100, 'CPU 硬顶'),
+        maxInstances: readInt(budgetInputs.bMaxInst, 1, Infinity, '最大实例数'),
+        deadbandPercent: readInt(budgetInputs.bDeadband, 0, 100, '目标死区'),
+        minExpandIntervalMs: readInt(budgetInputs.bExpandMs, 0, Infinity, '扩路间隔'),
+        minFreeMemMbPerInstance: readInt(budgetInputs.bMemMb, 0, Infinity, '最小内存'),
+      };
+      if (nextB.targetPercent > nextB.hardCapPercent) throw new Error('目标 CPU 不能高于 CPU 硬顶');
+      const patch = {};
+      for (const k of Object.keys(nextB)) if (Number(nextB[k]) !== Number(initBudgetVals[k])) patch[k] = nextB[k];
+      if (Object.keys(patch).length) policyBody.cpuBudget = patch;
       if (Object.keys(policyBody).length) requests.push({ path: `${basePath}/policy`, body: policyBody });
 
       const nextLabels = parseLabelsInput(labelsInput.value);
@@ -3160,56 +3009,28 @@
 
   function openGaPoolSettings() {
     const gh = state.data && state.data.github && typeof state.data.github === 'object' ? state.data.github : {};
-    const enabledChk = makeModalCheck('启用 GA 原生 CI 联动', gh.enabled !== false, 'B1 模式下 GA 不通过 Socket.IO/WSS 接入 Hub，这里仅保留兼容开关状态；原生 CI 触发与结果回收始终由 Hub 主动走 GitHub API。');
-
-    const runsInput = makeTextInput(gh.maxConcurrentRuns ?? 5, { maxLength: 3, inputMode: 'numeric' });
-    const jobsInput = makeTextInput(gh.maxConcurrentJobs ?? 5, { maxLength: 3, inputMode: 'numeric' });
-    const windowHours = (Number(gh.windowMinutes ?? 300) / 60);
-    const windowInput = makeTextInput(String(Number(windowHours.toFixed(2))), { maxLength: 5, inputMode: 'decimal' });
-    const concInput = makeTextInput(gh.runnerConcurrency ?? 1, { maxLength: 2, inputMode: 'numeric' });
-    const idleInput = makeTextInput(gh.idleExitSeconds ?? 60, { maxLength: 4, inputMode: 'numeric' });
-    const maxMinInput = makeTextInput(gh.maxRunMinutes ?? 360, { maxLength: 4, inputMode: 'numeric' });
-
-    const grid = el('div', 'modal-grid-2');
-    grid.append(
-      makeModalField('最大并发 runner 数（1..32，默认 5）', runsInput, '并发预算参数（当前 GA 原生 CI 由仓库 workflow max-parallel 控制）'),
-      makeModalField('账号级并发 Job 上限（1..256，默认 5）', jobsInput, 'GitHub Free 账号硬上限为 20，按预算先设 5'),
-      makeModalField('时长窗口（小时，如 5 或 1，默认 5h）', windowInput, '预算参考窗口（原生 CI 单 Job 以 workflow timeout 为准）'),
-      makeModalField('每台 GA 任务并发（1..8）', concInput, 'GA 并发参考参数'),
-      makeModalField('空闲退出秒数（10..600，默认 60）', idleInput),
-      makeModalField('硬保护时长上限（分钟，5..360，默认 360）', maxMinInput, '官方单 Job 最长 6 小时（360 分钟）'),
-    );
-
+    const weightInput = makeTextInput(String(Number.isInteger(gh.weight) ? gh.weight : 100), { maxLength: 6, inputMode: 'numeric' });
     const ownerInput = makeTextInput(gh.owner || 'RockyLOMO', { maxLength: 39 });
     const repoInput = makeTextInput(gh.repo || 'edge-node-kit', { maxLength: 100 });
     const wfInput = makeTextInput(gh.workflowId || 'test.yml', { maxLength: 100 });
     const refInput = makeTextInput(gh.ref || 'main', { maxLength: 200 });
-    const advGrid = el('div', 'modal-grid-2');
-    advGrid.append(
+
+    const grid = el('div', 'modal-grid-2');
+    grid.append(
+      makeModalField('GA 调度权重 weight（0..100000，默认 100）', weightInput, '物理机权重默认 5、GA 权重默认 100；服务端按权重分配可上 GA 的任务（FPS 固有走物理机，优先非必须）。设为 0 表示权重分配不派 GA。'),
+      makeModalField('运行分支 ref', refInput, '公开仓上运行原生 CI 的分支，默认 main'),
       makeModalField('GitHub Owner', ownerInput),
       makeModalField('公开测试仓库名', repoInput),
       makeModalField('Workflow 文件', wfInput, '公开仓 .github/workflows/ 下的文件名，默认 test.yml'),
-      makeModalField('运行分支 ref', refInput, '默认 main（原生 CI 直接在公开仓 main 运行）'),
     );
-    const adv = el('details', 'modal-adv');
-    adv.append(el('summary', '', '仓库与工作流（公开原生 CI 目标）'), advGrid);
-    adv.open = true;
 
-    openSettingsShell('GA CI 设置', [
-      el('p', 'modal-section-note', 'B1 原生 CI 模式：GA 直接在公开仓运行 checkout 的真实测试，不连 TestHub；Hub 只负责单向触发 workflow_dispatch 与回收公开 Job 日志入库。修改后落盘 ga-config.json 立即生效。'),
-      enabledChk.wrap,
+    openSettingsShell('GA 设置', [
+      el('p', 'modal-section-note', 'GA 与物理机统一由 TestHub server 按权重调度：调用方只提交测试列表和可选 prefer，不能单独指定 GA。Hub 单向调用 GitHub 官方 API 触发公开仓原生 test.yml 并从公开日志回收结果与硬件信息；GA 绝不连接 TestHub。修改落盘 ga-config.json 热生效。'),
       grid,
-      adv,
     ], () => {
-      const readInt = (input, min, max, label) => {
-        const raw = str(input.value).trim();
-        if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) throw new Error(`${label} 必须是 ${min}..${max} 的整数`);
-        return Number(raw);
-      };
-      const nextWindowMinutes = Math.round(Number(str(windowInput.value).trim()) * 60);
-      if (!Number.isFinite(nextWindowMinutes) || nextWindowMinutes < 15 || nextWindowMinutes > 360) {
-        throw new Error('时长窗口请输入 0.25..6 小时（精确到分钟，且不小于 15 分钟）');
-      }
+      const rawW = str(weightInput.value).trim();
+      if (!/^\d+$/.test(rawW) || Number(rawW) > 100000) throw new Error('GA 权重必须是 0..100000 的整数');
+      const weight = Number(rawW);
       const owner = str(ownerInput.value).trim();
       const repo = str(repoInput.value).trim();
       const workflowId = str(wfInput.value).trim();
@@ -3219,77 +3040,17 @@
       if (!/^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/.test(workflowId)) throw new Error('Workflow 文件名格式非法（如 test.yml）');
       if (!/^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/.test(ref) || ref.includes('..')) throw new Error('运行分支 ref 格式非法');
 
-      const full = {
-        enabled: enabledChk.checkbox.checked,
-        maxConcurrentRuns: readInt(runsInput, 1, 32, '最大并发 runner 数'),
-        maxConcurrentJobs: readInt(jobsInput, 1, 256, '账号并发 Job 上限'),
-        windowMinutes: nextWindowMinutes,
-        runnerConcurrency: readInt(concInput, 1, 8, '每台 GA 任务并发'),
-        idleExitSeconds: readInt(idleInput, 10, 600, '空闲退出秒数'),
-        maxRunMinutes: readInt(maxMinInput, 5, 360, '硬保护时长上限'),
-        owner, repo, workflowId, ref,
-      };
+      const full = { weight, owner, repo, workflowId, ref };
       const current = {
-        enabled: gh.enabled === true,
-        maxConcurrentRuns: Number(gh.maxConcurrentRuns ?? 5),
-        maxConcurrentJobs: Number(gh.maxConcurrentJobs ?? 5),
-        windowMinutes: Number(gh.windowMinutes ?? 300),
-        runnerConcurrency: Number(gh.runnerConcurrency ?? 1),
-        idleExitSeconds: Number(gh.idleExitSeconds ?? 60),
-        maxRunMinutes: Number(gh.maxRunMinutes ?? 360),
+        weight: Number.isInteger(gh.weight) ? gh.weight : 100,
         owner: str(gh.owner || 'RockyLOMO'),
         repo: str(gh.repo || 'edge-node-kit'),
         workflowId: str(gh.workflowId || 'test.yml'),
         ref: str(gh.ref || 'main'),
       };
       const body = {};
-      for (const key of Object.keys(full)) {
-        const a = full[key], b = current[key];
-        const same = Array.isArray(a) ? JSON.stringify(a) === JSON.stringify(b) : a === b;
-        if (!same) body[key] = a;
-      }
+      for (const key of Object.keys(full)) if (full[key] !== current[key]) body[key] = full[key];
       return Object.keys(body).length ? [{ path: './v1/ga-config', body }] : [];
-    });
-  }
-
-  function openGaRunTrigger() {
-    const gh = state.data && state.data.github && typeof state.data.github === 'object' ? state.data.github : {};
-    const suiteSelect = makeSelectInput('playwright', [
-      ['playwright', 'playwright · 浏览器端到端（Playwright 分片）'],
-      ['unit', 'unit · 全部单测（自动分片）'],
-      ['game-unit', 'game-unit · 游戏前端单测'],
-      ['server-unit', 'server-unit · 服务端单测'],
-      ['test-hub', 'test-hub · TestHub 工具单测'],
-      ['all', 'all · 单测 + Playwright'],
-    ]);
-    const shardsInput = makeTextInput('4', { maxLength: 2, inputMode: 'numeric' });
-    const refInput = makeTextInput(str(gh.ref || 'main') || 'main', { maxLength: 200 });
-    const filesInput = makeTextInput('', { placeholder: '可选：空格/逗号分隔，如 game-client/tests/e2e/home/xxx.spec.ts', maxLength: 1800 });
-    const shardsGrid = el('div', 'modal-grid-2');
-    shardsGrid.append(
-      makeModalField('Playwright 并行分片数（1..32）', shardsInput, '同时运行数仍受 max-parallel=5 与账号并发预算限制'),
-      makeModalField('运行分支 ref', refInput, '公开仓上已存在的分支名（默认 main）'),
-    );
-
-    openSettingsShell('在 GA 运行测试', [
-      el('p', 'modal-section-note', '通过 GitHub 官方 workflow_dispatch 触发公开仓原生 CI（GA 不连接 TestHub），Hub 自动从公开 Job 日志回收硬件信息与测试结果进统一搜索。'),
-      makeModalField('测试套件（suite）', suiteSelect),
-      shardsGrid,
-      makeModalField('测试文件过滤（可选，最多 64 个）', filesInput, '填写文件时需带仓库目录前缀（如 game-client/... 或 test-hub/...）；留空则按所选套件整批分片。'),
-    ], () => {
-      const suite = suiteSelect.value;
-      const shardsRaw = str(shardsInput.value).trim();
-      if (!/^\d+$/.test(shardsRaw) || Number(shardsRaw) < 1 || Number(shardsRaw) > 32) throw new Error('分片数 shards 必须是 1..32 的整数');
-      const ref = str(refInput.value).trim();
-      if (!/^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/.test(ref) || ref.includes('..')) throw new Error('分支 ref 格式非法（不能包含 ..）');
-      const files = str(filesInput.value).split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
-      if (files.length > 64) throw new Error('单次最多指定 64 个测试文件');
-      for (const f of files) {
-        if (!/^[A-Za-z0-9_./-]+$/.test(f) || f.includes('..')) throw new Error(`测试文件路径非法：${f}`);
-      }
-      const body = { suite, shards: String(Number(shardsRaw)), ref };
-      if (files.length) body.files = files.join(' ');
-      return [{ path: './v1/gh-ci/runs', body, successMessage: `已触发 GA「${suite}」测试，排队/运行状态稍后自动刷新` }];
     });
   }
 
@@ -3722,16 +3483,22 @@
 
     // 设置弹框与统一搜索事件
     if (els.btnGaPoolSettings) els.btnGaPoolSettings.addEventListener('click', () => openGaPoolSettings());
-    if (els.btnGaRun) els.btnGaRun.addEventListener('click', () => openGaRunTrigger());
     els.settingsClose.addEventListener('click', closeSettingsModal);
     els.settingsCancel.addEventListener('click', closeSettingsModal);
     els.settingsSave.addEventListener('click', () => { void handleSettingsSave(); });
     els.settingsModal.addEventListener('click', (e) => {
       if (e.target === els.settingsModal && (!activeModal || !activeModal.saving)) closeSettingsModal();
     });
-    els.settingsToken.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); void handleSettingsSave(); }
-    });
+    if (els.settingsBody) {
+      els.settingsBody.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        const t = e.target;
+        if (!t || !(t instanceof HTMLElement) || t.tagName !== 'INPUT' || (t instanceof HTMLInputElement && t.type === 'checkbox')) return;
+        if (t.closest('details')) return;
+        e.preventDefault();
+        void handleSettingsSave();
+      });
+    }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !els.settingsModal.hidden && (!activeModal || !activeModal.saving)) closeSettingsModal();
     });
@@ -3819,8 +3586,6 @@
       'cap-disabled-chip', 'cap-disabled', 'nodes-grid', 'nodes-empty', 'footer-node-count',
       'physical-group', 'physical-group-title', 'physical-nodes-grid', 'physical-nodes-empty',
       'ga-group', 'ga-group-title', 'ga-pool-summary', 'ga-nodes-grid', 'ga-nodes-empty',
-      'ga-runs-section', 'ga-runs-unconfigured', 'ga-runs-sync', 'ga-runs-stale', 'ga-runs-error',
-      'ga-active-heading', 'ga-active-tbody', 'ga-completed-heading', 'ga-completed-tbody',
       'batch-panel', 'batch-panel-body', 'btn-toggle-batches', 'job-search', 'job-status-filter', 'job-machine-kind-filter',
       'btn-follow-latest', 'batch-count-label', 'batch-filter-note', 'batch-list', 'batch-list-footer',
       'initial-loading', 'initial-error', 'initial-error-msg', 'jobs-empty', 'jobs-empty-title',
@@ -3837,12 +3602,12 @@
       'units-list', 'units-filtered-empty', 'units-footer', 'toast',
       'deploy-sync-note', 'deploy-card-game-server', 'deploy-game-badge', 'deploy-game-time', 'deploy-game-ago',
       'deploy-game-wf', 'deploy-game-link', 'deploy-card-test-hub', 'deploy-hub-badge', 'deploy-hub-time',
-      'deploy-hub-ago', 'deploy-hub-wf', 'deploy-hub-link', 'btn-ga-pool-settings', 'btn-ga-run',
+      'deploy-hub-ago', 'deploy-hub-wf', 'deploy-hub-link', 'btn-ga-pool-settings',
       'deploy-game-live-version', 'deploy-game-live-time', 'deploy-hub-live-version', 'deploy-hub-live-time',
       'runs-search-section', 'runs-total-tag', 'runs-machine-kind', 'runs-machine', 'runs-status', 'runs-kind',
       'runs-query', 'btn-runs-search', 'btn-runs-reset', 'runs-meta', 'runs-auto-refresh', 'runs-error',
       'runs-tbody', 'runs-empty', 'btn-runs-prev', 'btn-runs-next', 'runs-page-label',
-      'settings-modal', 'settings-title', 'settings-close', 'settings-body', 'settings-token',
+      'settings-modal', 'settings-title', 'settings-close', 'settings-body',
       'settings-error', 'settings-cancel', 'settings-save',
     ];
     for (const id of ids) {
@@ -3861,6 +3626,7 @@
     failView = createKeyedView(els.failList, createFailItem);
     unitView = createKeyedView(els.unitsList, createUnitItem);
 
+    installPageErrorReporting();
     bindEvents();
     applyBatchCollapsed();
     renderRunsKindOptions();

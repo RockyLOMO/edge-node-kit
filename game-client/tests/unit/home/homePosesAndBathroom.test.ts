@@ -65,8 +65,8 @@ describe('57 号 T04：卧床 / 坐马桶——注册表里的座位 / 卧姿 / 
     expect(BUILT_IN_HOME_OBJECTS.find((o) => o.id === 'kitchen_chair_right')).toMatchObject({ seatX: 1087, seatY: 274, seatFacing: 'left' });
     expect(right.anchors.find((a) => a.id === 'seat')).toMatchObject({ facing: 'left', point: { x: 1087, y: 274 } });
     const bench = registry.getResolved('home:garden_bench:0')!;
-    expect(bench.anchors.filter((a) => a.kind === 'seat').map((a) => a.point)).toEqual([{ x: 1324, y: 295 }, { x: 1358, y: 295 }]);
-    expect(BUILT_IN_HOME_OBJECTS.find((o) => o.id === 'garden_bench')).toMatchObject({ seatX: 1324, seatY: 295, seatFacing: 'down' });
+    expect(bench.anchors.filter((a) => a.kind === 'seat').map((a) => a.point)).toEqual([{ x: 1504, y: 295 }, { x: 1538, y: 295 }]);
+    expect(BUILT_IN_HOME_OBJECTS.find((o) => o.id === 'garden_bench')).toMatchObject({ seatX: 1504, seatY: 295, seatFacing: 'down' });
   });
 
   it('已摆放的床和椅子：实体的 sleep / seat 锚点就是 bedSleepSpec / chairSeatSpec 算出来的那一点（镜像朝向跟着翻）', () => {
@@ -184,6 +184,10 @@ describe('M3 4-Dir Sitting, Single Layered Bathtub, Swimwear Override, Basin & M
   });
 
   it('T14: 穿衣镜严格按实体真实距离显示人物/宠物镜像，无人靠近仅保留镜面高光', () => {
+    // 站在镜面后方或齐平位置（y <= my）不映出镜像；站在镜面前方（y > my）正常映出
+    expect(resolveMirrorReflection({ playerPose: { x: -152, y: 150 }, mirrorX: -152, mirrorY: 168 }).showPlayer).toBe(false);
+    expect(resolveMirrorReflection({ playerPose: { x: -152, y: 168 }, mirrorX: -152, mirrorY: 168 }).showPlayer).toBe(false);
+    expect(resolveMirrorReflection({ playerPose: { x: -152, y: 169 }, mirrorX: -152, mirrorY: 168 }).showPlayer).toBe(true);
     // 都远离镜子 (-32, 168) -> 空镜面
     const far = resolveMirrorReflection({
       playerPose: { x: 185, y: 292 },

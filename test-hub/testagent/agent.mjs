@@ -21,7 +21,8 @@ import { ensureSharedAudio } from './shared-audio.mjs';
 import { sanitizeLogTail, collectFailureEvidence } from '../evidence.mjs';
 import { createLeasePool } from './lease.mjs';
 import { detectGpuInfo } from './gpu-info.mjs';
-import { newTraceId, runWithTrace, traceLogPrefix } from '../trace-context.mjs';
+import { newTraceId, currentTraceId, runWithTrace, traceLogPrefix } from '../trace-context.mjs';
+import { createErrorLogger } from '../error-log.mjs';
 import { createWarmServerManager } from './warm-servers.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -355,6 +356,27 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
   const jobs = new Map();
   let localShuttingDown = false;
   const isShuttingDown = () => localShuttingDown || (typeof deps.isShuttingDown === 'function' ? Boolean(deps.isShuttingDown()) : false);
+  // 复用与 Hub/看板同一套错误日志模块：本地写 JSONL（24h 保留）并自动经既有出站 HTTPS 上传 Hub；失败静默不影响测试。
+  const errorLogger = deps.errorLogger ?? createErrorLogger({
+    dir: config.dir,
+    source: 'testagent',
+    machineId: config.machineId,
+    secrets: () => {
+      const list = [config.token];
+      for (const j of jobs.values()) if (j?.offer?.token) list.push(j.offer.token);
+      return list;
+    },
+    upload: (entry) => {
+      if (typeof fetchImpl !== 'function' || !config.token || isShuttingDown()) return Promise.resolve();
+      return fetchImpl(`${resolvedBaseUrl}/v1/agent/error-log`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.token}`, 'content-type': 'application/json', 'x-b3-traceid': entry.traceId },
+        body: JSON.stringify({ entries: [entry] }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => {});
+    },
+  });
 
   async function postConfirm(path, body, { timeoutMs, maxAttempts = 3, signal = null, backoffBase = 300 } = {}) {
     let lastDetail = 'failed';
@@ -600,6 +622,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
           }
           cwd = await prepareImpl({ config, offer, signal: job.controller.signal, slotKey, ...(audioTreeDir ? { audioTreeDir } : {}) });
         } catch (error) {
+          if (!job.aborted) errorLogger.record({ error, stage: 'prepare', unitId: offer.ledgerUnitId, code: error?.code });
           const raw = job.aborted ? `terminated: ${job.abortReason}` : `prepare failed: ${errorMessage(error)}`;
           return failureResult({ offer, code: 1, durationStart, error: raw, failureKind: 'infra' });
         }
@@ -612,6 +635,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
         try {
           command = await commandForImpl({ config, offer, cwd });
         } catch (error) {
+          if (!job.aborted) errorLogger.record({ error, stage: 'command-prepare', unitId: offer.ledgerUnitId });
           const raw = job.aborted ? `terminated: ${job.abortReason}` : `command failed: ${errorMessage(error)}`;
           return failureResult({ offer, code: 1, durationStart, error: raw, failureKind: 'infra' });
         }
@@ -763,6 +787,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
         const code = Number.isInteger(exitInfo.code) ? exitInfo.code : 1;
         const output = failureDetail(capture);
         const raw = output ? `exit ${code}: ${output}` : `exited with code ${code}`;
+        errorLogger.record({ stage: 'test-failed', unitId: offer.ledgerUnitId, message: raw, code });
         return failureResult({ offer, code, durationStart, error: raw, failureKind: 'product' });
       };
 
@@ -822,13 +847,14 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
       try {
         return await runOffer(offer);
       } catch (error) {
+        errorLogger.record({ error, stage: 'offer-unhandled', unitId: offer?.ledgerUnitId });
         log('unit execution error (' + errorMessage(error) + ')');
         throw error;
       }
     });
   }
 
-  return { runOffer: runOfferWithTrace, jobs, stopAll, isShuttingDown, async closeWarmServers() {
+  return { runOffer: runOfferWithTrace, jobs, errorLogger, stopAll, isShuttingDown, async closeWarmServers() {
     if (!warmManagerInstance) return;
     const m = warmManagerInstance;
     warmManagerInstance = null;
@@ -887,8 +913,10 @@ export async function runAgent(config,elevated,deps = {}) {
   function noteLink(channel, ok, detail = 'error') {
     const was = linkState[channel];
     linkState[channel] = ok;
-    if (!ok && was) log(`${channel} link unavailable (${sanitizeSummary(detail, { secrets: secrets(), maxChars: 120 })})`);
-    else if (ok && !was) log(`${channel} link restored`);
+    if (!ok && was) {
+      log(`${channel} link unavailable (${sanitizeSummary(detail, { secrets: secrets(), maxChars: 120 })})`);
+      runner?.errorLogger?.record({ stage: `link:${channel}`, message: sanitizeSummary(detail, { secrets: secrets(), maxChars: 200 }), traceId: currentTraceId() });
+    } else if (ok && !was) log(`${channel} link restored`);
   }
 
   const rpc = deps.rpc ?? createSocket({ baseUrl, token:config.token });

@@ -1,0 +1,297 @@
+# TestHub 统一 API（调用方唯一入口文档）
+
+> **核心原则（强制）**：**TestHub server 负责全部调度逻辑与测试时间预估，调用方都是轻量 HTTP API 客户端。**
+> 本地主模型 / AI Agent 只调用本文接口（或等价轻量封装 `test-hub/cli.mjs`），不在本地做测试时间预估、不选机、不判断 GA 是否可用、不决定分片或重试策略。
+
+本文面向调用方（AI Agent / 本地主模型 / 运维脚本）。物理机与 GA（GitHub Actions 原生公开 CI）在对外接口中是**完全同构的统一数据结构**：
+- 入参最多只能传可选的优先倾向 `prefer`（`'ga' | 'physical'`，**优先非必须**），最终由服务端按权重与固有规则决定；
+- 返回统一抽象数据结构，包含 `machineId` / `machineKind`（标识走哪类机器）与硬件信息（`cpuModel` / `cpus` / `memTotalMb` / `gpuModel`）、统一 `state` / `error` / 时间字段 / `traceId`；
+- **绝不对外暴露** GA 连接信息、GitHub token、GitHub runId / `externalUrl` / `htmlUrl` 或任何「直接触发 GA」的接口。
+
+---
+
+## 1. 接入、鉴权与 TraceId
+
+- **Base URL**：生产 Hub 为 `https://ci.example.invalid:666/testhub`（内网/本机回环 `http://127.0.0.1:17471`）。下文路径均相对 Base URL（如 `POST /v1/jobs` 即 `<base>/v1/jobs`）。
+- **鉴权**：除标注「公开」的接口外，均需请求头 `Authorization: Bearer <adminToken>`。令牌从本机配置读取（`TESTHUB_CONFIG` 环境变量指定路径，默认 `~/.testhub/cli.json`，内容为 `{ "url": "...", "adminToken": "..." }`），**不要把令牌写进命令行参数、日志或仓库**。
+- **TraceId（`x-b3-traceid`）**：
+  - 请求可带 `x-b3-traceid`（16 或 32 位非全零十六进制），Hub 原样沿用；不带或格式非法时 Hub 自动生成新的 32 位 hex。
+  - 所有 HTTP 响应头都带 `x-b3-traceid`（错误响应 JSON 的 `traceId` 字段同源返回）。
+  - `cli.mjs` 单条命令内所有 HTTP 请求共享同一个 traceId；报错时 stderr JSON 含 `traceId`。
+  - 批次摘要含顶层 `traceId`（提交链路 traceId）与每个单元的 `units[].traceId`（该测试单元在 TestAgent 上的执行 traceId；物理机单元与 TestAgent 本地日志里的 `traceId` 完全一致，GA 单元未接入 TestAgent 日志时为 `null`）。
+- **通用错误响应**：非 2xx 返回 `{ "ok": false, "code": "INVALID_REQUEST", "error": "...", "traceId": "..." }`。
+
+---
+
+## 2. AI Agent 标准流程（三条硬纪律 + 实时唤醒，不用定时轮询）
+
+1. **先调预估接口（本地不做估时）**：`POST /v1/estimates` 或 `node test-hub/cli.mjs estimate --repo xiaowang --test <文件1> --test <文件2> ...`。
+   - 返回 `requiresTestHub: true`（即 `estimatedLocalSeconds > 300`，本地串行预估超过 5 分钟）→ **必须提交 TestHub 执行，本地不再跑这批测试**。
+   - 返回 `requiresUserConfirmation: true`（即 `estimatedHubSeconds > 1800`，TestHub 执行预估超过 30 分钟）→ **必须先询问用户是否执行**，得到用户同意后再提交；用户未确认不得直接提交。
+2. **统一提交**：`POST /v1/jobs`（或 `cli.mjs submit`）拿到批次 `id` 与初始 `cursor`。提交接口立即返回（GA 触发、物理排队都在服务端后台进行），带相同 `id` 与相同内容的重试幂等返回同一批次。
+3. **实时结果通知（HTTP 长轮询，由服务端挂起）**：把 `watch` 挂为后台任务，或直接调用 `GET /v1/jobs/<id>/wait?after=<cursor>&timeout=...`。
+   - Hub 服务端持有该长轮询连接不返回，直到**出现新的失败/阻塞/取消单元**或**整批到达终态**时立即响应——agent 无需定时来问。
+   - `cli.mjs watch <id> [--after <cursor>]` 内部用 `timeout=480` 长轮询：480 秒空等超时后由 CLI 静默携带最新 `cursor` 续等，**不退出、不输出、不打扰模型**；只有新增失败/阻塞/取消或批次终态时才退出进程，从而唤醒作为后台任务宿主的主模型。瞬时网络错误自动退避重连。
+   - 收到唤醒（`watch` 退出或 `wait` 返回非空增量）后：失败可先 `report` / `logs` / `evidence` 定位并重跑，整批结束调用 `result` 领取报告与增量核对。
+4. **重跑失败**：`POST /v1/jobs` 传 `retryFailedFrom: "<原批id>"`（或 `cli.mjs submit --repo ... --branch ... --retry-failed-from <原批id>`），只重跑原批 `failed` / `blocked` / `cancelled` 单元。
+
+CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参数或接口错误，`124` 单次 `wait` 超时（`watch` 内部已处理 124 续等，不会把 124 暴露给模型）。
+
+---
+
+## 3. 测试预估接口 `POST /v1/estimates`
+
+只在 TestHub server 侧计算：使用 Hub SQLite `unit_runs` 历史样本（每个文件最近 ≤20 条 `passed` 记录取中位数、每种测试 `kind` 最近 ≤200 条取中位数，无样本时用类型基准值），结合服务端当前在线物理权重/槽位与 GA 权重分配模拟，算出**本地串行耗时**与 **TestHub 墙钟耗时**。
+
+- **权限**：`Bearer adminToken`；**纯只读**：不读 git、不建批次、不触发任何任务。
+- **请求体**（只允许下列字段，多余字段返回 400）：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `repo` | string | 是 | 仓库别名，如 `"xiaowang"`（须为 Hub `repos` 中登记的别名） |
+| `tests` | string[] | 是 | 测试选择器列表，1..512 个（文件路径如 `game-client/tests/unit/home/a.test.ts`，或固定 token `@docs`、`@game-build` 等） |
+| `prefer` | string | 否 | `'ga'` 或 `'physical'`，仅作为倾向参与预估模拟 |
+
+- **响应示例**：
+
+```json
+{
+  "ok": true,
+  "repo": "xiaowang",
+  "selectorCount": 12,
+  "filesCount": 12,
+  "sampledFiles": 10,
+  "estimatedLocalSeconds": 420,
+  "estimatedHubSeconds": 95,
+  "requiresTestHub": true,
+  "requiresUserConfirmation": false,
+  "thresholds": { "localMaxSeconds": 300, "confirmSeconds": 1800 },
+  "breakdown": {
+    "physicalSeconds": 180,
+    "physicalParallelSlots": 6,
+    "physicalItems": 3,
+    "gaSerialSeconds": 240,
+    "gaDispatches": 1,
+    "gaWallSeconds": 95,
+    "effectiveWeights": { "ga": 100, "physical": 15 }
+  }
+}
+```
+
+- **字段口径**：`estimatedLocalSeconds` 为本地串行总耗时秒数（5 分钟门禁基准，`>300` 即 `requiresTestHub=true`）；`estimatedHubSeconds` 为按权重分到物理池与 GA 后两边并行墙钟的最大值秒数（30 分钟确认门禁基准，`>1800` 即 `requiresUserConfirmation=true`）；`sampledFiles` 表示有多少个文件命中了真实历史样本。
+
+---
+
+## 4. 触发任务与重跑 `POST /v1/jobs`
+
+**这是调用方唯一的任务提交入口**（`retryFailedFrom` 也在同一接口完成重跑）。服务端解析分支精确 SHA、按权重与固有规则把单元分配到物理池和 GA，合并为**一个统一批次 `id`** 返回。
+
+- **权限**：`Bearer adminToken`。
+- **请求体**（只允许 `JOB_FIELDS` 内字段，传其它字段如 `cloudEligible`、`requireLabels` 一律 400）：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `repo` | string | 是 | Hub 登记的仓库别名（`xiaowang` 走项目受管入口） |
+| `branches` | string[] | 是 | 1..32 个分支名（已推送/同步到 Hub 的分支，如 `["test/home-fix"]`） |
+| `tests` | string[] | 条件必填 | 1..512 个测试选择器；当传了非空 `retryFailedFrom` 时可省略（服务端自动取原批未通过项） |
+| `id` | string | 否 | 调用方自带 UUID（请求幂等键）。相同 `id` + 相同指纹返回原批次；相同 `id` + 不同内容返回 409 `ID_CONFLICT` |
+| `prefer` | string | 否 | `'ga'` 或 `'physical'`。**只是优先倾向、不是必须**，最终由服务端按权重与固有规则决定 |
+| `retryFailedFrom` | string | 否 | 原批次 UUID（重跑专用）。只挑原批 `failed`/`blocked`/`cancelled` 单元；动态视觉单元只带失败分片；跨通道自动归一（例如原 GA 失败项可重跑到物理或 GA，由服务端权重决定） |
+| `afterJob` | string | 否 | 前序批次 UUID。服务端锁定本批提交与选择器，前序到达终态后自动派发；等待期间 `waitingFor` 为前序 id |
+| `domains` | string[] | 否 | 按业务域过滤测试文件（如 `["home","supermarket"]`） |
+| `visualShards` | object | 否 | `{ "<spec.ts路径>": [0,3] }` 指定动态视觉分片下标；不存在的分片返回 400，不静默少跑 |
+| `visualCases` | object | 否 | `{ "<spec.ts路径>": ["<64位hash>"] }` 指定动态视觉用例子集 |
+| `balanceVisual` | boolean | 否 | 动态视觉分片是否按历史耗时均衡（默认 `true`） |
+| `warmServer` | boolean | 否 | 分到物理机执行的 `game-e2e` 是否使用 TestAgent 常驻 server 池（默认 `true`；GA 执行不涉及） |
+
+- **响应**：`200 OK`，返回 §6 的统一批次摘要（含 `cursor`、`units` 初始为 `pending` / `queued`）。GA 派发在后台异步完成（即使 GitHub 暂未响应也不阻塞提交 HTTP 返回），其单元立即以 `state: "pending"` 出现在 `units` 中，与物理单元同构。
+
+---
+
+## 5. 查询状态与实时长轮询
+
+### 5.1 `GET /v1/jobs/<id>`（查询状态）
+返回 `200` + 统一批次摘要（含 `cursor`）。批次不存在返回 404。只读，不触发任何调度或 GitHub 请求。
+
+### 5.2 `GET /v1/jobs`（批次列表）
+返回 `200` + 数组，每项为统一批次摘要。调用方日常定位自己的批次优先用 `id`，无需扫描列表。
+
+### 5.3 `GET /v1/jobs/<id>/wait?after=<cursor>&timeout=<秒>`（长轮询订阅）
+- **参数**：`after`（必填，取上次响应的 `cursor`）、`timeout`（整数秒，范围 `1..600`，常用 `480`）。不接受其它查询参数（否则 400）。
+- **立即返回条件**（满足其一即返回当前摘要 + 新 `cursor`）：
+  1. 当前批次已到终态（`passed` / `failed` / `blocked` / `cancelled`）；
+  2. `after` 与当前 `cursor` 不一致（意味着自上次以来出现了新的 `failed` / `blocked` / `cancelled` 单元，或批次刚变为终态）；
+  3. 挂起达到 `timeout` 秒仍无变化：返回当前摘要 + 相同语义的 `cursor`（`status` 仍非终态）。调用方收到超时响应后**直接用新 `cursor` 静默续发 `wait`**，不需要输出或询问模型（`cli.mjs watch` 已自动这么做）。
+- **为什么不用裸 WebSocket 推送或 agent 定时轮询**：长轮询把连接挂在 Hub 服务端，测试失败/完成时 `safeNotify` 立即触发响应；同时它仍是纯 HTTP，不需要调用方维护常驻连接进程，瞬时断线用同一 `after=<cursor>` 重连即可（`cursor` 由内容哈希派生，重连不丢事件、不漏新增失败）。
+
+---
+
+## 6. 统一返回数据结构（物理机与 GA 完全同构）
+
+### 6.1 批次摘要字段（`POST /v1/jobs`、`GET /v1/jobs/<id>`、`wait` 返回主体）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 统一批次 UUID（无论内部混排了多少物理单元与 GA 单元，都是这一个批次号） |
+| `repo` | string | 仓库别名 |
+| `traceId` | string \| null | 提交批次的 traceId |
+| `status` | string | 批次状态：`queued` / `running` / `passed` / `failed` / `blocked` / `cancelled`（终态时：有 `blocked` 优先报 `blocked`，否则有 `failed` 报 `failed`，否则全 `cancelled` 报 `cancelled`，全通过 `passed`） |
+| `total` | number | 单元总数 |
+| `counts` | object | `{ pending, reserved, running, committing, passed, failed, blocked, cancelled }` 各状态计数 |
+| `units` | object[] | 统一单元数组（结构见 6.2，物理与 GA 字段完全一致） |
+| `cursor` | string | 长轮询游标（传给 `wait` 的 `after` 或 `watch --after`） |
+| `inputs` | object[] | `[{ branch, sha }]` 固定受测提交 |
+| `branches` | string[] | 分支列表 |
+| `submittedAt` | number | 提交毫秒时间戳 |
+| `etaSeconds` | number \| null | 粗略剩余秒数参考（终态为 0；仅供展示，不作门禁） |
+| `safeToWait` | boolean | 是否适合继续挂起 `watch`/`wait`（非暂停、未终态、无 `NO_CLIENTS` 告警或存在在跑/GA 待完成单元） |
+| `alerts` | object[] | 例如 `[{ "code": "NO_CLIENTS" }]`（非终态且有待派物理工作、无在线物理机、也无 GA 在执行） |
+| `paused` | boolean | 仅暂停时出现，`true` |
+| `afterJob` / `waitingFor` | string | 有前序依赖时出现；`waitingFor` 非空表示正在等前序批次 |
+
+**明确不返回的字段**：批次摘要不含 `ga`、`dispatches`、`externalUrl`、GitHub `runId`、GitHub token 或任何内部连接/触发对象。
+
+### 6.2 统一单元字段（`units[]`，物理机与 GA 同一抽象结构）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `unitId` | string | 单元唯一 id（十六进制哈希） |
+| `kind` | string | `game-unit` / `server-unit` / `tooling` / `game-e2e` / `node` 等测试类型 |
+| `file` | string | 主测试文件路径（GA 单元恒为单文件；物理多文件组批时 `files` 含全部文件） |
+| `files` | string[] | 该单元包含的测试文件列表（失败定位与 `retryFailedFrom` 以此为依据） |
+| `branch` / `sha` | string \| null | 受测分支与精确提交 SHA |
+| `state` | string | `pending`（排队/待派）/ `reserved`（已预留待启动）/ `running`（执行中）/ `committing`（提交结果中）/ `passed`（通过）/ `failed`（测试失败）/ `blocked`（环境/准备/前置阶段未通过导致未执行或结果缺失）/ `cancelled`（已取消） |
+| `error` | string \| null | 失败或阻塞原因详情（GA 测试断言失败、GA `prepare` 未通过、git 准备失败原因、单测超时原因都汇总在此字段） |
+| `started` | boolean | 是否已开始执行 |
+| `startedAt` / `finishedAt` | number \| null | 开始/结束毫秒时间戳 |
+| `durationMs` | number \| null | 执行耗时毫秒 |
+| `prepareMs` / `executionMs` | number \| null | 准备耗时 / 纯执行耗时（有数据时给出） |
+| `machineId` | string \| null | 执行机器标识：物理机为其 `machineId`（如 `gj-pc`），GA 执行机为 `ga-ci`（尚未分配为 `null`） |
+| `machineKind` | string \| null | `'physical'` 或 `'ga'`（未分配时为 `'physical'` 或 `null`，分配后必有明确值）——**标识走了哪类机器** |
+| `cpuModel` | string \| null | 执行机器 CPU 型号（GA 从 Job 日志硬件块回收真实 runner CPU 型号） |
+| `cpus` | number \| null | 执行机器逻辑 CPU 线程数 |
+| `memTotalMb` | number \| null | 执行机器总内存 MB |
+| `gpuModel` | string \| null | 执行机器 GPU 型号（无独显/无数据时为 `null` 或虚拟标识） |
+| `progress` | object | 有用例计数时出现：`{ total, passed, failed, skipped }` |
+| `traceId` | string \| null | 该单元的执行 traceId（物理机与 TestAgent 日志一致；GA 为 `null` 时以批次 `traceId` 关联） |
+| `visual` / `attempt` / `failureKind` | 视单元类型 | 动态视觉分片信息（仅物理视觉分片）、尝试次数、物理失败分类（`product` / `infra` 等，GA 已把结论归入 `state`/`error`） |
+
+---
+
+## 7. 查询结果与重跑
+
+### 7.1 `POST /v1/jobs/<id>/result`（领取结果与增量核对）
+- **权限**：`Bearer adminToken`。
+- **请求体**：`{}`（或 `{ "dryRun": true }` 只预览不追加增量提交、`{ "domains": ["home"] }` 限定增量域）。
+- **返回**：统一批次摘要 + `cursor` + `report`（同 `GET /report`）+ `increments`（当原批已到终态且未暂停时，服务端比较分支最新 SHA 与原批受测 SHA：相同则 `changed` 不变；有差异时按影响分析选择增量用例并以确定性子批次 id 自动追加执行，幂等不重复建单；返回 `increments: [{ branch, base, head, changed, jobId, review }]`）。
+
+### 7.2 `GET /v1/jobs/<id>/report`（只读报告）
+- **权限**：`Bearer adminToken`；纯只读，不创建增量批次。
+- **返回**：`{ id, repo, inputs, status, counts, final, breakdown, issues }`
+  - `final`：是否已到终态。
+  - `breakdown`：按 `sha + kind` 分组的 `groups` / `selectors` / `states` / `attempts` / `prepareMs` / `executionMs` / `cases` 汇总。
+  - `issues`：所有 `failed` / `blocked` / `cancelled` 单元列表，每项含 `{ unitId, sha, kind, state, files, machineId, attempt, visual, failureKind, error }`（GA 失败同样在这里列出，`error` 带失败详情）。
+
+### 7.3 重跑 `POST /v1/jobs`（带 `retryFailedFrom`）
+```json
+{
+  "repo": "xiaowang",
+  "branches": ["test/home-fix"],
+  "retryFailedFrom": "3a908c1d-31ad-4fff-8a63-e8ec836419bb",
+  "prefer": "physical"
+}
+```
+只把原批未通过（`failed`/`blocked`/`cancelled`）单元收集成新批次执行（动态视觉自动只挑失败分片下标）；原批没有未通过单元时返回 400。
+
+### 7.4 取消与暂停
+- `POST /v1/jobs/<id>/cancel`（空 body 即可）：取消该统一批次（物理未跑单元撤租约、在跑租约吊销；未启动的 GA 派发标记取消不再触发；已关联的 GA 在跑项在批次摘要中标记 `cancelled`）。返回 `{ ok, id, cancelledUnits, status }`。
+- `POST /v1/jobs/<id>/policy`：body `{ "paused": true|false }` 暂停/恢复新派单（在跑单元继续结算）。
+
+### 7.5 失败日志与证据下载（调用方诊断辅助）
+- `node test-hub/cli.mjs logs <批号> [--unit <id前缀或文件名子串>] [--out <目录>]`：拉取失败/阻塞/取消单元的输出日志（`--all` 拉全部）。
+- `node test-hub/cli.mjs evidence <批号> [--unit ...] --out <目录>`：下载失败证据包（截图、`error-context.md` 等）。
+- `POST /v1/jobs/<id>/policy` 之外，`node test-hub/job-policy.mjs pause|resume <批号>` 也是本地管理脚本封装。
+
+---
+
+## 8. CLI 命令与 HTTP API 对应表（`node test-hub/cli.mjs <cmd>`）
+
+| CLI 命令 | 对应接口 / 说明 |
+| --- | --- |
+| `estimate --repo xiaowang --test <f> [--test <f>...] [--prefer ga\|physical]` | `POST /v1/estimates`（只预估不执行） |
+| `submit --repo xiaowang --branch <b> --test <f> ... [--prefer ga\|physical] [--after-job <id>] [--id <uuid>]` | `POST /v1/jobs`（统一提交入口） |
+| `submit --repo xiaowang --branch <b> --retry-failed-from <原批id> [--prefer ga\|physical]` | `POST /v1/jobs`（重跑失败） |
+| `status <id> [--full]` | `GET /v1/jobs/<id>`（默认精简摘要含 `traceId`；`--full` 输出完整 JSON） |
+| `list [--full]` | `GET /v1/jobs` |
+| `watch <id> [--after <cursor>] [--full]` | 循环 `GET /v1/jobs/<id>/wait?after=...&timeout=480`：内部静默续等/瞬时错误退避重连，**仅在新增失败/阻塞/取消或批次终态时退出进程**（后台任务方式挂起即可让模型被即时唤醒，无定时轮询） |
+| `wait <id> --after <cursor> [--timeout 1..600]` | 单次 `GET /v1/jobs/<id>/wait`（超时退出码 `124`） |
+| `result <id> [--full] [--dry-run] [--domains ...]` | `POST /v1/jobs/<id>/result` |
+| `report <id>` | `GET /v1/jobs/<id>/report` |
+| `cancel <id>` | `POST /v1/jobs/<id>/cancel` |
+| `logs <id>` / `evidence <id> --out <dir>` | 拉取失败日志 / 下载证据文件 |
+| `ga-config [--weight N] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重与目标设置，默认 `weight: 100`） |
+
+已删除、不再提供（调用一律失败）的旧入口：
+- `POST /v1/gh-ci/runs`、`GET /v1/gh-ci/status`、`GET /v1/gh-dispatch/status` → **404**。
+- CLI 子命令 `gh-trigger`、`gh-status`，提交参数 `--cloud-eligible`、`--require-label` 及请求字段 `cloudEligible`、`requireLabels` → 拒绝（退出码 2 / HTTP 400）。
+- 看板「在 GA 运行」弹框 → 已移除；调用方没有任何直接指定 GA 或触发 GA 的通道。
+
+---
+
+## 9. 服务端调度规则（调用方无需实现，仅供理解结果）
+
+全部实现位于 Hub 服务端 `test-hub/dispatch-policy.mjs` 与 `test-hub/server.mjs`：
+
+1. **池间权重**：
+   - 物理池权重 = 当前所有**在线且启用**的物理节点 `weight` 之和（单机默认 **5**，整数 ≥1，在节点设置弹框或 `POST /v1/nodes/:id/policy` 配置）；同时乘池可用性：物理池权重为 0（全离线/禁用）时全部交给可用池。
+   - GA 权重 = `ga-config` 中的 `weight`（默认 **100**，整数 0..100000，`0` 表示不按权重派 GA；未配置 GitHub token 时 GA 视为不可用）。
+   - 调用方传 `prefer` 时：偏好侧**基础权重大于 0** 才乘以 `PREFER_WEIGHT_FACTOR = 4`（GA 偏好 `weight×4`、物理偏好 `物理总权重×4`），另一侧仍保留基础权重按平滑加权轮询分单 → 所以 `prefer` 永远是「优先非必须」。偏好侧基础权重为 0 / 不可用时自动落到另一侧可用池，绝不卡死。
+2. **恒走物理机的固有规则（不受 `prefer` 与权重影响）**：
+   - FPS / 帧率渲染性能测试（文件名含 `fps` 的测试，或 `.spec` 文件名含 `performance`）——并且物理机侧仍要求非虚拟显卡（`gpu.kind !== 'virtual'`）；
+   - 动态视觉分片单元（依赖 Hub 视觉分片计划与证据链）；
+   - 固定检查 token（`@docs`、`@browser-check`、`@voice`、`@server-typecheck`、`@game-build`）；
+   - 非 `xiaowang` profile（`node` / `maven` / `gradle`）或不属于 GA 白名单路径模式的单元。
+   - 其余（`game-unit`、`server-unit`、`tooling` → GA `test-hub` 套件，非视觉非 FPS `game-e2e` → GA `playwright` 套件）按权重在两个池之间平滑加权轮询分配。
+3. **GA 执行对调用方透明**：
+   - Hub 把分到 GA 的单元按 `(suite, branch, sha)` 分组切块，内部单向调用 GitHub `workflow_dispatch`（`max-parallel: 5`、同 `ref` `concurrency.group` 排队不互相取消），`ref` 为 GA 设置里的公开仓分支（默认 `main`）。
+   - Hub 后台关联 run 并把 GA 执行结果与物理账本并入同一个批次 `id`：GA 运行中已产出的失败文件**立即**标为 `failed`（不必等整个 workflow 跑完），回收完成后其余文件标 `passed`；`prepare` 失败导致未执行的文件标 `blocked`；状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
+   - 看板统一批次列表把已关联的 GA run 折叠进对应统一批次卡（硬件并入 `nodes`），不重复出现独立的 `ghci:` 卡片。
+
+---
+
+## 10. 错误日志自动上报（复用 game 同一套 TraceId + JSONL + 限流/帧解析实现）
+
+TestHub 与 TestAgent 的报错自动落本地 JSONL 并上传 Hub，与 game 复用 `tools/diagnostics/client-error-core.mjs`（`extractStackFrames` 栈帧提取与 `createClientErrorLimiter` 限流器单一实现，game 前端 `clientErrors.ts` 与服务端 `gm/clientError.ts` 同样引用该文件），**不写第二套查询器**。
+
+- **保留时长硬约束：只存 24 小时**。按 UTC 小时切分文件 `testhub-error-YYYY-MM-DD-HH.jsonl`，存放在 Hub `<dir>/logs/`（以及 TestAgent 本机 `<dir>/logs/`）；每次写入跨小时窗口时自动删除所有早于 `当前时间 - 24h` 的小时文件。与批次账本 30 天保留期互不相干。
+- **JSONL 字段**：与 game-server Pino 日志同构：`time`（ISO）、`level: 50`、`event: "testhub_error"`、`traceId`、`source`（`hub` / `testagent` / `dashboard`）、`msg`、`stage`、`code`（可空）、`machineId`、`unitId`（可空）、`err: { message, stack }`；15 秒窗口按 `(stage, code, msg)` 去重，令牌与 Bearer 头脱敏，URL query 清洗不写入。
+- **自动上报来源**：
+  1. **TestAgent 本地报错**（`prepare` 检出失败、`command-prepare` 失败、测试非零退出、`offer` 未捕获异常、Socket 通道异常）：先写本机 `<agent-dir>/logs/testhub-error-*.jsonl`（供离线排查），同时后台 fire-and-forget 上传到 Hub `POST /v1/agent/error-log`（带 agent Bearer token 与 `x-b3-traceid`；上传失败静默，绝不影响测试执行与结果上报）。Hub 用鉴权的 `machineId` 强制覆盖上报体里的 `machineId` 防伪造。
+  2. **TestHub 看板页面报错**（`window.onerror`、`unhandledrejection`、状态轮询 `fetch` 异常）：页面自动 POST `/v1/error-logs`（也支持经本地 `viewer.mjs` 同源转发），调用栈帧用 `./client-error-core.mjs` 统一解析。
+  3. **Hub 自身错误**：批次单元 `done` 非零退出（`stage: hub:unit-failed`）、Hub HTTP 5xx（`stage: hub:http`）自动写入 Hub 本地 JSONL。
+- **限流与端点**：
+  - `POST /v1/agent/error-log`：需 `Bearer <agentToken>`，body `{ entries: [...] }`（1..20 条）；单台机器限流 120 条/分钟。
+  - `POST /v1/error-logs`：**公开接口、无需 admin token**（与 game 匿名 `/diagnostics/client-error` 同理），body `{ entries: [...] }`（1..5 条，`kind` 限 `error`/`unhandledrejection`/`fetch`/`timeout`）；按 IP 限流 6 条/分钟、全局 60 条/分钟。返回 `{ ok: true, accepted, traceId }`。
+
+### 用 game 现成工具按 TraceId 一条命令联查
+
+TestHub 的 `testhub_error` 记录已被 `scripts/diagnostics.mjs` 归类为 `server_error`，因此直接复用 game 的诊断命令（`--since` 默认就是 24 小时，与 TestHub 日志保留期一致）：
+
+```powershell
+# 查某个 traceId 在 Hub 错误日志中的完整错误与堆栈（把 <hub-dir> 换成 Hub 数据目录）
+npm run --silent diagnostics -- --file <hub-dir>/logs --trace-id <traceId> --json
+
+# 在 TestAgent 机器本机查该机错误日志
+npm run --silent diagnostics -- --file <agent-dir>/logs --trace-id <traceId> --json
+```
+
+---
+
+## 11. 管理端设置与看板补充说明（非日常调用方接口）
+
+以下接口供看板管理弹框与管理员使用（均需 `Bearer adminToken`，看板弹框内令牌只存页面内存变量 `adminTokenMemory`）：
+
+- **GA 设置** `GET /v1/ga-config` / `POST /v1/ga-config`：只接受 `weight`（整数 0..100000，默认 **100**）、`owner`、`repo`、`workflowId`（默认 `test.yml`）、`ref`（默认 `main`）五个字段。旧 `slots` / `enabled` / `maxConcurrentJobs` 字段一律 400 拒绝，落盘 `ga-config.json` 热生效。看板「GA 设置」弹框对应编辑 `weight` 等这 5 个字段；看板顶部 GA 概览只展示权重、目标与最近实测硬件。
+- **物理机设置** `POST /v1/nodes/<id>/policy`（及 `/remark`、`/labels`）：`weight`（整数 ≥1，默认 **5**）、`enabled`、`delivery`、`cpuBudget`（按机器独立的 CPU 预算补丁；全局仅保留默认预算，看板无全局预算修改弹框）。看板设置弹框统一走 `settingsWrite` 白名单（`POST` 字面量仅允许在 `settingsWrite` 与固定错误上报函数 `reportPageError` 各出现 1 次，由架构测试 DASH 门禁强制）；本地 `viewer.mjs` 对设置写要求调用方自带 Bearer token 原样转发，对 `/v1/error-logs` 免 token 转发。
+- **看板物理机卡片区排版**：物理机网格第一张卡为 **「AnZhi Server」纯展示卡**（`/api/status`、`/v1/viewer-status` 的顶层 `anzhiServer` 字段：`displayOnly: true`，展示 CPU 使用率/型号、可用与总内存、Hub 版本与宿主机在线状态）。**它只用于展示 AnZhi 宿主机状况，不进 `nodes` 数组、不计入物理机数量或容量/权重统计、不参与调度，也没有设置/启停按钮。**
+- **WebSocket 规则不变**：物理 Hub 与物理 TestAgent 之间的六个控制操作（`health`/`pull`/`accept`/`started`/`renew`/`done`）只走 Socket.IO（`test-hub/socket.mjs`，Engine.IO 路径 `/v1/agent/io`），不提供 HTTP POST 后备；浏览器看板保持 HTTP GET 轮询（不建 WebSocket/SSE）。GA 不装 TestAgent、不连 Hub，只由 Hub 单向调用 GitHub API。

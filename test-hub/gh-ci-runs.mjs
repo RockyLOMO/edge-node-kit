@@ -15,6 +15,38 @@ const MAX_LOG_FETCH_PER_CYCLE = 6;
 
 const SAFE_SUITE = new Set(['unit', 'playwright', 'game-unit', 'server-unit', 'test-hub', 'all']);
 
+export const DEFAULT_GA_WEIGHT = 100;
+export const GA_WEIGHT_MAX = 100_000;
+
+const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const WORKFLOW_ID_RE = /^(?:[A-Za-z0-9._-]+\.ya?ml|\d+)$/;
+const REF_RE = /^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/;
+
+/**
+ * GA 原生公开 CI 配置归一化（唯一配置形态：公开仓目标 + ref + weight，默认权重 100）。
+ * 不保留旧 WSS 槽位/并发池字段；weight=0 表示权重分配时不派 GA。
+ */
+export function normalizeGaCiConfig(raw = {}, env = process.env) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const e = env && typeof env === 'object' ? env : {};
+  const tokR = typeof r.token === 'string' && /^[\x21-\x7e]{16,512}$/.test(r.token) ? r.token : '';
+  const tokE = typeof e.TESTHUB_GH_TOKEN === 'string' && /^[\x21-\x7e]{16,512}$/.test(e.TESTHUB_GH_TOKEN) ? e.TESTHUB_GH_TOKEN : '';
+  const owner = typeof r.owner === 'string' && OWNER_RE.test(r.owner) ? r.owner : 'RockyLOMO';
+  const repo = typeof r.repo === 'string' && REPO_RE.test(r.repo) && !r.repo.includes('..') ? r.repo : 'edge-node-kit';
+  const workflowId = typeof r.workflowId === 'string' && WORKFLOW_ID_RE.test(r.workflowId) ? r.workflowId : 'test.yml';
+  const ref = typeof r.ref === 'string' && refValid(r.ref) ? r.ref : 'main';
+  const weight = Number.isInteger(r.weight) && r.weight >= 0 && r.weight <= GA_WEIGHT_MAX ? r.weight : DEFAULT_GA_WEIGHT;
+  const apiBase = typeof r.apiBase === 'string' && (r.apiBase.startsWith('https://') || r.apiBase.startsWith('http://127.0.0.1'))
+    ? r.apiBase.replace(/\/+$/, '') : DEFAULT_API_BASE;
+  const token = tokR || tokE;
+  return { token, owner, repo, workflowId, ref, weight, apiBase, configured: Boolean(token && owner && repo && workflowId) };
+}
+
+function refValid(value) {
+  return REF_RE.test(value) && !value.includes('..') && !value.endsWith('/') && !value.endsWith('.lock');
+}
+
 function cleanModel(value) {
   if (!value || typeof value !== 'object') return null;
   const model = typeof value.model === 'string' ? value.model.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 160) : '';
@@ -30,6 +62,9 @@ export function createGhCiReader({
   nowImpl = () => Date.now(),
   runsTtlMs = 15_000,
   idleTtlMs = 30_000,
+  pinnedRunIds = null,
+  jobIdForRun = null,
+  onUpdate = null,
 } = {}) {
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : (url, opts) => globalThis.fetch(url, opts);
   const resolveHistory = typeof history === 'function' ? history : () => history;
@@ -48,13 +83,7 @@ export function createGhCiReader({
   function resolveConfig() {
     let raw = null;
     try { raw = typeof config === 'function' ? config() : config; } catch { raw = null; }
-    const c = raw && typeof raw === 'object' ? raw : {};
-    const token = typeof c.token === 'string' ? c.token : '';
-    const owner = typeof c.owner === 'string' && c.owner ? c.owner : 'RockyLOMO';
-    const repo = typeof c.repo === 'string' && c.repo ? c.repo : '';
-    const workflowId = typeof c.workflowId === 'string' && c.workflowId ? c.workflowId : 'test.yml';
-    const apiBase = typeof c.apiBase === 'string' && c.apiBase.startsWith('https://') ? c.apiBase.replace(/\/+$/, '') : DEFAULT_API_BASE;
-    return { token, owner, repo, workflowId, apiBase, configured: Boolean(token && owner && repo && workflowId) };
+    return normalizeGaCiConfig(raw);
   }
 
   async function apiGetText(cfg, path, { auth = true, extraHeaders = {}, redirect = 'manual' } = {}) {
@@ -133,10 +162,15 @@ export function createGhCiReader({
     const h = resolveHistory();
     if (!h || typeof h.recordUnitRuns !== 'function' || !summary || !summary.items.length) return 0;
     const jobEnd = toMs(jobEntry.completedAt) || Date.now();
+    let linkedJobId = null;
+    if (typeof jobIdForRun === 'function') {
+      try { linkedJobId = jobIdForRun(run.id); } catch { linkedJobId = null; }
+    }
+    const batchId = typeof linkedJobId === 'string' && linkedJobId ? linkedJobId : `ghci:${run.id}`;
     const rows = summary.items.map((it) => ({
       runKey: `ghci:${run.id}:${jobEntry.id}:${it.file}`,
       unitId: `gh:${it.file}`.slice(0, 200),
-      jobId: `ghci:${run.id}`,
+      jobId: batchId,
       attempt: jobEntry.runAttempt || 1,
       machineId: 'ga-ci',
       machineKind: 'ga',
@@ -180,9 +214,9 @@ export function createGhCiReader({
     const list = Array.isArray(body?.workflow_runs) ? body.workflow_runs.slice(0, MAX_RUNS) : [];
 
     const keepIds = new Set();
-    for (const raw of list) {
-      const id = Number(raw.id) || 0;
-      if (!id) continue;
+    const upsertRun = (raw) => {
+      const id = Number(raw?.id) || 0;
+      if (!id) return;
       keepIds.add(id);
       let bucket = runsById.get(id);
       if (!bucket) {
@@ -203,6 +237,21 @@ export function createGhCiReader({
         updatedAt: raw.updated_at || null,
         htmlUrl: typeof raw.html_url === 'string' && raw.html_url.startsWith('https://github.com/') ? raw.html_url : null,
       };
+    };
+    for (const raw of list) upsertRun(raw);
+
+    // Hub 统一批次关联的 run 即使在最近 MAX_RUNS 之外也单独按 ID 钉住跟踪，绝不因新 push 挤出而丢结果。
+    let pinned = [];
+    if (typeof pinnedRunIds === 'function') {
+      try { pinned = [...(pinnedRunIds() ?? [])]; } catch { pinned = []; }
+    }
+    for (const rawId of pinned.slice(0, 200)) {
+      const id = Number(rawId) || 0;
+      if (!id || keepIds.has(id)) continue;
+      try {
+        const single = await apiGetJson(cfg, `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/runs/${id}`);
+        upsertRun(single);
+      } catch { /* 单条拉取失败下轮重试 */ }
     }
     for (const key of [...runsById.keys()]) if (!keepIds.has(key)) runsById.delete(key);
 
@@ -276,6 +325,9 @@ export function createGhCiReader({
     inflight = (async () => {
       try {
         await doRefresh(cfg);
+        if (typeof onUpdate === 'function') {
+          try { onUpdate(); } catch { /* 上层回调异常不影响轮询 */ }
+        }
       } catch (error) {
         failures += 1;
         errorCode = typeof error?.code === 'string' ? error.code : 'NETWORK';
@@ -330,20 +382,20 @@ export function createGhCiReader({
 
   async function trigger(input = {}) {
     const cfg = resolveConfig();
-    if (!cfg.token) throw Object.assign(new Error('GitHub token 未配置，无法触发原生 CI'), { status: 400, code: 'NO_GH_TOKEN' });
+    if (!cfg.token) throw Object.assign(new Error('GitHub token 未配置，无法触发原生 CI'), { status: 400, code: 'NO_GH_TOKEN', permanent: true });
     const suite = String(input?.suite ?? 'unit');
-    if (!SAFE_SUITE.has(suite)) throw Object.assign(new Error('suite 不在允许范围内（unit/playwright/game-unit/server-unit/test-hub/all）'), { status: 400, code: 'INVALID_REQUEST' });
+    if (!SAFE_SUITE.has(suite)) throw Object.assign(new Error('suite 不在允许范围内'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     const shardsRaw = input?.shards === undefined ? '4' : String(input.shards);
     if (!/^\d+$/.test(shardsRaw) || Number(shardsRaw) < 1 || Number(shardsRaw) > 32) {
-      throw Object.assign(new Error('shards 必须是 1..32 的整数'), { status: 400, code: 'INVALID_REQUEST' });
+      throw Object.assign(new Error('shards 必须是 1..32 的整数'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
     const files = input?.files === undefined || input.files === null ? '' : String(input.files).trim();
-    if (files.length > 2000 || !/^[\w.,\s/-]*$/.test(files) || files.includes('..')) {
-      throw Object.assign(new Error('files 只能是空格或逗号分隔的测试文件路径'), { status: 400, code: 'INVALID_REQUEST' });
+    if (files.length > 12_000 || !/^[\w.,\s/-]*$/.test(files) || files.includes('..')) {
+      throw Object.assign(new Error('files 只能是空格或逗号分隔的测试文件路径'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
     const ref = input?.ref === undefined || input.ref === '' ? 'main' : String(input.ref);
-    if (!/^[A-Za-z0-9][A-Za-z0-9/._-]{0,199}$/.test(ref) || ref.includes('..')) {
-      throw Object.assign(new Error('ref 分支名格式非法'), { status: 400, code: 'INVALID_REQUEST' });
+    if (!refValid(ref)) {
+      throw Object.assign(new Error('ref 分支名格式非法'), { status: 400, code: 'INVALID_REQUEST', permanent: true });
     }
 
     const url = `${cfg.apiBase}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(cfg.workflowId)}/dispatches`;
@@ -362,12 +414,43 @@ export function createGhCiReader({
     if (res.status !== 204) {
       let detail = '';
       try { const j = await res.json(); detail = String(j?.message || '').slice(0, 200); } catch { /* ignore */ }
-      throw Object.assign(new Error(`GitHub workflow_dispatch 失败（HTTP ${res.status}${detail ? `：${detail}` : ''}）`), { status: 502, code: 'GH_DISPATCH_FAILED' });
+      const permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+      throw Object.assign(new Error(`GitHub workflow_dispatch 失败（HTTP ${res.status}${detail ? `：${detail}` : ''}）`), {
+        status: 502, code: 'GH_DISPATCH_FAILED', permanent, upstreamStatus: res.status, transient: !permanent,
+      });
     }
     lastFetchAt = 0; // 下次 tick 立即拉新 run
     void refresh().catch(() => {});
-    return { ok: true, repo: `${cfg.owner}/${cfg.repo}`, workflowId: cfg.workflowId, ref, inputs: { suite, files, shards: shardsRaw } };
+    return { ok: true };
   }
 
-  return { tick, refresh, getSnapshot, trigger };
+  /** 按 GitHub runId 直接读当前缓存（含 pinned run），供统一批次投影使用。 */
+  function getRun(runId) {
+    const id = Number(runId) || 0;
+    const bucket = runsById.get(id);
+    if (!bucket || !bucket.run) return null;
+    return {
+      run: { ...bucket.run },
+      jobs: [...bucket.jobs.values()].map((j) => ({ ...j })).sort((a, b) => a.id - b.id),
+    };
+  }
+
+  /** 拉取最近的 workflow_dispatch runs（仅 Hub 内部用于把触发后的 run 关联回统一批次）。 */
+  async function listWorkflowDispatchRuns({ perPage = 30 } = {}) {
+    const cfg = resolveConfig();
+    if (!cfg.configured) return [];
+    const n = Math.min(100, Math.max(1, Math.trunc(perPage) || 30));
+    const body = await apiGetJson(cfg, `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(cfg.workflowId)}/runs?event=workflow_dispatch&per_page=${n}`);
+    const list = Array.isArray(body?.workflow_runs) ? body.workflow_runs : [];
+    return list.map((raw) => ({
+      id: Number(raw?.id) || 0,
+      headBranch: raw?.head_branch ? String(raw.head_branch) : null,
+      headSha: raw?.head_sha ? String(raw.head_sha) : null,
+      status: String(raw?.status || ''),
+      createdAt: raw?.created_at || null,
+      createdAtMs: raw?.created_at ? Date.parse(raw.created_at) : null,
+    })).filter((r) => r.id > 0);
+  }
+
+  return { tick, refresh, getSnapshot, getRun, trigger, listWorkflowDispatchRuns };
 }

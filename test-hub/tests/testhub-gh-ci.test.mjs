@@ -190,23 +190,18 @@ test('gh-ci-runs：GitHub 触发与日志 302 回收硬件/结果、去 token、
   assert.equal(dispatchCount, 1, '非法参数在本地直接拒绝，不发出网络请求');
 });
 
-test('Hub 原生 CI 管理接口 /v1/gh-ci/runs 与 /v1/gh-ci/status 鉴权与白名单', async (t) => {
+test('GA 直连触发/状态旧路由全部下线（404），/v1/ga-config 仅暴露安全设置与 weight，不回显 token', async (t) => {
   const dir = makeScope(t);
   const repoDir = join(dir, 'repo');
   mkdirSync(repoDir, { recursive: true });
   writeFileSync(join(repoDir, 'dummy.txt'), 'x', { flag: 'w' });
-  const adminToken = key(), agentToken = key(), viewerBasic = 'Basic ' + Buffer.from('viewer:' + key()).toString('base64');
+  const adminToken = key(), agentToken = key();
   const ghToken = 'ghp_' + key();
 
   let dispatchCalled = 0;
-  const fakeFetch = async (url, opts = {}) => {
+  const fakeFetch = async (url) => {
     const u = String(url);
-    if (u.includes('/dispatches')) {
-      assert.equal(opts.headers.authorization, `Bearer ${ghToken}`);
-      dispatchCalled += 1;
-      return new Response(null, { status: 204 });
-    }
-    // runs/jobs 轮询：返回空列表即可
+    if (u.includes('/dispatches')) { dispatchCalled += 1; return new Response(null, { status: 204 }); }
     return new Response(JSON.stringify({ workflow_runs: [], jobs: [] }), { status: 200 });
   };
 
@@ -214,51 +209,39 @@ test('Hub 原生 CI 管理接口 /v1/gh-ci/runs 与 /v1/gh-ci/status 鉴权与�
     dir: join(dir, 'hub'), port: 0, adminToken,
     agents: { 'pc-1': agentToken },
     repos: { repo: { path: repoDir, profile: 'node' } },
-    github: { enabled: false, owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', ref: 'main', token: ghToken, apiBase: 'https://api.github.test' },
+    github: { owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', ref: 'main', weight: 100, token: ghToken, apiBase: 'https://api.github.test' },
   }, { fetchImpl: fakeFetch });
   t.after(async () => { await svc.close(); });
   const base = `http://127.0.0.1:${svc.server.address().port}`;
   const req = (method, path, auth, body) => fetch(base + path, {
     method,
     headers: {
-      ...(auth ? { authorization: auth.startsWith('Basic ') ? auth : `Bearer ${auth}` } : {}),
+      ...(auth ? { authorization: auth } : {}),
       ...(body ? { 'content-type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  const bearer = 'Bearer ' + adminToken;
 
-  assert.equal((await req('POST', '/v1/gh-ci/runs', null, { suite: 'unit' })).status, 401);
-  assert.equal((await req('POST', '/v1/gh-ci/runs', viewerBasic, { suite: 'unit' })).status, 401);
-  assert.equal((await req('POST', '/v1/gh-ci/runs', agentToken, { suite: 'unit' })).status, 401);
-  assert.equal((await req('GET', '/v1/gh-ci/status', viewerBasic)).status, 401);
-  assert.equal(dispatchCalled, 0);
+  for (const auth of [null, bearer, 'Bearer ' + agentToken]) {
+    assert.equal((await req('POST', '/v1/gh-ci/runs', auth, { suite: 'unit' })).status, 404);
+    assert.equal((await req('GET', '/v1/gh-ci/status', auth)).status, 404);
+    assert.equal((await req('GET', '/v1/gh-dispatch/status', auth)).status, 404);
+  }
+  assert.equal(dispatchCalled, 0, '外部无法直接触发 GA');
 
-  const bad = await req('POST', '/v1/gh-ci/runs', adminToken, { suite: 'evil-suite' });
-  assert.equal(bad.status, 400);
-  assert.equal(dispatchCalled, 0);
+  const cfgR = await req('GET', '/v1/ga-config', bearer);
+  assert.equal(cfgR.status, 200);
+  const cfgBody = await cfgR.json();
+  assert.equal(cfgBody.config.weight, 100);
+  assert.ok(!JSON.stringify(cfgBody).includes(ghToken));
 
-  const okR = await req('POST', '/v1/gh-ci/runs', adminToken, { suite: 'playwright', shards: 2 });
-  assert.equal(okR.status, 200);
-  const okBody = await okR.json();
-  assert.equal(okBody.ok, true);
-  assert.equal(okBody.inputs.suite, 'playwright');
-  assert.equal(okBody.inputs.shards, '2');
-  assert.equal(dispatchCalled, 1);
+  const putR = await req('POST', '/v1/ga-config', bearer, { weight: 42 });
+  assert.equal(putR.status, 200);
+  assert.equal((await putR.json()).config.weight, 42);
+  assert.equal((await req('POST', '/v1/ga-config', bearer, { weight: -5 })).status, 400);
+  assert.equal((await req('POST', '/v1/ga-config', 'Bearer ' + agentToken, { weight: 1 })).status, 401);
 
-  const stR = await req('GET', '/v1/gh-ci/status', adminToken);
-  assert.equal(stR.status, 200);
-  const stBody = await stR.json();
-  assert.equal(stBody.ok, true);
-  assert.equal(stBody.githubCi.workflowId, 'test.yml');
-  assert.ok(!JSON.stringify(stBody).includes(ghToken));
-
-  // /v1/gh-dispatch/status 兼容保留，同时带 githubCi 快照
-  const legacyR = await req('GET', '/v1/gh-dispatch/status', adminToken);
-  assert.equal(legacyR.status, 200);
-  const legacy = await legacyR.json();
-  assert.equal(legacy.ok, true);
-  assert.ok(legacy.githubCi);
-  // 旧外部 worker 派发路由与自举路由已移除
-  assert.equal((await req('POST', '/v1/gh-dispatch', adminToken, {})).status, 404);
-  assert.equal((await req('GET', '/v1/agent/bootstrap', agentToken)).status, 404);
+  assert.equal((await req('POST', '/v1/gh-dispatch', bearer, {})).status, 404);
+  assert.equal((await req('GET', '/v1/agent/bootstrap', 'Bearer ' + agentToken)).status, 404);
 });

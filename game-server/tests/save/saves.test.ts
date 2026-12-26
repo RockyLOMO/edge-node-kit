@@ -516,6 +516,88 @@ describe('69 号角色接口：当前存档读取、校验、边界与持久化'
     );
     expect(ball).toMatchObject({ location: { kind: 'floor', zoneId: 'bedroom', x: 1960, y: 260 } });
   });
+
+  it('小屋 light:off、garden 落物、省略 state 与 hand 同步均按新权威规则生效', async () => {
+    ctx = await createTestApp(WIDE);
+    const app = ctx.app;
+    const cookie = await account(app, 'alice');
+    await createCharacter(app, cookie, 'c_fix');
+    const opened = await openCharacter(app, cookie, 'c_fix', 'sess_home_fixes_001');
+
+    // (a) home 下 light:off 允许
+    const lightOffOk = await submitActions(app, cookie, 'c_fix', opened, 1, [
+      actionOf('op_light_off_home', { type: 'event', event: { type: 'interact', key: 'light:off' } }),
+    ]);
+    expect(lightOffOk.json<SubmitActionsResult>()).toMatchObject({
+      version: 2,
+      results: [{ opId: 'op_light_off_home', status: 'applied', version: 2 }],
+    });
+
+    // (b) setSceneItems 允许放到 garden 地面，且省略 state 的既有物品不会触发 invalid_state
+    const dropGarden = await submitActions(app, cookie, 'c_fix', opened, 2, [
+      actionOf('op_drop_garden', {
+        type: 'setSceneItems',
+        room: 'home',
+        items: [
+          {
+            instanceId: 'bi_ball_1',
+            defId: 'bouncy_ball',
+            location: { kind: 'floor', zoneId: 'garden', x: 1500, y: 310 },
+          },
+        ],
+      }),
+    ]);
+    expect(dropGarden.json<SubmitActionsResult>()).toMatchObject({
+      version: 3,
+      results: [{ opId: 'op_drop_garden', status: 'applied', version: 3 }],
+    });
+
+    // (c) 拿到右手时同步 inventory.physical.hands.right_hand，放下后清空
+    const pickRight = await submitActions(app, cookie, 'c_fix', opened, 3, [
+      actionOf('op_pick_right', {
+        type: 'setSceneItems',
+        room: 'home',
+        items: [
+          {
+            instanceId: 'bi_teddy_1',
+            defId: 'teddy_bear',
+            location: { kind: 'hand', actorId: 'player', slot: 'right' },
+            state: {},
+          },
+        ],
+      }),
+    ]);
+    expect(pickRight.json<SubmitActionsResult>()).toMatchObject({
+      version: 4,
+      results: [{ opId: 'op_pick_right', status: 'applied', version: 4 }],
+    });
+    const afterPick = await homeView(app, cookie, 'c_fix');
+    expect((afterPick.view.inventory as { physical?: { hands?: { right_hand?: unknown } } })?.physical?.hands?.right_hand).toEqual({
+      kind: 'scene_item',
+      instanceId: 'bi_teddy_1',
+    });
+
+    const putBack = await submitActions(app, cookie, 'c_fix', opened, 4, [
+      actionOf('op_put_back', {
+        type: 'setSceneItems',
+        room: 'home',
+        items: [
+          {
+            instanceId: 'bi_teddy_1',
+            defId: 'teddy_bear',
+            location: { kind: 'container', owner: { kind: 'builtin', id: 'bedroom_toybox' }, slotId: 'slot_2' },
+            state: {},
+          },
+        ],
+      }),
+    ]);
+    expect(putBack.json<SubmitActionsResult>()).toMatchObject({
+      version: 5,
+      results: [{ opId: 'op_put_back', status: 'applied', version: 5 }],
+    });
+    const afterPut = await homeView(app, cookie, 'c_fix');
+    expect((afterPut.view.inventory as { physical?: { hands?: { right_hand?: unknown } } })?.physical?.hands?.right_hand).toBeNull();
+  });
 });
 
 describe('69 号角色接口：删除、幂等与防复活', () => {

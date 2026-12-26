@@ -89,16 +89,27 @@ jobs:
           if (suite === 'game-unit' || suite === 'server-unit' || suite === 'test-hub') unitKinds.push(suite);
 
           const items = [];
+          const hasExplicitFiles = cleanFiles.length > 0;
           for (const kind of unitKinds) {
-            const prefix = kind === 'game-unit' ? 'game-client/' : kind === 'server-unit' ? 'game-server/' : null;
+            // 严格按测试目录前缀匹配，避免 E2E 路径被误送进 Vitest 或跨 suite 串味
+            const prefix = kind === 'game-unit' ? 'game-client/tests/unit/' : kind === 'server-unit' ? 'game-server/tests/' : null;
             const filters = kind === 'test-hub'
               ? cleanFiles.filter((f) => f.startsWith('test-hub/') || f.startsWith('tools/'))
-              : cleanFiles.filter((f) => f.startsWith(prefix));
+              : cleanFiles.filter((f) => f.startsWith(prefix) && f.endsWith('.test.ts'));
             if (filters.length) {
-              const mapped = kind === 'test-hub' ? filters.map((f) => (f.startsWith('tools/') ? f : f)) : filters.map((f) => toMatrixFile(kind, f));
-              items.push({ label: kind, kind, browser: false, audio: kind === 'game-unit', shardIndex: 1, shardCount: 1, files: mapped.join(' ') });
+              const mapped = filters.map((f) => toMatrixFile(kind, f));
+              // 指定 files 时也按 shards 切成多片（每片至少一个文件，绝不产生空分片）
+              const n = Math.min(pwShardCount, mapped.length);
+              for (let idx = 0; idx < n; idx++) {
+                const slice = mapped.filter((_, i) => i % n === idx);
+                if (!slice.length) continue;
+                const label = n === 1 ? kind : `${kind}-${idx + 1}-of-${n}`;
+                items.push({ label, kind, browser: false, audio: kind === 'game-unit', shardIndex: idx + 1, shardCount: n, files: slice.join(' ') });
+              }
               continue;
             }
+            // 显式传了 files 但该 kind 没有匹配文件时直接跳过，绝不回退跑全量池导致扩大范围
+            if (hasExplicitFiles) continue;
             const all = poolFor(kind).map((f) => toMatrixFile(kind, f));
             if (!all.length) continue;
             const n = Math.min(autoCounts[kind], Math.max(1, Math.ceil(all.length / 20)));
@@ -109,8 +120,13 @@ jobs:
           }
           const pwFiles = cleanFiles.map((f) => f.replace(/^game-client\//, '')).filter((f) => f.startsWith('tests/e2e/') && f.includes('.spec.'));
           if (suite === 'playwright' || suite === 'all') {
-            for (let i = 1; i <= pwShardCount; i++) {
-              items.push({ label: `playwright-${i}-of-${pwShardCount}`, kind: 'game-e2e', browser: true, audio: true, shardIndex: i, shardCount: pwShardCount, files: pwFiles.join(' ') });
+            if (hasExplicitFiles && !pwFiles.length) {
+              // 显式 files 不含任何 E2E 文件时不跑全量 E2E
+            } else {
+              const n = hasExplicitFiles ? Math.min(pwShardCount, Math.max(1, pwFiles.length)) : pwShardCount;
+              for (let i = 1; i <= n; i++) {
+                items.push({ label: `playwright-${i}-of-${n}`, kind: 'game-e2e', browser: true, audio: true, shardIndex: i, shardCount: n, files: pwFiles.join(' ') });
+              }
             }
           }
           if (!items.length) throw new Error('No jobs generated for given suite/files');

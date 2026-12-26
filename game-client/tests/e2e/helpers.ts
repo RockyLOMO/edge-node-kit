@@ -1231,18 +1231,14 @@ export async function answerCashier(
 
 // ───────────────────── 家长中心 ─────────────────────
 
-/** 长按「家长」按钮，一直按到验证窗口出现为止（按满 3 秒才生效），然后松手 */
+/** 点击「家长」按钮，等待家长验证窗口出现 */
 export async function holdParentButton(page: Page): Promise<void> {
   // 之前操作攒下的庆祝弹窗（获得贴纸等）会挡住顶部栏，先关掉
   await closeCelebrations(page);
   const button = page.locator('.parent-btn');
   await button.scrollIntoViewIfNeeded();
-  const box = (await button.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  // 按住 3 秒是真实时间语义（不缩放）；等验证框出现是界面等待（UI_READY）
-  await expect(page.getByRole('dialog', { name: '家长验证' }), '按住 3 秒后应出现家长验证').toBeVisible({ timeout: scaledTimeout('UI_READY') });
-  await page.mouse.up();
+  await button.click();
+  await expect(page.getByRole('dialog', { name: '家长验证' }), '点击齿轮后应出现家长验证').toBeVisible({ timeout: scaledTimeout('UI_READY') });
 }
 
 /** 家长验证里的乘法题 */

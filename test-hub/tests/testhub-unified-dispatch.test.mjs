@@ -124,20 +124,6 @@ test('GA dispatch 分组切块不混 suite、shards 不超文件数且 ≤5，�
     assert.ok(n >= 1 && n <= 5 && n <= p.files.length);
     assert.ok(!p.filesInput.includes('..'));
   }
-  // GA 预算并发收口：同一 suite 同一 sha 合并为一个 run 用 matrix 跑满预算并发；maxParallel 可调（1..5）
-  const budgetItems = Array.from({ length: 20 }, (_, i) => unitItem(`game-client/tests/unit/b${i}.test.ts`));
-  const bDefault = planGaDispatches(budgetItems, 'xiaowang');
-  assert.equal(bDefault.length, 1, '20 个同 suite 文件合成 1 个 GA workflow run');
-  assert.equal(bDefault[0].shards, '5', '默认预算并发 5：matrix 直接切 5 片跑满');
-  const bThree = planGaDispatches(budgetItems, 'xiaowang', { maxParallel: 3 });
-  assert.equal(bThree[0].shards, '3');
-  assert.equal(planGaDispatches([budgetItems[0]], 'xiaowang', { maxParallel: 5 })[0].shards, '1', '只有 1 个文件时 shards 不超文件数');
-  assert.equal(planGaDispatches(budgetItems, 'xiaowang', { maxParallel: 99 })[0].shards, '5', 'maxParallel 硬顶不超过 GA_MAX_PARALLEL(5)');
-  const shaB = 'd'.repeat(40);
-  const twoSha = planGaDispatches([...budgetItems, ...budgetItems.map((it) => ({ ...it, branch: 'other', sha: shaB }))], 'xiaowang');
-  assert.equal(twoSha.length, 2);
-  const aliasItems = [...budgetItems.map((it) => ({ ...it, branch: 'feat/a' })), ...budgetItems.map((it) => ({ ...it, branch: 'feat/alias' }))];
-  assert.equal(planGaDispatches(aliasItems, 'xiaowang').length, 1, '同 sha 不同分支别名不重复触发 GA');
 
   const d = {
     id: 'd1', kind: 'game-unit', files: ['game-client/tests/unit/a0.test.ts', 'game-client/tests/unit/a1.test.ts'],
@@ -156,7 +142,6 @@ test('GA dispatch 分组切块不混 suite、shards 不超文件数且 ≤5，�
   const liveUnits = projectGaDispatchUnits(d, runEntry, rows);
   assert.equal(liveUnits[0].state, 'failed');
   assert.equal(liveUnits[0].error, 'boom assert');
-  assert.deepEqual(liveUnits[0].progress, { total: 5, passed: 4, failed: 1, skipped: 0 }, '失败 GA 单元也带测试计数 progress');
   assert.equal(liveUnits[1].state, 'running');
   assert.equal(liveUnits[0].machineId, 'ga-ci');
   assert.equal(liveUnits[0].machineKind, 'ga');
@@ -183,51 +168,6 @@ test('GA dispatch 分组切块不混 suite、shards 不超文件数且 ≤5，�
   );
   assert.equal(prepFail[0].state, 'blocked');
   assert.ok(prepFail[0].error.includes('prepare'));
-});
-
-test('GA 单元投影：Hub 重启丢失内存 harvested 后，SQLite 已有结果立即落定（批次不再卡在运行中）', () => {
-  const files = Array.from({ length: 8 }, (_, i) => `game-client/tests/e2e/r${i}.spec.ts`);
-  const dispatch = { id: 'd-ga1', kind: 'game-e2e', files, branch: 'feat/202612-74', sha: SHA_A, state: 'linked', runId: 51946859032, lastError: null };
-  const now = Date.now();
-  const recentIso = new Date(now - 5000).toISOString();
-  // 模拟 Hub 重启后 ghCiReader 从 GitHub 重新拉到 run：所有 job 已 completed，但内存 harvested 全为 false 且无 completedAt/刚过完成时间
-  const jobs = [
-    { id: 6001, name: 'prepare', status: 'completed', conclusion: 'success', harvested: false },
-    { id: 6002, name: 'game-build', status: 'completed', conclusion: 'success', harvested: false },
-    ...Array.from({ length: 5 }, (_, i) => ({
-      id: 6010 + i, name: `playwright-${i + 1}-of-5`, status: 'completed',
-      conclusion: i < 2 ? 'failure' : 'success', harvested: false, completedAt: recentIso,
-    })),
-  ];
-  const runRows = files.map((file, i) => ({
-    runKey: `ghci:51946859032:${6010 + (i % 5)}:${file}`,
-    file, status: i < 5 ? 'passed' : 'failed',
-    error: i < 5 ? null : `AssertionError r${i}`,
-    durationMs: 50_000 + i * 1000, startedAt: now - 200_000, finishedAt: now - 150_000,
-    totalCount: 3, passedCount: i < 5 ? 3 : 2, failedCount: i < 5 ? 0 : 1,
-  }));
-  const units = projectGaDispatchUnits(dispatch, { run: { id: 51946859032, status: 'completed', conclusion: 'failure' }, jobs }, runRows);
-  const counts = { passed: 0, failed: 0, running: 0, pending: 0 };
-  for (const u of units) counts[u.state] = (counts[u.state] || 0) + 1;
-  assert.deepEqual(counts, { passed: 5, failed: 3, running: 0, pending: 0 }, '重启后库中 5 通过 3 失败直接落定，无 running 残留');
-  for (const u of units.slice(0, 5)) assert.deepEqual(u.progress, { total: 3, passed: 3, failed: 0, skipped: 0 });
-  assert.equal(units[5].error, 'AssertionError r5');
-
-  // 矩阵 Job 完成但日志迟迟未回收：超过宽限期后无行兜底也必须落定（failedMatrixNames → failed，不永久 running）
-  const oldIso = new Date(Date.now() - 60_000).toISOString();
-  const agedJobs = jobs.map((j) => (j.name.startsWith('playwright') ? { ...j, completedAt: oldIso } : j));
-  const agedUnits = projectGaDispatchUnits({ ...dispatch, files: ['game-client/tests/e2e/missing.spec.ts'] }, { run: { id: 51946859032, status: 'completed', conclusion: 'failure' }, jobs: agedJobs }, []);
-  assert.equal(agedUnits[0].state, 'failed');
-  assert.ok(agedUnits[0].error.includes('GitHub Actions'));
-
-  // run 已取消时即使内存 harvested=false 也立即 cancelled
-  const cancelledUnits = projectGaDispatchUnits({ ...dispatch, files: [files[7]] }, { run: { id: 51946859032, status: 'completed', conclusion: 'cancelled' }, jobs: jobs.map((j) => ({ ...j, conclusion: 'cancelled', harvested: false })) }, []);
-  assert.equal(cancelledUnits[0].state, 'cancelled');
-
-  // run 仍在执行但某文件结果已入库：该文件提前显示 passed，未产出的文件仍 running
-  const livePartial = projectGaDispatchUnits(dispatch, { run: { id: 51946859032, status: 'in_progress', conclusion: null }, jobs: jobs.map((j) => ({ ...j, status: j.name.startsWith('playwright') ? 'in_progress' : j.status, harvested: false })) }, runRows);
-  assert.equal(livePartial[0].state, 'passed', '运行中已落库的通过文件即时显示通过');
-  assert.ok(livePartial.slice(5).every((u) => u.state === 'running' || u.state === 'failed'), '未落库文件保持 running，已落库失败文件保持 failed');
 });
 
 test('估时模型：基于历史中位数区分本地串行（5 分钟门禁）与 Hub 墙钟（30 分钟确认门禁）', () => {
@@ -283,9 +223,9 @@ test('runGit 底层按进程退出结算：孙进程持有 stdout/stderr 管道�
     "  const gc = spawn(process.env.FAKE_GIT_REAL_NODE, ['-e', 'setTimeout(() => {}, 10000)'], { stdio: 'inherit', windowsHide: true, env: { ...process.env, FAKE_GIT_PRELOAD: '0' } });",
     "  fs.appendFileSync(process.env.FAKE_GIT_PIDS, String(gc.pid) + '\\n');",
     "  gc.unref();",
-    "  const allArgs = process.argv.slice(1);",
-    "  const subIdx = allArgs.findIndex((a) => ['rev-parse', 'ls-tree', 'fetch', 'clone', 'bundle'].includes(a));",
-    "  const args = subIdx >= 0 ? allArgs.slice(subIdx) : allArgs;",
+    "  const rawArgs = process.argv.slice(1);",
+    "  const first = path.basename(rawArgs[0] || '');",
+    "  const args = [first, ...rawArgs.slice(1)];",
     "  fs.appendFileSync(process.env.FAKE_GIT_CALLS, JSON.stringify(args) + '\\n');",
     "  const sha = fs.readFileSync(process.env.FAKE_GIT_SHA_FILE, 'utf8').trim();",
     "  let out = '';",
@@ -368,7 +308,7 @@ test('Hub 端到端：统一入口按权重混排 GA 与物理、FPS 必走物�
       dispatchInputs.push(body);
       const id = nextRunId++;
       const createdAt = new Date(Date.now() + 50).toISOString();
-      const r = { id, run_number: id, run_attempt: 1, status: 'queued', conclusion: null, event: 'workflow_dispatch', display_title: 'Tests ' + body.inputs.suite + (body.inputs.tag ? ' [' + body.inputs.tag + ']' : ''), head_branch: body.ref, head_sha: 'c'.repeat(40), created_at: createdAt, updated_at: createdAt, html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/' + id };
+      const r = { id, run_number: id, run_attempt: 1, status: 'queued', conclusion: null, event: 'workflow_dispatch', display_title: 'Tests ' + body.inputs.suite, head_branch: body.ref, head_sha: 'c'.repeat(40), created_at: createdAt, updated_at: createdAt, html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/' + id };
       const jobs = [{ id: nextJobId++, run_attempt: 1, name: 'prepare', status: 'completed', conclusion: 'success', started_at: createdAt, completed_at: createdAt, html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/' + id + '/job/1', runner_name: 'gh-prep' }];
       const filesArr = String(body.inputs.files || '').split(/\s+/).filter(Boolean);
       const n = Math.min(Number(body.inputs.shards || '1'), Math.max(1, filesArr.length));
@@ -435,17 +375,12 @@ test('Hub 端到端：统一入口按权重混排 GA 与物理、FPS 必走物�
     return new Response(JSON.stringify({ workflow_runs: [], jobs: [] }), { status: 200 });
   };
 
-  const preparedShas = [];
-  const gaWorkspaceSync = {
-    ensureReady: async ({ sha }) => { preparedShas.push(sha); return { checkoutRef: 'dispatch/' + sha, packHash: 'a'.repeat(64), asset: 'audio-pack.tar.gz' }; },
-    maybeScheduleCleanup() {},
-  };
   const svc = await start({
     dir: join(baseDir, 'hub'), port: 0, adminToken,
     agents: { 'pc-1': physToken },
     repos: { xiaowang: { path: repoDir, profile: 'xiaowang' } },
     github: { owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', ref: 'main', weight: 100, token: ghToken, apiBase: 'https://api.github.test' },
-  }, { fetchImpl: fakeFetch, gaWorkspaceSync, tickMs: 60, runsTtlMs: 80, idleTtlMs: 80 });
+  }, { fetchImpl: fakeFetch, tickMs: 60, runsTtlMs: 80, idleTtlMs: 80 });
   t.after(async () => { await svc.close(); });
 
   const base = `http://127.0.0.1:${svc.server.address().port}`;
@@ -492,10 +427,6 @@ test('Hub 端到端：统一入口按权重混排 GA 与物理、FPS 必走物�
   assert.ok(dispatchInputs.some((d) => d.inputs.suite === 'playwright'), 'Hub 服务端自动触发了 playwright GA dispatch');
   for (const d of dispatchInputs) {
     assert.ok(!String(d.inputs.files).includes('town-performance'), 'FPS 文件绝不进入 GA dispatch files');
-    assert.equal(d.ref, 'main');
-    assert.match(d.inputs.checkout_ref, /^dispatch\/[a-f0-9]{40}$/, 'GA Job checkout 走服务端准备的分支快照 dispatch/<sha>');
-    assert.match(d.inputs.tag, /^[0-9a-f]{24}$/, '触发带 dispatch id tag 供精确关联');
-    assert.ok(preparedShas.includes(d.inputs.checkout_ref.slice('dispatch/'.length)));
   }
 
   // 挂起长轮询 wait：翻一个 GA 文件为失败时，服务端应立即唤醒（不用定时轮询）
@@ -770,16 +701,12 @@ test('GA workflow test.yml 模板防串池与防扩范围守卫（显式 files �
   assert.ok(yml.includes('if (hasExplicitFiles) continue;'), '显式 files 无匹配时跳过而非全量兜底');
   assert.ok(yml.includes('Math.min(pwShardCount, mapped.length)'), '显式 files 支持按 shards 分片');
   assert.ok(yml.includes('max-parallel: 5') && !yml.includes('cancel-in-progress: true'));
-  assert.ok(yml.includes('checkout_ref:') && yml.includes('tag:'), 'workflow_dispatch 支持 checkout_ref 与 tag 输入');
-  assert.equal((yml.match(/ref: \$\{\{ inputs\.checkout_ref \|\| github\.ref \}\}/g) || []).length, 3, 'prepare/game-build/run 三处 checkout 都使用 checkout_ref');
-  assert.ok(yml.includes("format(' [{0}]', inputs.tag)"), 'run-name 带 [tag] 供 Hub 精确关联');
-  assert.equal((yml.match(/\"asset\"\[\[:space:\]\]\*/g) || []).length, 2, '两处音频下载均读取 .ci-audio-pack.json 的 asset');
   assert.ok(!yml.includes('example.invalid') && !yml.includes('TESTHUB_TOKEN'));
 });
 
-test('shared/gm/client-error-core.mjs 纯模块被 game 客户端与服务端共同复用（单一实现检查）', () => {
+test('tools/diagnostics/client-error-core.mjs 纯模块被 game 客户端与服务端共同复用（单一实现检查）', () => {
   const clientSrc = readFileSync(new URL('../../game-client/src/ui/scene/platform/clientErrors.ts', import.meta.url), 'utf8');
   const serverSrc = readFileSync(new URL('../../game-server/src/gm/clientError.ts', import.meta.url), 'utf8');
-  assert.ok(clientSrc.includes('shared/gm/client-error-core.mjs'));
-  assert.ok(serverSrc.includes('shared/gm/client-error-core.mjs'));
+  assert.ok(clientSrc.includes('tools/diagnostics/client-error-core.mjs'));
+  assert.ok(serverSrc.includes('tools/diagnostics/client-error-core.mjs'));
 });

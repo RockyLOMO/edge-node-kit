@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MarketSimulation, type MarketGatePolicyProvider } from '../../../src/activities/supermarket/marketSimulation';
 import { SceneRuntime } from '../../../src/ui/scene/sceneRuntime';
 import { SceneScope } from '../../../src/ui/scope';
-import { humanPresetLook } from '../../../src/core/actor/humanLooks';
+import { MARKET_MORNING, startShoppers } from './marketShopperFixture';
 import {
   MARKET_ANCHORS,
   MARKET_CAMERA_BOUNDS,
@@ -23,13 +23,9 @@ import { PUSHING_NPC_FOOTPRINT } from '../../../src/core/scene/movement/actorFoo
 import { canOccupy, segmentPointDistance, type ActorFootprint } from '../../../src/core/scene/navigation/collision';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
 import { npcActorId, npcSegmentAllowed } from '../../../src/core/scene/actor/npcRuntime';
-import { MARKET_VISITORS } from '../../../src/core/scene/actor/npcSchedules';
-import { planMarketVisit } from '../../../src/core/scene/supermarket/marketVisitorPlan';
-import { localDaySeconds, worldClock } from '../../../src/core/scene/clock/worldClock';
+import { worldClock } from '../../../src/core/scene/clock/worldClock';
 import type { Vec2 } from '../../../src/core/home/roomNav';
 import {
-  WorldNpcService,
-  parseVisitorId,
   registerVenueNpcCollision,
   unregisterVenueNpcCollision,
   worldNpcs,
@@ -71,21 +67,6 @@ function stubDom() {
   });
 }
 
-/** 选一位单独到店、先逛蔬果再去下一架（迎面往东侧货架走）的确定性盐值；坐标与站位全部取自配置。 */
-function singleCartPlan(clockMs: number) {
-  const local = localDaySeconds(clockMs);
-  for (let salt = 1; salt < 4000; salt++) {
-    const plan = planMarketVisit({
-      dayKey: local.dayKey, seconds: local.seconds, visitSeq: 1, salt, presets: MARKET_VISITORS.presets,
-    });
-    const first = plan.visitors[0];
-    if (plan.visitors.length === 1 && first?.slot === 0 && first.routeId === 'V1' && first.stops[1]) {
-      return { salt, nextStopAt: first.stops[1]!.at };
-    }
-  }
-  throw new Error('no single-visitor V1 plan found');
-}
-
 afterEach(() => {
   for (const fn of cleanups.splice(0).reverse()) fn();
   unregisterVenueNpcCollision(MARKET_MAP_ID);
@@ -122,12 +103,13 @@ describe('超市双车迎面走动让路', () => {
       random: () => 0.5,
       cb: {},
     });
-    const pick = singleCartPlan(clockMs);
-    const endVisit = worldNpcs.beginMarketVisit(1, (id) => Boolean(humanPresetLook(content, id)), clockMs, pick.salt);
+    const { end: endVisit, plan } = startShoppers({ world: worldNpcs, now: clockMs });
+    const nextStopAt = plan.visitors[0].stops[1].at;
     cleanups.push(() => {
       endVisit();
       sim.dispose();
       scope.dispose();
+      worldNpcs.reset();
     });
 
     const tick = (sim as unknown as { tick(ms: number): void }).tick.bind(sim);
@@ -139,15 +121,22 @@ describe('超市双车迎面走动让路', () => {
 
     // 先让访客在首架浏览完并真的推车走向下一架（首架在蔬果、次架在其东侧）
     step(40);
-    const visitorId = worldNpcs.visitorsNow(MARKET_MAP_ID, clockMs).find(id => parseVisitorId(id)?.identity?.slot === 0)!;
-    expect(visitorId).toBeTruthy();
+    const [visitorId] = worldNpcs.visitorsNow(MARKET_MAP_ID, clockMs);
+    expect(visitorId).toBe('rue');
+    expect(placement(visitorId)?.mapId).toBe('town');
+    sim.setPlayerPose(100, 482, 'right');
+    for (let elapsed = 0; elapsed < 60_000; elapsed += 40) {
+      step(40);
+      const leg = placement(visitorId)?.leg;
+      if (leg?.kind === 'act' && leg.at.anchorId === plan.visitors[0].firstShelf) break;
+    }
     expect(worldNpcs.marketVisitorHasCart(visitorId)).toBe(true);
 
     let walkingToNext = false;
     for (let elapsed = 0; elapsed < 16_000 && !walkingToNext; elapsed += 40) {
       step(40);
       const p = placement(visitorId);
-      walkingToNext = Boolean(p && p.kind === 'walk' && p.leg.kind === 'walk' && p.leg.to.anchorId === pick.nextStopAt);
+      walkingToNext = Boolean(p && p.kind === 'walk' && p.leg.kind === 'walk' && p.leg.to.anchorId === nextStopAt);
     }
     expect(walkingToNext, '访客带车从首架出发走向下一架').toBe(true);
     const visitorStart = placement(visitorId)!;
@@ -202,21 +191,20 @@ describe('超市双车迎面走动让路', () => {
     for (let elapsed = 0; elapsed < 16_000 && !resumedOriginal; elapsed += 40) {
       step(40);
       const p = placement(visitorId);
-      resumedOriginal = Boolean(p && p.kind === 'act' && p.leg.kind === 'act' && p.leg.at.anchorId === pick.nextStopAt);
+      resumedOriginal = Boolean(p && p.kind === 'act' && p.leg.kind === 'act' && p.leg.at.anchorId === nextStopAt);
     }
     expect(resumedOriginal, '让路结束后访客回到原目标站').toBe(true);
   });
 
   it('actorYield 请求只接手明确阻挡访客，让路全程守住门禁、静态碰撞与暂停边界，释放后可复原', () => {
-    let nowMs = Date.parse('2026-12-21T00:10:00Z'); // 08:10 的在场访客
+    let nowMs = MARKET_MORNING;
     vi.spyOn(worldClock, 'now').mockImplementation(() => nowMs);
 
     const registry = buildMarketEntityRegistry();
     registerVenueNpcCollision(MARKET_MAP_ID, registry, buildMarketEntityNav(registry).inflated);
     const doors = new MarketDoors();
-    const world = new WorldNpcService([]);
+    const { world, end: endVisit } = startShoppers({ now: nowMs, route: 'V4' });
     const unbind = world.bindMarketDoorMotion(doors, new OccupancyManager());
-    const endVisit = world.beginMarketVisit(1, () => true, nowMs, 42);
     cleanups.push(() => {
       endVisit();
       unbind();
@@ -226,19 +214,24 @@ describe('超市双车迎面走动让路', () => {
     const drive = (ms: number, view: { mapId: string; player: Vec2; playerRoute?: readonly Vec2[] }, each?: () => void) => {
       for (let elapsed = 0; elapsed < ms; elapsed += 20) {
         nowMs += 20;
+        doors.tick(20, world.marketDoorActors(nowMs));
         world.tick(nowMs, 20, view);
         each?.();
       }
     };
     drive(20, { mapId: MARKET_MAP_ID, player: farPlayer });
     const id = world.visitorsNow(MARKET_MAP_ID, nowMs)[0]!;
-    expect(id).toBeTruthy();
+    expect(id).toBe('rue');
+    for (let elapsed = 0; elapsed < 60_000 && !world.marketVisitorHasCart(id); elapsed += 20) {
+      drive(20, { mapId: MARKET_MAP_ID, player: farPlayer });
+    }
+    expect(world.marketVisitorHasCart(id)).toBe(true);
 
     let pushingAndWalking = false;
     for (let elapsed = 0; elapsed < 25_000 && !pushingAndWalking; elapsed += 50) {
       drive(50, { mapId: MARKET_MAP_ID, player: farPlayer });
       const p = world.placement(id, nowMs);
-      // 营业开始时可能已在场内。只在两车脚点都可站、且正往果蔬架走的过道中发起请求。
+      // 只在两车脚点都可站、且正往果蔬架走的过道中发起请求。
       if (!p || p.leg.kind !== 'walk' || !world.marketVisitorHasCart(id)) continue;
       const target = MARKET_NPC_STANDS.m_produce;
       const player = { x: p.x - 36, y: p.y };

@@ -11,7 +11,7 @@
  */
 import { HOME_STYLE, homePropTransform } from '../home/homeStyle';
 import type { Content } from '../../core/content';
-import type { FacingDir, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
+import type { FacingDir, HumanBodyProfileId, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
 import {
   SCENE_ITEM_DEF_MAP,
   type AnchorSpec,
@@ -230,14 +230,15 @@ export function resolveMirrorReflection(input: MirrorReflectionInput): MirrorRef
 export const MIRROR_FACING: Readonly<Record<FacingDir, FacingDir>> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 
 /** 倒影的四向画面：带步态绑定点（.rig-legs / .rig-torso），由 ActorGaitRig 按真人那份步态快照驱动；侧面左右各一层，CSS 按 data-facing 挑 */
-const mirrorReflectionViews = (look: Look, content: Content, floorSit = false): string => {
-  const view = (facing: FacingDir): string => stripSvg(renderCharacterSVG(look, content, { facing, floorSit, pose: floorSit ? 'sit' : 'stand', still: true, shadow: false }));
+const mirrorReflectionViews = (look: Look, content: Content, floorSit = false, bodyProfile?: HumanBodyProfileId): string => {
+  const view = (facing: FacingDir): string => stripSvg(renderCharacterSVG(look, content, { facing, bodyProfile, floorSit, pose: floorSit ? 'sit' : 'stand', still: true, shadow: false }));
   return `<g class="dir-view dir-down">${view('down')}</g><g class="dir-view dir-up">${view('up')}</g><g class="dir-view dir-side dir-side-right dir-side-own">${view('right')}</g><g class="dir-view dir-side dir-side-left dir-side-own">${view('left')}</g>`;
 };
 
 /** 卧室穿衣镜（按真实邻近距离映射主角与宠物，无人靠近时只保留干净镜面高光） */
 export interface MirrorInput extends MirrorReflectionInput {
   floorSit?: boolean;
+  bodyProfile?: HumanBodyProfileId;
   look?: Look;
   content?: Content;
   twirling?: boolean;
@@ -255,10 +256,10 @@ export function mirrorImages(opts: MirrorInput) {
     vis.showPlayer && look && content
       ? twirling
         ? `<g class="mirror-player-reflection" transform="${reflectionAt}">
-            ${stripSvg(renderCharacterSVG(look, content, { pose: 'twirl', expression: 'happy', still: true, shadow: false }))}
+            ${stripSvg(renderCharacterSVG(look, content, { bodyProfile: opts.bodyProfile, pose: 'twirl', expression: 'happy', still: true, shadow: false }))}
           </g>`
         : // 49 号 M5：不照镜子的时候倒影带四向画面和步态绑定点，和真人共用同一份步态快照（roomEditor.syncMirrorGait 每帧写）
-          `<g class="mirror-player-reflection room-character" data-facing="down" transform="${reflectionAt}">${mirrorReflectionViews(look, content, opts.floorSit)}</g>`
+          `<g class="mirror-player-reflection room-character" data-facing="down" transform="${reflectionAt}">${mirrorReflectionViews(look, content, opts.floorSit, opts.bodyProfile)}</g>`
       : '';
   const petDef = pet && content ? content.petDef(pet.kind) : undefined;
   const petMarkup =

@@ -38,6 +38,7 @@ export interface StarterQuestTemplateDef {
   readonly npc: string;
   readonly title: string;
   readonly paramsCount: number;
+  readonly firstStepId: string;
 }
 
 export interface StarterMilestoneDef {
@@ -71,6 +72,7 @@ const REQUIRED_FILES = [
 
 const GRANT_POLICIES = new Set<string>(['free_all', 'starter_choice', 'paid', 'service_only', 'npc_only', 'none']);
 const INTRO_TEMPLATE_ID = 'story_new_home';
+const STEP_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
 const SYSTEM_VOICE = 'system';
 const MAX_COINS = 10_000_000;
 
@@ -259,6 +261,9 @@ function parseIntroTemplate(root: string): Pick<StarterCatalog, 'introTemplate'>
     const rec = asObject(step, `开局模板 steps[${index}]`);
     if (typeof rec.type !== 'string' || !rec.type) fail(`开局模板 steps[${index}].type 不合法`);
   }
+  const firstStep = asObject(found.steps[0], '开局模板 steps[0]');
+  const firstStepId = firstStep.stepId;
+  if (typeof firstStepId !== 'string' || !STEP_ID_RE.test(firstStepId)) fail('开局模板首步缺少合法 stepId');
 
   return {
     introTemplate: {
@@ -268,6 +273,7 @@ function parseIntroTemplate(root: string): Pick<StarterCatalog, 'introTemplate'>
       npc: typeof found.npc === 'string' ? found.npc : '',
       title: found.title,
       paramsCount: Array.isArray(found.params) ? found.params.length : 0,
+      firstStepId,
     },
   };
 }

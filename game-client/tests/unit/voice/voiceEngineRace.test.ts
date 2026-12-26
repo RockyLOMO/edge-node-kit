@@ -96,6 +96,54 @@ describe('T02：VoiceEngine revision / 并发竞态 / 多段拼接 / 取消恢�
     vi.useRealTimers();
   });
 
+  it('取消句柄只停止所属朗读，空音频失败回调中发起的新句也受保护', async () => {
+    const clips = setupControlledAudio();
+    const content = makeContentStub({ 'Question': ['question'], 'Reply': ['reply'] });
+    const voice = new VoiceEngine();
+    voice.configure({ voice: true, voiceEn: 'maisie', voiceFallback: false });
+    const stopQuestion = voice.speakOwned('Question', { content });
+    await flushMicrotasks();
+    const stopReply = voice.speakOwned('Reply', { content });
+    await flushMicrotasks();
+    expect(clips[0].pause).toHaveBeenCalledOnce();
+    stopQuestion();
+    expect(clips[1].pause).not.toHaveBeenCalled();
+    stopReply();
+    stopReply();
+    expect(clips[1].pause).toHaveBeenCalledOnce();
+    const stopMissing = voice.speakOwned('Missing', { content, playback: {
+      started: vi.fn(), failed: () => voice.speak('Reply', 'en-US', { content }),
+    } });
+    await flushMicrotasks();
+    stopMissing();
+    expect(clips[2].pause).not.toHaveBeenCalled();
+    voice.stop();
+  });
+
+  it('cori-bright 只缺后半句时，整句用 Maisie，下一句仍用家长选的声音', async () => {
+    const created = setupControlledAudio();
+    const content = makeContentStub({ 'Next stop': ['next', 'stop'], 'Next': ['next'] });
+    const assets = new Map<string, ReturnType<typeof content.assets.get>>();
+    for (const id of ['maisie.next', 'maisie.stop', 'cori-bright.next']) {
+      const assetId = 'voice.' + id;
+      assets.set(assetId, { ...content.assets.get(assetId)!, path: id + '.mp3' });
+    }
+    vi.spyOn(content.assets, 'get').mockImplementation(id => assets.get(id));
+    const voice = new VoiceEngine();
+    voice.configure({ voice: true, voiceEn: 'cori-bright', voiceFallback: false });
+    expect(voice.hasClip(content, 'Next stop')).toBe(false);
+    expect(voice.canSpeakEnglish(content, 'Next stop')).toBe(true);
+    voice.speak('Next stop', 'en-US', { content });
+    await flushMicrotasks();
+    expect(created[0].src).toContain('maisie.next.mp3');
+    voice.speak('Next', 'en-US', { content });
+    await flushMicrotasks();
+    expect(created[1].src).toContain('cori-bright.next.mp3');
+    voice.stop();
+    assets.delete('voice.maisie.stop');
+    expect(voice.canSpeakEnglish(content, 'Next stop')).toBe(false);
+  });
+
   it('Maisie Walk Run 八句按默认声音读取 Azure 重做的原声：Edge 时代的缓存（Hollie 默认音高版、升调版）都不能命中', async () => {
     const content = loadContent();
     const voiceEn = content.defaultVoice();

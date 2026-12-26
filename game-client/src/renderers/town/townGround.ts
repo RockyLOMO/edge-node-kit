@@ -9,6 +9,7 @@
  * 整层是一次性生成的静态标记，挂在 environment 层，不参与逐帧排序或重绘。
  */
 import { svgUid } from '../uid';
+import { streetSpots } from '../../core/scene/town/townLife';
 import { buildTownRoadNetwork, type CrosswalkGeometry, type TownRoadNetwork } from '../../core/scene/town/townRoadNetwork';
 import {
   PLAZA_LAYERS,
@@ -67,20 +68,11 @@ function grassSnowOverlayMarkup(): string {
 
 /** 固定种子的低洼积水（只在合法空地 / 公园步道旁，绝不压建筑、斑马线或车行中心线） */
 function townPuddlesMarkup(net: TownRoadNetwork, uid: string): string {
-  const rng = new Rng('town-puddles-50');
   const tier1: string[] = [];
   const tier2: string[] = [];
-  const inBuilding = (x: number, y: number): boolean =>
-    TOWN_BUILDINGS.some((b) => x >= b.x - 24 && x <= b.x + b.width + 24 && y >= b.top - 10 && y <= buildingBaseY(b) + 74);
-  for (let tries = 0; tries < 420 && tier1.length + tier2.length < 38; tries++) {
-    const x = 140 + rng.next() * (TOWN_WORLD_W - 280);
-    const y = 140 + rng.next() * (TOWN_WORLD_H - 280);
-    if (inBuilding(x, y)) continue;
-    if (net.isOnCrosswalk(x, y) || net.isOnVehicle(x, y)) continue;
-    const rx = 18 + rng.next() * 18;
-    const ry = 7 + rng.next() * 6;
+  for (const { x, y, rx, ry, tier } of streetSpots(net)) {
     const el = `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(rx)}" ry="${f1(ry)}" fill="url(#twg_water_${uid})" stroke="#FFFFFF" stroke-width="1.5" stroke-opacity="0.5"/>`;
-    if (tier1.length < 16) tier1.push(el);
+    if (tier === 1) tier1.push(el);
     else tier2.push(el);
   }
   return `<g class="twg-puddles" data-weather-surface="puddles"><g class="twg-puddle-1">${tier1.join('')}</g><g class="twg-puddle-2">${tier2.join('')}</g></g>`;
@@ -129,7 +121,8 @@ function defsMarkup(uid: string): string {
     </radialGradient>
     <pattern id="twg_paving_${uid}" width="46" height="46" patternUnits="userSpaceOnUse">
       <rect width="46" height="46" fill="${C.sidewalk}"/>
-      <path d="M0 0H46V46" fill="none" stroke="${C.sidewalkLine}" stroke-width="1.2"/>
+      <path d="M0 0H46V46M0 23H46" fill="none" stroke="${C.sidewalkLine}" stroke-width="1.2"/>
+      <path d="M23 0V23M2 25H43" fill="none" stroke="#fffcf4" stroke-width="1.3" opacity=".75"/>
     </pattern>
     <pattern id="twg_plaza_${uid}" width="44" height="44" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="44" height="44" fill="${C.plaza}"/>
@@ -259,7 +252,11 @@ function crosswalkMarkup(c: CrosswalkGeometry): string {
   for (let x = -c.span + 9; x <= c.span - 9; x += 18) {
     stripes.push(`<rect x="${f1(x - 4.5)}" y="-27" width="9" height="54" rx="2.5"/>`);
   }
-  return `<g class="twg-crosswalk" data-crosswalk="${c.id}" transform="translate(${f1(c.x)} ${f1(c.y)}) rotate(${c.rotation})" fill="${C.dash}" opacity="0.92">${stripes.join('')}</g>`;
+  return `<g class="twg-crosswalk" data-crosswalk="${c.id}" transform="translate(${f1(c.x)} ${f1(c.y)}) rotate(${c.rotation})" fill="${C.dash}" opacity="0.92">${stripes.join('')}
+    <g class="twg-drain" transform="translate(${c.span - 7} 54)">
+      <rect x="-4.5" y="-10" width="9" height="20" rx="2" fill="#9c9287" stroke="#efe1cf" stroke-width="1.2"/>
+      <path d="M-2-6H2M-2-2H2M-2 2H2M-2 6H2" stroke="#625f63" stroke-width="1.5" stroke-linecap="round"/>
+    </g></g>`;
 }
 
 /** 直路斑马线前的停止线（右侧通行：来车车道在靠近路口的一侧） */

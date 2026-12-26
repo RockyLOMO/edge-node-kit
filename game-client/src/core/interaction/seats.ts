@@ -16,7 +16,7 @@ import type { FacingDir } from '../types';
 import type { Vec2 } from '../home/roomNav';
 import type { NavGrid } from '../home/roomNav';
 import { seatedVisualSortY, type SceneEntityRef } from '../scene/contracts';
-import type { SeatedKind } from '../scene/interaction/seatTypes';
+import { seatHipRise, type SeatedKind } from '../scene/interaction/seatTypes';
 import type { EntityGeometryRegistry } from '../scene/entityRegistry';
 import { OccupancyManager, occupancySlotKey } from '../scene/navigation/spatialAnchors';
 import { HOME_INDOOR_PROFILE } from '../scene/actor/indoorActorProfile';
@@ -25,14 +25,52 @@ import { bindInteractionVoice } from './voiceBinding';
 import type { InteractionLifecycle, InteractionVoiceRefs } from './lifecycle';
 
 /** 角色坐姿臀底在画布上的高度（character.ts sit 臀片底部约 y=300），换算到世界单位高出脚点的距离 */
-export const SEAT_HIP_CANVAS_Y = 300;
-export const SEAT_HIP_RISE: number = Math.round(
-  (HOME_INDOOR_PROFILE.human.footY - SEAT_HIP_CANVAS_Y) * HOME_INDOOR_PROFILE.human.scale * 100,
-) / 100;
+export { SEAT_HIP_CANVAS_Y } from '../scene/interaction/seatTypes';
+export const SEAT_HIP_RISE = seatHipRise(HOME_INDOOR_PROFILE.human);
 
 /** 座面顶面世界 Y → 角色节点脚点世界 Y（让臀底正好落在座面上） */
 export function seatNodeFootY(surfaceY: number, hipRise: number = SEAT_HIP_RISE): number {
   return Math.round((surfaceY + hipRise) * 100) / 100;
+}
+
+/** A single physical chair. The approach belongs to the same instance as the seat. */
+export interface EntityChair {
+  readonly instanceId: string;
+  readonly owner: string;
+  readonly seat: Vec2 & { readonly facing: FacingDir };
+  readonly approach: Vec2;
+}
+
+/** A stale position must never reserve a removed, moved, or turned chair. */
+export function chairIsCurrent(registry: EntityGeometryRegistry, chair: EntityChair): boolean {
+  const anchors = registry.getResolved(chair.instanceId)?.anchors;
+  const seat = anchors?.find(a => a.kind === 'seat');
+  const approach = anchors?.find(a => a.kind === 'approach');
+  return !!seat && !!approach && seat.point.x === chair.seat.x && seat.point.y === chair.seat.y
+    && seat.facing === chair.seat.facing && approach.point.x === chair.approach.x && approach.point.y === chair.approach.y;
+}
+
+/** Keep the seated rig on its chair's axis. A person across the table may change sides. */
+export function seatedFacingToward(seat: EntityChair['seat'], other: Vec2): FacingDir {
+  const horizontal = seat.facing === 'left' || seat.facing === 'right';
+  const delta = horizontal ? other.x - seat.x : other.y - seat.y;
+  if (delta === 0) return seat.facing;
+  return horizontal ? delta > 0 ? 'right' : 'left' : delta > 0 ? 'down' : 'up';
+}
+
+/** Prefer the nearest open chair for oneself, or a chair facing one's companion for a guest.
+ * The caller owns reservations and checks reachability with the actor's normal path planner. */
+export function chooseChair<T extends EntityChair>(
+  chairs: readonly T[], registry: EntityGeometryRegistry, person: Vec2,
+  intent: 'sit' | 'host', available: (chair: T) => boolean,
+): T | undefined {
+  const score = (c: T) => {
+    const distance = Math.hypot(c.approach.x - person.x, c.approach.y - person.y);
+    return intent === 'sit' ? distance : seatedFacingToward(c.seat, person) === c.seat.facing ? -distance : distance;
+  };
+  return chairs.filter(c => chairIsCurrent(registry, c))
+    .sort((a, b) => score(a) - score(b) || a.instanceId.localeCompare(b.instanceId))
+    .find(available);
 }
 
 export interface SeatSpec {

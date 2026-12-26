@@ -42,6 +42,14 @@ export function registerCommon(r, raw) {
   const petAction = r.scope('common', 'pet-action');
   for (const a of arr(obj(source.scenes).petActions)) petAction.name(keyOf(str(obj(a).id)), str(obj(a).en), { category: 'pet-action' });
   const npc = r.scope('common', 'npc');
+  const stories = r.scope('town74', 'resident');
+  for (const n of npcs) {
+    if (!['human', 'princess'].includes(obj(n).species)) continue;
+    arr(obj(n).story).forEach((beat, i) => {
+      const en = str(obj(beat).en);
+      if (en) stories.say(keyOf(str(obj(n).id)) + '-' + (i + 1), en, { category: 'npc', tier: 2 });
+    });
+  }
   for (const n of npcs) npc.name(keyOf(str(obj(n).id)), str(obj(n).en), { category: 'npc' });
 
   // ── 14 句固定短语（core/spoken-phrases.mjs）：照顾小伙伴、开关灯、小伙伴待在地板上 ──

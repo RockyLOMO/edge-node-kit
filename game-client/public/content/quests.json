@@ -6,7 +6,7 @@
       "id": "story_new_home", "kind": "story", "scene": "home", "npc": "claire", "tier": 1,
       "title": "新家的钥匙", "summary": "认识克莱尔镇长，布置第一件家具，摸摸小伙伴。",
       "repeat": "once", "skippable": true,
-      "steps": [ { "type": "talk", "npc": "claire" }, { "type": "place", "room": "home" }, { "type": "pet" } ],
+      "steps": [ {"stepId":"story_new_home.01", "type": "talk", "npc": "claire" }, {"stepId":"story_new_home.02", "type": "place", "room": "home" }, {"stepId":"story_new_home.03", "type": "pet" } ],
       "stepTexts": [
         "你好呀！我是克莱尔镇长，欢迎来到你的新家！Hello! Welcome home!",
         "先把小床摆到你喜欢的地方吧！点下面的「摆家具」，拖一拖小床就可以啦。",
@@ -23,8 +23,8 @@
       "title": "第一份甜品", "summary": "去甜甜圈魔法屋，给小客人做一份甜品。",
       "prereq": { "allStories": ["story_new_home"] }, "repeat": "once", "skippable": true,
       "steps": [
-        { "type": "talk", "npc": "claire" }, { "type": "place", "room": "home" }, { "type": "pet" },
-        { "type": "visit", "scene": "bakery" }, { "type": "cook", "any": true }, { "type": "pay", "optional": true }
+        {"stepId":"story_new_home_cook.01", "type": "talk", "npc": "claire" }, {"stepId":"story_new_home_cook.02", "type": "place", "room": "home" }, {"stepId":"story_new_home_cook.03", "type": "pet" },
+        {"stepId":"story_new_home_cook.04","mapId":"bakery", "type": "visit", "scene": "bakery" }, {"stepId":"story_new_home_cook.05", "type": "cook", "any": true }, {"stepId":"story_new_home_cook.06", "type": "pay", "optional": true }
       ],
       "stepTexts": [
         "你好呀！我是克莱尔镇长，欢迎来到你的新家！", "先把小床摆好吧！", "摸摸你的小伙伴吧！",
@@ -39,8 +39,8 @@
       "title": "第一位客人", "summary": "去星光时尚馆，帮客人完成心愿造型。",
       "prereq": { "allStories": ["story_new_home"] }, "repeat": "once", "skippable": true,
       "steps": [
-        { "type": "talk", "npc": "claire" }, { "type": "place", "room": "home" }, { "type": "pet" },
-        { "type": "visit", "scene": "boutique" }, { "type": "serve", "scene": "boutique" }
+        {"stepId":"story_new_home_dress.01", "type": "talk", "npc": "claire" }, {"stepId":"story_new_home_dress.02", "type": "place", "room": "home" }, {"stepId":"story_new_home_dress.03", "type": "pet" },
+        {"stepId":"story_new_home_dress.04","mapId":"boutique", "type": "visit", "scene": "boutique" }, {"stepId":"story_new_home_dress.05","mapId":"boutique", "type": "serve", "scene": "boutique" }
       ],
       "stepTexts": [
         "你好呀！我是克莱尔镇长，欢迎来到你的新家！", "先把小床摆好吧！", "摸摸你的小伙伴吧！",
@@ -55,8 +55,8 @@
       "prereq": { "anyStories": ["story_new_home_cook", "story_new_home_dress"] },
       "repeat": "once", "autoStart": true, "skippable": true,
       "steps": [
-        { "type": "visit", "scene": "shop" }, { "type": "buy", "kind": "furniture", "maxPrice": 20 },
-        { "type": "visit", "scene": "home" }, { "type": "place", "room": "home" }, { "type": "photo" }
+        {"stepId":"story_first_decor.01","mapId":"shop", "type": "visit", "scene": "shop" }, {"stepId":"story_first_decor.02", "type": "buy", "kind": "furniture", "maxPrice": 20 },
+        {"stepId":"story_first_decor.03","mapId":"home", "type": "visit", "scene": "home" }, {"stepId":"story_first_decor.04", "type": "place", "room": "home" }, {"stepId":"story_first_decor.05", "type": "photo" }
       ],
       "stepTexts": [
         "家居生活馆开门啦！去挑一件喜欢的小家具吧～",
@@ -72,9 +72,9 @@
       "title": "兔兔的生日派对", "summary": "帮米米兔给奶奶准备生日派对：做蛋糕、布置房间、拍合照。",
       "prereq": { "allStories": ["story_first_decor"] }, "repeat": "once", "autoStart": true,
       "steps": [
-        { "type": "talk", "npc": "mimi" }, { "type": "visit", "scene": "bakery" },
-        { "type": "cook", "recipe": "cake", "toppings": ["strawberry", "candle"] },
-        { "type": "visit", "scene": "home" }, { "type": "place", "room": "home" }, { "type": "photo" }
+        {"stepId":"story_bunny_birthday.01", "type": "talk", "npc": "mimi" }, {"stepId":"story_bunny_birthday.02","mapId":"bakery", "type": "visit", "scene": "bakery" },
+        {"stepId":"story_bunny_birthday.03", "type": "cook", "recipe": "cake", "toppings": ["strawberry", "candle"] },
+        {"stepId":"story_bunny_birthday.04","mapId":"home", "type": "visit", "scene": "home" }, {"stepId":"story_bunny_birthday.05", "type": "place", "room": "home" }, {"stepId":"story_bunny_birthday.06", "type": "photo" }
       ],
       "stepTexts": [
         "过几天是兔兔奶奶的生日！我想给她办一个派对，你能帮我吗？",
@@ -91,10 +91,10 @@
       "title": "星光派对", "summary": "和白雪小公主一起准备星光派对：星空时装秀、三份甜品、派对照片。",
       "prereq": { "allStories": ["story_bunny_birthday"] }, "repeat": "once", "autoStart": true,
       "steps": [
-        { "type": "talk", "npc": "princess" }, { "type": "catwalk", "theme": "starry" },
-        { "type": "visit", "scene": "bakery" },
-        { "type": "cook", "any": true, "distinct": true }, { "type": "cook", "any": true, "distinct": true }, { "type": "cook", "any": true, "distinct": true },
-        { "type": "photo", "background": "starry" }, { "type": "talk", "npc": "claire" }
+        {"stepId":"story_starlight_party.01", "type": "talk", "npc": "princess" }, {"stepId":"story_starlight_party.02", "type": "catwalk", "theme": "starry" },
+        {"stepId":"story_starlight_party.03","mapId":"bakery", "type": "visit", "scene": "bakery" },
+        {"stepId":"story_starlight_party.04", "type": "cook", "any": true, "distinct": true }, {"stepId":"story_starlight_party.05", "type": "cook", "any": true, "distinct": true }, {"stepId":"story_starlight_party.06", "type": "cook", "any": true, "distinct": true },
+        {"stepId":"story_starlight_party.07", "type": "photo", "background": "starry" }, {"stepId":"story_starlight_party.08", "type": "talk", "npc": "claire" }
       ],
       "stepTexts": [
         "下周就是星光派对啦！我想穿星空主题的衣服去走秀，你能帮我吗？",
@@ -113,11 +113,11 @@
       "title": "魔法花园下午茶", "summary": "在花园种出玫瑰、做成鲜花果冻，再换上森林礼裙拍合照。",
       "prereq": { "allStories": ["story_first_decor"] }, "repeat": "once", "autoStart": false, "skippable": true,
       "steps": [
-        { "type": "talk", "npc": "fox" },
-        { "type": "harvest", "flower": "rose" },
-        { "type": "cook", "recipe": "jelly", "toppings": ["rose_petal"] },
-        { "type": "catwalk", "theme": "forest" },
-        { "type": "photo", "background": "garden" }
+        {"stepId":"story_garden_tea.01", "type": "talk", "npc": "fox" },
+        {"stepId":"story_garden_tea.02", "type": "harvest", "flower": "rose" },
+        {"stepId":"story_garden_tea.03", "type": "cook", "recipe": "jelly", "toppings": ["rose_petal"] },
+        {"stepId":"story_garden_tea.04", "type": "catwalk", "theme": "forest" },
+        {"stepId":"story_garden_tea.05", "type": "photo", "background": "garden" }
       ],
       "stepTexts": [
         "桔桔狐：魔法花园开张啦！我想办一场鲜花下午茶，能帮我吗？",
@@ -136,7 +136,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "dress", "pick": { "pool": "item", "category": "dress", "owned": true, "excludeWorn": true } }
       ],
-      "steps": [ { "type": "dress", "subject": "npc", "items": ["$dress"] } ],
+      "steps": [ {"stepId":"wish_dress_one.01", "type": "dress", "subject": "npc", "items": ["$dress"] } ],
       "stepTexts": ["听一听 {npc} 想要什么裙子，帮她换上吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }, "learning": { "subject": "english", "from": "targets" }
     },
@@ -147,7 +147,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "makeup", "pick": { "pool": "item", "category": "makeup", "owned": true, "excludeWorn": true } }
       ],
-      "steps": [ { "type": "dress", "subject": "npc", "items": ["$makeup"] } ],
+      "steps": [ {"stepId":"wish_makeup_one.01", "type": "dress", "subject": "npc", "items": ["$makeup"] } ],
       "stepTexts": ["听一听 {npc} 想要什么妆容，帮她画上吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }, "learning": { "subject": "english", "from": "targets" }
     },
@@ -158,7 +158,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "acc", "pick": { "pool": "item", "category": "accessory", "owned": true, "excludeWorn": true } }
       ],
-      "steps": [ { "type": "dress", "subject": "npc", "items": ["$acc"] } ],
+      "steps": [ {"stepId":"wish_accessory_one.01", "type": "dress", "subject": "npc", "items": ["$acc"] } ],
       "stepTexts": ["听一听 {npc} 想要什么配饰，帮她戴上吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }, "learning": { "subject": "english", "from": "targets" }
     },
@@ -170,7 +170,7 @@
         { "name": "dress", "pick": { "pool": "item", "category": "dress", "owned": true, "excludeWorn": true } },
         { "name": "acc", "pick": { "pool": "item", "category": "accessory", "owned": true, "excludeWorn": true } }
       ],
-      "steps": [ { "type": "dress", "subject": "npc", "items": ["$dress", "$acc"] } ],
+      "steps": [ {"stepId":"wish_dress_two.01", "type": "dress", "subject": "npc", "items": ["$dress", "$acc"] } ],
       "stepTexts": ["{npc}要去舞会啦！听清楚她想要的两样东西，帮她搭配吧！"],
       "reward": { "coins": [10, 14], "stars": 2 }, "learning": { "subject": "english", "from": "targets" }
     },
@@ -182,7 +182,7 @@
         { "name": "hair", "pick": { "pool": "item", "slot": "hairColor", "owned": true, "excludeWorn": true } },
         { "name": "acc", "pick": { "pool": "item", "category": "accessory", "owned": true, "excludeWorn": true } }
       ],
-      "steps": [ { "type": "dress", "subject": "npc", "items": ["$hair", "$acc"] } ],
+      "steps": [ {"stepId":"wish_hair_look.01", "type": "dress", "subject": "npc", "items": ["$hair", "$acc"] } ],
       "stepTexts": ["{npc}想换个发色，再戴点配饰，帮她打扮吧！"],
       "reward": { "coins": [10, 14], "stars": 2 }, "learning": { "subject": "english", "from": "targets" }
     },
@@ -195,7 +195,7 @@
         { "name": "dress", "pick": { "pool": "item", "category": "dress", "owned": true, "excludeWorn": true } },
         { "name": "acc", "pick": { "pool": "item", "category": "accessory", "owned": true, "excludeWorn": true } }
       ],
-      "steps": [ { "type": "dress", "subject": "npc", "items": ["$hair", "$dress", "$acc"] } ],
+      "steps": [ {"stepId":"wish_full_look.01", "type": "dress", "subject": "npc", "items": ["$hair", "$dress", "$acc"] } ],
       "stepTexts": ["{npc}想要一个全新造型：发型、裙子和配饰都要换！"],
       "reward": { "coins": [16, 22], "stars": 3 }, "learning": { "subject": "english", "from": "targets" }
     },
@@ -207,7 +207,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "recipe", "pick": { "pool": "recipe", "known": true } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe" }, { "type": "pay", "optional": true } ],
+      "steps": [ {"stepId":"wish_cook_simple.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_cook_simple.02", "type": "cook", "recipe": "$recipe" }, {"stepId":"wish_cook_simple.03", "type": "pay", "optional": true } ],
       "stepTexts": ["Hello! 我想要一份{recipeName}，可以帮我做吗？", "按配方做一份{recipeName}吧！", "可以直接端给客人，也可以算算账～"],
       "reward": { "coins": [5, 8], "stars": 1 }, "learning": { "subject": "math" }
     },
@@ -219,7 +219,7 @@
         { "name": "recipe", "pick": { "pool": "recipe", "known": true } },
         { "name": "topping", "pick": { "pool": "topping" } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe", "toppings": ["$topping"] }, { "type": "pay", "optional": true } ],
+      "steps": [ {"stepId":"wish_cook_topping.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_cook_topping.02", "type": "cook", "recipe": "$recipe", "toppings": ["$topping"] }, {"stepId":"wish_cook_topping.03", "type": "pay", "optional": true } ],
       "stepTexts": ["我想要一份{recipeName}，再加一点{toppingName}！", "做一份{recipeName}，记得加上{toppingName}哦！", "可以直接端给客人，也可以算算账～"],
       "reward": { "coins": [5, 8], "stars": 1 }, "learning": { "subject": "math" }
     },
@@ -231,7 +231,7 @@
         { "name": "recipe", "pick": { "pool": "recipe", "known": true } },
         { "name": "recipe2", "pick": { "pool": "recipe", "known": true, "distinct": ["$recipe"] } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe" }, { "type": "cook", "recipe": "$recipe2" }, { "type": "pay", "optional": true } ],
+      "steps": [ {"stepId":"wish_cook_two.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_cook_two.02", "type": "cook", "recipe": "$recipe" }, {"stepId":"wish_cook_two.03", "type": "cook", "recipe": "$recipe2" }, {"stepId":"wish_cook_two.04", "type": "pay", "optional": true } ],
       "stepTexts": ["我想要一份{recipeName}和一份{recipe2Name}！", "先做一份{recipeName}吧！", "再做一份{recipe2Name}！", "可以直接端给客人，也可以算算账～"],
       "reward": { "coins": [10, 14], "stars": 2 }, "learning": { "subject": "math" }
     },
@@ -242,7 +242,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "recipe", "pick": { "pool": "recipe", "known": true, "priceMax": 6 } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe" }, { "type": "pay", "templates": ["mul"] } ],
+      "steps": [ {"stepId":"wish_cook_mul.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_cook_mul.02", "type": "cook", "recipe": "$recipe" }, {"stepId":"wish_cook_mul.03", "type": "pay", "templates": ["mul"] } ],
       "stepTexts": ["我们要去野餐啦！帮我做几份{recipeName}好吗？", "做几份{recipeName}，装进野餐篮吧！", "一共有几份、要多少钱呢？帮我算一算吧！"],
       "reward": { "coins": [10, 14], "stars": 2 }, "learning": { "subject": "math" }
     },
@@ -250,7 +250,7 @@
       "id": "wish_share", "kind": "wish", "scene": "bakery", "npcPool": ["princess", "kitty", "fox", "sheep", "bear"], "tier": 2,
       "title": "{npc}想和大家分享布丁", "repeat": "refill",
       "params": [ { "name": "npc", "pick": { "pool": "npc" } } ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "pudding" }, { "type": "pay", "templates": ["share"] } ],
+      "steps": [ {"stepId":"wish_share.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_share.02", "type": "cook", "recipe": "pudding" }, {"stepId":"wish_share.03", "type": "pay", "templates": ["share"] } ],
       "stepTexts": ["做好的糖果想分给大家！先做一个布丁吧～", "做一个焦糖布丁！", "把糖果平均分给小猫们，每只分到几颗呢？"],
       "reward": { "coins": [10, 14], "stars": 2 }, "learning": { "subject": "math" }
     },
@@ -261,7 +261,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "recipe", "pick": { "pool": "recipe", "known": false } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe" }, { "type": "pay", "optional": true } ],
+      "steps": [ {"stepId":"wish_cook_new.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_cook_new.02", "type": "cook", "recipe": "$recipe" }, {"stepId":"wish_cook_new.03", "type": "pay", "optional": true } ],
       "stepTexts": ["我还没吃过{recipeName}呢，做一份给我尝尝好吗？", "试试做一份{recipeName}吧！", "可以直接端给客人，也可以算算账～"],
       "reward": { "coins": [5, 8], "stars": 1 }, "learning": { "subject": "math" }
     },
@@ -274,10 +274,10 @@
         { "name": "recipe2", "pick": { "pool": "recipe", "known": true, "distinct": ["$recipe"] } }
       ],
       "steps": [
-        { "type": "talk", "npc": "$npc" },
-        { "type": "cook", "recipe": "$recipe" },
-        { "type": "cook", "recipe": "$recipe2" },
-        { "type": "pay", "templates": ["add100", "change", "mul"] }
+        {"stepId":"wish_bakery_party_big.01", "type": "talk", "npc": "$npc" },
+        {"stepId":"wish_bakery_party_big.02", "type": "cook", "recipe": "$recipe" },
+        {"stepId":"wish_bakery_party_big.03", "type": "cook", "recipe": "$recipe2" },
+        {"stepId":"wish_bakery_party_big.04", "type": "pay", "templates": ["add100", "change", "mul"] }
       ],
       "stepTexts": [
         "今天有好多小伙伴来做客，需要一份{recipeName}和一份{recipe2Name}！",
@@ -294,7 +294,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "recipe", "pick": { "pool": "recipe", "known": true } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe" }, { "type": "pay", "templates": ["measure"] } ],
+      "steps": [ {"stepId":"wish_ribbon_measure.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_ribbon_measure.02", "type": "cook", "recipe": "$recipe" }, {"stepId":"wish_ribbon_measure.03", "type": "pay", "templates": ["measure"] } ],
       "stepTexts": ["派对的礼盒要系上漂亮的丝带！先做一份{recipeName}，装进礼盒吧！", "做一份{recipeName}，装进礼盒～", "这根丝带有多长？用直尺量一量吧！"],
       "reward": { "coins": [16, 22], "stars": 3 }, "learning": { "subject": "math" }
     },
@@ -305,7 +305,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "recipe", "pick": { "pool": "recipe", "known": true } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "cook", "recipe": "$recipe" }, { "type": "pay", "templates": ["shape"] } ],
+      "steps": [ {"stepId":"wish_shape_cookies.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_shape_cookies.02", "type": "cook", "recipe": "$recipe" }, {"stepId":"wish_shape_cookies.03", "type": "pay", "templates": ["shape"] } ],
       "stepTexts": ["我要带一盒图形小饼干去派对！先做一份{recipeName}吧！", "做一份{recipeName}，装盘～", "烤盘上的图形饼干，帮我数一数吧！"],
       "reward": { "coins": [16, 22], "stars": 3 }, "learning": { "subject": "math" }
     },
@@ -317,7 +317,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "action", "pick": { "pool": "petAction", "values": ["feed", "pet", "play", "brush", "wash"] } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "pet", "actions": ["$action"] } ],
+      "steps": [ {"stepId":"wish_pet_care.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_pet_care.02", "type": "pet", "actions": ["$action"] } ],
       "stepTexts": ["{petName}好像有点无聊啦，陪陪它好吗？", "回家点一点{petName}，选择「{actionLabel}」吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }
     },
@@ -329,7 +329,7 @@
         { "name": "furniture", "pick": { "pool": "furniture", "placed": true, "flag": "canHoldPet", "rooms": ["home"] } },
         { "name": "relation", "pick": { "pool": "list", "values": ["on", "under"] } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "petPlace", "furniture": "$furniture", "relation": "$relation" } ],
+      "steps": [ {"stepId":"wish_pet_preposition.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_pet_preposition.02", "type": "petPlace", "furniture": "$furniture", "relation": "$relation" } ],
       "stepTexts": ["我们来玩「听英文找位置」吧！", "听一听：把{petName}放到哪里？回家点一点{petName}，再选位置吧！"],
       "reward": { "coins": [10, 14], "stars": 2 }, "learning": { "subject": "english", "from": "preposition" }
     },
@@ -340,7 +340,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "furniture", "pick": { "pool": "furniture", "rooms": ["home"], "paid": true } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "place", "furniture": "$furniture", "room": "home" } ],
+      "steps": [ {"stepId":"wish_decorate.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_decorate.02", "type": "place", "furniture": "$furniture", "room": "home" } ],
       "stepTexts": ["听说你有一个{furnitureName}，摆出来给我看看好吗？", "回家把{furnitureName}摆到房间里吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }
     },
@@ -348,7 +348,7 @@
       "id": "wish_sleep", "kind": "wish", "scene": "home", "npcPool": ["sheep", "bear"], "tier": 1,
       "title": "{npc}想陪你午睡", "repeat": "refill",
       "params": [ { "name": "npc", "pick": { "pool": "npc" } } ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "interact", "key": "sleep" }, { "type": "interact", "key": "wake" } ],
+      "steps": [ {"stepId":"wish_sleep.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_sleep.02", "type": "interact", "key": "sleep" }, {"stepId":"wish_sleep.03", "type": "interact", "key": "wake" } ],
       "stepTexts": ["有点困了呢……我们一起睡个午觉吧？", "回家点一点小床，选择「睡觉」吧！", "睡饱啦！再点一点小床起床吧～"],
       "reward": { "coins": [5, 8], "stars": 1 }
     },
@@ -356,7 +356,7 @@
       "id": "wish_lamp", "kind": "wish", "scene": "home", "npcPool": ["sheep", "fox"], "tier": 1,
       "title": "{npc}说天黑了", "repeat": "refill",
       "params": [ { "name": "npc", "pick": { "pool": "npc" } } ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "interact", "key": "light:on" } ],
+      "steps": [ {"stepId":"wish_lamp.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_lamp.02", "type": "interact", "key": "light:on" } ],
       "stepTexts": ["天慢慢黑了，房间里有点暗呢。", "回家点一点台灯，把灯打开吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }
     },
@@ -367,7 +367,7 @@
         { "name": "npc", "pick": { "pool": "npc" } },
         { "name": "background", "pick": { "pool": "background" } }
       ],
-      "steps": [ { "type": "talk", "npc": "$npc" }, { "type": "photo", "background": "$background" } ],
+      "steps": [ {"stepId":"wish_photo.01", "type": "talk", "npc": "$npc" }, {"stepId":"wish_photo.02", "type": "photo", "background": "$background" } ],
       "stepTexts": ["我想要一张{backgroundName}的照片，拍好了存进相册好吗？", "去星光时尚馆的「拍照」，选「{backgroundName}」背景拍一张吧！"],
       "reward": { "coins": [5, 8], "stars": 1 }
     },
@@ -375,81 +375,232 @@
     {
       "id": "challenge_forest", "kind": "challenge", "scene": "boutique", "npc": "claire",
       "title": "森林主题时装秀", "repeat": "once",
-      "steps": [ { "type": "catwalk", "theme": "forest" } ],
+      "steps": [ {"stepId":"challenge_forest.01", "type": "catwalk", "theme": "forest" } ],
       "stepTexts": ["森林主题：绿色、棕色、花朵、橙色，搭配出森林的感觉吧！"],
       "reward": { "coins": [8, 12], "stars": 1 }
     },
     {
       "id": "challenge_starry", "kind": "challenge", "scene": "boutique", "npc": "princess",
       "title": "星空主题时装秀", "repeat": "once",
-      "steps": [ { "type": "catwalk", "theme": "starry" } ],
+      "steps": [ {"stepId":"challenge_starry.01", "type": "catwalk", "theme": "starry" } ],
       "stepTexts": ["星空主题：蓝色、紫色、星星、金色，像夜空一样闪耀吧！"],
       "reward": { "coins": [10, 15], "stars": 1 }
     },
     {
       "id": "challenge_birthday", "kind": "challenge", "scene": "boutique", "npc": "ethan",
       "title": "生日主题时装秀", "repeat": "once",
-      "steps": [ { "type": "catwalk", "theme": "birthday" } ],
+      "steps": [ {"stepId":"challenge_birthday.01", "type": "catwalk", "theme": "birthday" } ],
       "stepTexts": ["生日主题：粉色、红色、黄色、白色、金色，像生日蛋糕一样甜！"],
       "reward": { "coins": [8, 12], "stars": 1 }
     },
     {
       "id": "challenge_rainy", "kind": "challenge", "scene": "boutique", "npc": "princess",
       "title": "雨天主题时装秀", "repeat": "once",
-      "steps": [ { "type": "catwalk", "theme": "rainy" } ],
+      "steps": [ {"stepId":"challenge_rainy.01", "type": "catwalk", "theme": "rainy" } ],
       "stepTexts": ["雨天主题：蓝色、黄色、白色、绿色，像雨后的天空一样清爽！"],
       "reward": { "coins": [8, 12], "stars": 1 }
     },
     {
       "id": "challenge_ocean", "kind": "challenge", "scene": "boutique", "npc": "anna",
       "title": "海洋主题时装秀", "repeat": "once",
-      "steps": [ { "type": "catwalk", "theme": "ocean" } ],
+      "steps": [ {"stepId":"challenge_ocean.01", "type": "catwalk", "theme": "ocean" } ],
       "stepTexts": ["海洋主题：蓝色、白色、彩虹色、紫色，像大海一样梦幻！"],
       "reward": { "coins": [8, 12], "stars": 1 }
     },
-    {"id":"challenge_dessert","kind":"challenge","scene":"boutique","npc":"claire","title":"甜品主题时装秀","repeat":"once","steps":[{"type":"catwalk","theme":"dessert"}],"stepTexts":["Choose two matching pieces for the dessert show. / 选两件带有粉色、白色或糖果元素的搭配。"],"reward":{"coins":[8,12],"stars":1}},
-    {"id":"challenge_ice","kind":"challenge","scene":"boutique","npc":"princess","title":"冰雪主题时装秀","repeat":"once","steps":[{"type":"catwalk","theme":"ice"}],"stepTexts":["Choose two matching pieces for the ice show. / 选两件带有蓝色、白色或冰雪元素的搭配。"],"reward":{"coins":[8,12],"stars":1}},
-    {"id":"challenge_rainbow","kind":"challenge","scene":"boutique","npc":"ethan","title":"彩虹主题时装秀","repeat":"once","steps":[{"type":"catwalk","theme":"rainbow"}],"stepTexts":["Choose two matching pieces for the rainbow show. / 选两件带有彩虹色、黄色或蓝色的搭配。"],"reward":{"coins":[8,12],"stars":1}},
-    {"id":"challenge_pets","kind":"challenge","scene":"boutique","npc":"anna","title":"萌宠主题时装秀","repeat":"once","steps":[{"type":"catwalk","theme":"pets"}],"stepTexts":["Choose two matching pieces for the pet show. / 选两件带有宠物、棕色或粉色的搭配。"],"reward":{"coins":[8,12],"stars":1}},
-    {"id":"challenge_tea_garden","kind":"challenge","scene":"boutique","npc":"lily","title":"花园茶会时装秀","repeat":"once","steps":[{"type":"catwalk","theme":"tea_garden"}],"stepTexts":["Choose two matching pieces for the garden tea show. / 选两件带有花朵、粉色或白色的搭配。"],"reward":{"coins":[8,12],"stars":1}},
-    {"id":"story_p2_picnic","kind":"story","scene":"garden","npc":"fox","tier":2,"title":"彩虹野餐日","summary":"Rainbow Picnic · 给朋友做点心，分好后合影。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"type":"talk","npc":"fox"},{"type":"cook","recipe":"fruit_salad"},{"type":"activity","mode":"sharing","tier":2},{"type":"photo","background":"garden"}],"stepTexts":["Let’s have a picnic! / 桔桔狐邀请你去野餐。","Make a fruit salad. / 在甜品屋做一份水果拼盘。","Share the treats with three friends. / 打开朋友分餐，选择心愿挑战，给三位朋友各分四份。","Take a garden photo. / 在秘密花园背景前合影。"],"reward":{"coins":[25,25],"stars":2,"sticker":"st_p2_picnic"}},
-    {"id":"story_p2_bear_shop","kind":"story","scene":"bakery","npc":"bear","tier":2,"title":"蜂蜜小熊的新店","summary":"Bear’s New Shop · 做华夫饼、收银、给店里摆家具。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"type":"talk","npc":"bear"},{"type":"cook","recipe":"waffle"},{"type":"pay","templates":["change"]},{"type":"place","room":"bakery"},{"type":"talk","npc":"bear"}],"stepTexts":["Can you help me open the bakery? / 小熊请你帮忙开店。","Make a waffle. / 做一份华夫饼。","Give the correct change. / 帮客人算找零。","Place furniture in the bakery. / 打开店铺布置，摆放一件家具。","Thank you for helping! / 和蜂蜜小熊打个招呼。"],"reward":{"coins":[30,30],"stars":2,"sticker":"st_p2_bear_shop"}},
-    {"id":"story_p2_pet_birthday","kind":"story","scene":"home","npc":"mimi","tier":2,"title":"小伙伴的生日","summary":"Pet Birthday · 陪玩、布置休息位置、做生日甜品。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"type":"talk","npc":"mimi"},{"type":"activity","mode":"pairs","tier":1},{"type":"petPlace","furniture":"bed","relation":"on"},{"type":"cook","recipe":"cake","toppings":["candle"]},{"type":"photo","background":"pet_meadow"}],"stepTexts":["Happy birthday, little friend! / 给小伙伴过个生日吧。","Match the cards with your pet. / 打开陪小伙伴玩，选择心愿挑战。","Put your pet on the bed. / 给小伙伴选一个小床上的休息位置。","Make a cake with a candle. / 做蛋糕并加上蜡烛。","Take a photo in the pet meadow. / 在宠物草地背景前合影。"],"reward":{"coins":[28,28],"stars":2,"sticker":"st_p2_pet_birthday"}},
-    {"id":"story_p2_flower_show","kind":"story","scene":"garden","npc":"fox","tier":3,"title":"四季花展","summary":"Flower Show · 采花、摆花束、换装和拍照。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"type":"talk","npc":"fox"},{"type":"harvest","flower":"bluebell"},{"type":"activity","mode":"bouquet","tier":3},{"type":"catwalk","theme":"tea_garden"},{"type":"photo","background":"moon_garden"}],"stepTexts":["Welcome to the flower show! / 欢迎参加四季花展。","Pick bluebells in the garden. / 在苗圃种植并采摘蓝风铃。","Continue the flower pattern. / 在彩虹规律花束中选择心愿挑战。","Dress for the garden tea party. / 完成花园茶会主题时装秀。","Take a photo in the moonlit garden. / 用月光花园背景拍照。"],"reward":{"coins":[35,35],"stars":3,"sticker":"st_p2_flower_show"}},
-    {"id":"story_p2_open_day","kind":"story","scene":"town","npc":"mimi","tier":3,"title":"星语小镇开放日","summary":"Open Day · 寻宝、整理、分餐和合影。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"type":"talk","npc":"mimi"},{"type":"activity","mode":"treasure","tier":2},{"type":"activity","mode":"sorting","tier":2},{"type":"activity","mode":"sharing","tier":3},{"type":"photo","background":"rainbow_park"},{"type":"talk","npc":"mimi"}],"stepTexts":["Welcome to our town! / 跟米米兔打个招呼。","Find three treasures. / 在魔法拼图中选择心愿挑战，找齐三朵花。","Tidy the toys at home. / 在小屋整理玩具，选择心愿挑战。","Share the party treats. / 做份点心，再用心愿挑战分给三位朋友。","Take a photo in Rainbow Park. / 在彩虹游乐园背景前拍照。","Celebrate with Mimi. / 回到小镇与米米兔庆祝。"],"reward":{"coins":[40,40],"stars":3,"sticker":"st_p2_open_day"}},
-    {"id":"wish_p2_tricolor","kind":"wish","scene":"garden","npc":"fox","tier":3,"title":"三色花束","repeat":"refill","steps":[{"type":"activity","mode":"bouquet","tier":3}],"stepTexts":["Follow the three-flower pattern. / 到彩虹规律花束，选择心愿挑战，按三种花的顺序摆花。"],"reward":{"coins":[16,22],"stars":3}},
-    {"id":"wish_p2_bluebells","kind":"wish","scene":"garden","npc":"sheep","tier":1,"title":"蓝风铃花礼","repeat":"refill","steps":[{"type":"harvest","flower":"bluebell"},{"type":"activity","mode":"bouquet","tier":1,"flower":"bluebell"}],"stepTexts":["Pick bluebells. / 在苗圃种花并采摘蓝风铃。","Make a bluebell bouquet. / 到彩虹规律花束，选择心愿挑战，包一束蓝风铃。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"wish_p2_mailbox","kind":"wish","scene":"town","npc":"fox","tier":1,"title":"邮包里的两份花礼","repeat":"refill","steps":[{"type":"activity","mode":"treasure","tier":1}],"stepTexts":["Find two flowers for the parcel. / 在魔法拼图中选择心愿挑战，找到要寄出的两朵花。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"wish_p2_share_plates","kind":"wish","scene":"bakery","npc":"bear","tier":2,"title":"给朋友分点心","repeat":"refill","steps":[{"type":"activity","mode":"sharing","tier":2}],"stepTexts":["Share the treats equally. / 在厨房做一份点心，选择朋友分餐的心愿挑战。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"challenge_stage_puzzle","kind":"challenge","scene":"town","npc":"mimi","tier":1,"title":"米米兔的魔法图片","repeat":"once","steps":[{"type":"activity","mode":"puzzle","tier":1}],"stepTexts":["Put Mimi’s picture back together. / 和小镇的米米兔交谈，拼好她的魔法图片。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"challenge_p2_tidy","kind":"challenge","scene":"home","npc":"kitty","tier":1,"title":"整理玩具挑战","repeat":"once","steps":[{"type":"activity","mode":"sorting","tier":1}],"stepTexts":["Sort all the objects. / 打开整理玩具与找物，选择心愿挑战，给每件物品归类。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"challenge_p2_pairs","kind":"challenge","scene":"home","npc":"mimi","tier":2,"title":"小伙伴配对挑战","repeat":"once","steps":[{"type":"activity","mode":"pairs","tier":2}],"stepTexts":["Match four pairs. / 打开宠物菜单里的陪小伙伴玩，再选心愿挑战。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"challenge_p2_flower_pattern","kind":"challenge","scene":"garden","npc":"fox","tier":2,"title":"接花束规律挑战","repeat":"once","steps":[{"type":"activity","mode":"bouquet","tier":2}],"stepTexts":["Continue the bouquet pattern. / 在彩虹规律花束里选择心愿挑战，接出完整的花序。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"challenge_p2_party_sharing","kind":"challenge","scene":"bakery","npc":"bear","tier":3,"title":"派对分餐挑战","repeat":"once","steps":[{"type":"activity","mode":"sharing","tier":3}],"stepTexts":["Give each friend what they asked for. / 做一份点心后，在朋友分餐中选择心愿挑战，照顾每位朋友的请求。"],"reward":{"coins":[16,22],"stars":3}},
-    {"id":"wish_p2_picnic","kind":"wish","scene":"bakery","npc":"fox","tier":2,"title":"双口味野餐","repeat":"refill","steps":[{"type":"talk","npc":"fox"},{"type":"cook","recipe":"fruit_salad"},{"type":"cook","recipe":"roll"},{"type":"pay","optional":true}],"stepTexts":["Let’s pack a picnic. / 给野餐准备水果拼盘和瑞士卷。","Make a fruit salad. / 做一份水果拼盘。","Make a Swiss roll. / 再做一个瑞士卷。","Serve the picnic treats. / 把两份点心送上来。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"wish_p2_birthday_cake","kind":"wish","scene":"bakery","npc":"mimi","tier":3,"title":"生日蛋糕的三样装饰","repeat":"refill","steps":[{"type":"talk","npc":"mimi"},{"type":"cook","recipe":"cake","toppings":["strawberry","cream","candle"]},{"type":"pay","optional":true}],"stepTexts":["Can you make a birthday cake? / 我想要一个生日蛋糕。","Add strawberries, cream, and a candle. / 放上草莓、奶油和蜡烛。","Serve the birthday cake. / 把生日蛋糕端上来。"],"reward":{"coins":[16,22],"stars":3}},
-    {"id":"wish_p2_drinks","kind":"wish","scene":"bakery","npc":"bear","tier":2,"title":"一桌清凉饮品","repeat":"refill","steps":[{"type":"talk","npc":"bear"},{"type":"cook","recipe":"juice"},{"type":"cook","recipe":"lemonade"},{"type":"pay","optional":true}],"stepTexts":["Two drinks, please. / 请来两杯饮品。","Pour some fruit juice. / 做一杯果汁。","Make some lemonade. / 再来一杯柠檬汽水。","Serve the drinks. / 把饮品端上来。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"wish_p2_cookie","kind":"wish","scene":"bakery","npc":"sheep","tier":1,"title":"彩针图案饼干","repeat":"refill","steps":[{"type":"talk","npc":"sheep"},{"type":"cook","recipe":"cookie","toppings":["sprinkle"]},{"type":"pay","optional":true}],"stepTexts":["Can I have some cookies? / 我想要一份饼干。","Add the colorful sprinkles. / 给饼干加上彩针。","Serve the cookies. / 把饼干端上来。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"wish_p2_rainy_accessory","kind":"wish","scene":"boutique","npc":"anna","tier":1,"title":"雨天发饰","repeat":"refill","steps":[{"type":"dress","subject":"npc","items":["crown_bow"]}],"stepTexts":["Try the bow for this rainy day. / 给客人戴上蝴蝶结。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"wish_p2_pet_outfit","kind":"wish","scene":"boutique","npc":"claire","tier":2,"title":"萌宠伙伴的搭配","repeat":"refill","steps":[{"type":"dress","subject":"npc","items":["dress_pink","crown_bow"]}],"stepTexts":["Put on the pink dress and the bow. / 给客人穿粉色公主裙、戴蝴蝶结。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"wish_p2_color_outfit","kind":"wish","scene":"boutique","npc":"princess","tier":2,"title":"蓝色和金色","repeat":"refill","steps":[{"type":"dress","subject":"npc","items":["dress_blue","crown_gold"]}],"stepTexts":["Wear the blue dress and the gold crown. / 给客人换上蓝色星河裙和金色皇冠。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"wish_p2_reading_corner","kind":"wish","scene":"home","npc":"kitty","tier":2,"title":"绘本书架旁的读书角","repeat":"refill","steps":[{"type":"talk","npc":"kitty"},{"type":"place","furniture":"bookshelf","room":"home"},{"type":"place","furniture":"table","room":"home"}],"stepTexts":["Let’s make a reading corner. / 来布置一个读书角。","Place the bookshelf. / 布置绘本书架。","Place the little table. / 再摆上小圆桌。"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"wish_p2_pet_nap","kind":"wish","scene":"home","npc":"mimi","tier":1,"title":"小伙伴的午睡位置","repeat":"refill","steps":[{"type":"talk","npc":"mimi"},{"type":"petPlace","furniture":"bed","relation":"on"}],"stepTexts":["Let’s get your pet ready for a nap. / 给小伙伴准备午睡。","Put your pet on the bed. / 让小伙伴待在小床上。"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"wish_self_color_one","kind":"wish","scene":"home","npc":"anna","tier":1,"title":"换上{item}吧","repeat":"refill","params":[{"name":"item","pick":{"pool":"item","slots":["dress","shoes","bag","crown","hairColor"],"withColor":true,"owned":true,"excludeWorn":true,"wornBy":"self"}}],"steps":[{"type":"dress","subject":"self","items":["$item"]}],"stepTexts":["听一听安娜姐姐的搭配建议，回家打开衣柜把它穿上吧！"],"reward":{"coins":[5,8],"stars":1},"learning":{"subject":"english","from":"targets"}},
-    {"id":"wish_self_color_two","kind":"wish","scene":"home","npc":"chloe","tier":2,"title":"{itemA}配{itemB}","repeat":"refill","params":[{"name":"itemA","pick":{"pool":"item","slots":["dress","shoes","bag","crown","hairColor"],"withColor":true,"owned":true,"excludeWorn":true,"wornBy":"self"}},{"name":"itemB","pick":{"pool":"item","slots":["dress","shoes","bag","crown","hairColor"],"withColor":true,"owned":true,"excludeWorn":true,"wornBy":"self","distinctSlots":["$itemA"]}}],"steps":[{"type":"dress","subject":"self","items":["$itemA","$itemB"]}],"stepTexts":["听清楚可可姐姐说的两件东西，回家打开衣柜一起穿上吧！"],"reward":{"coins":[10,14],"stars":2},"learning":{"subject":"english","from":"targets"}},
-    {"id":"challenge_mayor_puzzle","kind":"challenge","scene":"town","npc":"claire","tier":1,"title":"镇长的魔法拼图","repeat":"once","steps":[{"type":"activity","mode":"puzzle","tier":1}],"stepTexts":["拼好一幅魔法拼图，帮克莱尔镇长把小镇地图拼完整吧！"],"reward":{"coins":[5,8],"stars":1}},
-    {"id":"challenge_flower_pattern_lily","kind":"challenge","scene":"garden","npc":"lily","tier":2,"title":"莉莉的规律花束","repeat":"once","steps":[{"type":"activity","mode":"bouquet","tier":2}],"stepTexts":["在魔法花园里按规律摆出一束花，莉莉姐姐想看！"],"reward":{"coins":[10,14],"stars":2}},
-    {"id":"wish_bake_any","kind":"wish","scene":"bakery","npc":"ethan","tier":1,"title":"{npc}的甜品订单","repeat":"refill","steps":[{"type":"cook","any":true}],"stepTexts":["在甜甜圈魔法屋亲手做一份甜品，端给小枫哥哥尝尝吧！"],"reward":{"coins":[5,8],"stars":1},"learning":{"subject":"math"}},
-    {"id":"wish_market_work","kind":"wish","scene":"supermarket","npc":"leo","tier":1,"title":"帮{npc}看店","repeat":"refill","steps":[{"type":"work","shop":"supermarket"}],"stepTexts":["去星光超市找阿阳哥哥，完成一次收银打工吧！"],"reward":{"coins":[5,8],"stars":1},"learning":{"subject":"math"}},
-    {"id":"story43_hello_princess","kind":"story","scene":"town","npc":"princess","tier":1,"title":"向白雪小公主问好","repeat":"once","steps":[{"type":"visit","scene":"town"},{"type":"talk","npc":"princess"}],"stepTexts":["走到小镇广场，和白雪小公主打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_owen","kind":"story","scene":"bank","npc":"owen","tier":1,"title":"向欧文保安问好","repeat":"once","steps":[{"type":"visit","scene":"bank"},{"type":"talk","npc":"owen"}],"stepTexts":["走到星光银行，和欧文保安打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_grace","kind":"story","scene":"bank","npc":"grace","tier":1,"title":"向格蕾丝柜员问好","repeat":"once","steps":[{"type":"visit","scene":"bank"},{"type":"talk","npc":"grace"}],"stepTexts":["走到星光银行，和格蕾丝柜员打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_david","kind":"story","scene":"bank","npc":"david","tier":1,"title":"向大卫柜员问好","repeat":"once","steps":[{"type":"visit","scene":"bank"},{"type":"talk","npc":"david"}],"stepTexts":["走到星光银行，和大卫柜员打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_sam","kind":"story","scene":"supermarket","npc":"sam","tier":1,"title":"向山姆理货员问好","repeat":"once","steps":[{"type":"visit","scene":"supermarket"},{"type":"talk","npc":"sam"}],"stepTexts":["走到星光超市，和山姆理货员打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_mia","kind":"story","scene":"supermarket","npc":"mia","tier":1,"title":"向米亚餐饮员问好","repeat":"once","steps":[{"type":"visit","scene":"supermarket"},{"type":"talk","npc":"mia"}],"stepTexts":["走到星光超市，和米亚餐饮员打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_brown","kind":"story","scene":"town","npc":"brown","tier":1,"title":"向布朗叔叔问好","repeat":"once","steps":[{"type":"visit","scene":"town"},{"type":"talk","npc":"brown"}],"stepTexts":["走到小镇广场，和布朗叔叔打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_lucas","kind":"story","scene":"town","npc":"lucas","tier":1,"title":"向乐乐哥哥问好","repeat":"once","steps":[{"type":"visit","scene":"town"},{"type":"talk","npc":"lucas"}],"stepTexts":["走到小镇广场，和乐乐哥哥打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_timmy","kind":"story","scene":"town","npc":"timmy","tier":1,"title":"向天天弟弟问好","repeat":"once","steps":[{"type":"visit","scene":"town"},{"type":"talk","npc":"timmy"}],"stepTexts":["走到小镇广场，和天天弟弟打个招呼吧！"],"reward":{}},
-    {"id":"story43_hello_nora","kind":"story","scene":"town","npc":"nora","tier":1,"title":"向诺诺妹妹问好","repeat":"once","steps":[{"type":"visit","scene":"town"},{"type":"talk","npc":"nora"}],"stepTexts":["走到小镇广场，和诺诺妹妹打个招呼吧！"],"reward":{}}
+    {"id":"challenge_dessert","kind":"challenge","scene":"boutique","npc":"claire","title":"甜品主题时装秀","repeat":"once","steps":[{"stepId":"challenge_dessert.01","type":"catwalk","theme":"dessert"}],"stepTexts":["Choose two matching pieces for the dessert show. / 选两件带有粉色、白色或糖果元素的搭配。"],"reward":{"coins":[8,12],"stars":1}},
+    {"id":"challenge_ice","kind":"challenge","scene":"boutique","npc":"princess","title":"冰雪主题时装秀","repeat":"once","steps":[{"stepId":"challenge_ice.01","type":"catwalk","theme":"ice"}],"stepTexts":["Choose two matching pieces for the ice show. / 选两件带有蓝色、白色或冰雪元素的搭配。"],"reward":{"coins":[8,12],"stars":1}},
+    {"id":"challenge_rainbow","kind":"challenge","scene":"boutique","npc":"ethan","title":"彩虹主题时装秀","repeat":"once","steps":[{"stepId":"challenge_rainbow.01","type":"catwalk","theme":"rainbow"}],"stepTexts":["Choose two matching pieces for the rainbow show. / 选两件带有彩虹色、黄色或蓝色的搭配。"],"reward":{"coins":[8,12],"stars":1}},
+    {"id":"challenge_pets","kind":"challenge","scene":"boutique","npc":"anna","title":"萌宠主题时装秀","repeat":"once","steps":[{"stepId":"challenge_pets.01","type":"catwalk","theme":"pets"}],"stepTexts":["Choose two matching pieces for the pet show. / 选两件带有宠物、棕色或粉色的搭配。"],"reward":{"coins":[8,12],"stars":1}},
+    {"id":"challenge_tea_garden","kind":"challenge","scene":"boutique","npc":"lily","title":"花园茶会时装秀","repeat":"once","steps":[{"stepId":"challenge_tea_garden.01","type":"catwalk","theme":"tea_garden"}],"stepTexts":["Choose two matching pieces for the garden tea show. / 选两件带有花朵、粉色或白色的搭配。"],"reward":{"coins":[8,12],"stars":1}},
+    {"id":"story_p2_picnic","kind":"story","scene":"garden","npc":"fox","tier":2,"title":"彩虹野餐日","summary":"Rainbow Picnic · 给朋友做点心，分好后合影。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"stepId":"story_p2_picnic.01","type":"talk","npc":"fox"},{"stepId":"story_p2_picnic.02","type":"cook","recipe":"fruit_salad"},{"stepId":"story_p2_picnic.03","type":"activity","mode":"sharing","tier":2},{"stepId":"story_p2_picnic.04","type":"photo","background":"garden"}],"stepTexts":["Let’s have a picnic! / 桔桔狐邀请你去野餐。","Make a fruit salad. / 在甜品屋做一份水果拼盘。","Share the treats with three friends. / 打开朋友分餐，选择心愿挑战，给三位朋友各分四份。","Take a garden photo. / 在秘密花园背景前合影。"],"reward":{"coins":[25,25],"stars":2,"sticker":"st_p2_picnic"}},
+    {"id":"story_p2_bear_shop","kind":"story","scene":"bakery","npc":"bear","tier":2,"title":"蜂蜜小熊的新店","summary":"Bear’s New Shop · 做华夫饼、收银、给店里摆家具。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"stepId":"story_p2_bear_shop.01","type":"talk","npc":"bear"},{"stepId":"story_p2_bear_shop.02","type":"cook","recipe":"waffle"},{"stepId":"story_p2_bear_shop.03","type":"pay","templates":["change"]},{"stepId":"story_p2_bear_shop.04","type":"place","room":"bakery"},{"stepId":"story_p2_bear_shop.05","type":"talk","npc":"bear"}],"stepTexts":["Can you help me open the bakery? / 小熊请你帮忙开店。","Make a waffle. / 做一份华夫饼。","Give the correct change. / 帮客人算找零。","Place furniture in the bakery. / 打开店铺布置，摆放一件家具。","Thank you for helping! / 和蜂蜜小熊打个招呼。"],"reward":{"coins":[30,30],"stars":2,"sticker":"st_p2_bear_shop"}},
+    {"id":"story_p2_pet_birthday","kind":"story","scene":"home","npc":"mimi","tier":2,"title":"小伙伴的生日","summary":"Pet Birthday · 陪玩、布置休息位置、做生日甜品。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"stepId":"story_p2_pet_birthday.01","type":"talk","npc":"mimi"},{"stepId":"story_p2_pet_birthday.02","type":"activity","mode":"pairs","tier":1},{"stepId":"story_p2_pet_birthday.03","type":"petPlace","furniture":"bed","relation":"on"},{"stepId":"story_p2_pet_birthday.04","type":"cook","recipe":"cake","toppings":["candle"]},{"stepId":"story_p2_pet_birthday.05","type":"photo","background":"pet_meadow"}],"stepTexts":["Happy birthday, little friend! / 给小伙伴过个生日吧。","Match the cards with your pet. / 打开陪小伙伴玩，选择心愿挑战。","Put your pet on the bed. / 给小伙伴选一个小床上的休息位置。","Make a cake with a candle. / 做蛋糕并加上蜡烛。","Take a photo in the pet meadow. / 在宠物草地背景前合影。"],"reward":{"coins":[28,28],"stars":2,"sticker":"st_p2_pet_birthday"}},
+    {"id":"story_p2_flower_show","kind":"story","scene":"garden","npc":"fox","tier":3,"title":"四季花展","summary":"Flower Show · 采花、摆花束、换装和拍照。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"stepId":"story_p2_flower_show.01","type":"talk","npc":"fox"},{"stepId":"story_p2_flower_show.02","type":"harvest","flower":"bluebell"},{"stepId":"story_p2_flower_show.03","type":"activity","mode":"bouquet","tier":3},{"stepId":"story_p2_flower_show.04","type":"catwalk","theme":"tea_garden"},{"stepId":"story_p2_flower_show.05","type":"photo","background":"moon_garden"}],"stepTexts":["Welcome to the flower show! / 欢迎参加四季花展。","Pick bluebells in the garden. / 在苗圃种植并采摘蓝风铃。","Continue the flower pattern. / 在彩虹规律花束中选择心愿挑战。","Dress for the garden tea party. / 完成花园茶会主题时装秀。","Take a photo in the moonlit garden. / 用月光花园背景拍照。"],"reward":{"coins":[35,35],"stars":3,"sticker":"st_p2_flower_show"}},
+    {"id":"story_p2_open_day","kind":"story","scene":"town","npc":"mimi","tier":3,"title":"星语小镇开放日","summary":"Open Day · 寻宝、整理、分餐和合影。","prereq":{"allStories":["story_first_decor"]},"repeat":"once","autoStart":false,"steps":[{"stepId":"story_p2_open_day.01","type":"talk","npc":"mimi"},{"stepId":"story_p2_open_day.02","type":"activity","mode":"treasure","tier":2},{"stepId":"story_p2_open_day.03","type":"activity","mode":"sorting","tier":2},{"stepId":"story_p2_open_day.04","type":"activity","mode":"sharing","tier":3},{"stepId":"story_p2_open_day.05","type":"photo","background":"rainbow_park"},{"stepId":"story_p2_open_day.06","type":"talk","npc":"mimi"}],"stepTexts":["Welcome to our town! / 跟米米兔打个招呼。","Find three treasures. / 在魔法拼图中选择心愿挑战，找齐三朵花。","Tidy the toys at home. / 在小屋整理玩具，选择心愿挑战。","Share the party treats. / 做份点心，再用心愿挑战分给三位朋友。","Take a photo in Rainbow Park. / 在彩虹游乐园背景前拍照。","Celebrate with Mimi. / 回到小镇与米米兔庆祝。"],"reward":{"coins":[40,40],"stars":3,"sticker":"st_p2_open_day"}},
+    {"id":"wish_p2_tricolor","kind":"wish","scene":"garden","npc":"fox","tier":3,"title":"三色花束","repeat":"refill","steps":[{"stepId":"wish_p2_tricolor.01","type":"activity","mode":"bouquet","tier":3}],"stepTexts":["Follow the three-flower pattern. / 到彩虹规律花束，选择心愿挑战，按三种花的顺序摆花。"],"reward":{"coins":[16,22],"stars":3}},
+    {"id":"wish_p2_bluebells","kind":"wish","scene":"garden","npc":"sheep","tier":1,"title":"蓝风铃花礼","repeat":"refill","steps":[{"stepId":"wish_p2_bluebells.01","type":"harvest","flower":"bluebell"},{"stepId":"wish_p2_bluebells.02","type":"activity","mode":"bouquet","tier":1,"flower":"bluebell"}],"stepTexts":["Pick bluebells. / 在苗圃种花并采摘蓝风铃。","Make a bluebell bouquet. / 到彩虹规律花束，选择心愿挑战，包一束蓝风铃。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"wish_p2_mailbox","kind":"wish","scene":"town","npc":"fox","tier":1,"title":"邮包里的两份花礼","repeat":"refill","steps":[{"stepId":"wish_p2_mailbox.01","type":"activity","mode":"treasure","tier":1}],"stepTexts":["Find two flowers for the parcel. / 在魔法拼图中选择心愿挑战，找到要寄出的两朵花。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"wish_p2_share_plates","kind":"wish","scene":"bakery","npc":"bear","tier":2,"title":"给朋友分点心","repeat":"refill","steps":[{"stepId":"wish_p2_share_plates.01","type":"activity","mode":"sharing","tier":2}],"stepTexts":["Share the treats equally. / 在厨房做一份点心，选择朋友分餐的心愿挑战。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"challenge_stage_puzzle","kind":"challenge","scene":"town","npc":"mimi","tier":1,"title":"米米兔的魔法图片","repeat":"once","steps":[{"stepId":"challenge_stage_puzzle.01","type":"activity","mode":"puzzle","tier":1}],"stepTexts":["Put Mimi’s picture back together. / 和小镇的米米兔交谈，拼好她的魔法图片。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"challenge_p2_tidy","kind":"challenge","scene":"home","npc":"kitty","tier":1,"title":"整理玩具挑战","repeat":"once","steps":[{"stepId":"challenge_p2_tidy.01","type":"activity","mode":"sorting","tier":1}],"stepTexts":["Sort all the objects. / 打开整理玩具与找物，选择心愿挑战，给每件物品归类。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"challenge_p2_pairs","kind":"challenge","scene":"home","npc":"mimi","tier":2,"title":"小伙伴配对挑战","repeat":"once","steps":[{"stepId":"challenge_p2_pairs.01","type":"activity","mode":"pairs","tier":2}],"stepTexts":["Match four pairs. / 打开宠物菜单里的陪小伙伴玩，再选心愿挑战。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"challenge_p2_flower_pattern","kind":"challenge","scene":"garden","npc":"fox","tier":2,"title":"接花束规律挑战","repeat":"once","steps":[{"stepId":"challenge_p2_flower_pattern.01","type":"activity","mode":"bouquet","tier":2}],"stepTexts":["Continue the bouquet pattern. / 在彩虹规律花束里选择心愿挑战，接出完整的花序。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"challenge_p2_party_sharing","kind":"challenge","scene":"bakery","npc":"bear","tier":3,"title":"派对分餐挑战","repeat":"once","steps":[{"stepId":"challenge_p2_party_sharing.01","type":"activity","mode":"sharing","tier":3}],"stepTexts":["Give each friend what they asked for. / 做一份点心后，在朋友分餐中选择心愿挑战，照顾每位朋友的请求。"],"reward":{"coins":[16,22],"stars":3}},
+    {"id":"wish_p2_picnic","kind":"wish","scene":"bakery","npc":"fox","tier":2,"title":"双口味野餐","repeat":"refill","steps":[{"stepId":"wish_p2_picnic.01","type":"talk","npc":"fox"},{"stepId":"wish_p2_picnic.02","type":"cook","recipe":"fruit_salad"},{"stepId":"wish_p2_picnic.03","type":"cook","recipe":"roll"},{"stepId":"wish_p2_picnic.04","type":"pay","optional":true}],"stepTexts":["Let’s pack a picnic. / 给野餐准备水果拼盘和瑞士卷。","Make a fruit salad. / 做一份水果拼盘。","Make a Swiss roll. / 再做一个瑞士卷。","Serve the picnic treats. / 把两份点心送上来。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"wish_p2_birthday_cake","kind":"wish","scene":"bakery","npc":"mimi","tier":3,"title":"生日蛋糕的三样装饰","repeat":"refill","steps":[{"stepId":"wish_p2_birthday_cake.01","type":"talk","npc":"mimi"},{"stepId":"wish_p2_birthday_cake.02","type":"cook","recipe":"cake","toppings":["strawberry","cream","candle"]},{"stepId":"wish_p2_birthday_cake.03","type":"pay","optional":true}],"stepTexts":["Can you make a birthday cake? / 我想要一个生日蛋糕。","Add strawberries, cream, and a candle. / 放上草莓、奶油和蜡烛。","Serve the birthday cake. / 把生日蛋糕端上来。"],"reward":{"coins":[16,22],"stars":3}},
+    {"id":"wish_p2_drinks","kind":"wish","scene":"bakery","npc":"bear","tier":2,"title":"一桌清凉饮品","repeat":"refill","steps":[{"stepId":"wish_p2_drinks.01","type":"talk","npc":"bear"},{"stepId":"wish_p2_drinks.02","type":"cook","recipe":"juice"},{"stepId":"wish_p2_drinks.03","type":"cook","recipe":"lemonade"},{"stepId":"wish_p2_drinks.04","type":"pay","optional":true}],"stepTexts":["Two drinks, please. / 请来两杯饮品。","Pour some fruit juice. / 做一杯果汁。","Make some lemonade. / 再来一杯柠檬汽水。","Serve the drinks. / 把饮品端上来。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"wish_p2_cookie","kind":"wish","scene":"bakery","npc":"sheep","tier":1,"title":"彩针图案饼干","repeat":"refill","steps":[{"stepId":"wish_p2_cookie.01","type":"talk","npc":"sheep"},{"stepId":"wish_p2_cookie.02","type":"cook","recipe":"cookie","toppings":["sprinkle"]},{"stepId":"wish_p2_cookie.03","type":"pay","optional":true}],"stepTexts":["Can I have some cookies? / 我想要一份饼干。","Add the colorful sprinkles. / 给饼干加上彩针。","Serve the cookies. / 把饼干端上来。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"wish_p2_rainy_accessory","kind":"wish","scene":"boutique","npc":"anna","tier":1,"title":"雨天发饰","repeat":"refill","steps":[{"stepId":"wish_p2_rainy_accessory.01","type":"dress","subject":"npc","items":["crown_bow"]}],"stepTexts":["Try the bow for this rainy day. / 给客人戴上蝴蝶结。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"wish_p2_pet_outfit","kind":"wish","scene":"boutique","npc":"claire","tier":2,"title":"萌宠伙伴的搭配","repeat":"refill","steps":[{"stepId":"wish_p2_pet_outfit.01","type":"dress","subject":"npc","items":["dress_pink","crown_bow"]}],"stepTexts":["Put on the pink dress and the bow. / 给客人穿粉色公主裙、戴蝴蝶结。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"wish_p2_color_outfit","kind":"wish","scene":"boutique","npc":"princess","tier":2,"title":"蓝色和金色","repeat":"refill","steps":[{"stepId":"wish_p2_color_outfit.01","type":"dress","subject":"npc","items":["dress_blue","crown_gold"]}],"stepTexts":["Wear the blue dress and the gold crown. / 给客人换上蓝色星河裙和金色皇冠。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"wish_p2_reading_corner","kind":"wish","scene":"home","npc":"kitty","tier":2,"title":"绘本书架旁的读书角","repeat":"refill","steps":[{"stepId":"wish_p2_reading_corner.01","type":"talk","npc":"kitty"},{"stepId":"wish_p2_reading_corner.02","type":"place","furniture":"bookshelf","room":"home"},{"stepId":"wish_p2_reading_corner.03","type":"place","furniture":"table","room":"home"}],"stepTexts":["Let’s make a reading corner. / 来布置一个读书角。","Place the bookshelf. / 布置绘本书架。","Place the little table. / 再摆上小圆桌。"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"wish_p2_pet_nap","kind":"wish","scene":"home","npc":"mimi","tier":1,"title":"小伙伴的午睡位置","repeat":"refill","steps":[{"stepId":"wish_p2_pet_nap.01","type":"talk","npc":"mimi"},{"stepId":"wish_p2_pet_nap.02","type":"petPlace","furniture":"bed","relation":"on"}],"stepTexts":["Let’s get your pet ready for a nap. / 给小伙伴准备午睡。","Put your pet on the bed. / 让小伙伴待在小床上。"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"wish_self_color_one","kind":"wish","scene":"home","npc":"anna","tier":1,"title":"换上{item}吧","repeat":"refill","params":[{"name":"item","pick":{"pool":"item","slots":["dress","shoes","bag","crown","hairColor"],"withColor":true,"owned":true,"excludeWorn":true,"wornBy":"self"}}],"steps":[{"stepId":"wish_self_color_one.01","type":"dress","subject":"self","items":["$item"]}],"stepTexts":["听一听安娜姐姐的搭配建议，回家打开衣柜把它穿上吧！"],"reward":{"coins":[5,8],"stars":1},"learning":{"subject":"english","from":"targets"}},
+    {"id":"wish_self_color_two","kind":"wish","scene":"home","npc":"chloe","tier":2,"title":"{itemA}配{itemB}","repeat":"refill","params":[{"name":"itemA","pick":{"pool":"item","slots":["dress","shoes","bag","crown","hairColor"],"withColor":true,"owned":true,"excludeWorn":true,"wornBy":"self"}},{"name":"itemB","pick":{"pool":"item","slots":["dress","shoes","bag","crown","hairColor"],"withColor":true,"owned":true,"excludeWorn":true,"wornBy":"self","distinctSlots":["$itemA"]}}],"steps":[{"stepId":"wish_self_color_two.01","type":"dress","subject":"self","items":["$itemA","$itemB"]}],"stepTexts":["听清楚可可姐姐说的两件东西，回家打开衣柜一起穿上吧！"],"reward":{"coins":[10,14],"stars":2},"learning":{"subject":"english","from":"targets"}},
+    {"id":"challenge_mayor_puzzle","kind":"challenge","scene":"town","npc":"claire","tier":1,"title":"镇长的魔法拼图","repeat":"once","steps":[{"stepId":"challenge_mayor_puzzle.01","type":"activity","mode":"puzzle","tier":1}],"stepTexts":["拼好一幅魔法拼图，帮克莱尔镇长把小镇地图拼完整吧！"],"reward":{"coins":[5,8],"stars":1}},
+    {"id":"challenge_flower_pattern_lily","kind":"challenge","scene":"garden","npc":"lily","tier":2,"title":"莉莉的规律花束","repeat":"once","steps":[{"stepId":"challenge_flower_pattern_lily.01","type":"activity","mode":"bouquet","tier":2}],"stepTexts":["在魔法花园里按规律摆出一束花，莉莉姐姐想看！"],"reward":{"coins":[10,14],"stars":2}},
+    {"id":"wish_bake_any","kind":"wish","scene":"bakery","npc":"ethan","tier":1,"title":"{npc}的甜品订单","repeat":"refill","steps":[{"stepId":"wish_bake_any.01","type":"cook","any":true}],"stepTexts":["在甜甜圈魔法屋亲手做一份甜品，端给小枫哥哥尝尝吧！"],"reward":{"coins":[5,8],"stars":1},"learning":{"subject":"math"}},
+    {"id":"wish_market_work","kind":"wish","scene":"supermarket","npc":"leo","tier":1,"title":"帮{npc}看店","repeat":"refill","steps":[{"stepId":"wish_market_work.01","type":"work","shop":"supermarket"}],"stepTexts":["去星光超市找阿阳哥哥，完成一次收银打工吧！"],"reward":{"coins":[5,8],"stars":1},"learning":{"subject":"math"}},
+    {"id":"story43_hello_princess","kind":"story","scene":"town","npc":"princess","tier":1,"title":"向白雪小公主问好","repeat":"once","steps":[{"stepId":"story43_hello_princess.01","mapId":"town","type":"visit","scene":"town"},{"stepId":"story43_hello_princess.02","type":"talk","npc":"princess"}],"stepTexts":["走到小镇广场，和白雪小公主打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_owen","kind":"story","scene":"bank","npc":"owen","tier":1,"title":"向欧文保安问好","repeat":"once","steps":[{"stepId":"story43_hello_owen.01","mapId":"bank","type":"visit","scene":"bank"},{"stepId":"story43_hello_owen.02","type":"talk","npc":"owen"}],"stepTexts":["走到星光银行，和欧文保安打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_grace","kind":"story","scene":"bank","npc":"grace","tier":1,"title":"向格蕾丝柜员问好","repeat":"once","steps":[{"stepId":"story43_hello_grace.01","mapId":"bank","type":"visit","scene":"bank"},{"stepId":"story43_hello_grace.02","type":"talk","npc":"grace"}],"stepTexts":["走到星光银行，和格蕾丝柜员打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_david","kind":"story","scene":"bank","npc":"david","tier":1,"title":"向大卫柜员问好","repeat":"once","steps":[{"stepId":"story43_hello_david.01","mapId":"bank","type":"visit","scene":"bank"},{"stepId":"story43_hello_david.02","type":"talk","npc":"david"}],"stepTexts":["走到星光银行，和大卫柜员打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_sam","kind":"story","scene":"supermarket","npc":"sam","tier":1,"title":"向山姆理货员问好","repeat":"once","steps":[{"stepId":"story43_hello_sam.01","mapId":"supermarket","type":"visit","scene":"supermarket"},{"stepId":"story43_hello_sam.02","type":"talk","npc":"sam"}],"stepTexts":["走到星光超市，和山姆理货员打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_mia","kind":"story","scene":"supermarket","npc":"mia","tier":1,"title":"向米亚餐饮员问好","repeat":"once","steps":[{"stepId":"story43_hello_mia.01","mapId":"supermarket","type":"visit","scene":"supermarket"},{"stepId":"story43_hello_mia.02","type":"talk","npc":"mia"}],"stepTexts":["走到星光超市，和米亚餐饮员打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_brown","kind":"story","scene":"town","npc":"brown","tier":1,"title":"向布朗叔叔问好","repeat":"once","steps":[{"stepId":"story43_hello_brown.01","mapId":"town","type":"visit","scene":"town"},{"stepId":"story43_hello_brown.02","type":"talk","npc":"brown"}],"stepTexts":["走到小镇广场，和布朗叔叔打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_lucas","kind":"story","scene":"town","npc":"lucas","tier":1,"title":"向乐乐哥哥问好","repeat":"once","steps":[{"stepId":"story43_hello_lucas.01","mapId":"town","type":"visit","scene":"town"},{"stepId":"story43_hello_lucas.02","type":"talk","npc":"lucas"}],"stepTexts":["走到小镇广场，和乐乐哥哥打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_timmy","kind":"story","scene":"town","npc":"timmy","tier":1,"title":"向天天弟弟问好","repeat":"once","steps":[{"stepId":"story43_hello_timmy.01","mapId":"town","type":"visit","scene":"town"},{"stepId":"story43_hello_timmy.02","type":"talk","npc":"timmy"}],"stepTexts":["走到小镇广场，和天天弟弟打个招呼吧！"],"reward":{}},
+    {"id":"story43_hello_nora","kind":"story","scene":"town","npc":"nora","tier":1,"title":"向诺诺妹妹问好","repeat":"once","steps":[{"stepId":"story43_hello_nora.01","mapId":"town","type":"visit","scene":"town"},{"stepId":"story43_hello_nora.02","type":"talk","npc":"nora"}],"stepTexts":["走到小镇广场，和诺诺妹妹打个招呼吧！"],"reward":{}},
+    {
+      "id": "story74_first_walk",
+      "chainId": "neighborhood",
+      "kind": "story",
+      "scene": "town",
+      "npc": "claire",
+      "tier": 1,
+      "title": "晨光里的星星",
+      "summary": "找一找中央喷泉上的星星，再告诉克莱尔镇长。",
+      "repeat": "once",
+      "skippable": false,
+      "steps": [
+        {
+          "stepId": "story74_first_walk.01",
+          "mapId": "town",
+          "type": "interact",
+          "key": "town:fountain:observe"
+        },
+        {
+          "stepId": "story74_first_walk.02",
+          "mapId": "town",
+          "type": "talk",
+          "npc": "claire",
+          "beatId": "resident.claire.fountain_star"
+        }
+      ],
+      "stepTexts": [
+        "Look at the star! / 走到小镇中央喷泉旁，点一点星星下的水柱。",
+        "Talk to Claire. / 在小镇找到克莱尔镇长，告诉她你看到了星星。"
+      ],
+      "reward": {}
+    },
+    {
+      "id": "story74_apple",
+      "chainId": "neighborhood",
+      "kind": "story",
+      "scene": "supermarket",
+      "npc": "leo",
+      "tier": 1,
+      "title": "一颗红苹果",
+      "summary": "去星光超市找阿阳，不用买东西。",
+      "repeat": "once",
+      "skippable": false,
+      "steps": [
+        {
+          "stepId": "story74_apple.01",
+          "mapId": "supermarket",
+          "type": "interact",
+          "key": "supermarket:apple:observe"
+        },
+        {
+          "stepId": "story74_apple.02",
+          "mapId": "supermarket",
+          "type": "talk",
+          "npc": "leo",
+          "beatId": "resident.leo.red_apple"
+        }
+      ],
+      "stepTexts": [
+        "The apple is red. / 看看超市果蔬区的苹果，就算卖完了也可以看。",
+        "Talk to Leo. / 在超市里找阿阳，说说苹果的颜色。"
+      ],
+      "reward": {},
+      "prereq": {
+        "allStories": [
+          "story74_first_walk"
+        ]
+      }
+    },
+    {
+      "id": "story74_ribbon",
+      "chainId": "neighborhood",
+      "kind": "story",
+      "scene": "boutique",
+      "npc": "iris",
+      "tier": 1,
+      "title": "橱窗里的蝴蝶结",
+      "summary": "去星光时尚馆看看橱窗，再找艾莉。",
+      "repeat": "once",
+      "skippable": false,
+      "steps": [
+        {
+          "stepId": "story74_ribbon.01",
+          "mapId": "boutique",
+          "type": "interact",
+          "key": "boutique:ribbon:observe"
+        },
+        {
+          "stepId": "story74_ribbon.02",
+          "mapId": "boutique",
+          "type": "talk",
+          "npc": "iris",
+          "beatId": "resident.iris.ribbon_bow"
+        }
+      ],
+      "stepTexts": [
+        "I like this bow. / 走近时尚馆橱窗，看看蝴蝶结。",
+        "Talk to Iris. / 在时尚馆找到艾莉，告诉她你喜欢的蝴蝶结。"
+      ],
+      "reward": {},
+      "prereq": {
+        "allStories": [
+          "story74_first_walk"
+        ]
+      }
+    },
+    {
+      "id": "story74_home_light",
+      "chainId": "neighborhood",
+      "kind": "story",
+      "scene": "home",
+      "npc": "claire",
+      "tier": 1,
+      "title": "回家亮一盏灯",
+      "summary": "让小屋的灯亮起来，再去小镇找克莱尔镇长。",
+      "repeat": "once",
+      "skippable": false,
+      "steps": [
+        {
+          "stepId": "story74_home_light.01",
+          "mapId": "home",
+          "type": "interact",
+          "key": "light:on"
+        },
+        {
+          "stepId": "story74_home_light.02",
+          "mapId": "town",
+          "type": "visit",
+          "scene": "town"
+        },
+        {
+          "stepId": "story74_home_light.03",
+          "mapId": "town",
+          "type": "talk",
+          "npc": "claire",
+          "beatId": "resident.claire.home_light"
+        }
+      ],
+      "stepTexts": [
+        "Turn on the light. / 打开小屋的灯。如果灯已经亮了，先关掉，再打开。",
+        "Go to town. / 从小屋门口走到小镇。",
+        "The light is on. / 找克莱尔镇长，告诉她小屋的灯亮了。"
+      ],
+      "reward": {},
+      "prereq": {
+        "allStories": [
+          "story74_apple",
+          "story74_ribbon"
+        ]
+      }
+    }
   ]
 }

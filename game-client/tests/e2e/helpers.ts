@@ -501,7 +501,10 @@ export async function tapWhenClear(page: Page, target: Locator, options: { posit
   const deadline = performance.now() + budget;
   const size = page.viewportSize();
   for (;;) {
-    const box = await target.boundingBox();
+    // 目标暂时不存在 / 刚离开屏幕（如公交靠站窗口结束）时短超时返回 null 继续预算内轮询，
+    // 不能用默认 22.5s+ 的 boundingBox 超时直接把整轮抛成 TimeoutError（helpers 契约是预算内轮询）。
+    const remaining = Math.max(100, deadline - performance.now());
+    const box = await target.boundingBox({ timeout: Math.min(1500, remaining) }).catch(() => null);
     if (box && size) {
       const x = box.x + (options.position?.x ?? box.width / 2);
       const y = box.y + (options.position?.y ?? box.height / 2);
@@ -519,7 +522,7 @@ export async function tapWhenClear(page: Page, target: Locator, options: { posit
           host.__e2eTapProbe = probe;
           window.addEventListener('click', probe.handler, true);
           return true;
-        }, { x, y });
+        }, { x, y }, { timeout: Math.min(2000, Math.max(100, deadline - performance.now())) }).catch(() => false);
         if (clear) {
           await page.mouse.click(x, y);
           // click 派发完才有结果；等几拍是给输入事件排队留的余量

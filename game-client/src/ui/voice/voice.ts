@@ -5,7 +5,7 @@ import { clipVersion } from '../platform/preload-pack';
  * 2. 多段动态拼接语音（如银行兑换/金额/叫号）优先复用共享 AudioContext + Web Audio Buffer 静音裁剪
  *    （裁剪 MP3 首尾静默并保留 ~25ms 自然气口，精确背靠背调度），彻底消除机械停顿；
  *    无 Web Audio 环境自动优雅回退 HTMLAudioElement；
- * 3. 声音包里没有这一段、播放失败，或家长选了「设备自带」：用浏览器 / 系统自带的本地英文 speechSynthesis；
+ * 3. cori-bright 缺片段时整句优先用 Maisie。仍缺失、播放失败或选「设备自带」才按家长设置使用本机英文语音。
  *    家长关掉「系统语音兜底」后，选了声音包而没有这一段时就不读；
  * 4. 绝不触发任何中文语音朗读；不含英文字符的纯中文文本直接跳过。
  * 无论有没有声音，界面始终显示双语文字与图标，不阻塞游戏。
@@ -210,6 +210,22 @@ export class VoiceEngine {
     return this.speakingActive || this.stopCurrent !== null;
   }
 
+  /** The caller may cancel its own utterance only. A later instruction takes priority. */
+  speakWhenIdle(text: string, options: SpeakOptions): (() => void) | null {
+    if (!this.enabled || this.isSpeaking() || Date.now() < this.priorityUntil) return null;
+    return this.speakOwned(text, { ...options, action: true, interrupt: false });
+  }
+
+  /** Cancel only the utterance started by this call, never one started by a nested or later callback. */
+  speakOwned(text: string, options: SpeakOptions): () => void {
+    const before = this.revision;
+    this.speak(text, 'en-US', options);
+    const owner = this.revision;
+    return () => {
+      if (owner === before + 1 && owner === this.revision) this.stop();
+    };
+  }
+
   stop(): void {
     this.priorityUntil = 0;
     this.revision++;
@@ -224,8 +240,15 @@ export class VoiceEngine {
   /** 这段英文能不能读出来：当前声音包里有它的全部片段，或者开着兜底且设备有英语语音 */
   canSpeakEnglish(content: Content, text: string, clips?: string[]): boolean {
     if (!this.enabled) return false;
-    if (this.hasClip(content, text, this.voiceEn, clips)) return true;
+    if (this.speechPack(content, text, this.voiceEn, clips)) return true;
     return this.fallback && this.pickEnglishVoice(content, this.voiceEn) !== null;
+  }
+
+  /** 同一句话只用一套离线录音。设备兜底设置独立，家长选择本身保持不变。 */
+  private speechPack(content: Content, text: string, chosen: string, clips?: string[]): string | null {
+    if (this.hasClip(content, text, chosen, clips)) return chosen;
+    if (chosen === 'cori-bright' && this.hasClip(content, text, 'maisie', clips)) return 'maisie';
+    return null;
   }
 
   /** 这段英文在指定声音包里是否每一段都已入库；给了 clips（按逻辑语音 id 点播）就不按文本查 */
@@ -285,10 +308,10 @@ export class VoiceEngine {
     // 52 号 R05：即使默认声包仍在后台预取整包，只要目标片段在清单里已 ready 仍可按需读取/缓存播放，不整包门禁跳过
     if (chosen !== SYSTEM_VOICE && content) {
       const parts = clips ?? content.voicePlan(text);
-      const entries = parts?.map((id) => content.assets.get(`voice.${chosen}.${id}`));
-      const ready = parts?.length && entries?.every((entry): entry is ManifestEntry => entry?.type === 'audio' && entry.status === 'ready' && Boolean(entry.path));
-      if (ready && entries) {
-        this.playSequence(entries as ManifestEntry[], token, docRev, finish, started, useSystem);
+      const pack = parts && this.speechPack(content, text, chosen, parts);
+      if (pack && parts) {
+        const entries = parts.map(id => content.assets.get(`voice.${pack}.${id}`)!);
+        this.playSequence(entries, token, docRev, finish, started, useSystem);
         return;
       }
     }

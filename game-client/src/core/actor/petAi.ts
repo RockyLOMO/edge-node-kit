@@ -630,7 +630,7 @@ export function stepPetAi(
     s = { ...s, mode: 'idle', facingDir: 'down', timerMs: 1600 };
   }
 
-  if (!s.dockLocked && (s.mode === 'idle' || s.mode === 'wander' || s.mode === 'follow_player')) {
+  if (!s.dockLocked && (s.mode === 'idle' || s.mode === 'wander' || s.mode === 'follow_player' || s.mode === 'visit_furn')) {
     const comfortSpace = s.mode === 'idle' && input.playerStill && !s.dockLocked
       && dist(s, input.playerPos) < IDLE_PLAYER_SPACING ? IDLE_PLAYER_SPACING : 0;
     const sidestep = s.sidestep ?? planActorSidestep(s, input.nav, input.collision, comfortSpace);
@@ -1920,6 +1920,27 @@ function stepAutonomy(prev: PetAiState, input: PetStepInput, dtMs: number, rand:
       return { state: land(IDLE_MIN_MS + Math.round(rand() * IDLE_MIN_MS)), events };
     }
     default: {
+      // 57 号 §4.5：地面原地动作（free 相，如看呆 / 啃食 / 守候）期间高优先级角色（玩家）挤到身边，
+      // 先顺着无阻挡的侧向点让开再继续剩余动作，避免窄道里宠物贴着家具把玩家卡死（归 57 号低优先级让路同一规则）。
+      if (kind === 'ground' && (s.lift ?? 0) <= 0 && !s.dockLocked) {
+        const comfortSpace = input.playerStill && dist(s, input.playerPos) < IDLE_PLAYER_SPACING ? IDLE_PLAYER_SPACING : 0;
+        const sidestep = s.sidestep ?? planActorSidestep(s, input.nav, input.collision, comfortSpace);
+        if (sidestep) {
+          const ox = s.x;
+          const oy = s.y;
+          const step = advancePetAlongPath(s, s.facing, [sidestep], gaitOf(s).walk, dtMs, input.nav, input.collision);
+          s = {
+            ...s,
+            x: step.pos.x,
+            y: step.pos.y,
+            facing: step.facing,
+            facingDir: facingDirFromDelta(step.pos.x - ox, step.pos.y - oy, s.facingDir),
+            sidestep: step.arrived || step.blocked ? undefined : sidestep,
+          };
+          return { state: s, events };
+        }
+        if (s.sidestep) s = { ...s, sidestep: undefined };
+      }
       a = tick();
       if (a.timerMs > 0) return { state: { ...s, facingDir: 'down', action: a }, events };
       events.push({ type: 'action_done', id: a.id });

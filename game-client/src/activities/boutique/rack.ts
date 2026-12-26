@@ -1,12 +1,12 @@
 import { fashionBoutiqueItem } from '../../../../shared/service/fashionWork';
 import { fashionSession } from '../../core/service/venues/boutique';
-import { rackOf, rackSwipe, SAMPLE_LIMIT, trialLook } from '../../core/interaction/tryOn';
+import { rackItems, rackSwipe, SAMPLE_LIMIT, trialLook } from '../../core/interaction/tryOn';
 import type { BoutiqueStation } from '../../core/scene/boutique/boutiqueMap';
 import type { ItemDef } from '../../core/types';
 import { renderCharacterSVG } from '../../renderers/actor/character';
 import { renderItemIconSVG } from '../../renderers/inventory/items';
 import type { BoutiqueContext } from '../../scenes/boutique/context';
-import { groupCatalogByGeometry, WARDROBE_CATS, WARDROBE_TAB_BY_SLOT } from '../../ui/actor/wardrobeCatalogView';
+import { catalogItemId, catalogSwatches, groupCatalogByGeometry, WARDROBE_CATS, WARDROBE_TAB_BY_SLOT } from '../../ui/actor/wardrobeCatalogView';
 import { h, mount, svgNode } from '../../ui/dom';
 import { candyBtn, motionOn, showSuccessToast, toast } from '../../ui/feedback';
 import { coinIcon } from '../../ui/kit';
@@ -24,13 +24,12 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
   const {game}=ctx;
   const ui=fittingBench(ctx,'rack',p.en,p.zh);
   const {close,left,center,right,bottom,label,motion}=ui;
-  const row=p.kind==='gown'?'gowns':p.id;
   const job=fashionSession(ctx.host).job;
   const working=job && ['choose_item','choose_outfit'].includes(job.steps[job.sequence]);
   const signal=working && workSignal(ctx);
   if (signal) ui.scope.listen(signal,'abort',close);
-  const catalog=game.content.raw.items.items.filter(item=>!item.none && rackOf(item)===row &&
-    (working ? !!fashionBoutiqueItem(item.id) : item.price>0 || owns(game,item)));
+  const catalog=rackItems(game.content.raw.items.items,p).filter(item=>
+    working ? !!fashionBoutiqueItem(item.id) : item.price>0 || owns(game,item));
   const groups=groupCatalogByGeometry(catalog,shop.owned);
   const tabs=WARDROBE_CATS.filter(cat=>groups.some(card=>WARDROBE_TAB_BY_SLOT[card.slot]===cat.id));
   const rail=h('div',{class:'btq-rail'});
@@ -56,18 +55,21 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
     return art;
   }
   const preview=h('div',{class:'btq-tailor'});
-  const swatches=h('div',{class:'btq-swatches'});
+  const swatches=h('div');
   const notice=h('div',{class:'btq-rack-note'});
   const foot=h('div',{class:'btq-pages'});
   center.append(rail,preview,swatches,notice);
   let cards=groups;
   let start=p.id==='gown2'?Math.max(0,Math.floor(groups.length/2)):0;
   let chosen=start;
-  let color=0;
+  const selectedColors=new Map<string,string>();
   let back=false;
   let shutter=p.kind==='bags'||p.kind==='accessories';
   let activeTab='';
-  const selected=()=>game.content.item(cards[chosen]?.swatches[color]?.itemId);
+  const selected=(index=chosen)=>{
+    const card=cards[index];
+    return card && game.content.item(catalogItemId(card,selectedColors.get(card.geometryId)));
+  };
   const say=(item:ItemDef)=>game.speakAction(item.en);
   function borrow(item:ItemDef,now:boolean) {
     if (working) {close();takeWorkItem(ctx,item);return;}
@@ -85,7 +87,7 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
     const next=Math.max(0,Math.min(Math.max(0,cards.length-1),start+dx));
     if (start===next) return;
     start=next;
-    chosen=start;color=0;
+    chosen=start;
     game.audio.click();draw();sign=Math.sign(dx);swungAt=ui.clock;
   }
   function reveal() {
@@ -101,15 +103,15 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
       ...tabs.map(tab=>candyBtn(label(tab.en,tab.zh),activeTab===tab.id?'pink':'cream',()=>{
         activeTab=activeTab===tab.id?'':tab.id;
         cards=activeTab?groups.filter(card=>WARDROBE_TAB_BY_SLOT[card.slot]===activeTab):groups;
-        thumbnails.clear();start=chosen=color=0;draw();
+        thumbnails.clear();start=chosen=0;draw();
       },{'data-boutique-filter':tab.id})),
       h('div',{class:'btq-rail-count'},label(`Try ${shop.trial.rail.length}/${SAMPLE_LIMIT}`,'试衣架')),
       h('div',{class:'btq-hooks'},...shop.trial.rail.map(item=>h('button',{type:'button',
         'aria-label':'Return '+item.en+' 放回',onclick:()=>{shop.trial.returnSample(item.id);ctx.refresh();draw();}},
         svgNode(renderItemIconSVG(item,52)),h('span',null,'×')))));
     mount(rail,...Array.from({length:hooks},(_,i)=>{
-      const index=start+i,card=cards[index];
-      const item=card && game.content.item(index===chosen ? card.swatches[color].itemId:card.defaultItemId);
+      const index=start+i;
+      const item=selected(index);
       const hanger=svgNode(hookSVG);
       if (!item) return h('span',{class:'btq-rail-empty'},hanger);
       return h('button',{type:'button',class:'btq-hanger','aria-pressed':String(index===chosen),'aria-label':item.en+' '+item.zh,
@@ -131,13 +133,12 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
     mount(preview,h('button',{type:'button',class:'btq-model','data-grab':'turn','aria-label':'Turn 旋转'},
       svgNode(renderCharacterSVG(trialLook(shop.trial.look,current),game.content,
         {facing:back?'up':'down',pose:'stand',expression:'smile',still:true}))));
-    mount(swatches,...card.swatches.map((sw,i)=>{
-      const item=game.content.item(sw.itemId)!;
-      return h('button',{type:'button',class:'btq-swatch','data-boutique-color':sw.itemId,
-        'aria-pressed':String(i===color),'aria-label':(item.paletteEn??item.en)+' '+(item.paletteZh??item.zh),
-        onclick:()=>{color=i;draw();say(item);motion.bindGrip(preview);}},
-        h('i',{style:{backgroundColor:sw.color,borderColor:sw.accent??'#fff'}}));
-    }));
+    mount(swatches,catalogSwatches(card,current.id,id=>{
+      const item=game.content.item(id);
+      if (!item || !ui.active()) return;
+      selectedColors.set(card.geometryId,id);
+      draw();say(item);motion.bindGrip(preview);
+    },'rack'));
     mount(notice,label(current.en,current.zh),
       label(current.paletteEn??'Original',current.paletteZh??'原色'),
       owned ? h('strong',null,'✓ '+(game.s.settings.languageMode==='en'?'Yours':'已拥有')) : h('strong',{'aria-label':`${current.price} 星星币`},coinIcon(14),current.price));
@@ -173,7 +174,7 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
       return;
     }
     if (s.phase==='move'&&s.source.startsWith('tag:') && !ui.prop.childElementCount) {
-      const item=game.content.item(cards[Number(s.source.slice(4))].defaultItemId);
+      const item=selected(Number(s.source.slice(4)));
       if (item) ui.prop.append(svgNode(renderItemIconSVG(item,72)));
     }
     if (s.phase!=='tap'&&s.phase!=='up') return;
@@ -181,7 +182,6 @@ export function openRack(ctx:BoutiqueContext,shop:Shopping,p:BoutiqueStation,try
     const index=Number(s.source.slice(4));
     const gesture=rackSwipe(dx,dy);
     if (typeof gesture==='number' && gesture!==0) {change(gesture);return;}
-    if (index!==chosen) color=0;
     chosen=index;
     const item=selected();
     if (!item) return;

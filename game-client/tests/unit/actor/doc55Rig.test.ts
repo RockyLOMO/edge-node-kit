@@ -278,13 +278,13 @@ describe('55 号 Phase C：12 款样板、防穿模规则与四向骨骼渲染',
     expect(hoodBack).toContain('M140 203 C142 230, 178 230, 180 203 Q160 213 140 203 Z"');
   });
 
-  it('U02：82 款衣装基础设计 × 2 身形 × 4 朝向都出图；非裙装没有裙摆、裙装男女都是裙；同组任意两款至少两处不是换颜色的设计区别', () => {
-    expect(GARMENT_DESIGNS).toHaveLength(82);
-    expect(new Set(GARMENT_DESIGNS.map((d) => d.geometryId)).size).toBe(82);
+  it('U02：106 款衣装基础设计 × 2 身形 × 4 朝向都出图；非裙装没有裙摆、裙装男女都是裙；同组任意两款至少两处不是换颜色的设计区别', () => {
+    expect(GARMENT_DESIGNS).toHaveLength(106);
+    expect(new Set(GARMENT_DESIGNS.map((d) => d.geometryId)).size).toBe(106);
     // 55 号 §5.1–5.9 的分组数量
     const counts: Record<string, number> = {};
     for (const d of GARMENT_DESIGNS) counts[designGroupOf(d)] = (counts[designGroupOf(d)] ?? 0) + 1;
-    expect(counts).toEqual({ dress: 13, skirt: 3, top: 12, sweater: 8, outerwear: 8, shorts: 10, pants: 10, overalls: 4, onepiece: 8, sport: 6 });
+    expect(counts).toEqual({ dress: 19, skirt: 3, top: 18, sweater: 8, outerwear: 18, shorts: 10, pants: 12, overalls: 4, onepiece: 8, sport: 6 });
 
     for (const bodyType of bodyTypes) {
       for (const d of GARMENT_DESIGNS) {

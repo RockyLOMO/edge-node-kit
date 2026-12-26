@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "totalGroups": 118,
-  "totalSkus": 960,
-  "phaseStatesTotal": 90624,
-  "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
-  "manifestDigest": "307e50f2f2d6188c35bbbef362503a325a27a58ab77462ff8346d4c21f4ee07c",
+  "totalGroups": 142,
+  "totalSkus": 1176,
+  "phaseStatesTotal": 109056,
+  "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+  "manifestDigest": "fe4251e479bf87ad3136bdf636422ac69d69ea04a09ba35a58557c290a88ce72",
   "records": [
     {
       "geometryGroupId": "dress_galaxy_ball",
@@ -26,7 +26,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 12,
-        "geometryNormalizedSha256": "8247ae8bf94a30bea0eca3b1038b95007947bbeee95423cb24d6f788dc09866f",
+        "geometryNormalizedSha256": "ae58fc307bdf6ee654047b69756d7cf76a7bdda7b4101f43132f56557b453918",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -45,12 +45,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -69,7 +71,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "5878763317ca41f1de6bbccef6e7d2ca373edfc28a372a1547b38189dee1f478",
+        "geometryNormalizedSha256": "7a23d3693852d5846fb4b7c88c653b7b7f49863d5a0649458ab54de9242dfb0f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -88,12 +90,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -112,7 +116,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "91c220addabe49fbf408ad0d10e90f16544881d627e265f6b254a592c7118c57",
+        "geometryNormalizedSha256": "878de87b2ba33de19dbf66ae8d726abb284f0d5df1b2ad39976a04f849b6db2f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -131,12 +135,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -159,7 +165,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 12,
-        "geometryNormalizedSha256": "0f511f440319287b5eaad95bdd29e8c730323df27f16c7cd7be594287793e9f6",
+        "geometryNormalizedSha256": "95e36b7a0659bea19bee6101c6fb47ca195cd100f232729517f3ad8781769cda",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -178,12 +184,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -202,7 +210,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "885b8a64bd1caffc18d34c70fb06b46d233eca2be2744c25737d0deaf3ee5245",
+        "geometryNormalizedSha256": "d3a77d0224dedb875f08f40ecd984b0c82aabd09ca1dec5658fe18d67bae06b0",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -221,12 +229,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -245,7 +255,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "5159b8b9c2afb888b4ce51f6bf33aa8258ac9ede7dc1443b5bf3101422039c78",
+        "geometryNormalizedSha256": "f8c70c7533a5dbbc65064a4db2e7136850b811292f5f64a0bf19b1a181f5930c",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -264,12 +274,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -292,7 +304,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 12,
-        "geometryNormalizedSha256": "bc4879be69e4ad4e8e971a7f0476abdc5fc04aa5fde7bd208016b18113c10a5c",
+        "geometryNormalizedSha256": "5018e905a57bb0880b0ae56cc0c2461b61ba57f7a883f406abd3f69cee9619e5",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -311,12 +323,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -335,7 +349,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9a601d80c9ea507c36fdad990e433d5a9ff4558c0aed1fb31a0b7094f6af2c41",
+        "geometryNormalizedSha256": "bbd7e1043d6f74381dd0d7f1862510a09db640fc0f95b627b26acbfa33dadd08",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -354,12 +368,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -378,7 +394,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "1b21755165f27d198b3411e355396e49cd4cbb3e7f5a7e792f999ea589b6ab81",
+        "geometryNormalizedSha256": "0d013b97a4473467cb5d5cb5b74d9e9b095ca4be84daee4d30eb9cf9369b46d6",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -397,12 +413,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -421,7 +439,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "812f3d53429f0c97917a39f4e890cd1f083f19941da391434aeb427c56d2cb6e",
+        "geometryNormalizedSha256": "b9fbf108b9b9b405bf51aec2fa07d26c7887c4b84e8ac55c6b9d9c603c25596b",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -440,12 +458,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -464,7 +484,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0d8e4e421ea1d0e10cec96bfcccc1de03a4c14abd3877a7f81fe2c133d8f1c2f",
+        "geometryNormalizedSha256": "9d7f15f98b0f1994337d74f5e36d91fce73df285f230cd480a43f03d73113307",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -483,12 +503,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -507,7 +529,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "5b964a519c3b264204b658b4353d644ab29e81040c4a0f0559d82f42144c54fe",
+        "geometryNormalizedSha256": "22fe22a94f855006534553f43b58b8fd901048162db8c718f10d31c5743dcb00",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -526,12 +548,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -554,7 +578,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 12,
-        "geometryNormalizedSha256": "d4eabb28366f965f409c6ffe07c5047bfbfacf347b2ad8331179faf745b86fb6",
+        "geometryNormalizedSha256": "8fb16a17aeffbb70313cfd2de0d28ff3259b8bb98e25b26ae69ed752a7d69cb6",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -573,12 +597,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -597,7 +623,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "02a474d057572d14a00339e942cf01bf36a22bd0e28fdba7a3fd78380e2191ed",
+        "geometryNormalizedSha256": "4404bfa2a8c242f246cccdf300a08edf9986fd0fc631b49d32297bb9fb1b0c01",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -616,12 +642,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -640,7 +668,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "16b3370ba3681427239f2582d334c57f2ad3d333770a1fbedff37f1d41fcd53b",
+        "geometryNormalizedSha256": "3376e3fc9884e53aecb290551860525c057619abd47c6b6e01df7133f31ff7c7",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -659,12 +687,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -683,7 +713,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "34d398b98cc96d941bed7787c378b4a8714b4895cc2bd8f0cb54b697c48cf8f2",
+        "geometryNormalizedSha256": "217e97de8e994bb8bbb9167c82bcd6a97e95ab4c68da685a21cf1cb83277c7ad",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -702,12 +732,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -726,7 +758,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0b659e806819666a328ac1f87f465d545c6e52316ba894b095c247be535d1fa4",
+        "geometryNormalizedSha256": "2ef1135c10ef6cd38997037edbdcda2a22d0dc9a466a99ed631ca327cfe63459",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -745,12 +777,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -769,7 +803,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a49032d4e27df7907327591537bef202c50b7833b0dbb423a0f579adcfbf5e1d",
+        "geometryNormalizedSha256": "5ea9c42d38441edffb82a6254f9cbe0438ec235f93d4e9f0619b4fb7a96b7d09",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -788,12 +822,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -812,7 +848,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "bb3eaf8403ba225718d8bf8051a4cd268c0cfaa0a92708c92f361dff700a192a",
+        "geometryNormalizedSha256": "0236b2dff9b1e131bac38689ef9b29e2f5f6a5c53b60bdbaf5b333d34103b2f5",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -831,12 +867,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -855,7 +893,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "5568d2aaebb06dd3297a390656b292d1e5697a5a81703041a29aed573376235b",
+        "geometryNormalizedSha256": "c732aefff9b0b0b3144314025e817ff93ef690f3a267408ba518570cabffd35e",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -874,12 +912,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -898,7 +938,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "eeb7de9b92f4e3739b718e4e10aca2b0713afcbb571b376d1d9ba466900629b5",
+        "geometryNormalizedSha256": "b54d9aeedf10cc7f1551d822cc9902c436fba1de28cb1172f9e6b740f57214e7",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -917,12 +957,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -941,7 +983,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9dadd3a1687b2805ed6aedc180a5cc6c9e77a5c6321dac825ecaccb69d92ca0a",
+        "geometryNormalizedSha256": "610de10772b35466201c8c643a1b5ee88860a752957f857969de4334210e7ccd",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -960,12 +1002,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -984,7 +1028,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "23111f9ec1b72e97e137c9cdfc29e593b6e6f4656a54c5b9d21af48b804c4bc2",
+        "geometryNormalizedSha256": "9bd50ce7c8257dc776a0a8ba1a8d64337bb0c178113bbebacbc452e54e304f85",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1003,12 +1047,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1027,7 +1073,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "f18fe975c2bc4bb31149cedef4676ca97b88277a2dc846e274aaeb99444b02de",
+        "geometryNormalizedSha256": "b72fcd8d66298320193bc79b0a9f6dcb271936e398bb028efc59ba3dfa5c1293",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1046,12 +1092,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1070,7 +1118,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "053af8e0edf7dbce6e8dd03ac01d64f3d09517d19bd9fcc7076aa89c4892a02c",
+        "geometryNormalizedSha256": "4461a8e01107eed3313beb71bffb9e6fe0742e0f36a2257ebdbb42b9e7a69fc5",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1089,12 +1137,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1113,7 +1163,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "994d07e9aa1ec98b5ede511ecbc64c79486ca5ebb47d32af692098403b5398e3",
+        "geometryNormalizedSha256": "d2cc533e3b8e23e8172d763bd5259b043e058823783862caadbbc51a9243683f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1132,12 +1182,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1156,7 +1208,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "2d61ef067776856aeb5a07ff968ab8669a954c0cea7972c81b45984c4710e340",
+        "geometryNormalizedSha256": "e00d269265cc256ce766ac96558c6dcbacf7de76c8721483201284e430b9e20e",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1175,12 +1227,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1199,7 +1253,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "4ec21d719b1e7b21c74a84abddfd8617fc1be7f1dffbaec4521bd37898c6e8f7",
+        "geometryNormalizedSha256": "32429f3b6b095e1fb30f44bc7ed9a19ea0b30b930c150e15cf3e711d7fc272d7",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1218,12 +1272,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1242,7 +1298,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "48e0b79d6ae8614de96f8ade4bd57cdb9df8d9c9069d1d05c3e5b5e5cf8d350a",
+        "geometryNormalizedSha256": "314d8ec8f28e449c9d867756dc6e193005e69e0cab8f758ab4b92686d18f77a5",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1261,12 +1317,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1285,7 +1343,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "4b0b228eefa6c7c6b8c7a7187739e2e578788ae19c8364c57a81cb63e7e87ce0",
+        "geometryNormalizedSha256": "9a1ae887bbf92073da4f9ae74aadbf7e19c0199e38b565339827a7323e729be9",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1304,12 +1362,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1328,7 +1388,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9b590f83fa914f6510791fc8ecbbb8b5d4926b707739eb4f175338b1382a09a1",
+        "geometryNormalizedSha256": "ea2f00a7d6fcfcfb1da69e81c501aa28b46e3ca9ec7db86da072460919fded2a",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1347,12 +1407,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1371,7 +1433,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "84214b102b5c60e34a0be944f82ca86fb589d2b05012102e548d9b712d0fb9dc",
+        "geometryNormalizedSha256": "5c09e7f271ced07672a3f9affd0d43c77fad627dee9266b93ac4bd9fa69e04d9",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1390,12 +1452,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1414,7 +1478,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a0dd5ace05f45f9ef83feda72411931b441a47cc0b0bccc2b07c49d87189b94e",
+        "geometryNormalizedSha256": "1bd9c095d9b67edf51644936e9b7ea435855c23361e92419d515eb8e0f92bf37",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1433,12 +1497,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1457,7 +1523,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "aacc7998cfeb41cf806c54d9426aeabb7b46a47688d081bc506ce6e514a489f9",
+        "geometryNormalizedSha256": "52d6715bfc41652fc40b914b0867ac783f131aa7d2b3efe3178ad6f3757d991d",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1476,12 +1542,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1500,7 +1568,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "d09be50c93823fa96f6dd82c4eafd073acccc44050eff5a34f241709ac59776c",
+        "geometryNormalizedSha256": "d293d40da55bcdf87ee25a9092cee0f35a9ba4054f1654b7e167af930911f0cf",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1519,12 +1587,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1543,7 +1613,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9af3df1d76d6a11c9bf0847626f4b35df05ad59d9b51249c9b919bbe4aa1f59e",
+        "geometryNormalizedSha256": "869f0ba42e852655a84e250cf160f1ca57566f4d061d7787915deeb54e776ddf",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1562,12 +1632,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1586,7 +1658,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a6b09c1b5f5805220e0d7624e5cdbbad55f5a4d369eae6ab13dedbd22b4c0adb",
+        "geometryNormalizedSha256": "c86f34453bd18547d56d2da93fd8f27221e1f3e7a27eabbc8a82d7f573aaa61a",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1605,12 +1677,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1629,7 +1703,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "23b57c496db15572f86d7d1bd9626d13466803c1602cc3aa0de968ce65371049",
+        "geometryNormalizedSha256": "96e213991ea1aa1b7d0912ea89ae2b54c33e03213a366739b761016029576c13",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1648,12 +1722,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1672,7 +1748,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "48d1ade1f4102f26bbaa074bf6f48f5eec88eb80fb957f7fcf3cc7a19712172b",
+        "geometryNormalizedSha256": "3828d3694f774337332ef7d7b5bffe21a1f3f01b6561e48235bd7db57a399702",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1691,12 +1767,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1715,7 +1793,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "cb398c43cfa10bd1b92b8553096509b5b57c74233caae203672c962b4917e3d4",
+        "geometryNormalizedSha256": "fd6791ad411b1ecccc78ed16b52249425ad785a1a61320cd44cb49f345c3b41f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1734,12 +1812,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1758,7 +1838,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a29f9c26819830254c604a1a3d2dc4c7a7b56eb50ed119278c51d18c53ec41e2",
+        "geometryNormalizedSha256": "ccb5ea5b9c6145b1a803ce10050ab91493595e81c9b291ce80ae01a8ab1cf97b",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1777,12 +1857,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1801,7 +1883,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "c95dc87522a771d58b1dbc78d639e0385ca22d8415eb1b412d43b8874477f974",
+        "geometryNormalizedSha256": "11a99c42b47b8068da956bdcf0aacdf25dd5ccee5676ca4a082c77638695308c",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1820,12 +1902,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1844,7 +1928,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "56b7695f9b0e0c85cebd485a2bc79ca82b031bbb008afae86b83170235a1b46f",
+        "geometryNormalizedSha256": "6480fb7d107191c3aa086da84b53eaf9ebb0030d3e7ac503b58dd0f4e415af58",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1863,12 +1947,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1887,7 +1973,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "88a30aea17a5ac512e9acadb6703fb218b0d032a6adb9a41c70010ebd64d937d",
+        "geometryNormalizedSha256": "b6c7ab2ea9102e6d341aae4ad6a635c5f83592a45dbf50259e8ce89dd292e9c6",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1906,12 +1992,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -1930,7 +2018,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0d3e4a78f72aa78d72baa83d57f66ee626f7132b66704f377b8aacb36c59859c",
+        "geometryNormalizedSha256": "2de21a6d935adcb55b830ba87425af49e819af675b21f92e88dad836c63ccc3e",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1949,12 +2037,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -1973,7 +2063,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "87d502e2bf397e9cac6d96825851c09f06c5f84c06bc3ab3b87dacf5d8592006",
+        "geometryNormalizedSha256": "dddb89b01d89362d02411c5d9c140a927b549bc4fe6583d817769090d23871f8",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -1992,12 +2082,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2016,7 +2108,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "7ee10bb53cf85e2a6b59a9ed84b04583887adb0a2b493d5f1f9a1061a70e6386",
+        "geometryNormalizedSha256": "1119c2812fc9fc56b3d0381b07566be99e93888c35cc5fd39d5ac0959820d5d2",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2035,12 +2127,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2059,7 +2153,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "92d6fad9de573bb8df55d4c093ec0e032bcf9704740b6ee35ef83515007fcdde",
+        "geometryNormalizedSha256": "502289d063a385e19b2de0302013933972584c8ed471271d15d99db1e666a2d9",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2078,12 +2172,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2102,7 +2198,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "d7ee07a13ce854a1e6a0d3ed73c9ec8656e54a5ab52f5cbe8ae070cdb9a4af4b",
+        "geometryNormalizedSha256": "d0984965182cc77b7492c0e042447006f3005fd659466bbe3fbfbae393effa99",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2121,12 +2217,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2145,7 +2243,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a4def58b646e87ccaa480ccdc635434d5b3ec7b681bdcb3bf3c18f606073ce92",
+        "geometryNormalizedSha256": "7f847e5f74fb26736b3297ca5c2160b1c473720518320e907a957083d742d68e",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2164,12 +2262,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2188,7 +2288,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "ecd027c97f852814a22d9bd1979f6a519fde4d47234eb4559b8fbb1d4f18f8df",
+        "geometryNormalizedSha256": "ec208b92735bfbc1ef04b2e8fee7c1b38ae45769869c2f6c56c1cbcd6203c430",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2207,12 +2307,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2231,7 +2333,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "34691cfc69c67df339736b72081d1cfd1203421c1c8a3f08ec2b2c3e9e79025a",
+        "geometryNormalizedSha256": "a35204e8bc073dc2e5ad5c370fe887649dffaa001adfa7856cf0247de55bf9df",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2250,12 +2352,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2274,7 +2378,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9e323ae82d0174baf30605c624a5bcf50dca64f62f062ee564167864d9faf923",
+        "geometryNormalizedSha256": "939f176d5862e38d91ad9b6adc8b7b7b1d40d2179cb1fc7a4785926d46f15d10",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2293,12 +2397,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2317,7 +2423,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "2bb1bed3e2c096a24a3ef27607e598d5dc8d1dc654f822ef7a785650b7539343",
+        "geometryNormalizedSha256": "48c3d4b6d9e3eefc6160433a7646e3bd9e2cf281561b0a721ccc1b43eca178b6",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2336,12 +2442,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2360,7 +2468,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0b659e806819666a328ac1f87f465d545c6e52316ba894b095c247be535d1fa4",
+        "geometryNormalizedSha256": "2ef1135c10ef6cd38997037edbdcda2a22d0dc9a466a99ed631ca327cfe63459",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2379,12 +2487,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2403,7 +2513,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "e25d36eb6824c16ffed8bd773be7e3c8856957458960c569fe8bd38563668455",
+        "geometryNormalizedSha256": "b6953f39e3d5d5ece424ef202f84ea47a9d46afce78b4d48967394970721c8d1",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2422,12 +2532,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2446,7 +2558,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9b6d8034e337fc2d5e924e4a4e9124d8ecacf94bc40569754f6ce34b1bd3562f",
+        "geometryNormalizedSha256": "e4f0d97297242e2abcc117eff48a84f07a773370b0b8fc2c12291d94041c2cb0",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2465,12 +2577,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2489,7 +2603,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "3e1c2cae6b905813247d9ea8c8723ebbc3bffe186d5931ced12f39c6602907b4",
+        "geometryNormalizedSha256": "0214d78c2ad2840a218c69dfd466a07ab6ffebce9588599dfa17104a85db6e39",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2508,12 +2622,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2532,7 +2648,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0963bcbdb7acf12303cc52bb6ca25826322f42faa7ccbfd0e811e2886bf47d75",
+        "geometryNormalizedSha256": "4917a22c11d37dc937b8124b137e7ad3184eb4d8be2fb3578257f0bcee09ba4a",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2551,12 +2667,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2575,7 +2693,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a67f249ee9db576345bfb927a478352da37c57deccd045fd2704c2ebf8c3b0d1",
+        "geometryNormalizedSha256": "a07dbe346497a34d967f232f82acbc15e19df0d92517d1c221c78e0926fa27fe",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2594,12 +2712,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2618,7 +2738,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "993117af46557694be759f146e7996a59f68330bd735d6cf3cca4158dce41fdf",
+        "geometryNormalizedSha256": "3cfd6cc4412dfe4cd119eced3641965694512d35a9b681411ebacfecdee58022",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2637,12 +2757,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2661,7 +2783,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "f14bdf6eb01c27947ee9b922b66607dbc39b235d22b348473bebf3c9b4869aa6",
+        "geometryNormalizedSha256": "ce538a0c99c27df6281c8b47d333b7dce19682e4bba9f8792ecadfac68d359f1",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2680,12 +2802,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2704,7 +2828,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "5500f6a80a22dc02b4c6cb5d4dd5ff7fc8a0ea831b3499c357c3273feb2c6fbf",
+        "geometryNormalizedSha256": "6c9704630698a93d01c3f26b21acdb99659478a2284b029fa87efd857d3d49f5",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2723,12 +2847,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2747,7 +2873,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "71df6d06ae18efbb151c912e35d391ab6c3fc8d81bb9a28819ad858ea7578c59",
+        "geometryNormalizedSha256": "279c62a0d914628aac8379ffa8afdf0100692bf7de60155fe3405cfe546d4c5b",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2766,12 +2892,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2790,7 +2918,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "bbbbf98d6457ead43e1e13d25b81383eae38ef9186d0e90363374dfbca83bfa6",
+        "geometryNormalizedSha256": "a69ec89b98f75395e28869fdebafc98cc85d31467ac2abc00bcf90284b713cac",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2809,12 +2937,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -2833,7 +2963,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "cf227e86a879d15446611d13691c54edc0c24e580d41b275f09384758319b614",
+        "geometryNormalizedSha256": "ddbe26176a1cca37b15a549097ea0d901eaf0b7b614f8cd01e287c1663283267",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2852,12 +2982,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2876,7 +3008,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "8c1130671c018e426b31a38b253fac4c41567288cd8c0bb49d6e527970910854",
+        "geometryNormalizedSha256": "08ec78d40c093cc68010bf577df331b2601e04cabbfa7024c091cf7c52a27eec",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2895,12 +3027,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2919,7 +3053,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "811fb5ef84ade739ffaf495ff5b16fa7693c92575a135dfd5c88f12b2391e830",
+        "geometryNormalizedSha256": "35841ac8643b2e756c64e645fc0db2fbf3140a58320248c735e63ee5509f1eb7",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2938,12 +3072,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -2962,7 +3098,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "1ecf0c2f68b2f3706ba26138d8762e903db9deea3077a7acee15c55e966d6a88",
+        "geometryNormalizedSha256": "759e03594fa26ad6e4bdee504bb69306b5bc55c866691a9f04623d993070f3e7",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -2981,12 +3117,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3005,7 +3143,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "21e3a87e5b52dab4238d03b9fd4fdd539b42c9cf78de5d4886699fe3ef04b3e2",
+        "geometryNormalizedSha256": "00da1b14650d9378435a7ca0029453fe92865259590d26116c6467a88721398a",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3024,12 +3162,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3048,7 +3188,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9c1f544d36d709dcda4262722381c2897172527abfe0f58b650a97fe054f5f2c",
+        "geometryNormalizedSha256": "154e5340b6ff428cb0d45e5f65a83c1e3a4333bee3550c9049793031ef2d3abf",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3067,12 +3207,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3091,7 +3233,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9e2f0e5e0a33bd464e65d02ab94dac7637712c5d362ad1ef4991ef22d9552819",
+        "geometryNormalizedSha256": "3c06bf3019dbd71832c7e0bffb27b2c1a2b36f67e336eaef9ebf5b5e51f4d2de",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3110,12 +3252,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3134,7 +3278,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "c638a35132fb3b541bad1069b47bce497db8a64b839d2e6c03608fc2bf5153f2",
+        "geometryNormalizedSha256": "bdd91d2ee206d60008967b7a4b2eabda6c5479ed9b968cd946a8bff8c2cfb3ea",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3153,12 +3297,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3177,7 +3323,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "b55af727f73402e70dac8be81683c2ba9bc784f8d60ba0ea50e0b9d6c10420d0",
+        "geometryNormalizedSha256": "d260515012732e85567ea55af8ded27a406f6ebdb035751432562d2e33138d2e",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3196,12 +3342,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3220,7 +3368,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "4ef30bbe66ad7ab0c0a18718248813e14db95281b953aaaa60c3390ba0a033e9",
+        "geometryNormalizedSha256": "b4f45387712351a3e6c33078feaf62b386cff9c9d6698c5fbacd4c5b48fb8c29",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3239,12 +3387,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3263,7 +3413,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "9dafb822a6ff76f324020ec8e73dd60c352f8e8d0acaae92775ff7cd47e3fe11",
+        "geometryNormalizedSha256": "41fdda1bdd87a3e0a5abe301572ac136772a00dca2ec8d6736490998d03ed950",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3282,12 +3432,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3306,7 +3458,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "362a8c9b113dd4488a5a9f7dedb342d3888c3cb286a42a54ba979943920cbd19",
+        "geometryNormalizedSha256": "736f3004389770b329235c7c4a8b605acb3e2abdc50e845b7475973aa6b53a74",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3325,12 +3477,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3349,7 +3503,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "ece1832df217ab0415972d577b26d3122832af8763fb0feff9171bb372c9bf39",
+        "geometryNormalizedSha256": "12b7656a5ad494e325233b1b2bcdfc420b42c23e4905e6aded9aacce8c5fffe2",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3368,12 +3522,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3392,7 +3548,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "24f78f91e52ae2e8712c22e00077fee370081e295273751a09edb01d5ec6650d",
+        "geometryNormalizedSha256": "44bf5d5bb3171d47ae946dfaabc3ed7a411392d6aa5b19c865a71ce4d29f0fb3",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3411,12 +3567,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3435,7 +3593,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "cea3621c45746227e30fa619a332c29bf574c99154413f0991d0f8c5c2b148dc",
+        "geometryNormalizedSha256": "6c31bdcfac458e7da93d5bb560f411f7d7751d6bf817e682de9a3824c5880492",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3454,12 +3612,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3478,7 +3638,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "96b11c42f7314f745e0dfd629320619bea8989106539e71a7c82937cefc413ae",
+        "geometryNormalizedSha256": "ed0a36bc41feb612148aa5f1a19c9a140f0a701a3ec23bceff491024aecd32ac",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3497,12 +3657,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3521,7 +3683,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "4060d273ee2980e19ad61787b3cb3f94ce67d868dab0bedc02a717c755e04eb3",
+        "geometryNormalizedSha256": "a777c52054fe476faabdd5335dd0901bfa526658010146968cad24fa87e27102",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3540,12 +3702,1118 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "top_petal_collar",
+      "category": "garment",
+      "slot": "top",
+      "allSkus": [
+        "top_petal_collar",
+        "top_petal_collar_p13",
+        "top_petal_collar_p14",
+        "top_petal_collar_p15",
+        "top_petal_collar_p16",
+        "top_petal_collar_p17",
+        "top_petal_collar_p18",
+        "top_petal_collar_p19",
+        "top_petal_collar_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "39ab67b38599ed05b90fbbfc45f4188a536438a94d876b8de828404c5330c1af",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001151,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "top_baker_double",
+      "category": "garment",
+      "slot": "top",
+      "allSkus": [
+        "top_baker_double",
+        "top_baker_double_p13",
+        "top_baker_double_p14",
+        "top_baker_double_p15",
+        "top_baker_double_p16",
+        "top_baker_double_p17",
+        "top_baker_double_p18",
+        "top_baker_double_p19",
+        "top_baker_double_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "212eeb80727c41bf901d87681dd27181a299439070b7e06a13ecb814a3187f57",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.00128,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "top_box_polo",
+      "category": "garment",
+      "slot": "top",
+      "allSkus": [
+        "top_box_polo",
+        "top_box_polo_p13",
+        "top_box_polo_p14",
+        "top_box_polo_p15",
+        "top_box_polo_p16",
+        "top_box_polo_p17",
+        "top_box_polo_p18",
+        "top_box_polo_p19",
+        "top_box_polo_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "b0c9a599df33a12475dbfa0575a4440d1d413a5fd378cc9a0eaa83d22dd68b88",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "top_bow_shirt",
+      "category": "garment",
+      "slot": "top",
+      "allSkus": [
+        "top_bow_shirt",
+        "top_bow_shirt_p13",
+        "top_bow_shirt_p14",
+        "top_bow_shirt_p15",
+        "top_bow_shirt_p16",
+        "top_bow_shirt_p17",
+        "top_bow_shirt_p18",
+        "top_bow_shirt_p19",
+        "top_bow_shirt_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "3964430ed71d79e930eb698887f78e4ccb8c18d7f6cf64235b1d31abd1a5d7f8",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.005194,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "top_picnic",
+      "category": "garment",
+      "slot": "top",
+      "allSkus": [
+        "top_picnic",
+        "top_picnic_p13",
+        "top_picnic_p14",
+        "top_picnic_p15",
+        "top_picnic_p16",
+        "top_picnic_p17",
+        "top_picnic_p18",
+        "top_picnic_p19",
+        "top_picnic_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "c773e53c2ef3a7304cc5146da74f360b6cb5b22615982680445a52b1bde8c025",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001296,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "top_smock",
+      "category": "garment",
+      "slot": "top",
+      "allSkus": [
+        "top_smock",
+        "top_smock_p13",
+        "top_smock_p14",
+        "top_smock_p15",
+        "top_smock_p16",
+        "top_smock_p17",
+        "top_smock_p18",
+        "top_smock_p19",
+        "top_smock_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "fbc2cf4809c1e36d376a01858aadd3f5462b50b2614679133f067154831d1de5",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.004623,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "bottom_cargo",
+      "category": "garment",
+      "slot": "bottom",
+      "allSkus": [
+        "bottom_cargo",
+        "bottom_cargo_p13",
+        "bottom_cargo_p14",
+        "bottom_cargo_p15",
+        "bottom_cargo_p16",
+        "bottom_cargo_p17",
+        "bottom_cargo_p18",
+        "bottom_cargo_p19",
+        "bottom_cargo_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "eed5d34414ef67a083bd06c94e9b37babe64e87b585a75ebeb9651152368df39",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001225,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "bottom_turnup",
+      "category": "garment",
+      "slot": "bottom",
+      "allSkus": [
+        "bottom_turnup",
+        "bottom_turnup_p13",
+        "bottom_turnup_p14",
+        "bottom_turnup_p15",
+        "bottom_turnup_p16",
+        "bottom_turnup_p17",
+        "bottom_turnup_p18",
+        "bottom_turnup_p19",
+        "bottom_turnup_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "8311de61e1001fdbc64f72b40fe7eee7d66dacde1feac337a2dc5c656796284f",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001225,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "dress_leaf_wrap",
+      "category": "garment",
+      "slot": "dress",
+      "allSkus": [
+        "dress_leaf_wrap",
+        "dress_leaf_wrap_p13",
+        "dress_leaf_wrap_p14",
+        "dress_leaf_wrap_p15",
+        "dress_leaf_wrap_p16",
+        "dress_leaf_wrap_p17",
+        "dress_leaf_wrap_p18",
+        "dress_leaf_wrap_p19",
+        "dress_leaf_wrap_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "01fe258a2b106131175d01ea4ecbeda413a8088d816dcbb0f1e0ce89202a5461",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001151,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "dress_moon_tier",
+      "category": "garment",
+      "slot": "dress",
+      "allSkus": [
+        "dress_moon_tier",
+        "dress_moon_tier_p13",
+        "dress_moon_tier_p14",
+        "dress_moon_tier_p15",
+        "dress_moon_tier_p16",
+        "dress_moon_tier_p17",
+        "dress_moon_tier_p18",
+        "dress_moon_tier_p19",
+        "dress_moon_tier_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "cab8623902b06ee67477f3824546e88ee2f7280d55329b5d9220f68b8cea3444",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.004623,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "dress_split_bow",
+      "category": "garment",
+      "slot": "dress",
+      "allSkus": [
+        "dress_split_bow",
+        "dress_split_bow_p13",
+        "dress_split_bow_p14",
+        "dress_split_bow_p15",
+        "dress_split_bow_p16",
+        "dress_split_bow_p17",
+        "dress_split_bow_p18",
+        "dress_split_bow_p19",
+        "dress_split_bow_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "2fd480132cbb8329181ea267066a27b89b87d6c241b6eb904fa2adff6b420b8f",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001001,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_pond",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_pond",
+        "outerwear_pond_p13",
+        "outerwear_pond_p14",
+        "outerwear_pond_p15",
+        "outerwear_pond_p16",
+        "outerwear_pond_p17",
+        "outerwear_pond_p18",
+        "outerwear_pond_p19",
+        "outerwear_pond_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "9cd8b9df989f34b1ebad1fd58e5b531ddb417647dbf5661214fdb49c5debf316",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.005194,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_star_lapel",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_star_lapel",
+        "outerwear_star_lapel_p13",
+        "outerwear_star_lapel_p14",
+        "outerwear_star_lapel_p15",
+        "outerwear_star_lapel_p16",
+        "outerwear_star_lapel_p17",
+        "outerwear_star_lapel_p18",
+        "outerwear_star_lapel_p19",
+        "outerwear_star_lapel_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "417991d1d4a8bb41de1b5a0d188a3d891992ed6ea6e1e83a52d6a1526526e5f2",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.005194,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_mint_crop",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_mint_crop",
+        "outerwear_mint_crop_p13",
+        "outerwear_mint_crop_p14",
+        "outerwear_mint_crop_p15",
+        "outerwear_mint_crop_p16",
+        "outerwear_mint_crop_p17",
+        "outerwear_mint_crop_p18",
+        "outerwear_mint_crop_p19",
+        "outerwear_mint_crop_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "ccead4361de7f92630c7890a4f8ef56ae1158f831ba01fde099408fdf7ac9489",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.005668,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_ribbon",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_ribbon",
+        "outerwear_ribbon_p13",
+        "outerwear_ribbon_p14",
+        "outerwear_ribbon_p15",
+        "outerwear_ribbon_p16",
+        "outerwear_ribbon_p17",
+        "outerwear_ribbon_p18",
+        "outerwear_ribbon_p19",
+        "outerwear_ribbon_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "78bf9d675f64ee1a20f0f61630012433bb3d92a42deb126cc22b9b39cd10efb8",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.005194,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_stand",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_stand",
+        "outerwear_stand_p13",
+        "outerwear_stand_p14",
+        "outerwear_stand_p15",
+        "outerwear_stand_p16",
+        "outerwear_stand_p17",
+        "outerwear_stand_p18",
+        "outerwear_stand_p19",
+        "outerwear_stand_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "1f893a0078077207904387c9396f8502eae435fe4f4445ebc0f52630504a50d4",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.004724,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_shawl",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_shawl",
+        "outerwear_shawl_p13",
+        "outerwear_shawl_p14",
+        "outerwear_shawl_p15",
+        "outerwear_shawl_p16",
+        "outerwear_shawl_p17",
+        "outerwear_shawl_p18",
+        "outerwear_shawl_p19",
+        "outerwear_shawl_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "cd477c8931bea655eb6988b4adbc6e2cfd64990d56f070aa4286825b1c22af00",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.004623,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_orchard",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_orchard",
+        "outerwear_orchard_p13",
+        "outerwear_orchard_p14",
+        "outerwear_orchard_p15",
+        "outerwear_orchard_p16",
+        "outerwear_orchard_p17",
+        "outerwear_orchard_p18",
+        "outerwear_orchard_p19",
+        "outerwear_orchard_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "03075ce94b45e9735018c6bc5f2c2bfdccb16a90b8fad0df68eefbb0f1e7d77c",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.004724,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "dress_bloom_bell",
+      "category": "garment",
+      "slot": "dress",
+      "allSkus": [
+        "dress_bloom_bell",
+        "dress_bloom_bell_p13",
+        "dress_bloom_bell_p14",
+        "dress_bloom_bell_p15",
+        "dress_bloom_bell_p16",
+        "dress_bloom_bell_p17",
+        "dress_bloom_bell_p18",
+        "dress_bloom_bell_p19",
+        "dress_bloom_bell_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "b69b7eead725ac0b7462ff4edb5e2e7f2c6299668a2c2eb7e232292c9400cbd4",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001296,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_sketch",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_sketch",
+        "outerwear_sketch_p13",
+        "outerwear_sketch_p14",
+        "outerwear_sketch_p15",
+        "outerwear_sketch_p16",
+        "outerwear_sketch_p17",
+        "outerwear_sketch_p18",
+        "outerwear_sketch_p19",
+        "outerwear_sketch_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "117e1eb1a213af88e85a6e61eeaee1405efe576b53c41d60e513b2de8338fb41",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": false,
+        "maxSleeveBoneError": 0.001225,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_route",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_route",
+        "outerwear_route_p13",
+        "outerwear_route_p14",
+        "outerwear_route_p15",
+        "outerwear_route_p16",
+        "outerwear_route_p17",
+        "outerwear_route_p18",
+        "outerwear_route_p19",
+        "outerwear_route_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "fe1cfdfd390a4e8c100b360fdc9e04ce1cf54e004e83645c3e4041256020db3d",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.004623,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "dress_button_a",
+      "category": "garment",
+      "slot": "dress",
+      "allSkus": [
+        "dress_button_a",
+        "dress_button_a_p13",
+        "dress_button_a_p14",
+        "dress_button_a_p15",
+        "dress_button_a_p16",
+        "dress_button_a_p17",
+        "dress_button_a_p18",
+        "dress_button_a_p19",
+        "dress_button_a_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "ebf471e63e985c95ec8330a9c287571723b8f02bd936dbfa3d0a0abfa4c9579d",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.00128,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "outerwear_kite",
+      "category": "garment",
+      "slot": "outerwear",
+      "allSkus": [
+        "outerwear_kite",
+        "outerwear_kite_p13",
+        "outerwear_kite_p14",
+        "outerwear_kite_p15",
+        "outerwear_kite_p16",
+        "outerwear_kite_p17",
+        "outerwear_kite_p18",
+        "outerwear_kite_p19",
+        "outerwear_kite_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "0762c4a0e98751069dfdf15b66fa2da34744f8049b3b9b5e9c42bb40be6408b8",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.005194,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
+      "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
+    },
+    {
+      "geometryGroupId": "dress_picnic_check",
+      "category": "garment",
+      "slot": "dress",
+      "allSkus": [
+        "dress_picnic_check",
+        "dress_picnic_check_p13",
+        "dress_picnic_check_p14",
+        "dress_picnic_check_p15",
+        "dress_picnic_check_p16",
+        "dress_picnic_check_p17",
+        "dress_picnic_check_p18",
+        "dress_picnic_check_p19",
+        "dress_picnic_check_p20"
+      ],
+      "equivalenceProof": {
+        "variantCount": 9,
+        "geometryNormalizedSha256": "4970e53febadf398681d2d1fa88a80a4f168c34bfe6cb618d705a8e931acc011",
+        "allColorVariantsGeometricallyIdentical": true,
+        "colorDiffersAcrossVariants": true
+      },
+      "actualRenderResult": {
+        "combinations": 24,
+        "phaseStatesPerGroup": 768,
+        "passedPhaseStates": 768,
+        "sleeved": true,
+        "maxSleeveBoneError": 0.001151,
+        "verdict": "PASS"
+      },
+      "impactSource": [
+        "game-client/src/renderers/actor/clothing.ts",
+        "game-client/src/renderers/actor/clothingArt.ts",
+        "game-client/src/renderers/actor/clothingPalettes.ts",
+        "game-client/src/renderers/actor/headwearArt.ts",
+        "game-client/src/renderers/actor/limbs.ts",
+        "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
+        "game-client/src/ui/scene/actor/actorGaitRig.ts",
+        "game-client/src/core/scene/movement/actorMotion.ts",
+        "game-client/src/core/scene/movement/gait.ts",
+        "game-client/tests/dynamic-visual/manifest.json"
+      ],
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3564,7 +4832,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "27f951eab2f836a7de4d7742dae2c3bc4c819621c3fc71376b35a1ff00fa9bef",
+        "geometryNormalizedSha256": "35159bcd40412b94463c734d8138e91a48537135f9a05ab2bac1b9e323df00a4",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3583,12 +4851,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3607,7 +4877,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0824b05804d54446e968808a796d58e2ce61c46dd385a778982fc67bb421df5d",
+        "geometryNormalizedSha256": "32a17e69cab37f4f68bebf68b528cf758b67106da8239f3e98701962bd2bf82c",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3626,12 +4896,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3650,7 +4922,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0d17423beaf373c05f6867d5ce314373752b596b00b59b6ee363c3af22f2ad1e",
+        "geometryNormalizedSha256": "84ffde9544c90d857918770cb1cf6c3aaf1085ef0f2c517461da06d7c3c13dce",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3669,12 +4941,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3693,7 +4967,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "8a87e16bf555c5976b890ebd75205070e2f7851aa592d64bc3ffab92c1cbaac4",
+        "geometryNormalizedSha256": "326f84291c7f27b697ebcc57055e3fb6b5d6341dbac5cfbfdd65b151031b6e04",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3712,12 +4986,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3736,7 +5012,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a695aef468f3a1169ac76c6481148b7206521605f0414de8beb9961ebc640808",
+        "geometryNormalizedSha256": "588b19a964b1d7d5b887c4fa1f4ac3bf10d74a07dcb305ff2f398c5d5f310412",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3755,12 +5031,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3779,7 +5057,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "f2f01c1b4126509510282a5c9b343d491711d2ae6eb15d238e7050197d728108",
+        "geometryNormalizedSha256": "f90ece47010236a2814cbd0551a7d27b3fb9c881e6c17ebc2abbd6738fe4a814",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3798,12 +5076,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3822,7 +5102,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "cb71eed622c82f78a3d4680222bc5c70e633a919b24ab48cb172e370a08ef9d5",
+        "geometryNormalizedSha256": "4f68704d07ea9bf4635bc402012acaf269ae8cf815022542ce4b1764742bfe7c",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3841,12 +5121,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3865,7 +5147,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "c57843f5b2c757d823f2d8742761792acf555cd2257e63648fa37b6b9f9d5595",
+        "geometryNormalizedSha256": "47fab2442b0573d7b5c374eebfd4bb8d768d8516e78974ceeb3b35bdad64ed3a",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3884,12 +5166,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -3908,7 +5192,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "96e6154797fdb6d4f908ad0f7c2cb36abeff18e21d9ef4baca16541705e6234c",
+        "geometryNormalizedSha256": "64b5402f1b3e98be27fe09cb56c88a08f20998e88d36586ab1b582d4fe7fc28c",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3927,12 +5211,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3951,7 +5237,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "3e52b74d3f59a9145b6b29d2768726ef503e3b71641bdbedcd86c8e724e7e3da",
+        "geometryNormalizedSha256": "dc129f8228b0d2294a1e45c8ed69c73fe5fc3db40b61c40afc9723c35ab34509",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -3970,12 +5256,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -3994,7 +5282,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "f66cb3950f7d1c23d1474345cb5d9e7f163800b5d859cda9f22638e3bb78f82e",
+        "geometryNormalizedSha256": "068b5358e64c28fa8694355a31ef4248f80cf96ad0364d54a8f112787ec5feb3",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4013,12 +5301,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4037,7 +5327,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "5b0811ec24dd2f8e940932cd28221e35bcb7d97ca3372fba150d5005d80b04b2",
+        "geometryNormalizedSha256": "c203e9b85a04b6f95f8d3bcc8bf43e353f808293144e64e69449b5e7af6d235b",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4056,12 +5346,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4080,7 +5372,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "7f727d3f282b11de03b1d188797bc94c3d96857c988347d48d42582274e6a914",
+        "geometryNormalizedSha256": "35ce1aba847b04d6d41962696751e1a1e8ca252013dfabb918520536335c688f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4099,12 +5391,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4123,7 +5417,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "16ec77127b37413ab3597bfb0366a57d41a3a93a2833fd8507320f047aa5aecf",
+        "geometryNormalizedSha256": "49d01d6309454b1c6b836358f101f1347c7d448a6d697da2dd6b950b1943ec43",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4142,12 +5436,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4166,7 +5462,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "550843cd0b59d9c703110de6a953e79da786fc5390b83fd16482cea5dc0b1b79",
+        "geometryNormalizedSha256": "04a86c197ff5c139fb50f6b3067de1d8ce557face1b79e40780918045a9f3449",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4185,12 +5481,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4209,7 +5507,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "46f23fa244d7319a57a81e8a939b05c9ae663a92c5d4447ab6af8e941b931694",
+        "geometryNormalizedSha256": "24ab0016dd26985b5b6f0f2d5e34bf24a65f708c19d644594076058c8aba24ae",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4228,12 +5526,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4252,7 +5552,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "e77d7479ae12eb98437c8f0b361c1da5f491f4d79c3a39c79b72b34e30925784",
+        "geometryNormalizedSha256": "3ecf32f6c4378f5c4bb5746eb7ab8455db9ff202d7f2843aee95de075c530872",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4271,12 +5571,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4295,7 +5597,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "eb20b2212ffda5c81bd58ef0f0f3e9aa26381bb51e60a27806fab52cf7898fce",
+        "geometryNormalizedSha256": "7445a56c8acc17305b7ec473c0ee9476221648c9a291d9f8246dbedae2c5aac2",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4314,12 +5616,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4338,7 +5642,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "e791d5a6b284a14e37aab5dae862f0e34c577c520ba8c4a208e99d0e09747bad",
+        "geometryNormalizedSha256": "deeee9dcd27a0651f49b77db979f0725247ec4cfad68c41cc034b8818fd617ee",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4357,12 +5661,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4381,7 +5687,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "a3bf5cb6bd8c8978c9b2652792a2c4967185dda3de0036c6ac3d78746f2a2286",
+        "geometryNormalizedSha256": "dda54015b6074274843332edccc9e7bc3754b4a4fe1f64906dc7e814dcb0e618",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4400,12 +5706,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4424,7 +5732,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "6a30ca2bdc773bdcc9ca2bea6df3bdaccaa537f77c9ccf31e684b2bb8de8583c",
+        "geometryNormalizedSha256": "a76c05ed54aa46908be81699edcff5288753cc1470c727917e1c5369bfef62cc",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4443,12 +5751,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4467,7 +5777,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "d9f007df4d2c1689767cd5bae0fb9038d1506d8601ed883e618e00cf31011121",
+        "geometryNormalizedSha256": "42eb353d619ddc55f4805c8191736aff813ccb9616d5da06f918835008a08c0d",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4486,12 +5796,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4510,7 +5822,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "fe2034302bb9ee30b4ebb51f78f760813d0cc87be3141ec0a85a674dc0ed3404",
+        "geometryNormalizedSha256": "adc33610fb434c0061ec51eeb4ab150ab52a90dad71325329210c4d981626339",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4529,12 +5841,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4553,7 +5867,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "c0520249701f9331daadc2c2b5b3991de5aef65765fac278e4020cd997d038f6",
+        "geometryNormalizedSha256": "1b403ac30880b40c72a76763add75eb5fc7e873dea7adaf9250672ce3e449e2a",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4572,12 +5886,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4596,7 +5912,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "21cc5a67d4e84e1d44f348592b2cb35a49ef6e3406a9c20a456b76c985e218e1",
+        "geometryNormalizedSha256": "a27316ac570293ca58cdff568bde7bad5c7ed90ff74885b5baf428ba9f377b01",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4615,12 +5931,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4639,7 +5957,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "1c96329b89838527949fbec93b496c9f8ba558a8305887bcd557cd8a2b10d035",
+        "geometryNormalizedSha256": "3751dbe1ec5a6ad5ebadb8c43f894bb9a760ac0e6f140d42da5fbb4b2017e28f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4658,12 +5976,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4682,7 +6002,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "94ea07dd4d08b14364b9ec066421b2e445939c6f6128be43314fd95faf048fcb",
+        "geometryNormalizedSha256": "52ea96be321963263105711ff94ef5c4e3e7e80c77cb3c532e2b4fbbdc97ab04",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4701,12 +6021,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4725,7 +6047,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "bdaae11958a29f5b1abe92d498a68fadc02e0a6b7fac764dae70653c59646b6a",
+        "geometryNormalizedSha256": "a29f6d821911bfc5f3ad29a8c0f3901f93deae5a6a51ba2ab67c7302529d19dd",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4744,12 +6066,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4768,7 +6092,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "0b104287cb6350640e95509967e4015c8a739d7e2ba4f5d9845f718f7cdaff87",
+        "geometryNormalizedSha256": "01726bf5e657eec29cb84801ce5c4e5ec7216e62bb002f7a95bb8e56d5aa6cc1",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4787,12 +6111,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4811,7 +6137,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "206742a7377fe0e3bf6e0156b44d090fcc9ca6113bf2d2e1b3666a1583f60f98",
+        "geometryNormalizedSha256": "f9ae5bff7216c5b57e0601ff3b66b135f185bf57ab4882a4ee8dac2bdea7ad96",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4830,12 +6156,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "LINKED_REPRESENTATIVE_BROWSER_PENDING_D12"
     },
     {
@@ -4854,7 +6182,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "7c4ba513d6c2a959eb74cfa2fa8e5abdcf541970c65a7172da24b3c37abf8cb5",
+        "geometryNormalizedSha256": "68322395832d7ff105a8ccb48ac183309055db348717ef7775033f067161f8e8",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4873,12 +6201,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4897,7 +6227,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "fef054ef1180ae23c9116c9557b84de085e8237a8df9050eb0b408824aa06e39",
+        "geometryNormalizedSha256": "2434ef9a4ea83adeadeb280f1ad1f24a1919e58d8cd1161173bef875f3c23c6f",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4916,12 +6246,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4940,7 +6272,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "57bdf143902b479fde9c1071d054bc437e759aa0fae5160697b566a1ba04ad5d",
+        "geometryNormalizedSha256": "c3f30e34486a4f30898df91388ad709c2ef34fef25cb8e697d65453cc23c7a39",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -4959,12 +6291,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -4983,7 +6317,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "bc58b57fc2fa054c76d903dbe32dd15299d2fbda140073c9c22a0f4b6c3a4134",
+        "geometryNormalizedSha256": "6f76c52007c8f48e41e6b570a135d28e62150347d91dcdf3e14869e54dd73986",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -5002,12 +6336,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -5026,7 +6362,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "d0518105b6f2c75d17eb042e22401792e915b905b6b2b1eda55c31009e0edc2c",
+        "geometryNormalizedSha256": "1c3a23d72aeb58b27a8f3a812d7e034696db9dcb20857f031698bfdba9e64809",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -5045,12 +6381,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     },
     {
@@ -5069,7 +6407,7 @@
       ],
       "equivalenceProof": {
         "variantCount": 8,
-        "geometryNormalizedSha256": "ba24b627f31e1ea2557bb385e6f04dbbdb7a76dd23a17d407d9761bfa9f22fcb",
+        "geometryNormalizedSha256": "779263666413734d3b286811fceba0997951db7851ad3666f9d8b151556cfbe4",
         "allColorVariantsGeometricallyIdentical": true,
         "colorDiffersAcrossVariants": true
       },
@@ -5088,12 +6426,14 @@
         "game-client/src/renderers/actor/headwearArt.ts",
         "game-client/src/renderers/actor/limbs.ts",
         "game-client/src/renderers/actor/character.ts",
+        "game-client/src/renderers/actor/residentDetails.ts",
+        "game-client/src/core/actor/residentStyle.ts",
         "game-client/src/ui/scene/actor/actorGaitRig.ts",
         "game-client/src/core/scene/movement/actorMotion.ts",
         "game-client/src/core/scene/movement/gait.ts",
         "game-client/tests/dynamic-visual/manifest.json"
       ],
-      "productionFingerprint": "8946550ef8aa52bd04697f69102f6c24bcb8d2b13227cf5d46ef68e634b51aa9",
+      "productionFingerprint": "37bc40b0ad9f420574e8e4a2cf11c39ec1ad032f2107e763553ef09e10dd5da6",
       "visualReviewStatus": "EQUIVALENT_COLORWAY_PENDING_D12"
     }
   ]

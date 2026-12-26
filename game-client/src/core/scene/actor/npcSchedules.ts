@@ -1,5 +1,5 @@
 /**
- * 居民日程数据（41 号 §10.4 / §11.4 / §12.3）：19 位实名居民的全天时刻表 + 超市 / 银行匿名来客模板。
+ * 居民日程数据：25 位实名居民的全天时刻表与银行匿名来客模板。
  *
  * 规则（§5.4 / §9.2 / §14.3）：
  * - 每条日程的 start 是「到达第一站并开始活动的当地时刻」，系统按路程与真实步速提前出发；
@@ -7,11 +7,12 @@
  * - 入座写 `bench` + `seat`（1 / 2），并给出 `fallback`：座位被玩家或别的居民占着时退到这个站位，
  *   不会两个人重叠站在同一像素；每张长椅的两个座位都是独立 ID；
  * - 时刻全部是现实时间（Asia/Shanghai），首版每天一致；夜间与清晨居民都在自己家里
- *   （43 号 §4.3 的 19 户住宅：出门从自家门淡入，回家走到自家门口淡出进屋，不在地图边缘消失）。
+ *   （43 号 §4.3 的 25 户住宅：出门从自家门淡入，回家走到自家门口淡出进屋，不在地图边缘消失）。
  * 这里只有数据：怎么走、何时出发、被玩家叫住怎么办，都在 npcRuntime.ts 里统一执行。
  */
 import { VENUE_HOURS, isShopId, isShopOpenAt, type ShopHoursTable } from '../../../../../shared/clock/worldSchedule';
 import type { FacingDir } from '../../types';
+import type { BusRouteId, BusStopId } from '../bus_company/busContracts';
 import type { ActorPassProfile } from '../mapRegistry';
 import { homeUnitOf, type HomeUnit } from '../town/townHomes';
 
@@ -61,9 +62,11 @@ export interface ScheduleEntry {
   from?: { readonly mapId: string; readonly anchorId: string };
   stops: readonly ScheduleStop[];
   /** 非职员预约来访。打烊时只走到室外等候点。 */
-  visit?: { shop: keyof ShopHoursTable; closedStops: readonly ScheduleStop[] };
+  visit?: { shop: keyof ShopHoursTable; openAt?: number; closedStops: readonly ScheduleStop[] };
   /** 动态路线配置 ID（66 号：例如 'restock' 补货班次）；按配置执行这一段，不靠人名或班次前缀 */
   readonly routineId?: string;
+  /** An optional real ride. The walking stops remain the offline/no-service itinerary. */
+  readonly transit?: { readonly from: BusStopId; readonly to: BusStopId; readonly routeId: BusRouteId };
   /** 居民手册 / 联系人里的一句话说明 */
   noteEn: string;
   noteZh: string;
@@ -72,13 +75,13 @@ export interface ScheduleEntry {
 export interface NpcSchedule {
   readonly npcId: string;
   /**
-   * 住宅外门锚点（43 号 §4.3：res_<npcId>_door，公寓八户共用 res_apartment_door）：
+   * 住宅外门锚点（43 号 §4.3：res_<npcId>_door，公寓 14 户共用 res_apartment_door）：
    * 每天从这里出门、回到这里；「在家」是逻辑位置 homeUnitId，没有可进入的室内地图。
    */
   readonly homeExit: string;
   /** 住宅单元 ID（home_<npcId>）；匿名来客为空 */
   readonly homeUnitId?: string;
-  /** 公寓单元号（101–302）：同一扇门里的各户按单元号错峰出门（43 号 §14.2）；独栋 / 双户没有 */
+  /** 公寓单元号（101–503）：同一扇门里的各户按单元号错峰出门（43 号 §14.2）；独栋 / 双户没有 */
   readonly homeUnitNo?: string;
   /** 正常步速（世界单位 / 秒）；主角步行 108 */
   readonly walkSpeed: number;
@@ -192,11 +195,11 @@ const every = (prefix: string, from: number, to: number, step: number, stops: re
 
 /**
  * 一位实名居民的时刻表：住宅从 townHomes 的 HomeUnit 取（43 号 §4.3 / §5.1），日程里不手写门锚点——
- * 回家条目里的 $home 占位符在这里换成该户的外门；homeUnitId = home_<npcId>，公寓八户另带单元号。
+ * 回家条目里的 $home 占位符在这里换成该户的外门；homeUnitId = home_<npcId>，公寓 14 户另带单元号。
  */
 function resident(npcId: string, walkSpeed: number, entries: readonly ScheduleEntry[], duty?: NpcSchedule['duty']): NpcSchedule {
   const unit: HomeUnit | undefined = homeUnitOf(npcId);
-  if (!unit) throw new Error(`43-A4：居民 ${npcId} 没有住宅单元（townHomes.ts 的 19 户里找不到）`);
+  if (!unit) throw new Error(`43-A4：居民 ${npcId} 没有住宅单元（townHomes.ts 的 25 户里找不到）`);
   return {
     npcId,
     homeExit: unit.doorAnchorId,
@@ -318,6 +321,10 @@ const BANK_VISIT: readonly ScheduleStop[] = [
   stop('door_bank', 'leave', { map: 'town', facing: 'down' }),
 ];
 /** M03 实名来客 Lin：进店 → 借车 → 逛货架 → 在收银队尾等候 */
+const marketTrip = (start: string, fallback: string): NonNullable<ScheduleEntry['visit']> => ({
+  shop: 'supermarket', openAt: t(start), closedStops: [stop(fallback, 'observe', { map: 'town' })],
+});
+const MORNING_SHOPPING = marketTrip('08:30', 't_market_watch');
 const MARKET_SHOPPING: readonly ScheduleStop[] = [
   stop('m_entry_in', 'leave', { map: 'supermarket', facing: 'right' }),
   stop('m_cart_rack', 'browse', { dwell: 6, facing: 'right' }),
@@ -395,11 +402,30 @@ function staffShift(staff: typeof BOUTIQUE_STAFF[keyof typeof BOUTIQUE_STAFF], s
   ], { mapId: shop, from, to });
 }
 
+export const RIDER_WAIT_SECONDS = 30;
+
+function ride(at: string, routeId: BusRouteId, from: BusStopId, to: BusStopId, noteEn: string, noteZh: string): ScheduleEntry {
+  return {
+    id: 'ride', start: t(at), transit: { from, to, routeId }, noteEn, noteZh,
+    stops: [stop(`${from}_wait`, 'wait', { dwell: RIDER_WAIT_SECONDS }), stop(`${to}_wait`, 'observe')],
+  };
+}
+
+function fashionVisit(id: string, at: string, stations: readonly string[], noteEn: string, noteZh: string, restAt = 't_fashion_view'): ScheduleEntry {
+  const outside = stop('door_boutique', 'observe', { facing: 'up', dwell: 3 });
+  const rest = stop(restAt, 'observe', { map: 'town', facing: 'up' });
+  return {
+    id, start: t(at), noteEn, noteZh, visit: { shop: 'boutique', closedStops: [outside, rest] },
+    stops: [outside, ...stations.map(name => stop(name, 'browse', { map: 'boutique', facing: 'up', dwell: 20 })),
+      stop('door_boutique', 'leave', { map: 'town' }), rest],
+  };
+}
+
 export const RESIDENT_SCHEDULES: readonly NpcSchedule[] = [
   ...Object.values(BOUTIQUE_STAFF).map(staff => staffShift(staff, 'boutique')),
   // 小镇 11 位居民。同一时刻不会有人重叠站在同一个锚点：路线模板的终点按人错开
   // （长椅各有独立座位，站立点各不相同），单测逐分钟审计。
-  // 19 位居民的家都在 43 号新增的 10 栋住宅里（townHomes.ts）：出门从自家门淡入，回家走到自家门口淡出进屋。
+  // 25 位居民的家都在 43 号新增的 10 栋住宅里（townHomes.ts）：出门从自家门淡入，回家走到自家门口淡出进屋。
   resident('claire', 92, [
       { id: 'morning', start: t('07:45'), stops: [stop('t_mayor', 'greet', { facing: 'down' })], noteEn: 'Greets everyone by the fountain', noteZh: '在喷泉边问候大家' },
       { id: 'patrol1', start: t('08:00'), stops: T01_PLAZA_PATROL, noteEn: 'Walks around the plaza', noteZh: '沿广场环道巡查' },
@@ -449,7 +475,7 @@ export const RESIDENT_SCHEDULES: readonly NpcSchedule[] = [
   ]),
   resident('princess', 90, [
       { id: 'hello', start: t('09:00'), stops: [stop('t_plaza_n', 'greet', { facing: 'down' })], noteEn: 'Greets friends at the plaza', noteZh: '在广场问候大家' },
-      { id: 'bank', start: t('10:00'), stops: [stop('door_bank', 'greet', { facing: 'down' })], noteEn: 'Welcomes everyone at Starlight Bank', noteZh: '在星光银行门前引导' },
+      { id: 'bank', start: t('10:00'), stops: [stop('t_bank_welcome', 'greet', { facing: 'down' })], noteEn: 'Welcomes everyone at Starlight Bank', noteZh: '在星光银行门前引导' },
       { id: 'lunch', start: t('12:00'), stops: [sit('plaza_bench_e', 1, 't_fountain_view')], noteEn: 'Lunch break on the east bench', noteZh: '广场东侧长椅午休' },
       { id: 'shop', start: t('13:00'), stops: [...t03(true).slice(0, 3), sit('market_bench_e', 2, 't_market_rest')], noteEn: 'Strolls the market street, then rests by the boutique', noteZh: '逛商业街，在精品店旁的长椅休息' },
       { id: 'patrol', start: t('16:00'), stops: [...T01_PLAZA_PATROL.slice(0, 4), sit('bank_bench_e', 2, 't_bank_rest')], noteEn: 'Strolls around the plaza, then rests by the bank', noteZh: '沿广场环道散步，到银行广场长椅休息' },
@@ -470,9 +496,9 @@ export const RESIDENT_SCHEDULES: readonly NpcSchedule[] = [
       goHome('home', '20:30', 'Goes home to rest', '回家休息', [homeBench('res_bench_s', 1)]),
   ]),
   resident('lin', 88, [
-      { id: 'shop', start: t('08:30'), stops: MARKET_SHOPPING, noteEn: 'Shops at Star Supermarket', noteZh: '在星光超市采购' },
-      { id: 'shop_queue', start: t('09:14'), stops: [stop('m_queue_3', 'queue', { facing: 'right' })], noteEn: 'Joins the checkout queue', noteZh: '到收银区排队' },
-      { id: 'checkout', start: t('09:15'), stops: MARKET_CHECKOUT_EXIT, noteEn: 'Checks out and leaves the market', noteZh: '结账离开超市' },
+      { id: 'shop', start: t('08:30'), visit: MORNING_SHOPPING, stops: MARKET_SHOPPING, noteEn: 'Shops at Star Supermarket', noteZh: '在星光超市采购' },
+      { id: 'shop_queue', start: t('09:14'), visit: MORNING_SHOPPING, stops: [stop('m_queue_3', 'queue', { facing: 'right' })], noteEn: 'Joins the checkout queue', noteZh: '到收银区排队' },
+      { id: 'checkout', start: t('09:15'), visit: MORNING_SHOPPING, stops: MARKET_CHECKOUT_EXIT, noteEn: 'Checks out and leaves the market', noteZh: '结账离开超市' },
       { id: 'rest', start: t('10:00'), stops: [sit('market_bench_w', 2, 't_market_rest')], noteEn: 'Rests in the market courtyard', noteZh: '商业庭院长椅休息' },
       // 午休：走回自家门口进屋，15:30 那一段再从自家门淡入出门
       goHome('nap', '12:00', 'Goes home for a nap', '回家午休'),
@@ -492,12 +518,7 @@ export const RESIDENT_SCHEDULES: readonly NpcSchedule[] = [
   ]),
   resident('chloe', 90, [
       { id: 'lane', start: t('09:00'), stops: t02(true), noteEn: 'Walks Home & Magic Lane', noteZh: '在小屋与魔法街散步' },
-      { id: 'boutique', start: t('10:00'), visit: { shop: 'boutique', closedStops: [stop('door_boutique', 'observe', { facing: 'up' })] },
-        stops: [
-          stop('door_boutique', 'observe', { dwell: 3, facing: 'up' }),
-          ...['bt_window', 'bt_gown2', 'bt_fitting1', 'bt_checkout'].map(at => stop(at, 'browse', { map: 'boutique', dwell: 15, facing: 'up' })),
-          stop('door_boutique', 'leave', { map: 'town', facing: 'down' }),
-        ], noteEn: 'Browses the Fashion House', noteZh: '逛星光时尚馆' },
+      fashionVisit('boutique', '10:00', ['bt_window', 'bt_gown2', 'bt_fitting1', 'bt_checkout'], 'Browses the Fashion House', '逛星光时尚馆'),
       { id: 'lunch', start: t('12:00'), stops: [sit('plaza_bench_e', 2, 't_fountain_view')], noteEn: 'Lunch break on the east bench', noteZh: '广场东侧长椅午休' },
       { id: 'shop', start: t('14:00'), stops: [stop('door_shop', 'observe', { facing: 'up' })], noteEn: 'Looks around Home & Living', noteZh: '在家居生活馆门前看橱窗' },
       { id: 'lane2', start: t('17:00'), stops: t02(true), noteEn: 'Walks Home & Magic Lane', noteZh: '在小屋与魔法街散步' },
@@ -521,6 +542,44 @@ export const RESIDENT_SCHEDULES: readonly NpcSchedule[] = [
       { id: 'park', start: t('15:00'), stops: [sit('park_bench', 1, 't_park_bench')], noteEn: 'Rests on the park bench', noteZh: '公园长椅休息' },
       { id: 'plaza', start: t('17:00'), stops: [stop('t_flower_s', 'observe', { dwell: 60, facing: 'down' }), stop('t_flower_n', 'observe', { facing: 'up' })], noteEn: 'Looks at the plaza flower beds', noteZh: '在广场看花坛' },
       goHome('home', '19:30', 'Goes home to rest', '回家休息'),
+  ]),
+
+  resident('june', 91, [
+    { id: 'draw', start: t('08:20'), stops: [stop('t_sketch_view', 'observe')], noteEn: 'Sketches pigeons by the fountain', noteZh: '在喷泉旁画鸽子' },
+    { id: 'ducks', start: t('11:00'), stops: [stop('t_duck_view', 'observe', { dwell: 20 }), sit('pond_bench', 2, 't_duck_view')], noteEn: 'Draws ducks by the pond', noteZh: '在池边画鸭子' },
+    fashionVisit('window', '14:30', ['bt_window'], 'Draws the window display', '画橱窗陈列'),
+    goHome('home', '17:50', 'Takes the sketchbook home', '带画本回家'),
+  ]),
+  resident('kai', 98, [
+    ride('08:10', 'bus_1', 'bus_magic', 'bus_market', 'Heads to the market from Magic Street', '从魔法街去超市站'),
+    { id: 'rest', start: t('10:40'), stops: [sit('market_bench_w', 1, 't_market_rest', 20), stop('t_market_watch', 'observe')], noteEn: 'Watches the buses near the market', noteZh: '在市集西椅旁看公交' },
+    { id: 'plaza', start: t('16:00'), stops: [stop('t_plaza_guide', 'greet')], noteEn: 'Shares directions by the plaza', noteZh: '在广场旁指路' },
+    goHome('home', '18:30', 'Heads home', '回家'),
+  ]),
+  resident('rue', 90, [
+    { id: 'window', start: t('09:40'), stops: [stop('door_boutique', 'observe', { dwell: 20 }), stop('t_textile_view', 'observe')], noteEn: 'Looks at the fabrics outside', noteZh: '在店外看布样' },
+    fashionVisit('collection', '10:20', ['bt_window', 'bt_gown2'], 'Compares dress fabrics', '比较礼裙布样', 't_textile_view'),
+    { id: 'park', start: t('13:30'), stops: [stop('t_park_bench', 'observe', { dwell: 20 }), stop('t_patchwork', 'rest')], noteEn: 'Matches fabric squares in the park', noteZh: '在公园配布样' },
+    goHome('home', '18:10', 'Heads home', '回家'),
+  ]),
+  resident('finn', 100, [
+    { id: 'kite', start: t('09:30'), stops: [stop('t_kite_view', 'observe')], noteEn: 'Watches a kite over the east field', noteZh: '在东侧草地旁看风筝' },
+    ride('11:40', 'bus_2', 'bus_home_s', 'bus_company', 'Heads to the bus company', '前往公交公司站'),
+    { id: 'plaza', start: t('15:30'), stops: [stop('t_plaza_kite', 'observe')], noteEn: 'Checks the wind by the fountain', noteZh: '在喷泉旁看风向' },
+    goHome('home', '18:00', 'Heads home', '回家'),
+  ]),
+  resident('tess', 89, [
+    { id: 'shop', start: t('09:50'), visit: marketTrip('09:50', 't_picnic_shop'),
+      stops: [...MARKET_SHOPPING.slice(0,4), ...MARKET_SHOPPING.slice(7,8), ...MARKET_CHECKOUT_EXIT.slice(0,-1), stop('t_picnic_shop', 'rest', { map: 'town' })],
+      noteEn: 'Shops for a picnic', noteZh: '买野餐用的食材' },
+    { id: 'park', start: t('12:30'), stops: [sit('park_bench', 2, 't_park_bench', 20), stop('t_picnic', 'rest')], noteEn: 'Has a picnic near the park bench', noteZh: '在公园长椅附近野餐' },
+    goHome('home', '17:40', 'Heads home', '回家'),
+  ]),
+  resident('hugo', 85, [
+    { id: 'clock', start: t('08:50'), stops: [stop('bus_home_e_wait', 'observe')], noteEn: 'Checks the station clock', noteZh: '核对站钟' },
+    { id: 'fountain', start: t('11:30'), stops: [stop('t_clock_view', 'observe')], noteEn: 'Compares the clocks at the plaza', noteZh: '在广场校表' },
+    { id: 'market', start: t('15:10'), stops: [sit('market_bench_w', 1, 't_market_rest', 120), stop('t_picnic_shop', 'observe')], noteEn: 'Rests by the market clock', noteZh: '在市集西椅旁歇脚' },
+    goHome('home', '18:50', 'Heads home', '回家'),
   ]),
 
   // 超市 3 位职员（营业 08:00–21:00）：闭店后从超市出口走回自家门口进屋
@@ -606,37 +665,11 @@ export interface VisitorTemplate {
   /** 一次来访从进店到离店的最长分钟数（单测核对实际时间线不超；运行服务据此回看还可能在场的来客） */
   readonly visitMinutes: number;
   readonly maxConcurrent: number;
-  readonly supply?: 'visits';
   /** 按顺序循环使用的匿名外观 */
   readonly presets: readonly string[];
   /** 进店到离店的固定站点（第一站的到达时刻 = 进店时刻） */
   readonly stops: readonly ScheduleStop[];
 }
-
-/** 超市匿名顾客：09:00–11:30、14:00–17:30、18:00–20:30，每 15 分钟一位，最多 3 位同时在店 */
-export const MARKET_VISITORS: VisitorTemplate = {
-  mapId: 'supermarket',
-  windows: [[t('09:00'), t('11:30')], [t('14:00'), t('17:30')], [t('18:00'), t('20:30')]],
-  interval: 15,
-  supply: 'visits',
-  visitMinutes: 6,
-  maxConcurrent: 3,
-  presets: ['citizen_adult_man_2', 'citizen_adult_woman_2', 'citizen_young_man_2', 'citizen_young_woman_2', 'citizen_young_boy_2', 'citizen_young_girl_2'],
-  stops: [
-    stop('m_entry_in', 'leave', { map: 'supermarket', facing: 'right' }),
-    stop('m_cart_rack', 'browse', { dwell: 6, facing: 'right' }),
-    stop('m_gate', 'leave', { facing: 'right' }),
-    stop('m_produce', 'browse', { dwell: 50, facing: 'up' }),
-    stop('m_grocery', 'browse', { dwell: 40, facing: 'up' }),
-    stop('m_meat', 'browse', { dwell: 40, facing: 'up' }),
-    stop('m_seafood', 'browse', { dwell: 40, facing: 'up' }),
-    stop('m_dairy', 'browse', { dwell: 40, facing: 'up' }),
-    stop('m_queue_1', 'queue', { dwell: 20, facing: 'right' }),
-    stop('m_pickup', 'queue', { dwell: 10, facing: 'up' }),
-    stop('m_cart_return', 'leave', { dwell: 6, facing: 'up' }),
-    stop('m_exit_out', 'leave', { facing: 'up' }),
-  ],
-};
 
 /** 银行匿名来客：09:15–18:30，每 30 分钟一批，最多 2 位同时在行 */
 export const BANK_VISITORS: VisitorTemplate = {
@@ -659,7 +692,7 @@ export const BANK_VISITORS: VisitorTemplate = {
 export function scheduleForHours(schedule: NpcSchedule, table: ShopHoursTable): NpcSchedule {
   const duty = schedule.duty;
   if (!duty || !isShopId(duty.mapId)) {
-    const closed = (entry: ScheduleEntry) => entry.visit && !isShopOpenAt(entry.visit.shop, entry.start, table);
+    const closed = (entry: ScheduleEntry) => entry.visit && !isShopOpenAt(entry.visit.shop, entry.visit.openAt ?? entry.start, table);
     if (!schedule.entries.some(closed)) return schedule;
     return { ...schedule, entries: schedule.entries.map(entry =>
       closed(entry) ? { ...entry, stops: entry.visit!.closedStops } : entry) };

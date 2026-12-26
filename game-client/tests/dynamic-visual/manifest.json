@@ -18,6 +18,7 @@
     "game-client/tests/dynamic-visual/adapters/garment.ts",
     "game-client/tests/dynamic-visual/adapters/human.ts",
     "game-client/tests/dynamic-visual/adapters/pet.ts",
+    "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
     "game-client/tests/dynamic-visual/adapters/worldTrace.ts",
     "game-client/tests/dynamic-visual/assertions/index.ts",
     "game-client/tests/dynamic-visual/core/planner.ts",
@@ -32,10 +33,11 @@
     "game-client/tests/dynamic-visual/scenarios/doc57Traces.ts",
     "game-client/tests/dynamic-visual/scenarios/doc65MarketLife.ts",
     "game-client/tests/dynamic-visual/scenarios/doc66KitchenHands.ts",
+    "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
     "game-client/tests/dynamic-visual/selection.mjs",
     "shared/actor/clothing.ts"
   ],
-  "sourcesDigest": "307e50f2f2d6188c35bbbef362503a325a27a58ab77462ff8346d4c21f4ee07c",
+  "sourcesDigest": "fe4251e479bf87ad3136bdf636422ac69d69ea04a09ba35a58557c290a88ce72",
   "scenarios": [
     {
       "id": "doc57.pets",
@@ -246,6 +248,16 @@
         "shared/kitchen/kitchenRecipes.ts"
       ],
       "caseCount": 48
+    },
+    {
+      "id": "doc74.actions",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "caseCount": 11
     }
   ],
   "runners": [
@@ -320,6 +332,15 @@
         "doc67.kitchen-contact"
       ],
       "shardCount": 12
+    },
+    {
+      "file": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "kind": "e2e",
+      "runner": "scene",
+      "scenarios": [
+        "doc74.actions"
+      ],
+      "shardCount": 4
     },
     {
       "file": "game-client/tests/unit/actor/doc54AnimalGait.test.ts",
@@ -3500,7 +3521,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.16ms",
-      "caseHash": "27ec8978238d311be67ad6fdb23ed66a35c565c40a9689d0c094c9f3042cabee",
+      "caseHash": "6c268439ad98195c5dc68f588c049f5f846500024041d7e6635017b956c35e6c",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3518,7 +3539,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.16ms.cruise",
-      "caseHash": "2bf7b37dfa31f3ce5c6e3dfa5452bd18cf8cab827e8e60eeeaae734cdf99a202",
+      "caseHash": "84fa50dee134bee3cf3b03a525b4f2a68dc104f7a92ad8de513e930551bab27d",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3536,7 +3557,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.33ms",
-      "caseHash": "59009ba0da7dfc0b8f88f1c93208b91e6e08686eec854b7f8b2610b1a68d0c4e",
+      "caseHash": "d03a0e2d93f21b8464d2dca91def521c1f438da13084241f2d8de0265835354a",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3554,7 +3575,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.33ms.cruise",
-      "caseHash": "0b0e0f3b5962860366b495df8b304a00513e894e35755dc141550754bfe5559f",
+      "caseHash": "18d5043cc7a22d4a399a0f555bb7c142e0bc76151f7787687a6b96d000a143d1",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3572,7 +3593,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.100ms",
-      "caseHash": "845ad11918077e644033bed0a9c8d9b6a218bb6f38f41830aa8fc03d753d9b6d",
+      "caseHash": "2cfc372233cb5f13c77b30ed4662b706eaaba9ed36ad858c1f96b2b4e4482086",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3590,7 +3611,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.100ms.cruise",
-      "caseHash": "e43f89c58da64597c3a8dbfe8f4d9f02a37dd264eb946ff3dc2a69f90ddc6453",
+      "caseHash": "0aa0fa7b0fe1513128602fe04181f9e106c84af7b001fd6461145f33f15bf3c6",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3608,7 +3629,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.250ms",
-      "caseHash": "10a54d3d39be1f0c8697e3203d52c71fb9275b77969d8dc9b6742d5fb9c522d3",
+      "caseHash": "ac442a025368d80d266c0bd17274522f5aca535973e3fa7ac332c82a50569b4f",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3626,7 +3647,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-east.250ms.cruise",
-      "caseHash": "02b92857ee855d7c51bc9030638ddb1d56b573e5660a1afaa70d2dc172da7d4b",
+      "caseHash": "8a3e5a3729c0169f41df1eff58d96b2c8087b9656677330d631d1aa5b07671eb",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3644,7 +3665,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-west.16ms",
-      "caseHash": "37e297148f2cfe2a279d254b3c533c4bf89d9622cc96bd66c1257ab27343ad58",
+      "caseHash": "8616ab00dc9d4de846c13bd2b537a53aec69259e827d7f0e79ebd9db93d2055c",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3662,7 +3683,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-west.33ms",
-      "caseHash": "204ec2dcc119f0b9679b773e2cf00e91da646df68ae59c607668957188c53cdf",
+      "caseHash": "da985ae90ee2c7bd7a99d937c7581912077a9e56a0737c9aa72b5d7903b8e4f5",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3680,7 +3701,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-west.100ms",
-      "caseHash": "3a18f66e16ddb8bff28d9b38263a7ceec77f88af84f44dd169ccb992dfff3e4e",
+      "caseHash": "5e943c1de9a0671c0066478e729cf3361d43e7987bcf3691b29d01347e33d1af",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3698,7 +3719,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-west.250ms",
-      "caseHash": "ac938ac259adf26df166c466c1cbba41abbc657399da53198f0615949ddba384",
+      "caseHash": "f2c6e3c3addacf72a46aa6637fde1ad07b61b71636a0dced134ae8c7336bbab3",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3716,7 +3737,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-north.16ms",
-      "caseHash": "86af16b2e2f3c300c5f6b57abfb82c0f70ab6f7b7bb84d0bcb2d5832f327c6b3",
+      "caseHash": "64f73d2f86375235db98fb1d3b801ea31ced7b5f1ede2ef24887447fca630f0a",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3734,7 +3755,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-north.33ms",
-      "caseHash": "eac8c747e9e0b838858e29d9fb4add4cbf44d880a475b5c826e5c4611fce4fa2",
+      "caseHash": "4fac5f24b27c17e918cae96bb0435653d2c50cee74cef1e073de6d2c62b57579",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3752,7 +3773,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-north.100ms",
-      "caseHash": "360f8d3dd6691162a38f827701d598f641cfd5343f0c8983f76d9c9897d494e0",
+      "caseHash": "3054697c7cc9a46350c020f283fd8922fb49eb0d707d643d80898315320bb6b7",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3770,7 +3791,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-north.250ms",
-      "caseHash": "e1a59c2ede2e1da808fa0165068afe26cf6623d604bacfd443c3f3adbaadb70e",
+      "caseHash": "42b249fe3df7a370e055429ac78e038655a1aaf47b3d02a950ceb216191a29a0",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3788,7 +3809,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-south.16ms",
-      "caseHash": "941438834c7f31b9805e14d2de325c78c21c46337228a82f7bc05b6f9ea47d56",
+      "caseHash": "5f8ec54bd4aa507d38ef601b2e0e43ec3b0b6e141ebdae433e6b41cc3393358a",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3806,7 +3827,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-south.33ms",
-      "caseHash": "9ada3fe0a7b8a92401b2a393886b7bcce4134020976ac7509666e2bfadb3bae6",
+      "caseHash": "24b032d879df20af93bb0292a0e29ac91999b47b2dd6ce7752bcc3737b70742a",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3824,7 +3845,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-south.100ms",
-      "caseHash": "fbf5b304510863a4169bfc254d16aedb4b357a9888c3c3ba1e7023062e8fea9b",
+      "caseHash": "8ed2bfc46d24c6a459f3474d82eafa838c574419b4540aef1e8d441f81802fe0",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3842,7 +3863,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-south.250ms",
-      "caseHash": "00a1ab844adb08138dcff043302a406649f722e7a3188f15fefa8ce9d7099c0d",
+      "caseHash": "2c059a02555f7aae807196a6d822a8323bdb4865b0aebdfeda4eb446a3cdaada",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3860,7 +3881,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-diagonal-ne.16ms",
-      "caseHash": "a0014cec7d01863d118e4ddfd3d2e1a23fde18b8afdf339a489c73386f1aa361",
+      "caseHash": "3b9be99454cb186a350ebf73ca2a5fde6b3d95482c211739ff198d474855836c",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3878,7 +3899,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-diagonal-ne.33ms",
-      "caseHash": "decaebbb2611eddce12ef49de642b45b2e0022be712cdcc56e33e0a1b086b60e",
+      "caseHash": "3d5253db961be16085ecb112912b5aea119451826ee3d4245b7a293cbb86cbdb",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3896,7 +3917,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-diagonal-ne.100ms",
-      "caseHash": "dc66e5761577ba6f94d2892ffb1ca80a1289afded97206d917bc56dbb016b745",
+      "caseHash": "45ada97225177730305353d70f780ea8a6d1ab839b565f39a8ccbcae0e7dd220",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3914,7 +3935,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.walk-diagonal-ne.250ms",
-      "caseHash": "dd6954ef45a91ed5bf001c33173cbf8e649095652df05908516e4417103afbe4",
+      "caseHash": "0d194593733959d8b2338d5a671208584fd1b8d3921da921f8746d40ce5985f7",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3932,7 +3953,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-es.16ms",
-      "caseHash": "b2aaf7e964e6fb6e7cf127e5e90d803eba41f4a3c4d04381fd3a72e75b4cb9a6",
+      "caseHash": "8c592f9b31b00c6d0a632f51ca115b78c7f177dcf2f6d624fefaf71de4090a44",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3950,7 +3971,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-es.33ms",
-      "caseHash": "5374c1ce196d43fdc6ccd354ad37598842fbfa7a55e07d6175afaba47f6937af",
+      "caseHash": "0dbaa36aed1d26fc62f3448f3db59b5533763edd1377a8ea6232bd427fdb948b",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3968,7 +3989,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-es.100ms",
-      "caseHash": "00fba4d635f2e4687efe1af999dc5b8012dfbf37e322749fd54dd16ece40be25",
+      "caseHash": "c3e58f3652557196ff1e5d5ff83ef9c450f72ffbf6e6de968304924b0c88c289",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -3986,7 +4007,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-es.250ms",
-      "caseHash": "a891ea0aaa35ce1ca21eac8fb0aa01f3c0f8a17339c7227504b0eed904b2f6d8",
+      "caseHash": "48934b10e3363dc6f853dfb028d38fca31723eca05791b4348255cc93417e0d0",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4004,7 +4025,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-nw.16ms",
-      "caseHash": "d381e4686927b0da9b7cb46556764d179f50b472fd572add49885b37578fea54",
+      "caseHash": "67f7e41894356f0212a70ef665bb37f055056eb08592418b7273946c2dd40571",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4022,7 +4043,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-nw.33ms",
-      "caseHash": "b056a2e1b2042a2946c51292146bbd95b14e5968ceeec1681e6e4fb72eaccf5e",
+      "caseHash": "120f9744b07c857ee6afd34fce6cf705060fcb6bf9399598b0c024db23c9ec5b",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4040,7 +4061,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-nw.100ms",
-      "caseHash": "30077b1a216fe438240187ea81d08191ef4a2dcd708694857dcb2abe046c5abf",
+      "caseHash": "a65760bb387cc2dbf8cb79550629b07d51946f337d071e96366a8be4a765b0bc",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4058,7 +4079,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.corner-nw.250ms",
-      "caseHash": "6dec85b2c4d57a6c1ed0eed06770740ddb4cca486dbc7a1c517c1385ee6a4c1d",
+      "caseHash": "ad884d1be7f2e8a8389f692c3d51c05fe1fa28e8b5c65c1bfd037e9f3c715e1c",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4076,7 +4097,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.jog-east.16ms",
-      "caseHash": "57a546de3375663027cc59ba7a2e8c31eab9cdc9eeb9fc8ecfc2d4d96b56ff65",
+      "caseHash": "56489d72056ffad84ed4c869f4cfd2e39d272f2be8949abdb79d37eb03cf57e7",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4095,7 +4116,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.jog-east.33ms",
-      "caseHash": "a23f45ab4aea159027eb72430dc8f0857f6621b21c66e4c080983cc78daabfe0",
+      "caseHash": "6b4121036ae71458e64d3a29e13b87c15d9e8c47ad0f8d0c9a453f7d85968e76",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4114,7 +4135,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.jog-east.100ms",
-      "caseHash": "7519d4dd75375a21fa1f776882c9cf77195015a51182f7bb37a811ecadeed6f6",
+      "caseHash": "8de09160055589a3ca5a81033b5637c0c057d04fc3ceed2f6e5cf46f667aebed",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4133,7 +4154,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.jog-east.250ms",
-      "caseHash": "4723f6528a308e0c2af06045222ac886aa30bb9ac1d1d237e5b294e40d932967",
+      "caseHash": "14f11c9da9c0eba931e5f94c9bd1103d55218ca07620d175470e1cc834a1fd79",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4152,7 +4173,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.door.16ms",
-      "caseHash": "af4ede059d0c920eb2c279b46a725531ef9c3312958e4b172c100b301d04623b",
+      "caseHash": "935290255dc9f36eddf62ad1f5c31eae23d14c217b46bb45ab384a395fd6945a",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4171,7 +4192,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.door.33ms",
-      "caseHash": "60fef3acd7daf8cb4a8fbdf098ca915e07687b35459da6548913fb5fc883a4f0",
+      "caseHash": "34f8ac98f86dc19a7928406a1230d90797e41019fb3602a98589fd02209d8383",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4190,7 +4211,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.door.100ms",
-      "caseHash": "01ff764854bed1a209a75437485a43956a0775d8b1d81f67b30bab02821e10ba",
+      "caseHash": "90d9c3f9f91326718fc117b35f68be467ee074b89300bc9faa921eac1737e7e6",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4209,7 +4230,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.door.250ms",
-      "caseHash": "f9a071811cda68caf8e7f0b2e8a4a30c38393297d0ade4de44355be437356a61",
+      "caseHash": "c98ba906a7796b0ac5737eed61ccf52cc5b6fc09fe5e864e856782220d3b2125",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4228,7 +4249,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.obstacle-stop.16ms",
-      "caseHash": "2fde30bd270d311e41e6413e47b11edf880035b2d03da6a16b4fb0eba18bbf05",
+      "caseHash": "00b193c4396815418b8d6baab3a443cfcb449704d04f0c8c3ea3917a138090bc",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4247,7 +4268,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.obstacle-stop.33ms",
-      "caseHash": "91fcaa5a7d22c44781eba32aa80419adddc544bcc9b7352ac410e3434412a5e7",
+      "caseHash": "9c53abc3c7c4e02261081d8a1805b1f9c9387e32869c78478be9531144c09256",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4266,7 +4287,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.obstacle-stop.100ms",
-      "caseHash": "fbc5fb82bab8d4a5e1dd54730e1824b5801168703ca82473c67a0f34149614fe",
+      "caseHash": "70264a21eaf7fd124887072b434d8bb2ed3ba10fd66789c1ae6ea722b162d28c",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4285,7 +4306,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.obstacle-stop.250ms",
-      "caseHash": "238da9a21ca21a54001776a026ad20412ffd9d7d267daa0ced27c669eb2d312b",
+      "caseHash": "f58a308795135e6dd16ca05689903fe16854c5b5c21e10c66eb287f3eccd115e",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4304,7 +4325,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.slide.16ms",
-      "caseHash": "27ffee409cfffc91efd62929574a1c7608175ee81801378d25fe989c692aa579",
+      "caseHash": "213f1226b1ef8069b985d01cc95549ad3b8dad5fe9ed0a479bf34df2641f79c6",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4323,7 +4344,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.slide.33ms",
-      "caseHash": "b0ed5c86601aa2e02a8c750949a61a61caf9c25bcc59cf55e0976bbb061a8c0c",
+      "caseHash": "638ed903ef4591a4dc3728a49d3841e1963facd84c6b1723584e16441ec03817",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4342,7 +4363,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.slide.100ms",
-      "caseHash": "9524bd88b829d0d1e9ac46939c2b7d9605f3b6a5625562881a4c76de67e6b779",
+      "caseHash": "97b6630b64cdaa8469dcedae6e819a01d4ab3ab998a8a06860d8c80d04422dbc",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4361,7 +4382,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.slide.250ms",
-      "caseHash": "abb8ad24fc3f92c7be69098c7a853d4f62797b5c995a10479fde54b75e6baf07",
+      "caseHash": "c6ecd690e43f6464beb0c7ada3fb812fdc6fb40ee2673ee477d1312de7450c4a",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4380,7 +4401,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.replan-sofa.16ms",
-      "caseHash": "a4174bd468ba73e81276df5c38f32aa74d30750c660885fee66081509e5f8d64",
+      "caseHash": "0aeb9113ca213aae8cbf076d6a6a9db3976d33c8655c35bf3b6d32130c8042dd",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4399,7 +4420,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.replan-sofa.33ms",
-      "caseHash": "1bc577c31af321917d3a13545e712eca9ded5df849d18582934ceb85f8f8aa10",
+      "caseHash": "22164025e2cc0b4f1955ace9ba244e319739e21a48e78255c23d62c19a28fcbc",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4418,7 +4439,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.replan-sofa.100ms",
-      "caseHash": "fe9264092ce82555d2f1e249af562094db48d64b2f5d15d14d9ac09ef303b1ce",
+      "caseHash": "4d0d946b0489855dffe9234ae1bba6ab336bcb486f53d227de55f1c1d83a6270",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4437,7 +4458,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.replan-sofa.250ms",
-      "caseHash": "69c1b6dcd619c5d3e27b16a1954a8bb0e2c7db98ca8c78e0d2f79f8829b5ebed",
+      "caseHash": "8c02e2f82d92b0be2bdf8afc5bbc9a4d370236a592dee005dfde1fd3be7ddfcb",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4456,7 +4477,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.blocked-recover.16ms",
-      "caseHash": "7e0a19ac6e58658a4a31f77002c8124f060d0c8f757e6dbd074005ac108377f2",
+      "caseHash": "66524f94eda1acc3d26528b574abe2d97b321840a0fee9d52344af763cfa3e86",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4475,7 +4496,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.blocked-recover.33ms",
-      "caseHash": "579c37a1d41b345b9b842514da23110ba786760e828c199b35abff32a180aac7",
+      "caseHash": "1890598d8589cf371e85077abddf80c3fed1c5346e6f8d3e430d5bad9b4199b9",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4494,7 +4515,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.blocked-recover.100ms",
-      "caseHash": "e139d02468cbaeb753334894aa4f3cf70f46f5777ad5e5c7e2016183ec015522",
+      "caseHash": "273213496f27512968efec4f663529e6b32bf310c2ff27474951332479435b51",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -4513,7 +4534,7 @@
     {
       "scenario": "doc57.traces",
       "caseId": "doc57.trace.blocked-recover.250ms",
-      "caseHash": "4a3abc237da567cbf291c88117b805c26073af04149ccfa0da49ac0f65259ffe",
+      "caseHash": "c89bc3aba302ee0e30b1f6aa137cee8532e0c4888c29bd3b8241487918a27ead",
       "spec": null,
       "unit": "game-client/tests/unit/rendering/dynamicVisualTraces.test.ts",
       "domain": "movement",
@@ -43662,9 +43683,196 @@
         "sampleMode": "continuous",
         "minFrames": 28
       }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.wave",
+      "caseHash": "737d36fe396e56e7c9cf2bc2a835d0801d19fbfc349de4e78920aa3151d0941b",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 90
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.nod_holding",
+      "caseHash": "3f34f7bee7d0610fb0d850e24954dc64b16995dd51840e44ea6cfe81cc0966cc",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 75
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.walk_run",
+      "caseHash": "84fcefd81d83d913bb1fad651d23e94ec45e4c84525b1b05e8152ecd7c5199a0",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 150
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.sit_chair",
+      "caseHash": "861f6a0885dcd18669c6e4e2394ef3050b7864e21fbe936f844b1fafaad51c51",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 120
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.stock_place",
+      "caseHash": "29a7206aa67d71c01ecf2041fc6b0844b93cdbbea4edf13cef06e8d580dcb82d",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 150
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.fitting_cycle",
+      "caseHash": "01b4c9ef253cf0d6b7ae78c11bc3d96d45920e6f25975c32d3f43e26669a34fc",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 200
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.umbrella_open",
+      "caseHash": "3eba1a696ee34b85e108e9373acf54ce861dac5c94dffefe0b2dd330aecb1ae0",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 150
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.turn_corner",
+      "caseHash": "26374ed6a088ee57f9d886955a539389331bbac9077033007900ee2c88aa042f",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 150
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.brake_stop",
+      "caseHash": "8ac540944532ee5e16972f2bc8809876acf61172002f837bbfd32ddcd68ee1fd",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 130
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.auto_door",
+      "caseHash": "5608a8d3cc32437d6dd14dbae085161187761502d74b66af0e102e596504056b",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 120
+      }
+    },
+    {
+      "scenario": "doc74.actions",
+      "caseId": "doc74.action.bus_board",
+      "caseHash": "e86a81cd888ae7d6aaa17484005e30ad19dacb318c3be588ae7bc49ed8f96550",
+      "spec": "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts",
+      "domain": "town",
+      "dependencies": [
+        "game-client/tests/dynamic-visual/adapters/plan74Actions.ts",
+        "game-client/tests/dynamic-visual/scenarios/doc74Actions.ts",
+        "game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts"
+      ],
+      "timeline": {
+        "kind": "transition",
+        "sampleMode": "continuous",
+        "minFrames": 240
+      }
     }
   ],
   "totals": {
-    "cases": 1188
+    "cases": 1199
   }
 }

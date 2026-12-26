@@ -683,6 +683,11 @@ test('business directories classify new and existing source and tests with the s
   for (const file of ['game-client/src/core/gm/gmClock.ts', 'game-server/src/gm/gmClock.ts', 'game-server/tests/gm/gmClock.test.ts', 'shared/gm/gmClock.ts']) {
     assert.deepEqual(businessDomains(file), ['clock', 'gm'], file);
   }
+  for (const path of ['game-client/src/core/scene/transit/windowProjection.ts', 'game-client/src/ui/scene/transit/transitCabinView.ts']) {
+    assert.deepEqual(businessDomains(path), ['transit']);
+    const { domains } = classify(path, { coverage: 'focused' });
+    assert(domains.includes('bus_company') && domains.includes('town'), path);
+  }
   assert.deepEqual(businessDomains('game-server/src/bus_company/bus.ts'), ['bus_company', 'town']);
   assert(classify('shared/bus_company/bus.ts').domains.includes('town'));
   assert.deepEqual(scopeDomains('game-server/tests/clock/boundaries.test.ts'), ['server']);

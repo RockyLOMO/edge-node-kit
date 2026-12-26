@@ -203,8 +203,10 @@ function busUniformOverlay(uniform: 'bus_clerk' | 'bus_driver', view: GarmentVie
   const top = 196;
   if (view === 'back') {
     const yoke = uniform === 'bus_driver' ? '#172554' : '#0284C7';
+    // 画真实有面积的背面育克/后领面片：单条零高度水平描边线会让外层 <g data-uniform> 的 bbox 高度为 0。
     return `<g class="layer-uniform" data-uniform="${uniform}">
-      <path d="M140 212 H180" stroke="${yoke}" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>
+      <path d="M136 200 L160 208 L184 200 L182 218 Q160 226 138 218 Z" fill="${yoke}" stroke="#93C5FD" stroke-width="1.2" stroke-linejoin="round" opacity=".95"/>
+      <path d="M146 204 L160 211 L174 204" fill="none" stroke="#CBD5E1" stroke-width="1.6" stroke-linecap="round"/>
     </g>`;
   }
   if (view === 'left' || view === 'right') {

@@ -217,6 +217,7 @@ function assertStarterCatalogCompatibility(catalog: StarterCatalog): void {
   if (intro.id.length > 64 || intro.kind.length > 32 || intro.scene.length > 32 || intro.npc.length > 32 || intro.title.length > 160) {
     contentError('开局模板字段超出存档白名单');
   }
+  if (!/^[A-Za-z0-9_.-]{1,128}$/.test(intro.firstStepId)) contentError('开局模板首步 stepId 超出存档白名单');
   if (catalog.knownRecipeIds.length > 50) contentError('开局已会食谱超过存档上限');
   for (const id of catalog.knownRecipeIds) if (id.length > 32) contentError(`食谱 id 过长：${id}`);
   if (!/^[A-Za-z0-9_-]{0,32}$/.test(catalog.defaultVoice)) contentError('默认声音 id 不合法');
@@ -295,6 +296,7 @@ function buildOpeningQuest(catalog: StarterCatalog, characterId: string, now: nu
     params: {},
     seed: fnv1a32(`${template.id}:${characterId}`),
     stepIndex: 0,
+    stepId: template.firstStepId,
     stepState: { done: [], flag: false },
     cooked: [],
     status: 'active',

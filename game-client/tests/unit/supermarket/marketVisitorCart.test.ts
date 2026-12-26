@@ -7,18 +7,18 @@ import { MarketDoors } from '../../../src/core/scene/supermarket/marketDoors';
 import { MARKET_DIVIDER_WALLS, MARKET_GATE_OPENINGS, MARKET_NPC_STANDS, MARKET_STAFF_TROLLEY_PROBE } from '../../../src/core/scene/supermarket/marketLayout';
 import { npcActorId, type NpcPlacement } from '../../../src/core/scene/actor/npcRuntime';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
-import { MARKET_VISITORS } from '../../../src/core/scene/actor/npcSchedules';
+import { startShoppers, walkShopperUntil } from './marketShopperFixture';
 import { SceneNpcLayer, actorPoseSnapshot } from '../../../src/ui/scene/actor/npcProjection';
 import { SceneRenderer } from '../../../src/ui/scene/rendering/sceneRenderer';
-import { parseVisitorId, registerVenueNpcCollision, unregisterVenueNpcCollision, visitorId, worldNpcs, WorldNpcService } from '../../../src/ui/scene/actor/worldNpcs';
+import { registerVenueNpcCollision, unregisterVenueNpcCollision, worldNpcs } from '../../../src/ui/scene/actor/worldNpcs';
 import { FakeSvgEl, makeEntityNode, makeWorldSvg, parseFakeSvg } from '../../fakeSvg';
 import { loadContent } from '../../helpers';
 
 const date = '2026-12-21';
 const now = Date.parse(date + 'T02:07:00Z');
 const mapId = 'supermarket';
-const visitor = visitorId(mapId, date, 607, { visitSeq: 1, slot: 0, generation: 0 });
-const neighbour = visitorId(mapId, date, 607, { visitSeq: 1, slot: 1, generation: 0 });
+const visitor = 'lin';
+const neighbour = 'rue';
 const shelf = { mapId, anchorId: 'm_produce', x: 600, y: 321, facing: 'right' } as const;
 const rack = { mapId, anchorId: 'm_cart_rack', x: 244, y: 372, facing: 'right' } as const;
 
@@ -48,10 +48,6 @@ afterEach(() => {
 it('访客自己的购物车在行走和浏览时随同一节点绘制，还车或退场后不留车', () => {
   const holding = new Set<string>();
   let hailing = false;
-  const appearances = new Map([
-    [visitor, MARKET_VISITORS.presets[0]!],
-    [neighbour, MARKET_VISITORS.presets[1]!],
-  ]);
   const positions = new Map<string, NpcPlacement>([
     [visitor, placing(visitor, rack)],
     [neighbour, placing(neighbour, rack)],
@@ -61,8 +57,6 @@ it('访客自己的购物车在行走和浏览时随同一节点绘制，还车�
   vi.spyOn(worldNpcs, 'tick').mockImplementation(() => {});
   vi.spyOn(worldNpcs, 'setSeatTakenProvider').mockImplementation(() => {});
   vi.spyOn(worldNpcs, 'placement').mockImplementation(id => positions.get(id) ?? null);
-  vi.spyOn(worldNpcs, 'visitorsNow').mockImplementation(() => [...appearances.keys()]);
-  vi.spyOn(worldNpcs, 'visitorAppearanceOf').mockImplementation(id => appearances.get(id));
   vi.spyOn(worldNpcs, 'marketVisitorHasCart').mockImplementation(id => holding.has(id));
   vi.spyOn(worldNpcs, 'marketTrolleyHeldBy').mockImplementation(id => id === 'sam');
   vi.spyOn(worldNpcs, 'pauseReason').mockImplementation(id => id === visitor && hailing ? 'hail' : null);
@@ -135,10 +129,9 @@ it('访客自己的购物车在行走和浏览时随同一节点绘制，还车�
 });
 
 it('真实来访路线只在同一访客完成借车与还车站位时改变购物车归属', () => {
-  const world = new WorldNpcService([]);
   const registry = buildMarketEntityRegistry();
   const doors = new MarketDoors();
-  const opening = Date.parse(date + 'T00:00:00Z');
+  const opening = now;
   const view = { mapId, player: { x: 100, y: 482 } };
   const dividers = new Set(MARKET_DIVIDER_WALLS.map(wall => `${mapId}:wall:${wall.id}`));
   const barriers = registry.queryMapColliders(mapId).filter(collider =>
@@ -154,12 +147,20 @@ it('真实来访路线只在同一访客完成借车与还车站位时改变购�
   }
   const { gate_one_way_entry: gate, gate_checkout_exit: checkout } = MARKET_GATE_OPENINGS;
   registerVenueNpcCollision(mapId, registry, buildMarketEntityNav(registry).inflated);
+  const { world, end, pool } = startShoppers({ ids: [visitor, neighbour], now: opening });
   const unbind = world.bindMarketDoorMotion(doors, new OccupancyManager());
-  const end = world.beginMarketVisit(1, () => true, opening, 42);
   try {
     const dt = 32;
     world.tick(opening, dt, view);
-    const id = world.visitorsNow(mapId, opening).find(candidate => parseVisitorId(candidate)?.identity?.slot === 0);
+    for (const resident of [visitor, neighbour]) {
+      expect(world.placement(resident, opening)?.mapId).toBe('town');
+      expect(world.marketVisitorHasCart(resident)).toBe(false);
+    }
+    // The nearest person may reach the portal first even when offered the second slot.
+    const firstArrival = (at: number) => world.visitorsNow(mapId, at).find(candidate =>
+      world.placement(candidate, at)?.mapId === mapId);
+    const arrivedAt = walkShopperUntil(world, doors, opening + dt, view, at => !!firstArrival(at));
+    const id = firstArrival(arrivedAt);
     if (!id) throw new Error('第一位访客没有从超市入口入场');
     expect(world.marketVisitorHasCart(id)).toBe(false);
 
@@ -168,17 +169,25 @@ it('真实来访路线只在同一访客完成借车与还车站位时改变购�
     let passedCheckout = false;
     let returned = false;
     let sawAnotherEmptyVisitor = false;
+    const arrivals = new Map<string, number>([[id, arrivedAt - opening]]);
+    const loans = new Map<string, number>();
     let last: unknown;
-    let previous = world.placement(id, opening)!;
-    for (let offset = dt; offset <= 120_000; offset += dt) {
+    let previous = world.placement(id, arrivedAt)!;
+    expect(previous).toMatchObject(MARKET_NPC_STANDS.m_entry_in);
+    for (let offset = arrivedAt - opening + dt; offset <= 120_000; offset += dt) {
       const at = opening + offset;
       const actors = world.marketDoorActors(at);
       doors.tick(dt, actors);
       const oldOwnership = world.marketVisitorHasCart(id);
       world.tick(at, dt, view);
+      for (const other of world.visitorsNow(mapId, at)) {
+        if (!arrivals.has(other) && world.placement(other, at)?.mapId === mapId) arrivals.set(other, offset);
+        if (!loans.has(other) && pool.hasHeld(other)) loans.set(other, offset);
+      }
       const position = world.placement(id, at);
-      if (!position || position.kind === 'offstage') break;
+      if (!position || position.mapId !== mapId) continue;
       const owns = world.marketVisitorHasCart(id);
+      expect(owns).toBe(pool.hasHeld(id));
       if (oldOwnership) {
         expect(isSegmentClear(previous, position, cartFootprint, barriers),
           `推车从 (${previous.x}, ${previous.y}) 到 (${position.x}, ${position.y})`).toBe(true);
@@ -222,7 +231,11 @@ it('真实来访路线只在同一访客完成借车与还车站位时改变购�
       }
       previous = position;
     }
-    expect({ pickedUp, entered, passedCheckout, returned, sawAnotherEmptyVisitor }, JSON.stringify(last)).toEqual({
+    const other = id === visitor ? neighbour : visitor;
+    expect(arrivals.size, JSON.stringify({ arrivals: [...arrivals], stuck: world.stats().stuck })).toBe(2);
+    expect(loans.get(id)).toBeLessThan(arrivals.get(other)!);
+    expect(arrivals.get(other)).toBeLessThan(loans.get(other)!);
+    expect({ pickedUp, entered, passedCheckout, returned, sawAnotherEmptyVisitor }, JSON.stringify({ last, arrivals: [...arrivals], loans: [...loans] })).toEqual({
       pickedUp: true, entered: true, passedCheckout: true, returned: true, sawAnotherEmptyVisitor: true,
     });
     expect(world.marketVisitorHasCart(id)).toBe(false);

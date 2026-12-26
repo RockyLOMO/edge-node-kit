@@ -9,50 +9,35 @@
  * - 未知 ID 不再悄悄映射成镇长：resolveHumanNpcId 返回 null，由调用方显式处理「这位居民不在」。
  */
 import type { NpcDef } from '../types';
+import { LEGACY_QUEST_NPC_ALIASES } from '../../../../shared/education/questRules';
 
-/** 19 位实名居民（含时尚馆店长与裁缝）；内容文件 npcs.json 里必须都有 */
-export const HUMAN_NPC_IDS = [
-  'claire', 'leo', 'ethan', 'anna', 'lily', 'princess',
-  'owen', 'grace', 'david', 'sam', 'mia',
-  'brown', 'lin', 'lucas', 'chloe', 'timmy', 'nora', 'iris', 'zoe',
-] as const;
-export type HumanNpcId = (typeof HUMAN_NPC_IDS)[number];
+import { HUMAN_NPC_IDS, NEIGHBOUR_IDS, type HumanNpcId } from '../../../../shared/actor/residents';
+export { HUMAN_NPC_IDS, NEIGHBOUR_IDS, type HumanNpcId } from '../../../../shared/actor/residents';
 
 export function isHumanNpcId(id: string | null | undefined): id is HumanNpcId {
   return Boolean(id) && (HUMAN_NPC_IDS as readonly string[]).includes(id as string);
 }
 
-/** 旧拟人动物 NPC ID → 现行真实人类居民 ID（一对一稳定承接） */
-export const LEGACY_ANIMAL_TO_HUMAN_NPC: Readonly<Record<string, HumanNpcId>> = {
-  mimi: 'claire',
-  bear: 'ethan',
-  kitty: 'anna',
-  fox: 'lily',
-  sheep: 'princess',
-};
+// Discovery does not grant a resident a walk-in role. Expansion venues opt in explicitly.
+export function canJoinResidentPool(npcId: string, includeNeighbours = false): boolean {
+  return includeNeighbours || !NEIGHBOUR_IDS.some((id) => id === npcId);
+}
 
-/** 真实人类居民承接的历史任务别名列表（用于推进旧档仍指向旧 ID 的任务步骤与好感记录） */
-export const HUMAN_TO_LEGACY_ALIASES: Readonly<Record<HumanNpcId, readonly string[]>> = {
-  claire: ['mimi'],
-  leo: [],
-  ethan: ['bear'],
-  anna: ['kitty'],
-  lily: ['fox'],
-  princess: ['sheep'],
-  owen: [],
-  grace: [],
-  david: [],
-  sam: [],
-  mia: [],
-  brown: [],
-  lin: [],
-  lucas: [],
-  chloe: [],
-  timmy: [],
-  nora: [],
-  iris: [],
-  zoe: [],
-};
+function residentAliases() {
+  const direct: Record<string, HumanNpcId> = Object.create(null);
+  const inverse: Record<HumanNpcId, string[]> = Object.create(null);
+  for (const id of HUMAN_NPC_IDS) inverse[id] = [];
+  for (const [alias, id] of Object.entries(LEGACY_QUEST_NPC_ALIASES)) {
+    if (!isHumanNpcId(id)) throw new Error(`Unknown resident for ${alias}: ${id}`);
+    direct[alias] = id;
+    inverse[id].push(alias);
+  }
+  return { direct: Object.freeze(direct), inverse: Object.freeze(inverse) };
+}
+
+const aliases = residentAliases();
+export const LEGACY_ANIMAL_TO_HUMAN_NPC: Readonly<Record<string, HumanNpcId>> = aliases.direct;
+export const HUMAN_TO_LEGACY_ALIASES: Readonly<Record<HumanNpcId, readonly string[]>> = aliases.inverse;
 
 /** 判断某 NPC 定义是否为允许说话/经营/发任务的真实人类 */
 export function isHumanNpc(npc: Pick<NpcDef, 'species'> | null | undefined): boolean {
@@ -66,7 +51,7 @@ export function isHumanNpc(npc: Pick<NpcDef, 'species'> | null | undefined): boo
  * 未知 ID 返回 null —— 调用方必须处理「找不到」，不能再默认镇长。
  */
 export function resolveHumanNpcId(id: string | null | undefined): HumanNpcId | null {
-  if (!id) return null;
+  if (typeof id !== 'string' || !id) return null;
   if (isHumanNpcId(id)) return id;
   return LEGACY_ANIMAL_TO_HUMAN_NPC[id] ?? null;
 }

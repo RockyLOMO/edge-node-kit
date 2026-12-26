@@ -3,7 +3,7 @@
  * 55 号 §5：服饰目录生成器（ESM；纯函数 + 命令行）。
  *
  * 款式、英文名、中文名都在 src/renderers 的款式表里（单一来源），这里不另抄一份，只做三件事：
- *   1. 按配色表把每个基础款展开成目录项：首配色 P01 没有后缀，其余是 _p02 … _p12
+ *   1. 按配色表把每个基础款展开成目录项：首配色 P01 没有后缀，其余是 _p02 … _p20
  *      （只有 galaxy_ball、bow_gala、crystal_snow、midnight_comet 四款礼裙有 P09–P12）；
  *   2. 给每个目录项配价格、words / tags、grantPolicy、assetId 这些登记字段；
  *   3. 把它们合并进 game-client/public/content/items.json（--write），或核对磁盘上的目录和生成结果一致（--check）。
@@ -23,7 +23,7 @@ import { GARMENT_DESIGNS, SHOE_DESIGNS, SOCK_DESIGNS } from '../src/renderers/ac
 import { HAIR_DESIGNS, GRADIENT_HAIR_COLORS } from '../src/renderers/actor/hairArt.ts';
 import { HEADWEAR_DESIGNS } from '../src/renderers/actor/headwearArt.ts';
 import { HANDHELD_DESIGNS } from '../src/renderers/inventory/handheldDesigns.ts';
-import { BASE_PALETTE_IDS, CLOTHING_PALETTES, GALA_PALETTE_IDS, paletteSuffix } from '../src/renderers/actor/clothingPalettes.ts';
+import { BASE_PALETTE_IDS, CLOTHING_PALETTES, GALA_PALETTE_IDS, NEIGHBORHOOD_PALETTE_IDS, paletteSuffix, splitPaletteSuffix } from '../src/renderers/actor/clothingPalettes.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTENT_DIR = resolve(HERE, '..', 'public', 'content');
@@ -179,7 +179,7 @@ const PINK = '#F472B6';
 const COLOR_WORD_OF_TINT = { sunset: 'orange', ocean: 'blue', berry: 'pink', aurora_hair: 'rainbow' };
 
 /**
- * 生成 55 号的全部目录：150 个基础款 → 960 个可配色目录项 + 24 个发型 + 4 个渐变发色 + 8 个手持物 = 996 条。
+ * 生成可配色目录及发型、渐变发色和手持物；每款名字和版型只取自渲染器定义。
  * 不读磁盘（词汇表除外），结果稳定，可以单独 import 给测试和核对脚本用。
  */
 export function generatePlan55Catalog() {
@@ -191,12 +191,16 @@ export function generatePlan55Catalog() {
 
   const baseDesigns = [];
   const items = [];
-  const colorable = [...GARMENT_DESIGNS, ...SHOE_DESIGNS, ...SOCK_DESIGNS].map((design) => ({ design, slot: design.slot, palettes: BASE_PALETTE_IDS }));
+  const colorable = [...GARMENT_DESIGNS, ...SHOE_DESIGNS, ...SOCK_DESIGNS].map((design) => ({
+    design, slot: design.slot,
+    palettes: design.neighborhoodStarter ? NEIGHBORHOOD_PALETTE_IDS : BASE_PALETTE_IDS,
+  }));
   for (const design of HEADWEAR_DESIGNS) colorable.push({ design, slot: 'crown', palettes: BASE_PALETTE_IDS });
 
   for (const { design, slot, palettes } of colorable) {
     const price = slot === 'crown' ? design.price : priceOfDesign(design);
-    const free = PLAN55_STARTER_FREE_IDS.has(design.geometryId);
+    const free = design.neighborhoodStarter ?? (PLAN55_STARTER_FREE_IDS.has(design.geometryId) ? 'P01' : undefined);
+    if (free && !palettes.includes(free)) throw new Error(`Unknown starter palette ${free} for ${design.geometryId}`);
     const group = slot === 'crown' ? 'crown' : groupOfDesign(design);
     baseDesigns.push({
       group,
@@ -215,7 +219,7 @@ export function generatePlan55Catalog() {
     for (const paletteId of baseDesigns.at(-1).palettes) {
       const palette = CLOTHING_PALETTES[paletteId];
       const id = `${design.geometryId}${paletteSuffix(paletteId)}`;
-      const paid = !(free && paletteId === 'P01');
+      const paid = paletteId !== free;
       const entry = {
         id,
         slot,
@@ -307,7 +311,7 @@ export function generatePlan55Catalog() {
     };
   });
 
-  // 150 个基础设计 = 102 件衣装鞋袜 + 16 款头饰 + 24 款发型 + 8 款手持物（发型和手持物不按配色展开）
+  // 发型和手持物不按配色展开
   for (const design of HAIR_DESIGNS) {
     baseDesigns.push({ group: 'hair', id: design.geometryId, geometryId: design.geometryId, slot: 'hairStyle', garmentKind: 'hair', en: design.en, zh: design.zh, price: design.servicePrice, palettes: [] });
   }
@@ -345,8 +349,7 @@ export function generatePlan55Catalog() {
 
 /** 这一条是不是 55 号生成的（基础款 ID 在款式表里） */
 function isPlan55Entry(entry, baseIds) {
-  const base = entry.id.replace(/_p(0[1-9]|1[0-2])$/i, '');
-  return baseIds.has(base);
+  return baseIds.has(splitPaletteSuffix(entry.id).baseId);
 }
 
 /** 把 55 号的目录并进现有目录：旧条目原样保留（只去掉上一次生成的 55 号条目），55 号的按生成顺序接在后面 */

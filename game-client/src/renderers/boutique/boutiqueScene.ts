@@ -153,12 +153,16 @@ function drapes(id:string,w:number,h:number,open:number) {
 }
 function room(p:BoutiqueStation, front:boolean) {
   const {w,h}=p;
-  if (front) return g(0,h-123,`${drapes(p.id,w,123,1)}
+  // Suspend the curtain from the top trim. Its hem stays on the same threshold while
+  // the open rail clears both the person on the mat and their reflection.
+  const railY=-22;
+  if (front) return g(0,railY,`${drapes(p.id,w,h-railY,1)}
+    <g data-fitting-header="">
     ${rect(-3,-3,w+6,8,4,'url(#honey)',gold)}${repeat(10,i=>oval(10+i*(w-20)/9,5,3,4,'none',gold))}
     ${frame(w/2,1,94,p.en)}${stud(w-12,1)}
-    <circle data-fitting-light="free" cx="20" cy="0" r="6" fill="#5fc995" stroke="#fff9db" stroke-width="2"/>`);
+    <circle data-fitting-light="free" cx="20" cy="0" r="6" fill="#5fc995" stroke="#fff9db" stroke-width="2"/></g>`);
   return `${shadow(w,h)}${rect(0,-38,w,170,6,'url(#vanilla)','#DA996A')}
-    ${rect(8,-22,w-16,139,6,'#FFDED9','#EBAE93')}
+    ${rect(8,railY,w-16,139,6,'#FFDED9','#EBAE93')}
     ${rect(4,85,w-8,h-84,5,'#FFD9E4',rose)}
     ${oval(w/2,124,65,27,'#FEABC9','#FFFBF0')}
     ${rect(14,-15,52,96,20,'url(#glaze)',gold,3)}${mirrorGlass(40,33,25,46,94,true)}

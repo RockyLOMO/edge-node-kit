@@ -17,7 +17,6 @@ import { progressReader } from './progress.mjs';
 import { createSocket } from '../socket.mjs';
 import { opForApiPath } from '../agent-protocol.mjs';
 import { commandFor, prepare, cleanupSlotCheckout } from '../checkout.mjs';
-import { ensureWindowsGitToolchain, activateInstalledToolchain, defaultToolchainDir, toolchainEnv } from '../toolchain.mjs';
 import { ensureSharedAudio } from './shared-audio.mjs';
 import { sanitizeLogTail, collectFailureEvidence } from '../evidence.mjs';
 import { createLeasePool } from './lease.mjs';
@@ -337,8 +336,7 @@ async function stopChild(child, exitState, exitPromise) {
  * 单元执行器：只按给定 offer 执行 accept → prepare → commandFor → spawn → started/renew → done，
  * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享租约内跑子进程，并在退出后清理 slot 检出。
  */
-export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {}, log = () => {}, toolchainPromise = null }) {
-  const tcReady = toolchainPromise ?? (deps.toolchainPromise ?? null);
+export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {}, log = () => {} }) {
   const resolvedBaseUrl = baseUrl || parseBaseUrl(config.url);
   const pool = leasePool ?? createLeasePool();
   const timeoutEnv = isPlainObject(deps.timeoutEnv) ? deps.timeoutEnv : (() => {
@@ -622,8 +620,6 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
               log(`shared audio sync fallback for unit ${safeUnit(offer.ledgerUnitId)}: ${errorMessage(error)}`);
             }
           }
-          // 统一工具链安装/激活完成后再跑 git prepare（单飞缓存，就绪后零开销；失败回退本机 PATH 不阻塞测试）
-          if (tcReady) { try { await tcReady; } catch { /* fallback local PATH */ } }
           cwd = await prepareImpl({ config, offer, signal: job.controller.signal, slotKey, ...(audioTreeDir ? { audioTreeDir } : {}) });
         } catch (error) {
           if (!job.aborted) errorLogger.record({ error, stage: 'prepare', unitId: offer.ledgerUnitId, code: error?.code });
@@ -698,12 +694,12 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
         try {
           child = spawnImpl(command.exe, command.args, {
             cwd,
-            env: toolchainEnv({
+            env: {
               ...process.env,
               ...leaseEnv,
               ...unitEnv,
               ...(reader ? { PW_TEST_REPORTER: fileURLToPath(new URL('./progress.mjs', import.meta.url)) } : {}),
-            }),
+            },
             shell: false,
             windowsHide: true,
             detached: process.platform !== 'win32',
@@ -1061,33 +1057,12 @@ export async function runAgent(config,elevated,deps = {}) {
   };
   const onExternalAbort = () => beginShutdown('external', 0);
 
-  // 统一 Git/Bash/GNU tar 工具链：先从 Hub 分发接口拉取并校验 SHA256 安装（失败回退 GitHub 官方或本机 PATH），
-  // 本地已装则立即同步激活，后台确保完成后再放行单元 prepare。
-  const toolchainDir = config.toolchainDir || process.env.TESTHUB_TOOLCHAIN_DIR || defaultToolchainDir(config.dir);
-  try { if (process.platform === 'win32') activateInstalledToolchain(toolchainDir); } catch { /* ignore */ }
-  const autoInstallTc = typeof deps.ensureToolchain === 'function' || deps.autoProvisionToolchain === true;
-  const toolchainPromise = autoInstallTc
-    ? Promise.resolve()
-      .then(() => (deps.ensureToolchain ?? ensureWindowsGitToolchain)({
-        dir: toolchainDir,
-        hubBaseUrl: baseUrl,
-        hubToken: config.token,
-        ...(typeof deps.toolchainFetchImpl === 'function' ? { fetchImpl: deps.toolchainFetchImpl } : {}),
-        log,
-      }))
-      .catch((error) => {
-        log(`unified toolchain unavailable, using local PATH (${errorMessage(error)})`);
-        return null;
-      })
-    : Promise.resolve(null);
-
   runner = createUnitRunner({
     config,
     baseUrl,
     postApi,
     leasePool: pool,
     log,
-    toolchainPromise,
     deps: { ...deps, sessionId, isShuttingDown: () => shuttingDown },
   });
 
@@ -1206,7 +1181,7 @@ async function main() {
       ? /S-1-16-(12288|16384)\b/.test(spawnSync(resolve(process.env.SystemRoot,'System32/whoami.exe'),['/groups','/fo','csv'],{windowsHide:true,encoding:'utf8',timeout:10000}).stdout??'')
       : process.getuid?.()===0;
     if(args[1]==='--require-admin'&&!elevated)throw new Error('Administrator token required');
-    await runAgent(config,elevated,{ autoProvisionToolchain: true });
+    await runAgent(config,elevated);
   } catch (error) {
     writeLog(`fatal: ${errorMessage(error)}`, [config.token]);
     process.exitCode = 1;

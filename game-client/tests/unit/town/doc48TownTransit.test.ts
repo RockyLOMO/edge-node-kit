@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { beforeExtraApartments } from './residenceFixtures';
 import { hashSeed } from '../../../src/core/rng';
 import { findPathDetailed, isPixelPassable } from '../../../src/core/home/roomNav';
-import { BUS_DEPOT_SEED, BUS_ROUTE_SEEDS, BUS_STOP_SEEDS, BUS_VEHICLE } from '../../../src/core/scene/bus_company/busContracts';
+import { BUS_DEPOT_SEED, BUS_ROUTE_SEEDS, BUS_STOP_SEEDS, BUS_VEHICLE, busDoorAt } from '../../../src/core/scene/bus_company/busContracts';
+import { BUS_VIEW_POSES } from '../../../src/core/scene/bus_company/busViewPose';
+import { worldRoutePlanner } from '../../../src/core/scene/actor/npcRuntime';
 import {
   ROAD_CROSS_SECTION,
   SOUTH_RESIDENTIAL_Y,
@@ -161,9 +163,9 @@ describe('48 号 §3.1：公交公司建筑', () => {
     const lit = townWindowLights().filter((w) => w.light === 'bus_company');
     expect(lit).toHaveLength(art.windows.length);
     expect(townWindowLights().filter((w) => w.light === 'unlit')).toEqual([]);
-    // 住宅窗灯按 19 户分组，公交公司单独成组
+    // 住宅窗灯按 25 户分组，公交公司单独成组
     const groups = new Set(townWindowLights().filter((w) => w.light === 'residential' && w.group).map((w) => w.group));
-    expect(groups.size).toBe(19);
+    expect(groups.size).toBe(25);
     expect(townLightLayerMarkup().split('data-light="bus_company"').length - 1).toBe(1);
     // 主门的门口灯在通用灯光层里（每一栋非预告建筑的门都有一盏）
     expect(townLightLayerMarkup()).toContain(`class="tw-door-glow" cx="3528" cy="${buildingBaseY(company) - company.door.height - 12}"`);
@@ -200,7 +202,7 @@ describe('48 号 §3.2：八站数据与停靠几何', () => {
     expect(TOWN_CROSSWALKS).toHaveLength(24);
   });
 
-  it('停靠几何：东行车道中心 = 道路中心 + 43，停靠位 (等候点 x, 车道中心)，上车点 (−38, +100)、下车点 (+30, +100)，3 个排队位在人行道上', () => {
+  it('停靠几何：东行车道中心 = 道路中心 + 43，上下车点分列同一门槛两边，3 个排队位在人行道上', () => {
     expect(BUS_STOP_GEOMETRY_48.laneDy).toBe(ROAD_CROSS_SECTION.main.vehicleHalf / 2);
     expect(BUS_STOP_GEOMETRY_48.laneDy).toBe(43);
     const all = busStopAnchors48();
@@ -211,9 +213,15 @@ describe('48 号 §3.2：八站数据与停靠几何', () => {
       expect(s.laneY, s.id).toBe(seed.roadCenterY + 43);
       expect(s.stopS, s.id).toEqual({ x: seed.wait.x, y: seed.roadCenterY + 43 });
       expect(s.wait, s.id).toEqual({ x: seed.wait.x, y: seed.wait.y });
-      expect(s.boarding, s.id).toEqual({ x: seed.wait.x - 38, y: seed.roadCenterY + 100 });
-      expect(s.alight, s.id).toEqual({ x: seed.wait.x + 30, y: seed.roadCenterY + 100 });
-      expect(s.queue.map((q) => [q.x, q.y]), s.id).toEqual([[seed.wait.x + 26, seed.wait.y], [seed.wait.x + 52, seed.wait.y], [seed.wait.x + 78, seed.wait.y]]);
+      const door = busDoorAt({ ...s.stopS, heading: 0 });
+      expect(s.boarding, s.id).toEqual({ x: door.x - 13, y: seed.wait.y });
+      expect(s.alight, s.id).toEqual({ x: door.x + 13, y: seed.wait.y });
+      // 用离屏行人路线图验证整条走廊，单个可站格不能保证能从旁边走过去。
+      for (const [from, to] of [[s.wait, s.boarding], [s.alight, s.wait]]) {
+        const route = worldRoutePlanner.plan('town', from, to, 'npc_pedestrian');
+        expect(route?.pts.at(-1), s.id).toEqual(to);
+      }
+      expect(s.queue.map((q) => [q.x, q.y]), s.id).toEqual([26, 52, 78].map((dx) => [seed.wait.x - dx, seed.wait.y]));
       // 停靠位在东行车道的车行面上；上 / 下车点在人行道靠路缘一侧，不在车道上；排队位 NPC 能站
       expect(network.isOnVehicle(s.stopS.x, s.stopS.y), `${s.id} 停靠位在车道上`).toBe(true);
       expect(s.stopS.y, `${s.id} 停靠位在中心线南侧（东行）`).toBeGreaterThan(s.roadCenterY);
@@ -222,8 +230,8 @@ describe('48 号 §3.2：八站数据与停靠几何', () => {
         expect(network.isOnWalk(pt.x, pt.y), `${s.id} 上下车点在人行道上`).toBe(true);
         expect(network.isOnVehicle(pt.x, pt.y), `${s.id} 上下车点不在车道上`).toBe(false);
       }
-      expect(s.boarding.x, `${s.id} 上车点在车身中心后方（后门）`).toBeLessThan(s.stopS.x);
-      expect(s.alight.x, `${s.id} 下车点在车身中心前方（前门）`).toBeGreaterThan(s.stopS.x);
+      expect(s.boarding.x, s.id).toBeGreaterThan(door.x - BUS_VEHICLE.door.width / 2);
+      expect(s.alight.x, s.id).toBeLessThan(door.x + BUS_VEHICLE.door.width / 2);
       for (const q of s.queue) {
         expect(network.isOnWalk(q.x, q.y), `${s.id} 排队位在人行道上`).toBe(true);
         expect(isPixelPassable(grid, q.x, q.y, pedMask), `${s.id} 排队位 NPC 可站`).toBe(true);
@@ -270,7 +278,7 @@ describe('48 号 §3.2：站务设施', () => {
       const own = props.all.filter((p) => p.busStopId === s.id);
       expect(own.map((p) => p.kind).sort(), s.id).toEqual(['town.bench', 'town.bus_route_board', 'town.bus_shelter', 'town.bus_stop']);
       expect(own.map((p) => p.id).sort(), s.id).toEqual([`bus_stop_${short}`, `bus_stop_${short}_bench`, `bus_stop_${short}_board`, `bus_stop_${short}_shelter`]);
-      expect(own.find((p) => p.kind === 'town.bus_stop')!.x, `${s.id} 站牌沿用 43 号的位置`).toBe(s.wait.x + 60);
+      expect(own.find((p) => p.kind === 'town.bus_stop')!.x, `${s.id} 黄牌在车头以外`).toBeGreaterThan(s.wait.x + BUS_VEHICLE.length / 2);
       // 线路牌写的是真正经过这一站的线路
       const routes = busRoutesAt(s.id);
       const board = own.find((p) => p.kind === 'town.bus_route_board')!;
@@ -299,7 +307,7 @@ describe('48 号 §3.2：站务设施', () => {
       const rect = townPropNavRect(p) ?? marker(p.x, p.y);
       const stop = TOWN_BUS_STOPS.find((it) => it.id === p.busStopId)!;
       expect(auditor.reason(rect, p.id, p.busStopId), `${p.id} 公共审计`).toBeNull();
-      // 站在站牌土地里的设施必须声明所属站点才能放进去；在土地外侧设施带上的（bus_bank 的候车椅在土地东缘外 6）照常放
+      // 站在站牌土地里的设施必须声明所属站点才能放进去；在土地外侧设施带上的照常放
       if (rectsOverlap(rect, stop.rect, 4)) expect(String(auditor.reason(rect, p.id)), `${p.id} 不声明所属站点时不能站进站牌土地`).toContain(`inside bus reserve ${p.busStopId}`);
       else expect(auditor.reason(rect, p.id), `${p.id} 在站牌土地之外`).toBeNull();
       // 每件设施都贴着自己站的候车区：与站牌土地（外扩 8）相交
@@ -357,7 +365,9 @@ describe('48 号 §3.2：站务设施', () => {
         expect([seat.x, seat.y, seat.facing, seat.kind], `${b.id} 座位 ${n}`).toEqual([b.x + (n === 1 ? -16 : 16), b.y + 4, 'up', 'seat']);
         expect(seat.y, `${b.id} 座位在椅面里`).toBeGreaterThan(b.y);
       }
-      expect(renderTownPropInner(b), b.id).toBe('<use href="#twp_bench" transform="rotate(180)"/>');
+      expect(renderTownPropInner(b), b.id).toContain('#twp_bench_north');
+      expect(renderTownPropInner(b), b.id).not.toContain('rotate(180)');
+      expect(townPropBounds(b)?.offsetY, b.id).toBeLessThan(-20);
       // 雨棚在候车椅正后方：只有后排立柱设碰撞，可见范围不盖到接近点
       const shelter = props.byId(b.id.replace('_bench', '_shelter'))!;
       expect([shelter.x, shelter.y], b.id).toEqual([b.x, s.rect.y + STOP_FURNITURE_DY_48.shelter]);
@@ -371,43 +381,78 @@ describe('48 号 §3.2：站务设施', () => {
     expect(anchorById.get('plaza_bench_w_seat_1')).toMatchObject({ x: plain.x - 16, y: plain.y - 4, facing: 'down' });
   });
 
-  it('站牌：8 块都在设施带里（不占人行净宽）；公司站牌让不开的那盏路灯沿路让了 40', () => {
-    for (const s of TOWN_BUS_STOPS) {
+  it('八站把黄牌、线路图、雨棚和路灯留在车门与车身中心触区以外，候车点仍可点到', () => {
+    for (const s of busStopAnchors48()) {
+      const stop = TOWN_BUS_STOPS.find(item => item.id === s.id)!;
       const sign = props.byId(`bus_stop_${s.id.replace(/^bus_/, '')}`)!;
-      expect([sign.x, sign.y], s.id).toEqual([s.wait.x + 60, s.rect.y - 10]);
+      expect([sign.x, sign.y], s.id).toEqual([s.wait.x + 168, stop.rect.y - 10]);
       expect(network.isPedestrianSurface(sign.x, sign.y), `${s.id} 站牌不占人行净宽`).toBe(false);
       expect(auditor.reason(marker(sign.x, sign.y), sign.id, sign.busStopId), s.id).toBeNull();
+      const board = props.byId(`${sign.id}_board`)!;
+      const shelter = props.byId(`${sign.id}_shelter`)!;
+      const bench = props.byId(`${sign.id}_bench`)!;
+      const face = (p: TownPropDef, pad = 0): Rect => {
+        const b = townPropBounds(p)!;
+        return { x: p.x + b.offsetX - pad, y: p.y + b.offsetY - pad, w: b.width + 2 * pad, h: b.height + 2 * pad };
+      };
+      const door = BUS_VEHICLE.door;
+      const doorLeft = s.stopS.x + door.x - door.width / 2;
+      expect(board.x, s.id).toBe(s.wait.x + 102);
+      expect(face(board).x + face(board).w / 2, s.id).toBe(s.wait.x + 114);
+      expect(renderTownPropInner(board), s.id).toContain(`data-route-board="${s.id}" transform="translate(12 0)"`);
+      const doorBottom = s.stopS.y + BUS_VEHICLE.width / 2;
+      const opening = { x: doorLeft, y: doorBottom - door.height, w: door.width, h: door.height };
+      const centre = { x: s.stopS.x - 22, y: opening.y, w: 44, h: opening.h };
+      const fixtures = [sign, board, shelter, bench];
+      for (const p of fixtures) {
+        const hit = face(p, 8);
+        expect(rectsOverlap(hit, opening), `${p.id} 触区挡门`).toBe(false);
+        expect(rectsOverlap(hit, centre), `${p.id} 触区挡车身中心`).toBe(false);
+        for (const pt of [s.wait, s.boarding, s.alight, ...s.queue]) expect(inside(rectOf(pt, 0, 0), hit), `${p.id} 遮挡行人脚点`).toBe(false);
+      }
+      for (const p of [sign, board]) {
+        const b = face(p);
+        expect(b.x, p.id).toBeGreaterThanOrEqual(doorLeft + door.width + 11);
+        const centreTap = { x: b.x + b.w / 2 - 11, y: b.y + 11, w: 22, h: 22 };
+        expect(inside(centreTap, face(p, 8)), p.id).toBe(true);
+        for (const other of fixtures) if (other !== p) expect(rectsOverlap(centreTap, face(other, 8)), `${p.id} 可点牌面`).toBe(false);
+      }
+      for (const light of props.byKind('town.street_lamp').filter(l => Math.abs(l.y - sign.y) < 20)) {
+        for (const target of [opening, centre, face(sign), face(board), face(shelter)]) expect(rectsOverlap(face(light), target), `${s.id} 避开 ${light.id}`).toBe(false);
+      }
     }
-    expect(props.byId('lamp_south_residential_s_13')).toMatchObject({ x: 3690, y: 4303 });
+    expect(props.byId('lamp_south_residential_s_13')).toMatchObject({ x: 3782, y: 4303 });
   });
 });
 
 describe('48 号 §3.1：车库与行车道', () => {
   const yard: Rect = { x: BUS_DEPOT_SEED.x0, y: BUS_DEPOT_SEED.y0, w: BUS_DEPOT_SEED.x1 - BUS_DEPOT_SEED.x0, h: BUS_DEPOT_SEED.y1 - BUS_DEPOT_SEED.y0 };
 
-  it('车库几何：4 个并排车位（82×170）、南侧 165 宽的通道、出入口在场地南边；场地在软保留内，不压建筑 / 树 / 站牌土地 / 预留地', () => {
-    expect([yard.x, yard.y, yard.w, yard.h]).toEqual([3950, 3580, 470, 355]);
+  it('车库几何：4 个并排车位（82×266）、南侧 316 宽的通道、出入口在场地南边；场地在软保留内，不压建筑 / 树 / 站牌土地 / 预留地', () => {
+    expect([yard.x, yard.y, yard.w, yard.h]).toEqual([3950, 3345, 480, 590]);
     expect([yard.x, yard.y, yard.w, yard.h]).toEqual([BUS_COMPANY_SOFT_RESERVE.depot.x, BUS_COMPANY_SOFT_RESERVE.depot.y, BUS_COMPANY_SOFT_RESERVE.depot.w, BUS_COMPANY_SOFT_RESERVE.depot.h]);
     expect(BUS_DEPOT_SEED.slots).toHaveLength(4);
     BUS_DEPOT_SEED.slots.forEach((slot, i) => {
       const bay: Rect = { x: slot.x - BUS_DEPOT_SEED.slotWidth / 2, y: slot.y - BUS_DEPOT_SEED.slotLength / 2, w: BUS_DEPOT_SEED.slotWidth, h: BUS_DEPOT_SEED.slotLength };
       expect(inside(bay, yard), `车位 ${i + 1} 在场地里`).toBe(true);
-      expect(bay.w, `车位 ${i + 1} 宽 ≥ 车宽 58`).toBeGreaterThanOrEqual(58);
-      expect(bay.h, `车位 ${i + 1} 长 ≥ 车长 140`).toBeGreaterThanOrEqual(140);
+      expect([bay.w, bay.h], `车位 ${i + 1}`).toEqual([82, 266]);
+      expect(bay.w - BUS_VEHICLE.width).toBeGreaterThanOrEqual(24);
+      expect(bay.h - BUS_VEHICLE.length).toBeGreaterThanOrEqual(12);
       if (i > 0) expect(bay.x - (BUS_DEPOT_SEED.slots[i - 1].x + BUS_DEPOT_SEED.slotWidth / 2), `车位 ${i + 1} 与前一个之间有隔线`).toBeGreaterThanOrEqual(28);
       // 车头朝南停进车位：车身包络（长边沿 y）整辆在车位里
       for (const dx of [-BUS_VEHICLE.width / 2, BUS_VEHICLE.width / 2]) for (const dy of [-BUS_VEHICLE.length / 2, BUS_VEHICLE.length / 2]) {
         expect(inside(rectOf({ x: slot.x + dx, y: slot.y + dy }, 0, 0), bay), `车位 ${i + 1} 包住车身 (${slot.x + dx},${slot.y + dy})`).toBe(true);
       }
     });
-    // 通道：车位南缘到场地南边，够 140 长的车转弯
+    // 通道：车位南缘到场地南边，保留长车调头空间
     const aisleTop = BUS_DEPOT_SEED.slots[0].y + BUS_DEPOT_SEED.slotLength / 2;
-    expect(aisleTop).toBe(3770);
-    expect(yard.y + yard.h - aisleTop).toBe(165);
+    expect(aisleTop).toBe(3619);
+    expect(yard.y + yard.h - aisleTop).toBe(316);
     expect(BUS_DEPOT_SEED.aisleY).toBeGreaterThan(aisleTop + BUS_VEHICLE.width / 2);
     expect(BUS_DEPOT_SEED.aisleY).toBeLessThan(yard.y + yard.h - BUS_VEHICLE.width / 2);
     // 出入口：场地南边正中偏东，正对车位的中间
-    expect([BUS_DEPOT_SEED.gate.x, BUS_DEPOT_SEED.gate.y]).toEqual([4210, 3960]);
+    expect([BUS_DEPOT_SEED.gate.x, BUS_DEPOT_SEED.gate.y]).toEqual([4210, 3935]);
+    expect(BUS_DEPOT_SEED.gate.y + BUS_VEHICLE.length / 2).toBeLessThan(BUS_DEPOT_DRIVEWAY.y + BUS_DEPOT_DRIVEWAY.h);
     expect(BUS_DEPOT_SEED.gate.x).toBeGreaterThan(BUS_DEPOT_SEED.slots[1].x);
     expect(BUS_DEPOT_SEED.gate.x).toBeLessThan(BUS_DEPOT_SEED.slots[2].x);
     expect(BUS_DEPOT_SEED.gate.x).toBeGreaterThan(BUS_COMPANY_SOFT_RESERVE.entrance.x);
@@ -417,11 +462,14 @@ describe('48 号 §3.1：车库与行车道', () => {
     for (const t of allTrees) expect(rectsOverlap(yard, { x: t.x - 7, y: t.y - 6, w: 14, h: 10 }), `车库不压树 ${t.id}`).toBe(false);
     for (const a of TOWN_BUS_STOP_AREAS_48) expect(rectsOverlap(yard, a.rect), `车库不压 ${a.id}`).toBe(false);
     for (const lot of TOWN_RESERVED_LOTS) expect(rectsOverlap(yard, lot)).toBe(false);
-    for (let x = yard.x; x <= yard.x + yard.w; x += 47) expect(network.isOnVehicle(x, yard.y + yard.h / 2), `场地 (${x}) 不在车道上`).toBe(false);
+    for (const y of [yard.y, yard.y + yard.h / 2, yard.y + yard.h]) for (let x = yard.x; x <= yard.x + yard.w; x += 20) {
+      expect(network.isOnVehicle(x, y), `场地 (${x}, ${y}) 不在车道上`).toBe(false);
+      expect(network.isPedestrianSurface(x, y), `场地 (${x}, ${y}) 不占人行铺装`).toBe(false);
+    }
   });
 
-  it('行车道：从场地南边铺到车行面（宽 100，中心对准出入口），穿过人行道；不在站牌土地里', () => {
-    expect([BUS_DEPOT_DRIVEWAY.x, BUS_DEPOT_DRIVEWAY.y, BUS_DEPOT_DRIVEWAY.w]).toEqual([4160, 3935, 100]);
+  it('行车道：从场地南边铺到车行面（宽 160，中心对准出入口），穿过人行道；不在站牌土地里', () => {
+    expect([BUS_DEPOT_DRIVEWAY.x, BUS_DEPOT_DRIVEWAY.y, BUS_DEPOT_DRIVEWAY.w]).toEqual([4130, 3935, 160]);
     expect(BUS_DEPOT_DRIVEWAY.x + BUS_DEPOT_DRIVEWAY.w / 2).toBe(BUS_DEPOT_SEED.gate.x);
     expect(BUS_DEPOT_DRIVEWAY.y + BUS_DEPOT_DRIVEWAY.h).toBe(SOUTH_RESIDENTIAL_Y - ROAD_CROSS_SECTION.main.vehicleHalf);
     expect(BUS_DEPOT_DRIVEWAY.h).toBe(129);
@@ -434,9 +482,11 @@ describe('48 号 §3.1：车库与行车道', () => {
   it('PropAuditor 拒绝车库、公司地块、出入口走廊、行车道与全部 8 个站牌土地（站务设施除外）；其它位置照常能放', () => {
     const why = (x: number, y: number, own?: string): string | null => auditor.reason(marker(x, y), `probe_${x}_${y}`, own);
     expect(why(4185, 3750)).toMatch(/bus depot/);
+    expect(why(3960, 3355)).toMatch(/bus depot/);
     expect(why(3960, 3590)).toMatch(/bus depot/);
     expect(why(4410, 3925)).toMatch(/bus depot/);
-    expect(why(BUS_DEPOT_SEED.gate.x, BUS_DEPOT_SEED.gate.y)).toMatch(/depot vehicle entrance/);
+    expect(why(BUS_DEPOT_SEED.gate.x, BUS_DEPOT_SEED.gate.y)).toMatch(/bus depot/);
+    expect(why(BUS_DEPOT_SEED.gate.x, BUS_DEPOT_SEED.gate.y + 8)).toMatch(/depot vehicle entrance/);
     expect(why(4210, 4040)).toMatch(/depot vehicle entrance|depot driveway/);
     expect(why(3500, 3700)).toMatch(/bus company lot/);
     expect(why(3210, 3920)).toMatch(/bus company lot/);
@@ -453,9 +503,10 @@ describe('48 号 §3.1：车库与行车道', () => {
     expect(why(3300, 3975)).toBeNull();
     // 原来立在行车道里的那盏路灯已被审计器挪到走廊西侧；它的老位置现在放不下
     const lamp = props.byId('lamp_south_residential_n_13')!;
-    expect([lamp.x, lamp.y]).toEqual([4130, 3997]);
+    expect([lamp.x, lamp.y]).toEqual([4090, 3997]);
     expect(why(4170, 3997)).toMatch(/depot vehicle entrance|depot driveway/);
-    expect(why(4130, 3997)).toBeNull();
+    expect(why(4130, 3997)).toMatch(/depot vehicle entrance|depot driveway/);
+    expect(why(4090, 3997)).toBeNull();
   });
 
   it('车库里没有景物：全部立体景物（树、路灯、长椅……）都不在公司地块、车库、出入口走廊与行车道里', () => {
@@ -470,8 +521,7 @@ describe('48 号 §3.1：车库与行车道', () => {
       const rect = townPropNavRect(p) ?? marker(p.x, p.y);
       for (const [name, zone] of zones) expect(rectsOverlap(rect, zone), `${p.id} (${p.kind}) 不在${name}里`).toBe(false);
     }
-    // 草花丛是 48 号之前按固定种子撒的平面装饰，不经位置审计器：落在车库 / 行车道里的只有这一簇（场地北缘内 3），
-    // 它会被画在地面层之后的沥青场地盖住下半截（集成时车库地面接在 townGroundMarkup 之后）。位置不动。
+    // 固定草花丛是平面装饰，落在车库里的这一簇由室外车场沥青层完全盖住。
     const tufts = props.byKind('town.grass_cluster').filter((g) => zones.some(([, zone]) => rectsOverlap(marker(g.x, g.y), zone)));
     expect(tufts.map((g) => `${g.id}@(${g.x},${g.y})`)).toEqual(['grass_94@(4267,3583)']);
   });
@@ -485,16 +535,17 @@ describe('48 号 §3.1：车库与行车道', () => {
       const left = slot.x - BUS_DEPOT_SEED.slotWidth / 2;
       const top = slot.y - BUS_DEPOT_SEED.slotLength / 2;
       expect(markup, `车位 ${i + 1} 的三条边线`).toContain(`M${left} ${top + BUS_DEPOT_SEED.slotLength}V${top}H${left + BUS_DEPOT_SEED.slotWidth}V${top + BUS_DEPOT_SEED.slotLength}`);
+      expect(markup, `车位 ${i + 1} 的停车虚线等同实际车身投影`).toContain(`x="${slot.x - BUS_VEHICLE.width / 2}" y="${slot.y - BUS_VEHICLE.length / 2}" width="${BUS_VEHICLE.width}" height="${BUS_VEHICLE.length}"`);
       expect(markup).toContain(`data-artwork-text="true">${i + 1}</text>`);
     }
     expect(markup).toContain('BUS DEPOT · 公交车库');
     expect(markup).toContain(` ${BUS_DEPOT_SEED.aisleY}h13`);
     expect(markup).toContain('data-depot-lamp="true"');
-    expect(markup).toContain(`width="100" height="${BUS_DEPOT_DRIVEWAY.h + 4}"`);
+    expect(markup).toContain(`width="${BUS_DEPOT_DRIVEWAY.w}" height="${BUS_DEPOT_DRIVEWAY.h + 4}"`);
     expect(markup).toContain(`x="${BUS_DEPOT_DRIVEWAY.x}"`);
     // 行车道穿过人行道那两条黄线落在路缘带上（由横断面算出来，不是写死的坐标）
     const section = ROAD_CROSS_SECTION.main;
-    expect(markup).toContain(`M${BUS_DEPOT_DRIVEWAY.x} ${SOUTH_RESIDENTIAL_Y - section.vehicleHalf - section.curb - section.sidewalk}h100M${BUS_DEPOT_DRIVEWAY.x} ${SOUTH_RESIDENTIAL_Y - section.vehicleHalf - section.curb}h100`);
+    expect(markup).toContain(`M${BUS_DEPOT_DRIVEWAY.x} ${SOUTH_RESIDENTIAL_Y - section.vehicleHalf - section.curb - section.sidewalk}h${BUS_DEPOT_DRIVEWAY.w}M${BUS_DEPOT_DRIVEWAY.x} ${SOUTH_RESIDENTIAL_Y - section.vehicleHalf - section.curb}h${BUS_DEPOT_DRIVEWAY.w}`);
     expect(noFilter.test(markup), '车库地面没有滤镜').toBe(false);
     expect(busDepotGroundMarkup()).toBe(markup);
     // 公交公司 / 车库的夜间灯光：员工门门口灯、两盏入口壁灯、车库安全灯的光池与亮灯面
@@ -675,32 +726,33 @@ describe('48 号 §4.2：公交车美术', () => {
   };
   const attr = (tag: string, name: string): string => new RegExp(` ${name}="([^"]*)"`).exec(tag)![1];
 
-  it('车身 140×58、局部原点在车身中心、车头朝 +x；车头灯在车头、尾灯在车尾、两扇门都在右侧（+y）并对齐上下车点', () => {
+  const east = BUS_VIEW_POSES[0];
+  it('东行车身与物理车体、轮轴和车灯共用投影，右侧单门双扇对齐站台', () => {
     const svg = renderBusInner(base);
-    expect(svg).toContain('<rect x="-70" y="-29" width="140" height="58" rx="16" fill="#80C9B3"');
+    expect(svg).toContain('data-view="E"');
+    expect([BUS_VEHICLE.length, BUS_VEHICLE.width, BUS_VEHICLE.height]).toEqual([254, 58, 150]);
+    expect(east.bounds.width).toBeGreaterThanOrEqual(BUS_VEHICLE.length);
+    expect(east.bounds.height).toBeGreaterThan(BUS_VEHICLE.height);
+    expect(east.bounds.offsetY + east.bounds.height).toBe(east.ground);
+    for (const name of ['roof', 'underbody', 'wheel-arches', 'street-shadow', 'windshield']) expect(part(svg, name)).toBeTruthy();
     expect(svg).toContain(`data-bus-route="bus_1"`);
     expect(BUS_ART.halfLength).toBe(BUS_VEHICLE.length / 2);
     expect(BUS_ART.halfWidth).toBe(BUS_VEHICLE.width / 2);
-    expect(BUS_ART.viewBox).toBe('-96 -60 216 120');
-    expect(attr(part(svg, 'headlights'), 'data-x')).toBe('66');
-    expect(attr(part(svg, 'taillights'), 'data-x')).toBe('-67');
-    expect(attr(part(svg, 'brakelights'), 'data-x')).toBe('-67');
-    // 车门：后门中心 = 上车点偏移（−38），前门中心 = 下车点偏移（+30），都在 y = 23 > 0 的右侧
-    const doors = [...svg.matchAll(/<g data-bus-part="door" data-x="(-?[\d.]+)" data-y="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
-    expect(doors).toEqual([
-      [BUS_STOP_GEOMETRY_48.boardingDx, 23],
-      [BUS_STOP_GEOMETRY_48.alightDx, 23],
-    ]);
-    expect(doors.map(([x]) => x)).toEqual([-38, 30]);
-    expect(doors.every(([, y]) => y > 0 && y <= BUS_VEHICLE.width / 2), '门在右侧车身板上').toBe(true);
+    expect(Number(attr(part(svg, 'headlights'), 'data-x'))).toBe(east.head[0].x);
+    for (const name of ['taillights', 'brakelights']) expect(Number(attr(part(svg, name), 'data-x'))).toBe(east.tail[0].x);
+    expect(svg.match(/data-bus-part="door"/g)).toHaveLength(1);
+    expect(svg.match(/data-bus-leaf=/g)).toHaveLength(2);
+    expect(east.door).toEqual({ ...BUS_VEHICLE.door, y: BUS_VEHICLE.width / 2 - 6, far: false });
+    for (const field of ['x', 'y', 'width', 'height'] as const)
+      expect(Number(attr(part(svg, 'door'), 'data-' + field))).toBe(east.door[field]);
     // 车灯和门都在车身包络里或紧贴车头 / 车尾；没有任何一盏灯越到另一头
     expect(Number(attr(part(svg, 'headlights'), 'data-x'))).toBeGreaterThan(0);
     expect(Number(attr(part(svg, 'taillights'), 'data-x'))).toBeLessThan(0);
     for (const name of ['headlights', 'taillights', 'brakelights']) for (const y of attr(part(svg, name), 'data-y').split(' ').map(Number)) expect(Math.abs(y), `${name} data-y`).toBeLessThanOrEqual(BUS_VEHICLE.width / 2);
-    // 门灯在门外上方 3 个单位（贴着右侧车身板的外侧），仍在 viewBox 里
     // 车轮、车窗、挡风玻璃、线路号
     expect(part(svg, 'wheels')).toBeTruthy();
-    expect(svg).toContain('<path d="M56 -23Q70 -14 70 0Q70 14 56 23L49 23');
+    expect(svg.match(/data-window="\d"/g)).toHaveLength(4);
+    expect(svg).toContain('data-window="driver"');
     expect(svg).toContain('data-artwork-text="true" dominant-baseline="central">1</text>');
     expect(renderBusInner({ ...base, routeId: 'bus_2' })).toContain('data-artwork-text="true" dominant-baseline="central">2</text>');
     expect(renderBusInner({ ...base, color: '#F4B781' })).toContain('fill="#F4B781" stroke=');
@@ -720,9 +772,9 @@ describe('48 号 §4.2：公交车美术', () => {
           expect(opacity('brakelights'), `刹车灯 ${label}`).toBe(braking ? 1 : 0);
           expect(opacity('doorlight'), `门灯 ${label}`).toBe(doorOpen ? 1 : 0);
           // 车灯始终绑在局部坐标上：不管什么状态，前灯都在车头、尾灯在车尾、门在右侧，从不镜像
-          expect(attr(part(svg, 'headlights'), 'data-x'), label).toBe('66');
-          expect(attr(part(svg, 'taillights'), 'data-x'), label).toBe('-67');
-          expect([...svg.matchAll(/data-bus-part="door" data-x="(-?[\d.]+)" data-y="([\d.]+)"/g)].map((m) => `${m[1]},${m[2]}`), label).toEqual(['-38,23', '30,23']);
+          expect(Number(attr(part(svg, 'headlights'), 'data-x')), label).toBe(east.head[0].x);
+          expect(Number(attr(part(svg, 'taillights'), 'data-x')), label).toBe(east.tail[0].x);
+          expect([...svg.matchAll(/data-bus-part="door" data-x="(-?[\d.]+)" data-y="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]), label).toEqual([[east.door.x, east.door.y]]);
           expect(noFilter.test(svg), `${label} 没有滤镜`).toBe(false);
         }
       }
@@ -734,8 +786,8 @@ describe('48 号 §4.2：公交车美术', () => {
     expect(attr(part(dayBrake, 'headlights'), 'opacity')).toBe('0');
     // 开门：门洞露出来、门灯亮
     const open = renderBusInner({ ...base, doorOpen: true });
-    expect(open).toContain('fill="#1E293B" opacity="0.8"');
-    expect(baseSvgClosed()).not.toContain('fill="#1E293B" opacity="0.8"');
+    expect(open).toContain('data-bus-part="steps" opacity="1"');
+    expect(baseSvgClosed()).toContain('data-bus-part="steps" opacity="0"');
     function baseSvgClosed(): string {
       return renderBusInner(base);
     }
@@ -750,12 +802,12 @@ describe('既有景物守恒：48 号只动了什么', () => {
   const TREE47_SIGNATURE = 2241955488;
   /** 48 号让位的两盏 43 号路灯：[id, 原 x, 原 y, 现 x, 现 y, 原因]（原坐标抄自改动前的 git HEAD 13fb1caf） */
   const MOVED_LAMPS: ReadonlyArray<readonly [string, number, number, number, number, string]> = [
-    ['lamp_south_residential_n_13', 4170, 3997, 4130, 3997, '立在车库行车道里，沿路向西让 40'],
-    ['lamp_south_residential_s_13', 3650, 4303, 3690, 4303, '和新第 8 站的站牌（等候点 +60）只差 30，沿路向东让 40'],
+    ['lamp_south_residential_n_13', 4170, 3997, 4090, 3997, '让出加宽后的车库行车道'],
+    ['lamp_south_residential_s_13', 3650, 4303, 3782, 4303, '让出公司站的黄牌和线路牌'],
   ];
   /** 改动前 south_home 分区 12 簇草花丛的坐标（git HEAD 13fb1caf）；第一簇 (3630,3709) 落在现在的公交公司楼里 */  const HEAD_SOUTH_HOME_GRASS: ReadonlyArray<readonly [number, number]> = [[4006, 4472], [1897, 4369], [1948, 4689], [3630, 3709], [3019, 3910], [2526, 4900], [3009, 4827], [3242, 4811], [2060, 3850], [1066, 4513], [1892, 4893], [3072, 4714]];
 
-  it('改动前（HEAD 13fb1caf）的景物，除了两盏让位的路灯和 south_home 重排的草花丛，ID / 种类 / 坐标 / 变体逐个不变', () => {
+  it('按逐件核准的位置对照 HEAD 13fb1caf，保留所有未调整景物的 ID / 种类 / 坐标 / 变体', () => {
     // 立体景物：原 480 件（不含 47 号新树与那两盏路灯）签名不变；在 HEAD 的代码上算出的同一个签名是 188916035
     const moved = new Set(MOVED_LAMPS.map(([id]) => id));
     const pre48 = beforeExtraApartments(props.upright.filter((p) => !is47(p) && !is48(p) && !moved.has(p.id)));
@@ -782,7 +834,7 @@ describe('既有景物守恒：48 号只动了什么', () => {
     }
   });
 
-  it('路灯仍是 198 盏，行为不变：都在设施带里、不占车道、不挡斑马线与人行铺装；只有那两盏沿路让了 40', () => {
+  it('路灯仍是 198 盏，全部避开车道、斑马线与人行铺装，公司门前让开长车转向口和站牌', () => {
     const lamps = props.byKind('town.street_lamp');
     expect(lamps).toHaveLength(198);
     for (const l of lamps) {
@@ -795,14 +847,13 @@ describe('既有景物守恒：48 号只动了什么', () => {
     for (const [id, fx, fy, tx, ty, why] of MOVED_LAMPS) {
       const l = props.byId(id)!;
       expect([l.x, l.y], `${id}：${why}`).toEqual([tx, ty]);
-      expect(Math.hypot(l.x - fx, l.y - fy), id).toBe(40);
-      // 它们原来的位置现在放不下：一个在车库行车道里，一个和新站牌只差 30（登记全部景物后复核）
+      expect(Math.hypot(l.x - fx, l.y - fy), id).toBe(Math.abs(tx - fx));
+      // 它们原来的位置现在放不下：一个在车库行车道里，一个和新线路牌重叠（登记全部景物后复核）
       const full = new PropAuditor(network);
       full.register(props.upright.filter((p) => p.kind !== 'town.doorplate'));
       expect(full.reason(marker(fx, fy), `${id}_old`), `${id} 原位置现在放不下`).not.toBeNull();
       expect(full.reason(marker(l.x, l.y), id), `${id} 现位置合法`).toBeNull();
     }
-    // 其余 196 盏路灯里没有一盏靠近站务设施到放不下
     expect(new Set(lamps.map((l) => l.id)).size).toBe(198);
   });
 
@@ -813,8 +864,8 @@ describe('既有景物守恒：48 号只动了什么', () => {
     expect(props.issues).toEqual([]);
     expect(props.all.some((p) => p.kind.toLowerCase().includes('vehicle') || p.kind.toLowerCase().includes('cart'))).toBe(false);
     expect([...new Set(props.all.map((p) => p.kind))].filter((k) => k.startsWith('park.')).sort()).toEqual(['park.fountain_light', 'park.lotus_light', 'park.mushroom_lamp', 'park.star_lamp', 'park.tree_string']);
-    // 景物总数：原 666 + 48 号新增（24 件站务 + 1 块站牌 + 1 块营业牌 + 32 组灯）+ 70 号新门牌 2 块 = 726
-    expect(props.all).toHaveLength(726);
+    // 景物总数：原 666 + 48 号新增（24 件站务 + 1 块站牌 + 1 块营业牌 + 32 组灯）+ 70 号新门牌 2 块 + 74 号新增 6 块 = 732
+    expect(props.all).toHaveLength(732);
   });
 
   it('小镇锚点：新增的只有 1 个公司门、8 个候车椅接近点、16 个座位与 24 个排队位；全部非座位锚点仍在人行铺装上并彼此连通', () => {

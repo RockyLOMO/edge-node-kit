@@ -489,19 +489,22 @@ type TapProbeHost = Window & { __e2eTapProbe?: TapProbe };
  * 真实点一下目标的中心（可以用 position 指定元素内的偏移），按之前先确认这个点上最上面的是它自己。
  * 场景里的东西（家具、商品、设施、货架）常常被走到前面的小伙伴、居民或飘着的泡泡挡住：`click({ force: true })` 不看点击点上是谁，
  * 挡住的时候那一下就点到别的东西上去了（2026-12-10 测试服1 上：宠物挡住了玩具箱，理货员挡住了货架上的水）。
- * 这里等到点击点空出来再按，最多等 15 秒 × 机器倍率；目标在屏幕外时先等它进到屏幕里。
+ * 这里等到点击点空出来再按，最多等 options.timeoutMs ?? 15 秒 × 机器倍率；目标在屏幕外时先等它进到屏幕里。
  *
  * 点完还要确认这一下确实落在目标身上：「检查」和「按下去」之间隔着一个来回，这几十毫秒里刚冒出来的东西
  * （主角走到设施跟前后才出现的可点气泡、正在做入场动画的浮层）可能正好盖住这个点，把这一下接走
  * （2026-12-11 测试服1 上：关上衣柜后「重播」气泡接走了紧接着的那一下，衣柜没有重新打开）。
  * 确认落在别的东西上就不算点过，等它让开再点；页面没有派发 click（拖动、被浏览器接管的触摸）时按原来的一次算数。
  */
-export async function tapWhenClear(page: Page, target: Locator, options: { position?: { x: number; y: number }; message?: string } = {}): Promise<void> {
-  const budget = scaledTimeout('UI_READY', 15_000);
+export async function tapWhenClear(page: Page, target: Locator, options: { position?: { x: number; y: number }; message?: string; timeoutMs?: number } = {}): Promise<void> {
+  const budget = options.timeoutMs ?? scaledTimeout('UI_READY', 15_000);
   const deadline = performance.now() + budget;
   const size = page.viewportSize();
   for (;;) {
-    const box = await target.boundingBox();
+    // 目标暂时不存在 / 刚离开屏幕（如公交靠站窗口结束）时短超时返回 null 继续预算内轮询，
+    // 不能用默认 22.5s+ 的 boundingBox 超时直接把整轮抛成 TimeoutError（helpers 契约是预算内轮询）。
+    const remaining = Math.max(100, deadline - performance.now());
+    const box = await target.boundingBox({ timeout: Math.min(1500, remaining) }).catch(() => null);
     if (box && size) {
       const x = box.x + (options.position?.x ?? box.width / 2);
       const y = box.y + (options.position?.y ?? box.height / 2);
@@ -519,7 +522,7 @@ export async function tapWhenClear(page: Page, target: Locator, options: { posit
           host.__e2eTapProbe = probe;
           window.addEventListener('click', probe.handler, true);
           return true;
-        }, { x, y });
+        }, { x, y }, { timeout: Math.min(2000, Math.max(100, deadline - performance.now())) }).catch(() => false);
         if (clear) {
           await page.mouse.click(x, y);
           // click 派发完才有结果；等几拍是给输入事件排队留的余量

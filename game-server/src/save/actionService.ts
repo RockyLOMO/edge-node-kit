@@ -11,6 +11,7 @@ import { listFashionPieces } from '../boutique/fashion.ts';
 import { mergeSceneMoves } from './mergeSceneMoves.ts';
 import { defaultBedroomItems } from './starter/defaults.ts';
 import { handSlotsAfterSceneItemTransfer, normalizePhysicalInventory } from '../../../shared/inventory/inventory.ts';
+import { isFreeToUse, type GrantSubject } from '../../../shared/actor/clothing.ts';
 import { isFashionInstanceReference, type FashionPiece } from '../../../shared/actor/fashionDesign.ts';
 import {
   HOME_SAVE_PLACED_MAX_COL,
@@ -197,7 +198,7 @@ function validateOutfitValue(
   if (item.fashionPet !== undefined) reject('invalid_action', `${options.label}: ${value} is not a garment`);
   if (!options.requireOwned || item.none) return;
   if (options.allowUnownedStaticIfSameAs !== undefined && value === options.allowUnownedStaticIfSameAs) return;
-  if (!options.owned.has(value)) reject('not_owned', `${options.label}: item ${value} is not owned`);
+  if (!options.owned.has(value) && !isFreeToUse(item as GrantSubject)) reject('not_owned', `${options.label}: item ${value} is not owned`);
 }
 
 function validateSettingsPatch(patch: unknown): PlaySettingsPatch {
@@ -293,6 +294,27 @@ function clearPhotoWallRefs(pb: Record<string, any>, photoId: string): void {
       };
     }
   }
+}
+
+/**
+ * 74 号 A13：我的小屋灯光真实布尔变化（常设灯 setZoneState 的 lightOn 或可搬灯具 setFurnitureState 的 state.on）
+ * 才内部记录 interact light:on / light:off，并按权威 currentMap 结算。
+ * 非我的小屋本体房间（如甜品店房间）、非布尔值或同值重复写入均不产生事件；
+ * 客户端直接提交的 plain interact 灯光事实由 eventIntents 拒绝，不会走到这里。
+ */
+function applyHomeLightChange(
+  pb: Record<string, any>,
+  room: Record<string, any>,
+  charId: string,
+  prevLightOn: boolean,
+  nextLightOn: unknown,
+  now: number,
+  currentMap: PlayMapId,
+): void {
+  if (room.roomId !== `${charId}:home` || typeof nextLightOn !== 'boolean' || prevLightOn === nextLightOn) return;
+  const content = gameContent();
+  applyEvent(pb, { type: 'interact', key: nextLightOn ? 'light:on' : 'light:off' }, content, now, undefined, currentMap);
+  settle(pb, content, now, undefined, currentMap);
 }
 
 /**
@@ -430,7 +452,7 @@ export function applyPlayAction(
           reject('invalid_action', 'pet accessory does not match pet kind');
         }
         const owned = new Set(Array.isArray(inventory.ownedItems) ? inventory.ownedItems.map(String) : []);
-        if (!item.none && !owned.has(itemId)) reject('not_owned', 'pet accessory is not owned');
+        if (!item.none && !isFreeToUse(item as GrantSubject) && !owned.has(itemId)) reject('not_owned', 'pet accessory is not owned');
       }
       pb.pet.accessory = itemId;
       break;
@@ -532,8 +554,12 @@ export function applyPlayAction(
       if (patch.curtainRatio !== undefined) assertNumber(patch.curtainRatio, 0, 1, 'curtainRatio');
       if (patch.floorPattern !== undefined && !FLOOR_PATTERNS.has(patch.floorPattern)) reject('invalid_action', 'floorPattern is invalid');
       const room = resolveRoom(bundle, a.room);
+      const prevZoneState: Record<string, any> = isRecord(room.zoneStates) && isRecord(room.zoneStates[a.zone]) ? room.zoneStates[a.zone] : {};
+      const prevLightOn = Boolean(prevZoneState.lightOn);
       if (!isRecord(room.zoneStates)) room.zoneStates = {};
-      room.zoneStates[a.zone] = { ...(isRecord(room.zoneStates[a.zone]) ? room.zoneStates[a.zone] : {}), ...clone(patch) };
+      room.zoneStates[a.zone] = { ...prevZoneState, ...clone(patch) };
+      // 常设灯具（如卧室床头灯）走 setZoneState：仅我的小屋灯光真实变化时推进 interact 事件并按 currentMap 结算。
+      applyHomeLightChange(pb, room, charId, prevLightOn, patch.lightOn, now, currentMap);
       break;
     }
     case 'place': {
@@ -593,7 +619,19 @@ export function applyPlayAction(
       const room = resolveRoom(bundle, a.room);
       const item = (Array.isArray(room.furniture) ? room.furniture : []).find((f: any) => f?.instanceId === instanceId);
       if (!item) reject('invalid_state', 'furniture instance is not placed');
-      item.state = state;
+      // 与客户端 rules.ts setFurnitureState 一致按键合并（state 本就是局部补丁），避免无关字段 patch 把 on 清掉；
+      // 合并后仍须满足存档单实例 state 最多 20 键的约束，且在改状态与发事件前完成拒绝。
+      const prevState: Record<string, string | boolean> = isRecord(item.state) ? item.state : {};
+      const prevLightOn = Boolean(prevState.on);
+      const mergedState = { ...prevState, ...state };
+      if (Object.keys(mergedState).length > 20) reject('invalid_action', 'state has too many fields');
+      item.state = mergedState;
+      // 74 号 A13：仅内容目录 interactive 含 light 的家具（台灯/小夜灯/star_tent 等，不硬编码家具名）
+      // 在其灯光布尔 state.on 真实变化时计灯光事件；普通非灯具或无关字段 patch 不触发。
+      const def = typeof item.furnitureId === 'string' ? gameContent().furniture.get(item.furnitureId) : undefined;
+      if (Array.isArray(def?.interactive) && def.interactive.includes('light')) {
+        applyHomeLightChange(pb, room, charId, prevLightOn, state.on, now, currentMap);
+      }
       break;
     }
     case 'saveLayout': {

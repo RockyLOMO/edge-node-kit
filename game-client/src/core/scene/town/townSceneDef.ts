@@ -12,6 +12,10 @@ import { BUS_DEPOT_SEED } from '../bus_company/busContracts';
 import { TOWN_BUILDINGS, TOWN_NAV_CELL, TOWN_WALK_PATCHES, TOWN_WORLD_H, TOWN_WORLD_W, buildingBaseY } from './townLayout';
 import { townAnchors, townBuildingNavRect, townPropNavRect, townProps, type TownAnchorDef, type TownPropDef, type TownPropKind } from './townProps';
 import { buildTownRoadNetwork } from './townRoadNetwork';
+import { inspectionAnchors } from './townObservations';
+import { PLAYER_FOOTPRINT } from '../movement/actorFootprints';
+import { canOccupy } from '../navigation/collision';
+import { resolveEntityGeometry, toWorldPoint } from '../navigation/entityGeometry';
 import type { EntityAuditInstance, EntityBuildManifest } from '../entityAudit';
 import { registryFromManifest } from '../entityAudit';
 import type { EntityGeometryRegistry } from '../entityRegistry';
@@ -410,9 +414,16 @@ function buildTownManifest(): EntityBuildManifest {
   const trunkId = defs.add(TOWN_TREE_TRUNK_DEF_ID, 'prop_town_tree', [{ id: 'trunk', mode: 'solid', shape: TOWN_TREE_TRUNK_SHAPE, group: 'prop', blocks: TOWN_BLOCKS }], []);
 
   const props = townProps();
+  const grid = buildTownNavGrid();
+  const inspections = new Map<number, LocalAnchor[]>();
   for (const p of [...props.all, ...props.shelters]) {
     const origin = { x: p.x, y: p.y };
     const anchors = localAnchors(p.id, origin, byOwner);
+    const candidates = inspectionAnchors(p, grid);
+    if (candidates.length) {
+      inspections.set(instances.length, candidates);
+      anchors.push(candidates[0]);
+    }
     let defId: string;
     let note: string | undefined;
     if (p.rx && p.ry) {
@@ -462,6 +473,23 @@ function buildTownManifest(): EntityBuildManifest {
     source: 'BUS_DEPOT_SEED.gate（mapRegistry 成对门户 town_to_bus_depot 的 approach / threshold 同源）',
     note: gateNote,
   });
+  // 同一款景物的门前净空各不相同。全部实体落位后，按真实碰撞与玩家身位选站位。
+  // 清单只生成一次。需要换站位时生成定义变体，保留同款其它实例的锚点。
+  const byDef = new Map(defs.defs.map(def => [def.defId, def]));
+  const solids = instances.flatMap(instance => {
+    const def = byDef.get(instance.defId)!;
+    return def.colliders.some(c => c.mode === 'solid') ? resolveEntityGeometry(def, instance).colliders : [];
+  });
+  for (const [index, candidates] of inspections) {
+    const original = instances[index];
+    const chosen = candidates.find(a => canOccupy(toWorldPoint(a.point, original.transform), PLAYER_FOOTPRINT, solids));
+    if (chosen === candidates[0]) continue;
+    const def = byDef.get(original.defId)!;
+    const anchors = def.anchors.filter(a => a.id !== candidates[0].id);
+    if (chosen) anchors.push(chosen);
+    const defId = defs.add(def.defId, def.assetId, def.colliders, anchors, def.nonSolidReason);
+    instances[index] = { ...original, defId };
+  }
   return { defs: defs.defs, instances };
 }
 

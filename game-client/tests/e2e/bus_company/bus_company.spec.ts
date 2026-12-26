@@ -315,8 +315,11 @@ test('E56-A02 买卡、走到车门、夹卡上车只扣一次 @bus_company', as
   await walkToMagicStreetStop(page);
   const bus = page.locator('.town-bus[data-bus-route="bus_1"][data-bus-stop="bus_magic"][data-door-open="true"][data-tappable="true"]');
   await expect(bus).toBeVisible({ timeout: scaledTimeout('START_GATE', 240_000) });
-  await tapWhenClear(page, bus.locator('.town-bus-hit'), { message: '点公交车门上车' });
   const panel = page.locator('[data-bus-stop-panel][data-bus-stop="bus_magic"]');
+  // 车门只在靠站窗口开着：tapWhenClear 用短超时 boundingBox 在预算内跨到站窗口轮询，
+  // 一旦 click 真正落在车门热区（mouse.click，车门根节点监听 click）就返回，绝不盲重复点把面板再关掉。
+  await tapWhenClear(page, bus.locator('.town-bus-hit').first(), { timeoutMs: scaledTimeout('START_GATE', 240_000), message: '点公交车门上车' });
+  await expect(panel).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });
   await panel.locator('[data-oam-action="to_bus_market"]').tap({ timeout: scaledTimeout('ACTOR_ARRIVED', 15_000) });
   // 服务端本机响应可能比 Playwright 轮询快，在提交前订阅渲染节点。
   const pinch = page.evaluate(() => new Promise<boolean>((resolve) => {
@@ -350,9 +353,12 @@ test('E56-A02 接班、出车库门、驾驶座双手握轮 @bus_company', async
   await page.touchscreen.tap(340, 410);
   await expect(page.locator('[data-driver-state="ready"]')).toHaveCount(1, { timeout: scaledTimeout('TEST_TOTAL', 420_000) });
   const handoff = page.locator('.town-bus[data-bus-route="bus_2"][data-tappable="true"]:is([data-bus-phase="ready"],[data-bus-stop="bus_company"][data-door-open="true"])');
-  await tapWhenClear(page, handoff.locator('.town-bus-hit'), { message: '点就绪的 2 路交接车' });
   const seat = page.locator('[data-oam-action="take_driver_seat"]');
   const wheel = page.locator('[data-gesture-prop="steering_wheel"]:visible');
+  // [data-driver-state="ready"] 只代表司机任务已接单待上车，车仍可能绕圈在途（HUD 提示“请到公交公司站等”）；
+  // 定位器带 data-tappable=true 只在车门可交接窗口匹配；tapWhenClear 短超时重试并确认 click 落到车门热区，
+  // 只点开交接面板一次（后续取驾驶座按钮并点坐下由下面原断言完成）。
+  await tapWhenClear(page, handoff.locator('.town-bus-hit').first(), { timeoutMs: scaledTimeout('TEST_TOTAL', 420_000), message: '点就绪的 2 路交接车' });
   await expect(seat.or(wheel).first()).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });
   if (await seat.isVisible()) await seat.tap();
   await expect(wheel).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });

@@ -45,7 +45,12 @@ export function locateListenerMapId(): string | null {
 export function requestLocateResident(game: Game, npcId: string, nowMs: number = worldClock.now()): LocateResidentResult {
   const id = resolveHumanNpcId(npcId);
   if (!id || !game.content.npcs.has(id)) return { ok: false, reason: 'offline', whereEn: 'Not in town', whereZh: '不是小镇居民' };
-  const placement = worldNpcs.placement(id, nowMs);
+  const presence = worldNpcs.presence(id, nowMs);
+  if (presence?.transit?.state === 'riding') {
+    const status = residentStatus(id, nowMs)!;
+    return { ok: false, reason: 'elsewhere', whereEn: status.whereEn, whereZh: status.whereZh };
+  }
+  const placement = presence?.placement;
   // 时间线还没编译好：没法说他在哪
   if (!placement) return { ok: false, reason: 'offline', whereEn: 'Not ready yet', whereZh: '还没有准备好' };
   // 在家是逻辑位置，没有可看的真实站位：只报告

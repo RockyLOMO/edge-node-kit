@@ -2,6 +2,7 @@ import type { Vec2 } from '../../../core/home/roomNav';
 import type { GroundTap } from '../../../core/scene/movement/movementIntent';
 import type { SceneScope } from '../../scope';
 import { logicalTapPoint, pointerKind } from './groundTap';
+import { bindPointerReleases, isDirectPointer } from './pointerRelease';
 import { arbitratePointerGesture, DEFAULT_ITEM_DRAG_DEADZONE, ITEM_HOLD_MS, ITEM_HOLD_SLOP, type GestureClaimKind } from './gestureArbiter';
 import type { SceneRuntime } from '../sceneRuntime';
 
@@ -95,16 +96,10 @@ type ActivePointer = { pointer: IndoorPointer } & (
   | { kind: 'navigation'; target: HTMLButtonElement }
 );
 
-const CLICK_ECHO_MS = 700;
-const CLICK_ECHO_DISTANCE = 4;
-
 /** Share pointer ownership, drag capture, and release-based activation across indoor stages. */
 export function bindIndoorControls(options: IndoorControlsOptions): { cancel: () => void } {
   const { scope } = options;
-  const presses = new Map<number, { cancelled: boolean }>();
-  const echoes = new Map<number, Vec2 & { expires: number; pressSequence: number }>();
   let active: ActivePointer | null = null;
-  let pressSequence = 0;
   let pending: { event: PointerEvent; started: boolean; delta: Vec2 } | undefined;
 
   const releaseCapture = (input: ActivePointer) => {
@@ -117,41 +112,17 @@ export function bindIndoorControls(options: IndoorControlsOptions): { cancel: ()
     if (pending) options.runtime?.diagnostics.discardPointerSamples();
     pending = undefined;
     if (input) {
-      const press = presses.get(input.pointer.pointerId);
-      if (press) press.cancelled = true;
+      releases.cancelPress(input.pointer.pointerId);
       releaseCapture(input);
     }
     options.onCancel?.();
   };
-  const clearTracking = () => {
-    presses.clear();
-    echoes.clear();
-  };
-  const pruneEchoes = (now: number) => {
-    for (const [id, echo] of echoes) if (echo.expires < now) echoes.delete(id);
-  };
-  const suppressEcho = (event: PointerEvent) => {
-    const now = performance.now();
-    pruneEchoes(now);
-    echoes.set(event.pointerId, { x: event.clientX, y: event.clientY, expires: now + CLICK_ECHO_MS, pressSequence });
-  };
   const stageContains = (stage: SVGSVGElement, target: unknown): target is Element =>
     target instanceof Element && stage.contains(target);
 
-  scope.listen(window, 'pointerdown', (event) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    pressSequence += 1;
-    echoes.delete(event.pointerId);
-    const multi = presses.size > 0;
-    presses.set(event.pointerId, { cancelled: multi });
-    if (multi) {
-      for (const press of presses.values()) press.cancelled = true;
-      cancel();
-      return;
-    }
-
+  const onPress = (event: PointerEvent) => {
     const stage = options.stage();
-    const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
+    const touch = isDirectPointer(event);
     if (stage && stageContains(stage, event.target)) {
       const hit = options.stageHit(event.target);
       const pointer = new IndoorPointer(event, hit, options.rotation(), options.allowYPan ?? false);
@@ -167,7 +138,7 @@ export function bindIndoorControls(options: IndoorControlsOptions): { cancel: ()
       const pointer = new IndoorPointer(event, 'object', options.rotation(), false);
       active = { kind: 'navigation', pointer, target: button };
     }
-  }, true);
+  };
 
   type StageInput = Extract<ActivePointer, { kind: 'stage' }>;
   const current = (input: StageInput) => options.stage() === input.stage && input.origin.isConnected &&
@@ -224,84 +195,34 @@ export function bindIndoorControls(options: IndoorControlsOptions): { cancel: ()
     if (active?.kind === 'stage' && active.captured && active.stage === event.target && active.pointer.pointerId === event.pointerId) cancel();
   }, true);
 
-  scope.listen(window, 'pointerup', (event) => {
-    const press = presses.get(event.pointerId);
-    presses.delete(event.pointerId);
-    if (press?.cancelled) {
-      suppressEcho(event);
-      return;
-    }
-    const input = active;
-    if (!input || input.pointer.pointerId !== event.pointerId) return;
-    sample(input, event, true);
-    if (input !== active) {
-      suppressEcho(event);
-      return;
-    }
-    active = null;
-    releaseCapture(input);
-    if (input.kind === 'stage') {
-      if (input.pointer.claim === 'item_drag') options.onItemDrop?.(event, input.stage);
-      options.onStageRelease?.();
-    }
-    if (input.pointer.claim !== 'tap' || (input.kind === 'stage' && !stageContains(input.stage, event.target))) {
-      suppressEcho(event);
-      return;
-    }
-    if (!input.target) return;
-
-    // A browser may omit a click immediately after a pan. Activate a verified
-    // touch/pen release on its original target and consume a later native echo.
-    suppressEcho(event);
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    if (!input.target.isConnected || !hit) {
-      options.onCancel?.();
-      return;
-    }
-    if (input.kind === 'navigation') {
-      if (options.navigationTarget?.(hit) === input.target) input.target.click();
-      return;
-    }
-    if (options.stage() !== input.stage || !stageContains(input.stage, hit) || options.stageTapTarget(hit, input.stage) !== input.target) {
-      options.onCancel?.();
-      return;
-    }
-    input.target.dispatchEvent(new PointerEvent('click', {
-      bubbles: true, cancelable: true, detail: 1,
-      pointerId: event.pointerId, pointerType: event.pointerType,
-      clientX: event.clientX, clientY: event.clientY,
-    }));
-  }, true);
-
-  scope.listen(window, 'pointercancel', (event) => {
-    if (active?.pointer.pointerId === event.pointerId) cancel();
-    if (presses.delete(event.pointerId)) suppressEcho(event);
-  }, true);
-
-  scope.listen(window, 'click', (event) => {
-    if (!event.isTrusted || event.detail === 0 || echoes.size === 0) return;
-    pruneEchoes(performance.now());
-    const pointerId = (event as PointerEvent).pointerId;
-    const echoId = pointerId > 0 ? pointerId : Array.from(echoes).find(([, echo]) => (
-      echo.pressSequence === pressSequence && Math.hypot(event.clientX - echo.x, event.clientY - echo.y) <= CLICK_ECHO_DISTANCE
-    ))?.[0];
-    if (echoId === undefined || !echoes.delete(echoId)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }, true);
-  scope.listen(window, 'visibilitychange', () => {
-    if (document.hidden) {
-      cancel();
-      clearTracking();
-    }
-  }, true);
-  scope.listen(window, 'blur', () => {
-    cancel();
-    clearTracking();
-  });
-  scope.own(() => {
-    if (active) cancel();
-    clearTracking();
+  const releases = bindPointerReleases(scope, {
+    onPress,
+    onCancel: cancel,
+    onRelease(event) {
+      const input = active;
+      if (!input || input.pointer.pointerId !== event.pointerId) return;
+      sample(input, event, true);
+      if (input !== active) return 'suppress';
+      active = null;
+      releaseCapture(input);
+      if (input.kind === 'stage') {
+        if (input.pointer.claim === 'item_drag') options.onItemDrop?.(event, input.stage);
+        options.onStageRelease?.();
+      }
+      if (input.pointer.claim !== 'tap' || (input.kind === 'stage' && !stageContains(input.stage, event.target))) {
+        return 'suppress';
+      }
+      if (!input.target) return;
+      if (input.kind === 'navigation') {
+        return { target: input.target, resolve: hit => options.navigationTarget?.(hit), activate: () => input.target.click() };
+      }
+      return {
+        target: input.target,
+        resolve: hit => options.stage() === input.stage && stageContains(input.stage, hit)
+          ? options.stageTapTarget(hit, input.stage) : null,
+        onMiss: options.onCancel,
+      };
+    },
   });
   return { cancel };
 }

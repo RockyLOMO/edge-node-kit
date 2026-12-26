@@ -314,9 +314,9 @@ describe('48 号：共享规则（线路、站序、整圈判定、营业表与�
   });
 
   it('司机整圈最短用时按线路里程 ÷ 最高车速 + 每站最短停站派生；售票班次与任务时长是确定的', () => {
-    // 里程取路线编译器按真实车道编译出的环线长度（busRoutes.ts）：bus_1 26755 → 103s + 40s；bus_2 30378 → 117s + 40s
+    // 里程取路线编译器按真实车道编译出的环线长度（busRoutes.ts）：bus_1 26543 → 103s + 40s；bus_2 29898 → 115s + 40s
     expect(BUS_DRIVER_MIN_LOOP_MS.bus_1).toBe(143_000);
-    expect(BUS_DRIVER_MIN_LOOP_MS.bus_2).toBe(157_000);
+    expect(BUS_DRIVER_MIN_LOOP_MS.bus_2).toBe(155_000);
     expect(BUS_RIDE_RESERVE_TTL_MS).toBe(30_000);
     expect(busClerkShiftKey('2026-12-09', 7 * 60)).toBe('2026-12-09#am');
     expect(busClerkShiftKey('2026-12-09', 14 * 60 + 29)).toBe('2026-12-09#am');

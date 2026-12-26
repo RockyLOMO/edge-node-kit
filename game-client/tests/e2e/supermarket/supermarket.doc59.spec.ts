@@ -18,10 +18,13 @@
  */
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import type { Page } from '@playwright/test';
-import { closeAllDialogs, dismissNotice, expect, gotoScene, readEconomy, reloadAndContinue, test } from '../helpers';
+import { closeAllDialogs, dismissNotice, expect, gotoScene, readEconomy, reloadAndContinue } from '../helpers';
+import { testWithClock } from '../clock/fixture';
 import { openScene } from '../domains/fixture';
-import { MARKET_CHECKOUT_WORKSPACE } from '../../../src/core/scene/supermarket/marketLayout';
-import { dismissRouteSticker, focusMarketStation, openMarketCounterMenu, tapMarketStation } from '../domains/shopping';
+import { MARKET_CHECKOUT_WORKSPACE, MARKET_PORTAL_POINTS } from '../../../src/core/scene/supermarket/marketLayout';
+import { HUMANOID_RADIUS, NPC_FOOTPRINT } from '../../../src/core/scene/movement/actorFootprints';
+import { MARKET_SHELF_CAPACITY } from '../../../src/core/scene/supermarket/marketNpcWork';
+import { dismissRouteSticker, focusMarketStation, openMarketCounterMenu, panMarketTo, tapMarketGround, tapMarketStation } from '../domains/shopping';
 
 const status = (page: Page) => page.locator('[data-scene-status-slot="true"]');
 
@@ -85,6 +88,8 @@ async function giveChange(page: Page, paid: number, total: number): Promise<void
   await checkout.locator('.checkout-pay-btn').tap();
 }
 
+// 11:40–12:00 理货员轮休。顾客实际拿走商品后才会留下缺口，不与员工自动补货竞速。
+const test = testWithClock('11:43');
 test('59 号超市打工：三个岗位在运行层上接单、收银员服务一位顾客并结算、离店再进来工单还在 @supermarket', async ({ page }) => {
   test.setTimeout(scaledTimeout('TEST_TOTAL', 600_000));
   await openScene(page);
@@ -105,10 +110,15 @@ test('59 号超市打工：三个岗位在运行层上接单、收银员服务�
   // 这里要钉的是「还没选岗位，手上没有任何超市工单」，不是「没有任何业务」
   expect((before.activeTasks ?? []).map((t) => `${t.source}:${t.serviceId}`)).toEqual(['shop_operations:shopping']);
 
-  // 1) 补货理货员：没有顾客、不排票；服务端签发一张 market_work_tasks
+  // 1) 满架不能签补货单。玩家空车入职，等到在店实名顾客取货后再向老板申请。
+  const shelves = page.locator('[data-market-sku][data-stock]');
+  await expect.poll(() => shelves.evaluateAll((nodes, capacity) =>
+    nodes.filter(node => Number(node.getAttribute('data-stock')) < capacity).length, MARKET_SHELF_CAPACITY),
+  { timeout: scaledTimeout('ACTOR_ARRIVED', 90_000), message: '在店顾客应当实际取走商品，形成可补库存缺口' }).toBeGreaterThan(0);
   await leoAction(page, 'job_stock_clerk');
   await expect(status(page)).toContainText(/Stock Clerk|补货理货员/, { timeout: scaledTimeout('ACTOR_ARRIVED', 30_000) });
-  await expect(status(page).locator('[data-status-progress]')).toHaveAttribute('data-status-progress', /^\d+\/\d+$/);
+  await expect(status(page).locator('[data-status-progress]')).toHaveAttribute('data-status-progress', /^0\/[1-9]\d*$/);
+  await expect(page.locator('[data-market-sku].is-task-target').first()).toBeAttached();
   await expect(page.locator('[data-market-work-customer]')).toHaveCount(0);
   await expect
     .poll(async () => (await readEconomy(page)).activeTasks?.map((t) => `${t.source}:${t.serviceId}`), { timeout: scaledTimeout('SAVE_CLOUD') })
@@ -189,6 +199,14 @@ test('59 号超市打工：三个岗位在运行层上接单、收银员服务�
       { timeout: scaledTimeout('SAVE_CLOUD') },
     )
     .toEqual([assistantTaskId]);
+  // 重登出生点和顾客进门落点是同一处。实际走开并从脚点确认腾出入口，让顾客按原路线过门。
+  await panMarketTo(page, 270, 266);
+  await tapMarketGround(page, 197, 399);
+  await expect.poll(() => page.locator('.market-player').evaluate((actor: SVGGElement, landing) => {
+    const foot = actor.transform.baseVal.getItem(0).matrix;
+    return Math.hypot(foot.e - landing.x, foot.f - landing.y);
+  }, MARKET_PORTAL_POINTS.entrance.approach), { timeout: scaledTimeout('ACTOR_ARRIVED') })
+    .toBeGreaterThan(HUMANOID_RADIUS + NPC_FOOTPRINT.radius);
   // 初次接单已验证等待阶段。恢复时顾客可能已在柜台，必须是同一张工单且有一位真实顾客。
   await expect(page.locator('[data-market-work-customer]')).toHaveCount(1, { timeout: scaledTimeout('SAVE_CLOUD', 60_000) });
   await expect(status(page)).toContainText(/Shopping Assistant · Serving|采购帮手 · 服务中/, { timeout: scaledTimeout('ACTOR_ARRIVED', 90_000) });

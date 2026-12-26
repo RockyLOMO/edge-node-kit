@@ -14,12 +14,15 @@
 import type { Game } from '../../../game';
 import type { FacingDir, NpcUniform } from '../../../core/types';
 import type { Vec2 } from '../../../core/home/roomNav';
+import type { StreetBusQuestion } from '../../../core/scene/town/townLife';
 import type { BusCommandDetailMap, BusPaymentModeDto, BusRideDto, BusRouteIdDto } from '../../../../../shared/protocol';
 import {
   BUS_DEPOT_SEED,
   BUS_ROUTE_SEEDS,
   BUS_STOP_SEEDS,
   BUS_VEHICLE,
+  busDoorAt,
+  boardingDoor,
   type BusDriverCommand,
   type BusId,
   type BusNetwork,
@@ -29,11 +32,14 @@ import {
   type BusSimEvent,
   type BusStopId,
   type BusVehicleState,
+  type TransitParticipantPort,
 } from '../../../core/scene/bus_company/busContracts';
+import type { InteractionVoicePort } from '../../../core/interaction/lifecycle';
 import { busLightingAt, busLightingKey, busLightsForPhase, type BusLightMode } from '../../../core/scene/bus_company/busLighting';
 import type { WeatherCondition } from '../../../../../shared/weather/weather';
 import {
   BusRideFlow,
+  busDestinationsFrom,
   busDriverRefusalKey,
   type BusPayFacts,
   type BusRideEffect,
@@ -41,33 +47,46 @@ import {
   type BusRidePanelView,
   type BusRideWalkTarget,
 } from '../../../core/scene/bus_company/busRideFlow';
-import { busArrivingSpeech, busNextStopSpeech, busSpeechId, busSpeechZh } from '../../../core/scene/bus_company/busSpeech';
+import { busArrivingSpeech, busNextStopSpeech, busStopSpeech, busSpeechId, busSpeechZh } from '../../../core/scene/bus_company/busSpeech';
+import { BusVehicleView, driverLook, riderLook } from './busVehicleView';
+import { BUS_VIEW_POSES, resolveBusViewPose, type BusViewPose } from '../../../core/scene/bus_company/busViewPose';
+import { seatNodeFootY } from '../../../core/interaction/seats';
+import { BUS_CABIN_MAP, BUS_DRIVER_SEAT, followingStop } from '../../../core/scene/bus_company/busCabinMap';
+import { TransitSeatProjection } from '../../../core/scene/transit/transitCabin';
+import { TransitDoorPassage, nextTransitRetry, transitLanding, type TransitLanding } from '../../../core/scene/transit/transitDoor';
+import { busCabinScene } from '../../../renderers/bus_company/busCabinArt';
+import { TransitCabinView } from '../transit/transitCabinView';
+import { townWindowScene } from './townWindowScene';
 import { busUniformFor, busWork, type BusDriverTaskState, type BusWorkState } from '../../../core/scene/bus_company/busWork';
 import { findPairedPortal, preparePortalTransition } from '../../../core/scene/mapRegistry';
 import { setPortalReturnTarget } from '../../../core/scene/navigation/portalReturn';
 import { busStopAnchors48, type BusStopAnchors48 } from '../../../core/scene/town/townProps';
+import { ROAD_CROSS_SECTION } from '../../../core/scene/town/townLayout';
+import { HUMANOID_RADIUS } from '../../../core/scene/movement/actorFootprints';
+import { npcCollisionOf, npcGridOf, TOWN_MAP } from '../../../core/scene/actor/npcRuntime';
+import { ACTOR_WALK_SPEED } from '../../../core/scene/navigation/spatialAnchors';
+import { TOWN_PROFILE_PEDESTRIAN } from '../../../core/scene/town/townSceneDef';
 import { createBusSim, type BusSimHandle } from '../../../core/scene/bus_company/busSim';
 import { compileBusNetwork } from '../../../core/scene/bus_company/busRoutes';
-import { renderBusInner } from '../../../renderers/bus_company/busArt';
 import { renderCharacterSVG, type ActorGesture } from '../../../renderers/actor/character';
 import { renderPetSVG } from '../../../renderers/actor/pets';
 import { makeId } from '../../../core/rng';
 import { sumCash } from '../../../core/economy/currency';
-import { equippedBagsViewOfSave } from '../../../core/inventory/inventory';
+import type { CharacterEquippedBagsView } from '../../../renderers/inventory/bagArt';
 import { focusPointCamera2D } from '../../interaction/sceneCamera';
 import { toast } from '../../feedback';
 import { boardBusRide, cancelBusRide, completeBusDriverTask, finishBusRide, payBusRide, readActiveBusRide, readBusCard, reserveBusRide } from '../../../storage/busGateway';
 import { isEconomyOnline } from '../../../storage/economyGateway';
 import type { EntityInteractionPanel, LanguageMode, MenuProjection } from '../interaction/objectActionMenu';
-import type { PetFollower, PlayerWalker, WalkDispatchStatus } from '../../../core/scene/movement/actorMovement';
+import type { MotionCollisionContext, PetFollower, PlayerWalker, WalkDispatchStatus } from '../../../core/scene/movement/actorMovement';
 import type { SceneRenderer } from '../rendering/sceneRenderer';
 import type { SceneRuntime } from '../sceneRuntime';
 import type { SceneScope } from '../../scope';
 import type { NpcView } from '../actor/npcProjection';
 import { sharedSvgTemplateCache } from '../rendering/svgCache';
 import { BUS_ETA_SOON_MS, busDriverSeatPanel, busDriverWaitPanel, busEtaText, busStopPanel, type BusPanelTarget, type BusStopPanelFacts } from './busPanels';
-import { BusDriverHud, busDriverStatusText } from './busDriverHud';
-import { BusRideHud, type BusCabinArt } from './busRideHud';
+import { BusDriverHud, busDriverStatusText, type BusDriverArt } from './busDriverHud';
+import { BusRideHud } from './busRideHud';
 
 /** 主角在车辆模拟里的乘车记录 id（一个角色同时只有一条乘车） */
 export const PLAYER_RIDER_ID = 'player';
@@ -75,6 +94,43 @@ export const PLAYER_RIDER_ID = 'player';
 export const BUS_ACTOR_RADIUS = 340;
 /** 巡检频率：等车 / 面板 ETA / 可点性 / 司机交接（毫秒） */
 export const BUS_SWEEP_MS = 250;
+const BUS_VIEW_MARGIN = Math.max(...BUS_VIEW_POSES.map(({ bounds: b }) =>
+  Math.max(-b.offsetX, -b.offsetY, b.width + b.offsetX, b.height + b.offsetY)));
+
+function vehiclePanelTarget(v: BusVehicleState): BusPanelTarget {
+  const { bounds: box } = resolveBusViewPose(v.heading);
+  return {
+    targetId: 'bus_' + v.id, worldX: v.x + box.offsetX + box.width / 2, worldY: v.y + box.offsetY + box.height,
+    worldWidth: box.width, worldHeight: box.height,
+  };
+}
+
+function stoppedWithDoorOpen(v: BusVehicleState): boolean {
+  return v.phase === 'boarding' && v.speed === 0 && v.doorOpen && v.atStop !== null;
+}
+
+/** A parked driver steps just outside the same right-hand door used at stops. */
+function depotDoorStand(v: BusVehicleState): Vec2 {
+  return busDoorAt(v, HUMANOID_RADIUS + BUS_VEHICLE.stopTolerance);
+}
+/** Wait beside the curb, never wander onto the vehicle lane while the player chooses a line. */
+export function nearbyPlatform(anchors: Iterable<BusStopAnchors48>, player: Vec2): BusStopAnchors48 | null {
+  for (const stop of anchors) {
+    if (Math.abs(stop.wait.x - player.x) <= BUS_VEHICLE.length / 2 + BUS_VEHICLE.margin &&
+        player.y >= stop.roadCenterY + ROAD_CROSS_SECTION.main.vehicleHalf &&
+        player.y <= stop.wait.y + BUS_VEHICLE.width) return stop;
+  }
+  return null;
+}
+
+/** Only a ground tap on the platform lip means “stand on the pavement”. Keep road crossings intact. */
+export function platformLanding(anchors: Iterable<BusStopAnchors48>, point: Vec2): Vec2 {
+  const stop = nearbyPlatform(anchors, point);
+  if (!stop || point.y < stop.roadCenterY + ROAD_CROSS_SECTION.main.vehicleHalf ||
+      point.y > stop.laneY + BUS_VEHICLE.width / 2 + BUS_VEHICLE.margin + BUS_VEHICLE.stopTolerance) return point;
+  const sign = BUS_STOP_SEEDS.find(seed => seed.id === stop.id)?.sign;
+  return sign && point.x >= sign.x && point.x <= sign.x + sign.w ? { x: point.x, y: stop.wait.y } : point;
+}
 /** 车库交接没人接手、车恢复营运后，隔这么久再约一次（毫秒） */
 const HANDOVER_REASK_MS = 5000;
 /** 小镇一侧的车库门户 id（与 mapRegistry / busCompanySceneDef 的成对门户同名） */
@@ -82,7 +138,6 @@ const TOWN_DEPOT_PORTAL_ID = 'town_to_bus_depot';
 /** 车库门口指示牌的脚点：连接道东侧的设施带上（车行扫掠面之外、人行道之外），牌面朝上 */
 const DEPOT_SIGN = { x: 4292, y: 3974 } as const;
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const RAD_TO_DEG = 180 / Math.PI;
 
 /** 这一点是否在任意一辆车的关心半径内（先比平方距离，不开方；车辆只有 4 辆） */
 export function nearAnyBus(vehicles: readonly { readonly x: number; readonly y: number }[], x: number, y: number, radius = BUS_ACTOR_RADIUS): boolean {
@@ -154,7 +209,9 @@ export type BusTapAction = 'ride' | 'seat' | 'wait';
 /** 核心层只发意图，界面层去落地 */
 export interface TownBusUiPort {
   walk(stopId: BusStopId, to: BusRideWalkTarget): void;
-  walkToBus(busId: BusId, onArrive: () => void): void;
+  atBoardingPoint(stopId: BusStopId): boolean;
+  walkToBus(busId: BusId, onArrive: () => void, onCancel?: () => void): void;
+  crossThreshold(bus: BusVehicleState, done: (reached: boolean) => void): void;
   stopWalk(): void;
   panel(view: BusRidePanelView): void;
   /**
@@ -165,7 +222,9 @@ export interface TownBusUiPort {
   /** 点了车身：上车流程 / 坐上驾驶座 / 等自己的车 */
   busTap(busId: BusId, action: Exclude<BusTapAction, 'ride'>): void;
   /** 人物离地进车（aboard），或在某站下车点 / 车库通道落地 */
-  ground(aboard: boolean, at: { readonly stopId: BusStopId } | { readonly depotBusId: BusId } | null): void;
+  ground(aboard: boolean, at: { readonly stopId: BusStopId } | { readonly depotBusId: BusId } | null, landing?: TransitLanding): void;
+  riderLanding(stopId: BusStopId, riderId: string, nearby: boolean, reserved: readonly TransitLanding[]): TransitLanding | null;
+  residentAboard(npcId: string): void;
   /** 播报一句公交语音（逻辑语音 id + 中文字幕） */
   say(speechId: string, zh: string): void;
   /** 地面上的主角做一个真实手势（付现金 = 递钱，刷卡 = 捏着公交卡）；undefined = 收回 */
@@ -204,6 +263,7 @@ interface DriverSession {
 export type TownBusSim = BusSim & Partial<Pick<BusSimHandle, 'holdDoor'>>;
 
 export interface TownBusCoreOptions {
+  readonly participants?: TransitParticipantPort;
   readonly sim: TownBusSim;
   readonly gateway: BusGatewayPort;
   readonly ui: TownBusUiPort;
@@ -216,6 +276,15 @@ export interface TownBusCoreOptions {
 }
 
 export class TownBusCore {
+  private readonly participants?: TransitParticipantPort;
+  private readonly boardedAt = new Map<BusId, BusStopId>();
+  private readonly approachingResidents = new Map<BusId, string>();
+  private approachingBus: BusId | null = null;
+  private readonly riderDestinations = new Map<string, BusStopId>();
+  /** Retained only between the simulation's check and delivery of its same-frame event. */
+  private readonly landings = new Map<string, TransitLanding>();
+  private manualExit?: { stop: BusStopId; wait: number; delay: number };
+  private crowded: BusStopId | null = null;
   private readonly sim: TownBusSim;
   private readonly gateway: BusGatewayPort;
   private readonly ui: TownBusUiPort;
@@ -227,7 +296,7 @@ export class TownBusCore {
   private onlineNow = true;
   private followOn = false;
   private driver: DriverSession | null = null;
-  private sweepAt = 0;
+  private sweepElapsedMs = 0;
   private lastEta: number | null = null;
   private comingSaid = '';
   /** 等车面板此刻是不是开着（用户关掉后只留状态条，ETA 变化不再把它弹回来） */
@@ -240,12 +309,14 @@ export class TownBusCore {
   private disposed = false;
 
   constructor(opts: TownBusCoreOptions) {
+    this.participants = opts.participants;
     this.sim = opts.sim;
     this.gateway = opts.gateway;
     this.ui = opts.ui;
     this.work = opts.work ?? busWork;
     this.walletCoins = opts.walletCoins;
     this.onlineProbe = opts.online;
+    this.sim.setLandingGuard((bus, rider, commit, nearby) => this.reserveLanding(bus, rider, commit, nearby));
   }
 
   // ───────────────────── 只读状态 ─────────────────────
@@ -257,6 +328,10 @@ export class TownBusCore {
   /** 主角在车上当乘客（离地、不走路、不产脚印） */
   get riding(): boolean {
     return this.flow.aboard;
+  }
+
+  get crowdedStop(): BusStopId | null {
+    return this.crowded;
   }
 
   get driving(): boolean {
@@ -301,14 +376,14 @@ export class TownBusCore {
   busTapAction(busId: BusId): BusTapAction | null {
     if (this.riding || this.driving) return null;
     const v = this.sim.vehicle(busId);
-    if (!v) return null;
+    if (!v || v.speed !== 0) return null;
     const d = this.driver;
     if (d && d.phase !== 'seated') {
       // 车库车位上待命的车不要求开着门（它在等人接手）；公司站交接要停稳开门
-      if (d.busId === busId && d.phase === 'ready' && (v.phase === 'ready' || (v.doorOpen && v.atStop === 'bus_company'))) return 'seat';
-      return v.doorOpen ? 'wait' : null;
+      if (d.busId === busId && d.phase === 'ready' && (v.phase === 'ready' || (stoppedWithDoorOpen(v) && v.atStop === 'bus_company'))) return 'seat';
+      return stoppedWithDoorOpen(v) ? 'wait' : null;
     }
-    if (!v.doorOpen) return null;
+    if (!stoppedWithDoorOpen(v)) return null;
     const phase = this.flow.state.phase;
     if (phase === 'leftover' || phase === 'alighting' || phase === 'paying') return null;
     return v.atStop ? 'ride' : null;
@@ -342,7 +417,24 @@ export class TownBusCore {
 
   /** 离开场景：司机立刻交还给 NPC；手上的任务留在 busWork 里，回调度板可以接着跑 */
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    this.sim.setLandingGuard(null);
+    this.landings.clear();
+    this.manualExit = undefined;
+    if (this.participants) {
+      const transfers = [];
+      for (const [npcId, stopId] of this.riderDestinations) {
+        const id = this.sim.riderBus(npcId);
+        const remainingMs = id ? this.sim.etaMs(id, stopId) : null;
+        if (remainingMs !== null) transfers.push({ npcId, stopId, remainingMs });
+      }
+      this.participants.ridersDetached(transfers);
+      this.riderDestinations.clear();
+    }
+    this.approachingResidents.clear();
+    this.approachingBus = null;
+    this.boardedAt.clear();
     this.holdDoor(null);
     if (this.driving) this.sim.setDriver(this.driver!.busId, 'npc');
   }
@@ -350,13 +442,17 @@ export class TownBusCore {
   /** 场景主循环每帧调用一次（没有别的心跳） */
   tick(dtMs: number, nowMs: number, actors: readonly BusSimActor[]): void {
     if (this.disposed) return;
+    // The world clock may be pinned for the day schedule, while the real bus and walker keep moving.
+    // Throttle inspection on that same frame. A clock jump triggers one inspection, never catch-up ticks.
+    this.sweepElapsedMs += Math.max(0, dtMs, nowMs - this.nowMs);
     this.nowMs = nowMs;
     this.sim.setNow(nowMs);
     const events = this.sim.step(dtMs, actors);
     for (let i = 0; i < events.length; i++) this.onEvent(events[i]);
+    if (this.manualExit && (this.manualExit.wait -= dtMs) <= 0) this.tryGetOff();
     this.retryDriverRelease();
-    if (nowMs - this.sweepAt >= BUS_SWEEP_MS) {
-      this.sweepAt = nowMs;
+    if (this.sweepElapsedMs >= BUS_SWEEP_MS) {
+      this.sweepElapsedMs = 0;
       this.sweep();
     }
     const bus = this.busId;
@@ -376,6 +472,7 @@ export class TownBusCore {
     if (!action) return;
     if (action === 'ride') {
       const v = this.sim.vehicle(busId);
+      this.releaseApproach(busId);
       if (v?.atStop) this.run(this.flow.tapBus(busId, v.atStop));
       return;
     }
@@ -411,6 +508,8 @@ export class TownBusCore {
 
   /** 付款面板上的两个按钮（现金 / 刷卡）：付款永远由用户这一下点击发起 */
   pay(mode: 'cash' | 'card'): void {
+    const s = this.flow.state;
+    if (this.approachingBus || (s.stopId && !this.ui.atBoardingPoint(s.stopId))) return;
     const res = this.flow.pay(mode, this.payFacts(), makeId('ride'));
     if (res.ok) {
       // 47 号的真实手势：付现金时递钱、刷卡时手里捏着公交卡，付完（或上车离地）收回
@@ -421,7 +520,36 @@ export class TownBusCore {
   }
 
   getOff(): void {
+    if (!this.manualExit) this.tryGetOff();
+  }
+
+  private tryGetOff(): void {
+    const s = this.flow.state;
+    const bus = s.busId && this.sim.vehicle(s.busId);
+    if (!bus || !this.riding || !s.doorsAt || s.doorsAt !== bus.atStop || !stoppedWithDoorOpen(bus) ||
+        this.sim.riderBus(PLAYER_RIDER_ID) !== bus.id || (this.manualExit && this.manualExit.stop !== s.doorsAt)) {
+      this.manualExit = undefined;
+      return;
+    }
+    // An intermediate stop may already have an incoming walker. Let them turn back before
+    // checking the passenger's exit path, then keep this door clear through every retry.
+    this.releaseApproach(bus.id);
+    if (!this.reserveLanding(bus, PLAYER_RIDER_ID, true, !!this.manualExit)) {
+      const delay = nextTransitRetry(this.manualExit?.delay);
+      this.manualExit = { stop: s.doorsAt, delay, wait: delay };
+      this.ui.refresh();
+      return;
+    }
     this.run(this.flow.getOff());
+  }
+
+  private reserveLanding(bus: BusVehicleState, rider: string, commit: boolean, nearby: boolean): boolean {
+    if (!bus.atStop || !stoppedWithDoorOpen(bus)) return false;
+    const landing = this.ui.riderLanding(bus.atStop, rider, nearby, [...this.landings.values()]);
+    if (rider === PLAYER_RIDER_ID) this.crowded = landing ? null : bus.atStop;
+    if (!landing) return false;
+    if (commit) this.landings.set(rider, landing);
+    return true;
   }
 
   toggleFollow(): void {
@@ -476,6 +604,8 @@ export class TownBusCore {
   takeDriverSeat(busId: BusId): void {
     const d = this.driver;
     if (!d || d.phase !== 'ready' || d.busId !== busId) return;
+    if (this.busTapAction(busId) !== 'seat') return;
+    this.releaseApproach(busId);
     this.ui.walkToBus(busId, () => this.seat(busId));
   }
 
@@ -500,6 +630,7 @@ export class TownBusCore {
       }
       case 'doors_open': {
         const s = this.flow.state;
+        if (this.riding && s.busId === ev.busId && this.crowded !== ev.stopId) this.crowded = null;
         if (s.busId === ev.busId) this.run(this.flow.doorsOpen(ev.busId, ev.stopId));
         if (s.phase === 'waiting' && s.stopId === ev.stopId && s.routeId === this.sim.vehicle(ev.busId)?.routeId) this.offerBus(ev.busId);
         const d = this.driver;
@@ -512,10 +643,13 @@ export class TownBusCore {
         break;
       }
       case 'doors_close':
+        this.releaseApproach(ev.busId);
+        this.boardedAt.delete(ev.busId);
         this.doorsClosedAt(ev.busId, ev.stopId);
         this.handoverBusGone(ev.busId);
         break;
       case 'depart': {
+        this.releaseApproach(ev.busId);
         const s = this.flow.state;
         const driving = this.driver;
         if (driving && driving.phase === 'seated' && driving.busId === ev.busId) driving.lastStop = ev.stopId;
@@ -531,6 +665,11 @@ export class TownBusCore {
       }
       case 'auto_alight':
         if (ev.riderId === PLAYER_RIDER_ID) this.run(this.flow.autoAlighted(ev.busId, ev.stopId));
+        else {
+          this.riderDestinations.delete(ev.riderId);
+          this.participants?.riderAlighted(ev.riderId, ev.stopId, this.landings.get(ev.riderId)?.point);
+          this.landings.delete(ev.riderId);
+        }
         break;
       case 'stop_missed':
         // 错过进站时机：系统自己柔和减速对准，只提示、不判失败
@@ -567,6 +706,7 @@ export class TownBusCore {
 
   private doorsClosedAt(busId: BusId, stopId: BusStopId): void {
     const s = this.flow.state;
+    if (busId === s.busId) this.manualExit = undefined;
     if (s.busId === busId || (s.stopId === stopId && (s.phase === 'waiting' || s.phase === 'boarding' || s.phase === 'paying'))) {
       this.run(this.flow.doorsClosed());
     }
@@ -574,12 +714,72 @@ export class TownBusCore {
 
   /** 所选线路的车在这一站停稳开门：递出付款面板（状态机保证一次停靠只递一次） */
   private offerBus(busId: BusId): void {
-    this.run(this.flow.busHere(busId, { serviceOpen: this.sim.isServiceOpen(), seatsLeft: this.seatsLeft(busId) }));
+    const bus = this.sim.vehicle(busId);
+    if (!bus?.atStop || !stoppedWithDoorOpen(bus) || this.sim.canBoard(busId, bus.atStop).reason === 'alighting') return;
+    const effects = this.flow.busHere(busId, { serviceOpen: this.sim.isServiceOpen(), seatsLeft: this.seatsLeft(busId) });
+    const s = this.flow.state;
+    if (!effects.length || s.phase !== 'boarding' || !s.stopId) return this.run(effects);
+    this.releaseApproach(busId);
+    if (this.ui.atBoardingPoint(s.stopId)) return this.run(effects);
+    // A route chosen at the sign still needs a real walk from the queue to the same doorway.
+    const stopId = s.stopId;
+    this.approachingBus = busId;
+    this.holdDoor(busId);
+    const finish = (arrived: boolean) => {
+      if (this.disposed || this.approachingBus !== busId) return;
+      this.approachingBus = null;
+      const v = this.sim.vehicle(busId);
+      if (!v || !stoppedWithDoorOpen(v) || v.atStop !== stopId) return this.run(this.flow.doorsClosed());
+      this.run(arrived && this.ui.atBoardingPoint(stopId) ? effects : this.flow.panelClosed());
+    };
+    this.ui.walkToBus(busId, () => finish(true), () => finish(false));
   }
 
   private seatsLeft(busId: BusId): number {
     const v = this.sim.vehicle(busId);
     return v ? BUS_VEHICLE.seats - v.riders.length : 0;
+  }
+
+  private releaseApproach(busId: BusId): void {
+    if (this.approachingResidents.delete(busId)) this.participants?.cancelBusApproach(busId);
+  }
+
+  /** 下客事件先完成。每车只引导一人到门前，真实到达后再占座和交接，居民绝不延长停站。 */
+  private boardWaitingResidents(): void {
+    const people = this.participants;
+    if (!people) return;
+    const s = this.flow.state;
+    for (const bus of this.sim.vehicles) {
+      const stop = bus.atStop;
+      if (!stop || !stoppedWithDoorOpen(bus) || this.boardedAt.get(bus.id) === stop ||
+          !this.sim.isServiceOpen() || bus.riders.length >= BUS_VEHICLE.seats - 1 || !this.sim.canBoard(bus.id, stop).ok ||
+          (s.busId === bus.id && (this.manualExit || s.phase === 'paying' || s.phase === 'boarding' || s.phase === 'walking' || s.phase === 'choosing'))) {
+        this.releaseApproach(bus.id);
+        continue;
+      }
+      const approaching = this.approachingResidents.get(bus.id);
+      let walking = false;
+      for (const { npcId, from, to, routeId } of people.waitingRiders()) {
+        if (approaching && approaching !== npcId) continue;
+        if (routeId !== bus.routeId || from !== stop || !busDestinationsFrom(routeId, stop).includes(to)) continue;
+        if (npcId === PLAYER_RIDER_ID || this.sim.riderBus(npcId)) continue;
+        const outcome = people.approachBusDoor(npcId, bus);
+        if (outcome === 'blocked') continue;
+        this.approachingResidents.set(bus.id, npcId);
+        if (outcome === 'walking') { walking = true; break; }
+        if (!this.sim.board(bus.id, npcId).ok) break;
+        if (!this.sim.setRiderDestination(bus.id, npcId, to, 'open').ok || !people.riderBoarded(npcId, bus.id)) {
+          this.sim.alight(bus.id, npcId);
+          break;
+        }
+        this.approachingResidents.delete(bus.id);
+        this.ui.residentAboard(npcId);
+        this.boardedAt.set(bus.id, stop);
+        this.riderDestinations.set(npcId, to);
+        break;
+      }
+      if (!walking) this.releaseApproach(bus.id);
+    }
   }
 
   // ───────────────────── 内部：巡检 ─────────────────────
@@ -609,10 +809,11 @@ export class TownBusCore {
       }
     } else if ((s.phase === 'boarding' || s.phase === 'paying') && s.busId) {
       const v = this.sim.vehicle(s.busId);
-      if (!v || !v.doorOpen || v.atStop !== s.stopId) this.run(this.flow.doorsClosed());
+      if (!v || !stoppedWithDoorOpen(v) || v.atStop !== s.stopId) this.run(this.flow.doorsClosed());
     }
     this.syncDriverTask();
     this.dropStaleRider();
+    this.boardWaitingResidents();
     this.holdDoor(this.heldBusId());
     this.ui.sweep();
     this.ui.refresh();
@@ -640,7 +841,7 @@ export class TownBusCore {
     const list = this.sim.vehicles;
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
-      if (v.routeId === routeId && v.atStop === stopId && v.doorOpen) return v;
+      if (v.routeId === routeId && v.atStop === stopId && stoppedWithDoorOpen(v)) return v;
     }
     return null;
   }
@@ -649,6 +850,10 @@ export class TownBusCore {
 
   private run(effects: readonly BusRideEffect[]): void {
     if (!effects.length) return;
+    if (this.approachingBus && this.flow.state.phase !== 'boarding') {
+      this.approachingBus = null;
+      this.ui.stopWalk();
+    }
     for (let i = 0; i < effects.length; i++) {
       const e = effects[i];
       switch (e.type) {
@@ -661,7 +866,7 @@ export class TownBusCore {
         case 'say': this.say(e.key); break;
         case 'reserve': void this.reserve(e.attempt, e.rideId); break;
         case 'pay': void this.payRide(e.attempt, e.rideId, e.mode); break;
-        case 'simBoard': this.simBoard(); break;
+        case 'simBoard': this.crossThreshold(); break;
         case 'board': void this.board(e.attempt, e.rideId); break;
         case 'simAlight': this.simAlight(); break;
         case 'cancel': void this.cancel(e.rideId, e.refund); break;
@@ -670,7 +875,10 @@ export class TownBusCore {
           // 上车：跟车视角默认开（48 号 §11.7）；下车：镜头交还给用户
           this.ui.gesture(undefined);
           this.followOn = e.aboard;
-          this.ui.ground(e.aboard, e.aboard || !e.stopId ? null : { stopId: e.stopId });
+          this.manualExit = undefined;
+          this.crowded = null;
+          this.ui.ground(e.aboard, e.aboard || !e.stopId ? null : { stopId: e.stopId }, this.landings.get(PLAYER_RIDER_ID));
+          this.landings.delete(PLAYER_RIDER_ID);
           this.ui.follow(e.aboard);
           break;
       }
@@ -736,15 +944,24 @@ export class TownBusCore {
   }
 
   /** 在车辆模拟里占座并设目的地；门刚好关上 / 满员 / 座位还没放掉会失败（已付的钱随即原路退） */
-  private simBoard(): void {
+  private crossThreshold(): void {
     const s = this.flow.state;
-    if (!s.busId || !s.toStop) return;
-    this.dropStaleRider();
-    const seated = this.sim.board(s.busId, PLAYER_RIDER_ID);
-    const aimed = seated.ok && this.sim.setRiderDestination(s.busId, PLAYER_RIDER_ID, s.toStop).ok;
-    // 目的站没设上就不占这个座
-    if (seated.ok && !aimed) this.sim.alight(s.busId, PLAYER_RIDER_ID);
-    this.run(this.flow.simBoarded(seated.ok && aimed, seated.ok ? 'doors-close' : 'bus-full'));
+    const bus = s.busId && this.sim.vehicle(s.busId);
+    const { stopId, toStop, rideId } = s;
+    if (!bus || !stopId || !toStop || !stoppedWithDoorOpen(bus) || bus.atStop !== stopId || !this.ui.atBoardingPoint(stopId)) {
+      return this.run(this.flow.simBoarded(false, 'doors-close'));
+    }
+    this.ui.panel('none');
+    this.ui.crossThreshold(bus, reached => {
+      const current = this.flow.state;
+      if (this.disposed || current.phase !== 'paying' || current.rideId !== rideId || current.seated) return;
+      if (!reached || !stoppedWithDoorOpen(bus) || bus.atStop !== stopId) return this.run(this.flow.simBoarded(false, 'doors-close'));
+      this.dropStaleRider();
+      const seated = this.sim.board(bus.id, PLAYER_RIDER_ID);
+      const aimed = seated.ok && this.sim.setRiderDestination(bus.id, PLAYER_RIDER_ID, toStop).ok;
+      if (seated.ok && !aimed) this.sim.alight(bus.id, PLAYER_RIDER_ID);
+      this.run(this.flow.simBoarded(aimed, seated.ok ? 'doors-close' : 'bus-full'));
+    });
   }
 
   /** 人已经不在车上（退款 / 中断），车辆模拟里却还留着这个座位：趁那辆车停站开门时放掉，免得挡住下一次上车 */
@@ -821,7 +1038,7 @@ export class TownBusCore {
     const d = this.driver;
     const v = this.sim.vehicle(busId);
     // 走到之前车开走了（公司站交接）：下次停靠再点
-    if (!d || d.phase !== 'ready' || d.busId !== busId || !v || !(v.phase === 'ready' || (v.doorOpen && v.atStop === 'bus_company'))) return;
+    if (!d || d.phase !== 'ready' || d.busId !== busId || !v || this.busTapAction(busId) !== 'seat') return;
     const res = this.sim.setDriver(busId, 'player');
     if (!res.ok) {
       this.say(busDriverRefusalKey('start', res.reason));
@@ -864,13 +1081,15 @@ export class TownBusCore {
   private standDown(busId: BusId): void {
     const d = this.driver;
     const v = this.sim.vehicle(busId);
-    this.handOverToNpc(busId);
-    this.driver = null;
-    this.followOn = false;
     const inDepot = !v || v.phase === 'parked' || v.phase === 'ready' || (v.x >= BUS_DEPOT_SEED.x0 && v.x <= BUS_DEPOT_SEED.x1 && v.y >= BUS_DEPOT_SEED.y0 && v.y <= BUS_DEPOT_SEED.y1);
     // 主角从车最近停靠的那一站下车（跑完一圈 = 刚驶离的那一站）；车在车库里就站到车位南侧的通道
     const stop = d?.lastStop ?? v?.atStop ?? null;
-    this.ui.ground(false, inDepot ? { depotBusId: busId } : stop ? { stopId: stop } : null);
+    const landing = !inDepot && stop ? this.ui.riderLanding(stop, PLAYER_RIDER_ID, true, [...this.landings.values()]) : undefined;
+    if (landing === null) return; // keep the driver attached until syncDriverTask finds free pavement
+    this.handOverToNpc(busId);
+    this.driver = null;
+    this.followOn = false;
+    this.ui.ground(false, inDepot ? { depotBusId: busId } : stop ? { stopId: stop } : null, landing);
     this.ui.follow(false);
     this.say('driver-back');
     this.ui.refresh();
@@ -917,19 +1136,13 @@ function minBy<T>(list: readonly T[], cost: (item: T) => number): T {
 // ───────────────────── DOM / SVG 落地 ─────────────────────
 
 interface BusNode {
+  readonly seats: TransitSeatProjection;
+  readonly manifest: string[];
+  reservation: number | null;
   readonly id: BusId;
   readonly root: SVGGElement;
-  readonly art: SVGGElement;
-  /** 车身里字号最大的那个数字 = 车顶线路号；它始终被转回屏幕正上方，号码不跟着车身倒 */
-  number: SVGTextElement | null;
-  /** 车顶线路号此刻转回的角度（15° 一档）；null = 还没转过 */
-  numberDeg: number | null;
-  readonly patch: { x: number; y: number; sortY: number; rotationDeg: number };
-  /** 车身美术此刻画的是哪一组选项（逐项比较，不在帧循环里拼缓存键） */
-  doorOpen: boolean;
-  braking: boolean;
-  /** null = 还没画过（第一次一定画） */
-  lights: BusLightMode | null;
+  readonly view: BusVehicleView;
+  readonly patch: { x: number; y: number; sortY: number; bounds: BusViewPose['bounds'] };
   tappable: boolean;
   phase: string;
   stop: string;
@@ -946,16 +1159,24 @@ interface MutableActor {
 }
 
 export interface TownBusControllerOptions {
+  readonly participants?: TransitParticipantPort;
+  readonly voice?: InteractionVoicePort;
+  readonly onAskAboutPark?: (question: StreetBusQuestion) => void;
   readonly game: Game;
   readonly scope: SceneScope;
   /** 舞台容器（HUD 挂在它上面，与面板 / 分区导航同一逻辑坐标） */
   readonly stageEl: HTMLElement;
   readonly svg: SVGSVGElement;
+  readonly weather: SVGSVGElement;
+  readonly syncExteriorCamera: () => void;
+  readonly readEquippedBags: () => CharacterEquippedBagsView;
   readonly runtime: SceneRuntime;
   readonly renderer: SceneRenderer;
   readonly panel: EntityInteractionPanel;
   readonly walker: PlayerWalker;
   readonly pet: PetFollower;
+  readonly playerCollision: MotionCollisionContext;
+  readonly petCollision?: MotionCollisionContext;
   readonly sim: TownBusSim;
   /** 把标记里对场景 <defs> 的引用加上实例后缀（与景物 / 灯光层同一个 uid） */
   readonly scopeRefs: (markup: string) => string;
@@ -968,6 +1189,8 @@ export interface TownBusControllerOptions {
       readonly alternates?: readonly Vec2[];
       readonly fixedFacing?: FacingDir;
       readonly ringAt?: Vec2;
+      readonly strictArrival?: boolean;
+      readonly reachTolerance?: number;
       readonly onCancel?: () => void;
       readonly onUnreachable?: () => void;
     },
@@ -1003,6 +1226,13 @@ class BusAnnouncer {
     this.pump();
   }
 
+  /** User-directed inspection takes precedence over the automated stop sequence. */
+  interrupt(): void {
+    this.queue.length = 0;
+    if (this.current) this.game.voice.stop();
+    this.current = null;
+  }
+
   private pump(): void {
     if (this.current) return;
     const next = this.queue.shift();
@@ -1025,6 +1255,9 @@ export class TownBusController {
   private readonly nodes = new Map<BusId, BusNode>();
   private readonly anchors = new Map<BusStopId, BusStopAnchors48>();
   private readonly rideHud: BusRideHud;
+  private cabin?: TransitCabinView<BusStopId>;
+  private passage?: { bus: BusVehicleState; stop: BusStopAnchors48; walk: TransitDoorPassage; done?: (reached: boolean) => void };
+  private inside = false;
   private readonly driverHud: BusDriverHud;
   private readonly announcer: BusAnnouncer;
   /** 面板挂靠的真实目标（站牌 / 被点的那辆车） */
@@ -1034,6 +1267,7 @@ export class TownBusController {
   private panelTarget: string | null = null;
   private lights: BusLightMode = 'off';
   private lightKey = '';
+  private rain = false;
   // 车辆模拟的附近行人：主角、宠物和居民都写进可复用的对象里，不在帧循环里造新对象
   private readonly actors: MutableActor[] = [];
   private readonly groundActors: MutableActor[] = [{ x: 0, y: 0, kind: 'player' }, { x: 0, y: 0, kind: 'pet' }];
@@ -1059,7 +1293,30 @@ export class TownBusController {
     this.rideHud = new BusRideHud({
       scope: opts.scope,
       lang: opts.lang,
-      onGetOff: () => this.core.getOff(),
+      onGetOff: () => this.cabin?.getOff(),
+      onInterior: inside => {
+        const returning = this.inside && !inside;
+        this.inside = inside;
+        // Only the exterior scene's batched entity writes wait. The shared ground, façade
+        // references, lighting, weather and the cabin window projection remain live.
+        opts.renderer.setPresentationActive(!inside);
+        this.cabin?.windows.setVisible(inside);
+        const vehicle = inside && this.core.busId ? this.sim.vehicle(this.core.busId) : null;
+        if (vehicle) this.cabin?.windows.project(vehicle);
+        if (returning) {
+          opts.syncExteriorCamera();
+          // A view toggle happens between frames. On alighting the host's normal commit
+          // also places the player at the door; never split that transaction.
+          if (this.cabin) opts.runtime.requestFlush();
+        }
+        opts.svg.toggleAttribute('inert', inside);
+        opts.stageEl.classList.toggle('in-transit', inside);
+      },
+      onListen: id => {
+        this.announcer.interrupt();
+        const line = busStopSpeech(id);
+        this.announcer.say(line.speechId, line.zh);
+      },
       onToggleFollow: () => this.core.toggleFollow(),
     });
     this.driverHud = new BusDriverHud({
@@ -1073,6 +1330,7 @@ export class TownBusController {
     this.mountDepotDoor();
     this.core = new TownBusCore({
       sim: this.sim,
+      participants: opts.participants,
       gateway: busGatewayPort(opts.game),
       ui: this.uiPort(),
       walletCoins: () => walletCoinsOf(opts.game),
@@ -1082,8 +1340,15 @@ export class TownBusController {
     opts.scope.sub((fn) => opts.game.subscribe(fn), () => {
       // 换装 / 换宠物：车内小视图里的人物要跟着换
       this.hudArtDirty = true;
+      this.cabin?.refreshArt();
+      for (const node of this.nodes.values()) node.view.invalidate();
     });
-    opts.scope.own(() => this.core.dispose());
+    opts.scope.own(() => {
+      this.passage = undefined;
+      this.unmountCabin();
+      for (const node of this.nodes.values()) node.view.dispose();
+      this.core.dispose();
+    });
   }
 
   // ───────────────────── 对外接口 ─────────────────────
@@ -1093,8 +1358,43 @@ export class TownBusController {
     return this.core.riding || this.core.driving;
   }
 
+  get busy(): boolean {
+    return this.onBus || this.core.flowState.phase !== 'idle';
+  }
+
+  get vehicles(): readonly BusVehicleState[] {
+    return this.sim.vehicles;
+  }
+
+  petWaitTarget(player: Vec2): Vec2 | null {
+    const stop = nearbyPlatform(this.anchors.values(), player);
+    if (!stop) return null;
+    // Keep the two doorway landings and the front of the queue free, even as the player walks.
+    for (let i = stop.queue.length - 1; i >= 0; i--) {
+      const p = stop.queue[i];
+      if (Math.abs(p.x - player.x) < 2 * HUMANOID_RADIUS) continue;
+      let occupied = false;
+      for (const actor of this.actors) {
+        if (actor.kind === 'npc' && Math.hypot(p.x - actor.x, p.y - actor.y) < 2 * HUMANOID_RADIUS) {
+          occupied = true;
+          break;
+        }
+      }
+      if (!occupied) return p;
+    }
+    return null;
+  }
+
+  platformLanding(point: Vec2): Vec2 {
+    return platformLanding(this.anchors.values(), point);
+  }
+
   get riding(): boolean {
     return this.core.riding;
+  }
+
+  get insideCabin(): boolean {
+    return this.inside;
   }
 
   get driving(): boolean {
@@ -1111,7 +1411,10 @@ export class TownBusController {
   /** 场景主循环每帧调用一次：推进车辆模拟、消化事件、同步四辆车（没有别的心跳） */
   tick(dtMs: number, nowMs: number, npcViews: readonly NpcView[]): void {
     this.core.tick(dtMs, nowMs, this.collectActors(npcViews));
-    this.syncVehicles();
+    if (this.passage) this.stepPassage(dtMs);
+    this.syncVehicles(dtMs);
+    const bus = this.cabin && this.core.busId ? this.sim.vehicle(this.core.busId) : null;
+    if (bus) this.cabin?.tick(dtMs, this.inside ? bus : null);
   }
 
   /** 点了车身。坐车的那一种：面板挂在这辆车上（和司机面板同一个目标）；不挂的话面板会按世界原点排，飞到画面角落 */
@@ -1119,7 +1422,8 @@ export class TownBusController {
     if (this.core.busTapAction(busId) === 'ride') {
       const v = this.sim.vehicle(busId);
       if (v?.atStop) {
-        this.anchor = { targetId: `bus_${busId}`, worldX: v.x, worldY: v.y, worldWidth: 150, worldHeight: 66 };
+        if (nearbyPlatform(this.anchors.values(), this.o.walker.pos)?.id !== v.atStop) return;
+        this.anchor = vehiclePanelTarget(v);
         this.anchorNoun = 'noun-stop';
       }
     }
@@ -1161,6 +1465,7 @@ export class TownBusController {
    * 并记下这一刻的车灯档位供四辆车取用。
    */
   applyLighting(minuteOfDay: number, busCompanyOpen: boolean, weather?: WeatherCondition | null): void {
+    this.rain = !!weather && (weather.phenomenon === 'rain' || weather.phenomenon === 'sleet') && weather.intensity > 0;
     const key = `${busLightingKey(minuteOfDay, weather)}|${busCompanyOpen ? 1 : 0}`;
     if (key === this.lightKey) return;
     this.lightKey = key;
@@ -1188,18 +1493,17 @@ export class TownBusController {
     halo.setAttribute('class', 'town-bus-halo');
     halo.setAttribute('cx', '0');
     halo.setAttribute('cy', '0');
-    halo.setAttribute('rx', '98');
-    halo.setAttribute('ry', '56');
+    halo.setAttribute('rx', String(BUS_VEHICLE.length / 2 + BUS_VEHICLE.margin));
+    halo.setAttribute('ry', String(BUS_VEHICLE.width / 2 + BUS_VEHICLE.margin));
     halo.setAttribute('fill', this.o.scopeRefs('url(#twp_bus_glow_warm)'));
     const art = document.createElementNS(SVG_NS, 'g');
     art.setAttribute('class', 'town-bus-art');
-    const hit = document.createElementNS(SVG_NS, 'rect');
+    const hit = document.createElementNS(SVG_NS, 'polygon');
     hit.setAttribute('class', 'town-bus-hit');
-    hit.setAttribute('x', '-76');
-    hit.setAttribute('y', '-35');
-    hit.setAttribute('width', '152');
-    hit.setAttribute('height', '70');
     root.append(halo, art, hit);
+    const pose = resolveBusViewPose(v.heading);
+    const view = new BusVehicleView(this.o.game, art, hit, this.o.scopeRefs, PLAYER_RIDER_ID, this.o.readEquippedBags,
+      () => this.o.runtime.diagnostics.recordSubtreeRebuild());
     const busId = v.id;
     const tap = (): void => {
       this.o.game.audio.click();
@@ -1215,37 +1519,31 @@ export class TownBusController {
       tap();
     });
     const node: BusNode = {
-      id: v.id, root, art, number: null, patch: { x: v.x, y: v.y, sortY: v.y + 29, rotationDeg: v.heading * RAD_TO_DEG },
-      doorOpen: false, braking: false, lights: null, numberDeg: null, tappable: false, phase: '', stop: '', door: '', cx: NaN, cy: NaN,
+      seats: new TransitSeatProjection(BUS_CABIN_MAP.seats.length), manifest: [], reservation: null,
+      id: v.id, root, view, patch: { x: v.x, y: v.y, sortY: v.y + pose.ground, bounds: pose.bounds },
+      tappable: false, phase: '', stop: '', door: '', cx: NaN, cy: NaN,
     };
     this.nodes.set(v.id, node);
-    this.paintVehicle(node, v);
-    // 车身 140×58 旋转后的外接约 100×100：给包围盒让 SceneRenderer 做屏外裁剪（屏外不写 transform）
+    this.paintVehicle(node, v, 0);
     this.o.renderer.add(
-      { id: `bus_${v.id}`, assetId: 'town.bus', layer: 'y-sorted', x: v.x, y: v.y, sortY: v.y + 29, visible: true, rotationDeg: node.patch.rotationDeg, bounds: { offsetX: -104, offsetY: -104, width: 208, height: 208 } },
+      { id: `bus_${v.id}`, assetId: 'town.bus', layer: 'y-sorted', ...node.patch, visible: true },
       { root },
     );
   }
 
-  /** 车身美术只在门 / 刹车 / 车灯档位变了的时候重画；位置与朝向每帧交给渲染器（它在提交阶段统一写） */
-  private paintVehicle(node: BusNode, v: BusVehicleState): void {
+  /** The simulation owns coordinates. The renderer sorts the projected wheel contact and culls the body. */
+  private paintVehicle(node: BusNode, v: BusVehicleState, dtMs: number): void {
     const lights = busLightsForPhase(v.phase, this.lights);
-    if (v.doorOpen !== node.doorOpen || v.braking !== node.braking || lights !== node.lights) {
-      node.doorOpen = v.doorOpen;
-      node.braking = v.braking;
-      node.lights = lights;
-      node.art.innerHTML = this.o.scopeRefs(renderBusInner({ color: v.color, routeId: v.routeId, doorOpen: v.doorOpen, braking: v.braking, lights }));
-      node.number = largestText(node.art);
-      node.numberDeg = null;
-      this.o.runtime.diagnostics.recordSubtreeRebuild();
+    const visible = !this.inside && this.o.runtime.isWorldPointOnScreen(v.x, BUS_VIEW_MARGIN, v.y);
+    const confirmed = !!this.cabin && this.core.busId === v.id && v.riders.includes(PLAYER_RIDER_ID);
+    const pose = node.view.update(v, node.seats, lights, dtMs, visible, this.rain, confirmed);
+    if (node.patch.bounds !== pose.bounds || !node.root.dataset.busView) {
+      node.patch.bounds = pose.bounds;
+      node.root.dataset.busView = pose.direction;
     }
-    // 车顶的线路号转回屏幕正上方：车身转多少度，号码就反向转回多少度（15° 一档，车身转过 15° 才改一次）
-    const upright = -Math.round((v.heading * RAD_TO_DEG) / 15) * 15;
-    if (node.number && upright !== node.numberDeg) {
-      node.numberDeg = upright;
-      if (upright === 0) node.number.removeAttribute('transform');
-      else node.number.setAttribute('transform', `rotate(${upright} -12 0)`);
-    }
+    node.patch.x = v.x;
+    node.patch.y = v.y;
+    node.patch.sortY = v.y + pose.ground;
     if (v.phase !== node.phase) {
       node.phase = v.phase;
       node.root.dataset.busPhase = v.phase;
@@ -1262,26 +1560,33 @@ export class TownBusController {
     }
   }
 
-  private syncVehicles(): void {
+  private syncVehicles(dtMs = 0): void {
     const list = this.sim.vehicles;
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       const node = this.nodes.get(v.id);
       if (!node) continue;
-      const p = node.patch;
-      p.x = v.x;
-      p.y = v.y;
-      p.sortY = v.y + 29;
-      p.rotationDeg = v.heading * RAD_TO_DEG;
-      this.o.renderer.update(`bus_${v.id}`, p);
-      this.paintVehicle(node, v);
+      const cabin = this.cabin && this.core.busId === v.id ? this.cabin : null;
+      const reservation = cabin?.session.reservedSeat ?? null;
+      if (reservation !== node.reservation || node.manifest.length !== v.riders.length ||
+          node.manifest.some((id, index) => id !== v.riders[index])) {
+        node.reservation = reservation;
+        node.manifest.splice(0, node.manifest.length, ...v.riders);
+        node.seats.reconcile(v.riders, PLAYER_RIDER_ID, reservation);
+        cabin?.refreshManifest();
+        node.view.invalidate();
+      }
+      this.paintVehicle(node, v, dtMs);
+      this.o.renderer.update(`bus_${v.id}`, node.patch);
       // 车身中心的世界坐标（端到端核对车在不在车道上）：取整后变了才写，不增加无谓的属性写入
       const cx = Math.round(v.x);
       const cy = Math.round(v.y);
-      if (cx !== node.cx || cy !== node.cy) {
+      if (cx !== node.cx) {
         node.cx = cx;
-        node.cy = cy;
         node.root.dataset.busX = String(cx);
+      }
+      if (cy !== node.cy) {
+        node.cy = cy;
         node.root.dataset.busY = String(cy);
       }
     }
@@ -1317,15 +1622,19 @@ export class TownBusController {
 
   private uiPort(): TownBusUiPort {
     return {
+      riderLanding: (stopId, rider, nearby, reserved) => this.riderLanding(stopId, rider, nearby, reserved),
+      residentAboard: id => { this.o.renderer.update(id, { visible: false }); },
+      crossThreshold: (bus, done) => this.crossThreshold(bus, done),
       walk: (stopId, to) => this.walk(stopId, to),
-      walkToBus: (busId, onArrive) => this.walkToBus(busId, onArrive),
+      atBoardingPoint: stopId => this.atBoardingPoint(stopId),
+      walkToBus: (busId, onArrive, onCancel) => this.walkToBus(busId, onArrive, onCancel),
       stopWalk: () => {
         this.o.walker.cancel('user');
       },
       panel: (view) => this.openPanel(view),
       setEta: (en, zh) => this.o.panel.setActionLabel('next_bus', en, zh),
       busTap: (busId, action) => this.busTapPanel(busId, action),
-      ground: (aboard, at) => this.ground(aboard, at),
+      ground: (aboard, at, landing) => this.ground(aboard, at, landing),
       say: (speechId, zh) => this.announcer.say(speechId, zh),
       gesture: (g) => this.setGesture(g),
       follow: (on) => {
@@ -1356,22 +1665,74 @@ export class TownBusController {
     return targetId !== null && targetId === this.panelTarget;
   }
 
+  private riderLanding(stopId: BusStopId, rider: string, nearby: boolean, reserved: readonly TransitLanding[]): TransitLanding | null {
+    const stop = this.anchors.get(stopId);
+    const grid = npcGridOf(TOWN_MAP);
+    if (!stop || !grid) return null;
+    const player = rider === PLAYER_RIDER_ID;
+    const collision = player ? this.o.playerCollision : npcCollisionOf(TOWN_MAP);
+    if (!collision) return null;
+    return transitLanding({
+      threshold: busDoorAt({ ...stop.stopS, heading: 0 }), alight: stop.alight, waiting: [stop.wait, ...stop.queue],
+      grid, mask: grid.masks?.[TOWN_PROFILE_PEDESTRIAN], collision,
+      companion: player ? this.o.petCollision?.footprint : undefined,
+    }, nearby, reserved);
+  }
+
+  private crossThreshold(bus: BusVehicleState, done: (reached: boolean) => void): void {
+    const stop = bus.atStop && this.anchors.get(bus.atStop);
+    const door = stop && boardingDoor(bus, stop);
+    const walker = this.o.walker;
+    if (this.passage || !stop || !door || walker.walking) return done(false);
+    const walk = TransitDoorPassage.begin(walker.motion, door);
+    if (!walk) return done(false);
+    // Payment is complete. Return the four-direction rig to the walker before its first step.
+    this.setGesture(undefined);
+    walker.setLocked(true);
+    this.passage = { bus, stop, walk, done };
+  }
+
+  private stepPassage(dtMs: number): void {
+    const passage = this.passage!;
+    const { bus, stop, walk } = passage;
+    const grid = npcGridOf(TOWN_MAP)!;
+    const s = this.core.flowState;
+    const open = s.phase === 'paying' && s.busId === bus.id ? boardingDoor(bus, stop) : null;
+    const state = walk.step(dtMs, open, grid, this.o.playerCollision, ACTOR_WALK_SPEED);
+    if (state === 'entering') return;
+    const done = passage.done;
+    passage.done = undefined;
+    if (state === 'returned') {
+      this.o.walker.setLocked(false);
+      this.passage = undefined;
+    }
+    done?.(walk.atDoor(open));
+  }
+
+  private atBoardingPoint(stopId: BusStopId): boolean {
+    const point = this.anchors.get(stopId)?.boarding;
+    const pos = this.o.walker.pos;
+    return !!point && Math.hypot(pos.x - point.x, pos.y - point.y) <= BUS_VEHICLE.stopTolerance;
+  }
+
   private walk(stopId: BusStopId, to: BusRideWalkTarget): void {
     const a = this.anchors.get(stopId);
     if (!a) return;
     // 点车身进来的：人已经站在车门边，选完目的地就不用再绕回排队位（车还在这儿的话马上递付款面板）
-    if (to === 'queue' && Math.hypot(this.o.walker.pos.x - a.boarding.x, this.o.walker.pos.y - a.boarding.y) < 46) return;
-    const target = to === 'door' ? a.boarding : to === 'queue' ? a.queue[0] : a.wait;
-    // 备选点只在主点走不到时才用得上，但寻路会在全部候选点里挑路径最短的一个：所以「车门」不能带备选点，
-    // 不然人本来站在排队位旁边时，就近停在原地（离车门还有 90 个单位）也算「走到了车门」（48 号浏览器实测）
-    const alternates = to === 'queue' ? [a.queue[1], a.queue[2], a.wait] : to === 'wait' ? [a.queue[0]] : [];
+    if (to === 'queue' && this.atBoardingPoint(stopId)) return;
+    // Resolve a real pavement stand before walking. The door itself never has an alternate.
+    const candidates = to === 'door' ? [a.boarding] : to === 'queue' ? [...a.queue, a.wait] : [a.wait, ...a.queue];
+    const target = candidates.find(p => !this.actors.some(actor => actor.kind === 'npc' &&
+      Math.hypot(p.x - actor.x, p.y - actor.y) < 2 * HUMANOID_RADIUS));
+    if (!target) return this.core.walkCancelled();
     const status = this.o.walkThen(
       target,
       {
         faceX: target.x,
         fixedFacing: 'up',
         ringAt: target,
-        alternates,
+        strictArrival: true,
+        reachTolerance: BUS_VEHICLE.stopTolerance,
         onCancel: () => this.core.walkCancelled(),
         onUnreachable: () => this.core.walkCancelled(),
       },
@@ -1381,12 +1742,17 @@ export class TownBusController {
   }
 
   /** 走到一辆停稳开门的车旁边（车门在车身右侧：车头朝向转 90°） */
-  private walkToBus(busId: BusId, onArrive: () => void): void {
+  private walkToBus(busId: BusId, onArrive: () => void, onCancel?: () => void): void {
     const v = this.sim.vehicle(busId);
-    if (!v) return;
+    if (!v || (v.phase !== 'ready' && !stoppedWithDoorOpen(v))) return onCancel?.();
     const stop = v.atStop ? this.anchors.get(v.atStop) : undefined;
-    const door = stop ? stop.boarding : { x: v.x - Math.sin(v.heading) * 52, y: v.y + Math.cos(v.heading) * 52 };
-    this.o.walkThen(door, { faceX: v.x, ringAt: door }, onArrive);
+    if (!stop && v.phase !== 'ready') return onCancel?.();
+    const door = stop?.boarding ?? depotDoorStand(v);
+    const result = this.o.walkThen(door, {
+      faceX: v.x, fixedFacing: stop ? 'up' : undefined, ringAt: door, strictArrival: true,
+      reachTolerance: BUS_VEHICLE.stopTolerance, onCancel, onUnreachable: onCancel,
+    }, onArrive);
+    if (result === 'unreachable' || result === 'blocked') onCancel?.();
   }
 
   /** 站牌 / 付款面板：走公共 EntityInteractionPanel；同一目标只更新，不重建、不触发动作 */
@@ -1416,6 +1782,15 @@ export class TownBusController {
       onClose: () => this.core.panelClosed(),
       handlers: {
         onChooseLine: (routeId) => this.core.chooseLine(routeId),
+        onAskAboutPark: this.o.onAskAboutPark && s.routeId && this.core.nextEta(s.stopId, s.routeId) !== null ? () => {
+          const { stopId, routeId } = s;
+          if (!routeId || !stopId) return;
+          const inService = () => this.sim.isServiceOpen() && this.core.nextEta(stopId, routeId) !== null;
+          // Close the choosing step before the aside. Asking does not start a ride or reserve a place.
+          this.o.panel.close();
+          this.o.onAskAboutPark?.({ stopId, routeId, inService,
+            reachesPark: busDestinationsFrom(routeId, stopId).includes('bus_park') });
+        } : undefined,
         onChooseDestination: (toStop) => this.core.chooseDestination(toStop),
         onStopWaiting: () => this.core.stopWaiting(),
         onPay: (mode) => this.core.pay(mode),
@@ -1441,7 +1816,7 @@ export class TownBusController {
   private busTapPanel(busId: BusId, action: Exclude<BusTapAction, 'ride'>): void {
     const v = this.sim.vehicle(busId);
     if (!v) return;
-    const target: BusPanelTarget = { targetId: `bus_${busId}`, worldX: v.x, worldY: v.y, worldWidth: 150, worldHeight: 66 };
+    const target = vehiclePanelTarget(v);
     const n = lineNo(v.routeId);
     const listen = (): void => this.announcer.say(busSpeechId(`bus-number-${n}`), `${n} 路公交`);
     const hint = this.core.driverWaitHint();
@@ -1449,37 +1824,49 @@ export class TownBusController {
       action === 'seat'
         ? busDriverSeatPanel({ busId, routeId: v.routeId, languageMode: this.o.lang(), target, onListenNoun: listen, onTakeSeat: () => this.core.takeDriverSeat(busId) })
         : busDriverWaitPanel({ languageMode: this.o.lang(), target, hintEn: hint.en, hintZh: hint.zh, onListenNoun: listen });
-    this.panelTarget = this.o.panel.activate(cfg, this.o.projectionFor(v.x, v.y, 150, 66)).outcome === 'panel' ? cfg.targetId : null;
+    this.panelTarget = this.o.panel.activate(cfg, this.o.projectionFor(target.worldX, target.worldY, target.worldWidth, target.worldHeight)).outcome === 'panel' ? cfg.targetId : null;
   }
 
-  private ground(aboard: boolean, at: { readonly stopId: BusStopId } | { readonly depotBusId: BusId } | null): void {
+  private ground(aboard: boolean, at: { readonly stopId: BusStopId } | { readonly depotBusId: BusId } | null, landing?: TransitLanding): void {
     const { renderer, walker, pet } = this.o;
     if (aboard) {
+      this.passage = undefined;
       // 离地：停掉脚步、锁住走位，人物和宠物从地面层隐藏（车上的样子画在车内小视图里）
       walker.cancel('scene');
       walker.setLocked(true);
+      walker.setCollisionContext(undefined);
+      pet.setCollisionContext(undefined);
       renderer.update('player', { visible: false });
       renderer.update('pet', { visible: false });
       return;
     }
-    let x = walker.pos.x;
-    let y = walker.pos.y;
-    if (at && 'stopId' in at) {
-      const a = this.anchors.get(at.stopId);
-      if (a) {
-        x = a.alight.x;
-        y = a.alight.y;
-      }
-    } else if (at) {
-      // 车库：站到车位南侧的通道里（车头朝南停在车位上，门口那边留给车）
-      x = this.sim.vehicle(at.depotBusId)?.x ?? BUS_DEPOT_SEED.gate.x;
-      y = BUS_DEPOT_SEED.aisleY;
+    if (this.cabin) {
+      this.announcer.interrupt();
+      this.unmountCabin();
     }
+    let point: Vec2 = walker.pos;
+    let companion: Vec2 | null = null;
+    if (at && 'stopId' in at) {
+      if (!landing) throw new Error('A transit stop requires a reserved landing');
+      point = landing.point;
+      companion = landing.companion ?? null;
+    } else if (at) {
+      const vehicle = this.sim.vehicle(at.depotBusId);
+      point = vehicle ? depotDoorStand(vehicle) : BUS_DEPOT_SEED.gate;
+      if (vehicle) {
+        const gap = 2 * HUMANOID_RADIUS + BUS_VEHICLE.stopTolerance;
+        companion = { x: point.x + Math.cos(vehicle.heading) * gap, y: point.y + Math.sin(vehicle.heading) * gap };
+      }
+    }
+    const { x, y } = point;
+    companion ??= { x: x - 40, y: y + 8 };
     // 落地不算走路：直接同步站位；脚印从这一刻的落脚点重新开始采样（乘车 / 上下车对齐不产印）
     walker.setPose(x, y, 'down', { lock: false });
-    pet.setPose(x - 40, y + 8, 'down');
+    pet.setPose(companion.x, companion.y, 'down');
+    walker.setCollisionContext(this.o.playerCollision);
+    pet.setCollisionContext(this.o.petCollision);
     renderer.update('player', { visible: true, x, y, sortY: y, facing: 'down' });
-    renderer.update('pet', { visible: true, x: x - 40, y: y + 8, sortY: y + 8, facing: 'down' });
+    renderer.update('pet', { visible: true, ...companion, sortY: companion.y, facing: 'down' });
   }
 
   /** 手势最多停一小会儿：人物外观 key 变了，小镇主循环下一帧会自己重画主角 */
@@ -1566,13 +1953,62 @@ export class TownBusController {
 
   // ───────────────────── HUD ─────────────────────
 
+  private mountCabin(v: BusVehicleState): void {
+    const o = this.o;
+    const driver = driverLook(o.game);
+    const current = () => this.core.flowState.phase === 'aboard' && this.core.busId === v.id;
+    const vehicle = () => this.sim.vehicle(v.id);
+    const seats = this.nodes.get(v.id)!.seats;
+    seats.reconcile(v.riders, PLAYER_RIDER_ID, null);
+    this.cabin = new TransitCabinView<BusStopId>({
+      map: BUS_CABIN_MAP, mapId: 'transit:' + v.id, actorId: PLAYER_RIDER_ID,
+      game: o.game, runtime: o.runtime, panel: o.panel, lang: o.lang, voice: o.voice, readEquippedBags: o.readEquippedBags,
+      rotation: () => o.projectionFor(v.x, v.y).rotationDeg,
+      markup: busCabinScene(v.color), windows: townWindowScene(o), seats, isCurrent: current,
+      crew: driver ? { point: { x: BUS_DRIVER_SEAT.x, y: seatNodeFootY(BUS_DRIVER_SEAT.surfaceY) },
+        art: { ...driver, seatedFacing: BUS_DRIVER_SEAT.facing } } : undefined,
+      riderArt: id => riderLook(o.game, id),
+      onInspect: () => this.announcer.interrupt(),
+      requestChanged: id => this.rideHud.showRequest(id),
+      openDoor: () => {
+        const bus = vehicle();
+        return current() && bus?.doorOpen && bus.speed === 0 && bus.phase === 'boarding' &&
+          bus.atStop === this.core.flowState.doorsAt ? bus.atStop : null;
+      },
+      nextStop: () => {
+        const bus = vehicle();
+        return bus ? followingStop(bus) : null;
+      },
+      leave: () => this.core.getOff(),
+      announceRequest: stop => {
+        this.announcer.interrupt();
+        if (stop) {
+          const line = busNextStopSpeech(stop);
+          this.announcer.say(line.speechId, line.zh);
+        } else this.announcer.say(busSpeechId('stay-on'), busSpeechZh('stay-on'));
+      },
+      hint: o.subtitle,
+    });
+    this.rideHud.mountCabin(this.cabin.svg);
+  }
+
+  private unmountCabin(): void {
+    if (!this.cabin) return;
+    this.cabin.dispose();
+    this.cabin = undefined;
+    this.rideHud.mountCabin(null);
+  }
+
   private refresh(): void {
     const core = this.core;
     const s = core.flowState;
+    if (s.phase !== 'aboard') this.unmountCabin();
     const d = core.driverSession;
     // 哪些车现在可以点（停稳开门的车、待交接的车）
     for (const node of this.nodes.values()) {
-      const on = core.busTapAction(node.id) !== null;
+      const action = core.busTapAction(node.id);
+      const on = action !== null && (action !== 'ride' ||
+        nearbyPlatform(this.anchors.values(), this.o.walker.pos)?.id === this.sim.vehicle(node.id)?.atStop);
       if (on === node.tappable) continue;
       node.tappable = on;
       node.root.dataset.tappable = on ? 'true' : 'false';
@@ -1584,7 +2020,7 @@ export class TownBusController {
       if (!v) return;
       const status = busDriverStatusText(v, d.yielding);
       this.hudKey = this.showHud('drive', [v.routeId, status.en, v.doorOpen, v.riders.length], () =>
-        this.driverHud.showDriving({ routeId: v.routeId, statusEn: status.en, statusZh: status.zh, cabin: this.cabinArt(v.color, v.doorOpen, v.riders.length, true) }),
+        this.driverHud.showDriving({ routeId: v.routeId, statusEn: status.en, statusZh: status.zh, cabin: this.driverPortrait() }),
       );
       return;
     }
@@ -1602,13 +2038,18 @@ export class TownBusController {
       const at = s.doorsAt ? stopOf(s.doorsAt) : null;
       // 停在站上时「下一站」是这一站之后按行驶顺序的那一站：刚上车的这一站不算（这一趟门开着也不能下车，
       // 在首站还要等班次——显示「下一站：魔法街」等于告诉孩子车要回魔法街）
-      const order = routeOf(v.routeId).stopOrder;
-      const afterStop = v.atStop ? order[(order.indexOf(v.atStop) + 1) % order.length] : null;
-      const next = afterStop ? stopOf(afterStop) : v.nextStop ? stopOf(v.nextStop) : null;
+      const nextId = followingStop(v);
+      const next = nextId ? stopOf(nextId) : null;
+      if (s.phase === 'aboard' && !this.cabin) this.mountCabin(v);
+      if (this.cabin && this.cabin.svg.dataset.lights !== this.lights) this.cabin.svg.dataset.lights = this.lights;
       const arrived = s.doorsAt === s.toStop;
-      const nextEn = at ? (arrived ? 'This is your stop!' : `At ${at.en}`) : next ? `Next: ${next.en}` : 'On the way';
-      const nextZh = at ? (arrived ? '到站啦，请下车！' : `已到${at.zh}`) : next ? `下一站：${next.zh}` : '行驶中';
-      this.hudKey = this.showHud('ride', [s.phase, v.routeId, s.toStop, nextEn, s.doorsAt, v.doorOpen, v.riders.length], () =>
+      const crowded = core.crowdedStop;
+      const nextEn = crowded ? (at ? 'Busy stop. Please wait.' : 'Busy stop. Stay aboard.') :
+        at ? (arrived ? 'This is your stop!' : `At ${at.en}`) : next ? `Next: ${next.en}` : 'On the way';
+      const nextZh = crowded ? (at ? '站台拥挤，等一等。' : '站台拥挤，可在下一站下车。') :
+        at ? (arrived ? '到站啦，请下车！' : `已到${at.zh}`) : next ? `下一站：${next.zh}` : '行驶中';
+      this.hudKey = this.showHud('ride', [s.phase, v.routeId, s.toStop, nextEn, v.atStop, s.doorsAt, v.doorOpen, v.riders.length], () => {
+        this.cabin?.syncDoor();
         this.rideHud.update({
           state: s.phase === 'aboard' ? 'aboard' : 'alighting',
           routeId: v.routeId,
@@ -1617,10 +2058,10 @@ export class TownBusController {
           toZh: `${routeOf(v.routeId).zh} → ${stopOf(toStop).zh}`,
           nextEn,
           nextZh,
-          canGetOff: s.doorsAt !== null,
-          cabin: this.cabinArt(v.color, v.doorOpen, Math.max(0, v.riders.length - 1), false),
-        }),
-      );
+          canGetOff: s.doorsAt !== null && v.doorOpen && v.speed === 0 && v.atStop === s.doorsAt,
+          current: v.atStop, next: nextId, destination: toStop,
+        });
+      });
       return;
     }
     // 状态条：等车（面板被关掉时也看得见）与上次留下的乘车
@@ -1664,22 +2105,22 @@ export class TownBusController {
   }
 
   /** 车内小视图的人物：公共角色渲染器的坐姿（司机在岗时加制服和握方向盘手势）；外观没变就复用 */
-  private cabinArt(color: string, doorOpen: boolean, riders: number, driving: boolean): BusCabinArt {
+  private driverPortrait(): BusDriverArt {
     const { game } = this.o;
     const uniform = this.playerUniform();
-    const gesture: ActorGesture | undefined = driving ? 'steer' : undefined;
+    const gesture = 'steer';
     const sig = `${uniform ?? ''}|${gesture ?? ''}`;
     if (this.hudArtDirty || sig !== this.cabinSig) {
       this.hudArtDirty = false;
       this.cabinSig = sig;
       const look = { appearance: game.s.profile.appearance, outfit: game.s.profile.outfit };
-      const bags = equippedBagsViewOfSave(game.s);
+      const bags = this.o.readEquippedBags();
       const artKey = `sit#${JSON.stringify(look.appearance)}#${JSON.stringify(look.outfit)}#${JSON.stringify(bags)}#${sig}`;
       if (artKey !== this.cabinArtKey) {
         this.cabinArtKey = artKey;
         // 整个 <svg> 原样放进去（角色渲染器的输出带 viewBox）：去掉外层 <svg> 再塞进 HTML 的 div，里面的节点就不是 SVG 了，一个都画不出来
         this.cabinPlayer = sharedSvgTemplateCache.getOrCreate(`buscabin:${artKey}`, () =>
-          renderCharacterSVG(look, game.content, { pose: 'sit', expression: 'smile', facing: 'down', uniform, gesture, equippedBags: bags }),
+          renderCharacterSVG(look, game.content, { pose: 'sit', expression: 'smile', facing: BUS_DRIVER_SEAT.facing, uniform, gesture, equippedBags: bags }),
         );
       }
       const pet = game.s.pet;
@@ -1690,22 +2131,8 @@ export class TownBusController {
         this.cabinPet = def ? sharedSvgTemplateCache.getOrCreate(`buscabinpet:${petKey}`, () => renderPetSVG(pet.kind, def, { accessory: pet.accessory, color: pet.color, happy: true })) : null;
       }
     }
-    return { key: `${this.cabinArtKey}|${this.cabinPetKey}|${doorOpen}|${riders}|${driving}`, color, doorOpen, riders, driving, playerSvg: this.cabinPlayer, petSvg: this.cabinPet };
+    return { key: `${this.cabinArtKey}|${this.cabinPetKey}`, playerSvg: this.cabinPlayer, petSvg: this.cabinPet };
   }
-}
-
-/** 车身里字号最大的文字就是线路号 */
-function largestText(scope: Element): SVGTextElement | null {
-  let best: SVGTextElement | null = null;
-  let size = 0;
-  for (const t of scope.querySelectorAll('text')) {
-    const n = Number(t.getAttribute('font-size'));
-    if (n > size) {
-      size = n;
-      best = t;
-    }
-  }
-  return best;
 }
 
 function walletCoinsOf(game: Game): number {

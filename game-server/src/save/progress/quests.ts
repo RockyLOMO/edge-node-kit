@@ -1,10 +1,25 @@
 /**
  * 任务/故事/心愿引擎（与 game-client/src/core/education/quests.ts、progress.ts 和 rules.ts 的
  * settle/applyEvent/completeQuest 同口径；仅使用服务端可信内容目录与角色存档）。
+ *
+ * 74 号 §2C T00e：前置 canStart、$参数替换、步骤事件匹配、状态转移主循环、subjectOf、列表排序与 stepId 同步
+ * 统一复用 shared/education/questRules.ts 纯规则；本文件只保留服务端边界的随机参数池、居民造型、学习记录与奖励发放。
  */
 import { getEquippedBags } from '../../../../shared/inventory/inventory.ts';
 import {
-  PLAY_QUEST_SCENES,
+  advanceQuestRecord,
+  canStartQuest,
+  commitQuestCursor,
+  orderQuestRecords,
+  questSubjectOf,
+  substituteParams,
+  syncQuestStepId,
+  type MutableQuestProgress,
+  type QuestEventSpec,
+  type QuestStepSpec,
+  type QuestTemplateSpec,
+} from '../../../../shared/education/questRules.ts';
+import {
   contentCategoryOf,
   contentItem,
   contentPetAction,
@@ -15,7 +30,7 @@ import {
 } from './content.ts';
 import { ProgressIntentError } from './errors.ts';
 import { recordLearning } from './learning.ts';
-import { bump, evaluateMilestones, evaluateStickers, gardenReady, storyDone } from './progress.ts';
+import { bump, evaluateMilestones, evaluateStickers, gardenReady } from './progress.ts';
 import { hashSeed, Rng } from './rng.ts';
 import { physicalOfSave, newEntityId, type AnyRecord } from './state.ts';
 import { grantReward } from './wallet.ts';
@@ -24,21 +39,8 @@ export interface QuestDraft {
   template: AnyRecord;
   npc: string;
   params: Record<string, string>;
-  steps: AnyRecord[];
+  steps: (AnyRecord & QuestStepSpec)[];
   title: string;
-}
-
-function substitute<T>(value: T, params: Record<string, string>): T {
-  if (typeof value === 'string') {
-    return (value.startsWith('$') ? (params[value.slice(1)] ?? value) : value) as unknown as T;
-  }
-  if (Array.isArray(value)) return value.map((entry) => substitute(entry, params)) as unknown as T;
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) out[key] = substitute(entry, params);
-    return out as unknown as T;
-  }
-  return value;
 }
 
 export function subjectOutfit(save: AnyRecord, subject: string, content: GameContent): Record<string, string> {
@@ -191,7 +193,7 @@ export function resolveParams(template: AnyRecord, rng: Rng, save: AnyRecord, co
 export function instantiate(template: AnyRecord, params: Record<string, string>, save: AnyRecord, content: GameContent): QuestDraft {
   const npc = String(template.npc ?? params.npc ?? '');
   const textParams = params.npc === undefined && npc ? { ...params, npc } : params;
-  const steps = substitute(Array.isArray(template.steps) ? template.steps : [], params) as AnyRecord[];
+  const steps = substituteParams(Array.isArray(template.steps) ? template.steps : [], params) as (AnyRecord & QuestStepSpec)[];
   const title = resolveText(String(template.title ?? ''), textParams, save, content);
   return { template, npc, params, steps, title };
 }
@@ -211,7 +213,7 @@ export function makeQuestRecord(
   questId: string,
 ): AnyRecord {
   const steps = Array.isArray(draft.steps) ? draft.steps : [];
-  return {
+  const record: AnyRecord = {
     questId,
     characterId: String(save.profile.characterId),
     templateId: String(draft.template.id),
@@ -227,40 +229,26 @@ export function makeQuestRecord(
     status: 'active',
     createdAt: now,
   };
+  syncQuestStepId(record, steps);
+  return record;
 }
 
 export function canStart(template: AnyRecord, save: AnyRecord, content: GameContent): { ok: boolean; reason?: string } {
-  const no = (reason: string) => ({ ok: false, reason });
-  if (template.kind === 'wish') {
-    const wishes = (save.quests as AnyRecord[]).filter((q) => q.kind === 'wish' && q.status === 'active');
-    const maxWishes = Number(content.economy?.maxActiveWishes) || 3;
-    if (wishes.length >= maxWishes) return no('心愿板满了，先完成或换掉一个心愿吧');
-    if (wishes.some((q) => q.templateId === template.id)) return no('这个心愿已经在心愿板上啦');
-  } else if (template.repeat === 'once') {
-    if (storyDone(save.progress, String(template.id))) return no('这个故事已经完成啦');
-    if ((save.quests as AnyRecord[]).some((q) => q.templateId === template.id && q.status === 'active')) return no('这个故事正在进行中');
-  }
-  const scene = contentSceneUnlocked(content, String(template.scene), save.progress.unlocks);
-  if (!scene.ok) return no(scene.hint);
-  for (const step of template.steps ?? []) {
-    if (step.type === 'activity') {
-      const activityScene = contentSceneUnlocked(content, PLAY_QUEST_SCENES[step.mode] ?? '', save.progress.unlocks);
-      if (!activityScene.ok) return no(activityScene.hint);
-    }
-  }
-  const prereq = template.prereq;
-  if (Array.isArray(prereq?.allStories) && prereq.allStories.some((id: string) => !storyDone(save.progress, id))) {
-    return no('前面的故事还没完成');
-  }
-  if (Array.isArray(prereq?.anyStories) && prereq.anyStories.length && !prereq.anyStories.some((id: string) => storyDone(save.progress, id))) {
-    return no('前面的故事还没完成');
-  }
-  return { ok: true };
+  return canStartQuest({
+    template: template as AnyRecord & QuestTemplateSpec,
+    quests: Array.isArray(save.quests) ? save.quests : [],
+    storyFlags: isStoryFlags(save.progress?.storyFlags) ? save.progress.storyFlags : {},
+    maxActiveWishes: Number(content.economy?.maxActiveWishes) || 3,
+    sceneUnlocked: (sceneId) => contentSceneUnlocked(content, sceneId, save.progress.unlocks),
+  });
+}
+
+function isStoryFlags(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function subjectOf(step: AnyRecord, quest: AnyRecord): string {
-  if (step.subject === 'npc') return String(quest.npc || 'self');
-  return String(step.subject ?? 'self');
+  return questSubjectOf(step, quest);
 }
 
 function evalDressItems(step: AnyRecord, quest: AnyRecord, state: AnyRecord, save: AnyRecord, content: GameContent): boolean {
@@ -276,100 +264,52 @@ function evalDressItems(step: AnyRecord, quest: AnyRecord, state: AnyRecord, sav
   return state.done.length === items.length;
 }
 
-function evalEvent(step: AnyRecord, quest: AnyRecord, event: AnyRecord): boolean {
-  switch (step.type) {
-    case 'talk':
-      return event.type === 'talk' && event.npc === step.npc;
-    case 'visit':
-      return event.type === 'visit' && event.scene === step.scene;
-    case 'place':
-      return event.type === 'place' && (!step.furniture || event.furniture === step.furniture) && (!step.room || event.room === step.room);
-    case 'dress':
-      return !!step.anyChange && event.type === 'dress' && event.subject === subjectOf(step, quest);
-    case 'catwalk':
-      return event.type === 'catwalk' && event.theme === step.theme;
-    case 'cook': {
-      if (event.type !== 'cook') return false;
-      if (!step.any && step.recipe !== undefined && step.recipe !== event.recipe) return false;
-      if (Array.isArray(step.toppings) && step.toppings.some((t: string) => !event.toppings.includes(t))) return false;
-      if (step.distinct && Array.isArray(quest.cooked) && quest.cooked.includes(event.recipe)) return false;
-      if (step.distinct) quest.cooked.push(event.recipe);
-      return true;
-    }
-    case 'pay': {
-      if (event.type === 'pay') return !step.templates || step.templates.includes(event.templateId);
-      return !!step.optional && event.type === 'serve' && event.scene === 'bakery';
-    }
-    case 'serve':
-      return event.type === 'serve' && event.scene === step.scene;
-    case 'buy':
-      return event.type === 'buy' && event.kind === step.kind && (step.maxPrice === undefined || event.price <= step.maxPrice);
-    case 'photo':
-      return event.type === 'photo' && (step.background === undefined || event.background === step.background);
-    case 'pet':
-      return event.type === 'pet' && (!step.actions || step.actions.includes(event.action));
-    case 'petPlace':
-      return event.type === 'petPlace' && event.furniture === step.furniture && event.relation === step.relation;
-    case 'interact':
-      return event.type === 'interact' && event.key === step.key;
-    case 'find':
-      return event.type === 'find' && event.discovery === step.discovery;
-    case 'harvest':
-      return event.type === 'harvest' && event.flower === step.flower;
-    case 'work':
-      return event.type === 'work' && (!step.shop || event.shop === step.shop);
-    case 'activity':
-      return event.type === 'activity' && event.mode === step.mode;
-    default:
-      return false;
+/**
+ * 推进一个任务记录。不给 event 时只按持久化状态检查（换装、发现）；
+ * 一个事件对同一任务最多推进一步，活动 stepId 始终与权威 stepIndex 同步。
+ * currentMap 仅由掌握权威地图的调用方传入（eventIntents / 切图），未传时不把 mapId 步骤当成已在该地图完成。
+ */
+export function advanceQuest(quest: AnyRecord, save: AnyRecord, content: GameContent, event?: AnyRecord, currentMap?: string): boolean {
+  if (quest.status !== 'active') {
+    syncQuestStepId(quest, []);
+    return false;
   }
-}
-
-export function advanceQuest(quest: AnyRecord, save: AnyRecord, content: GameContent, event?: AnyRecord): boolean {
-  if (quest.status !== 'active') return false;
   const draft = draftOf(quest, save, content);
   if (!draft) {
     quest.status = 'skipped';
+    delete quest.stepId;
     return true;
   }
-  let changed = false;
-  let evt = event;
-  for (let guard = 0; quest.stepIndex < draft.steps.length && guard < 64; guard++) {
-    const step = draft.steps[quest.stepIndex];
-    const state = quest.stepState ?? (quest.stepState = { done: [], flag: false });
-    let satisfied = false;
-    if (step.type === 'dress' && Array.isArray(step.items) && step.items.length) {
-      satisfied = evalDressItems(step, quest, state, save, content);
-    } else if (step.type === 'find') {
-      state.flag = save.progress.discovered.includes(step.discovery);
-      satisfied = state.flag;
-    }
-    if (!satisfied && evt && evalEvent(step, quest, evt)) {
-      evt = undefined;
-      satisfied = true;
-    }
-    if (!satisfied) break;
-    quest.stepIndex += 1;
-    quest.stepState = { done: [], flag: false };
-    changed = true;
-  }
-  if (quest.stepIndex >= draft.steps.length) {
-    quest.status = 'completed';
-    changed = true;
-  }
-  return changed;
+  return advanceQuestRecord({
+    quest: quest as AnyRecord & MutableQuestProgress,
+    steps: draft.steps,
+    event: event as (AnyRecord & QuestEventSpec) | undefined,
+    currentMap,
+    evalStateStep: (step, state) => {
+      if (step.type === 'dress' && Array.isArray(step.items) && step.items.length) {
+        return evalDressItems(step, quest, state, save, content);
+      }
+      if (step.type === 'find') {
+        state.flag = save.progress.discovered.includes(step.discovery);
+        return state.flag;
+      }
+      return undefined;
+    },
+  });
 }
 
 function completeQuest(save: AnyRecord, quest: AnyRecord, content: GameContent, now: number): void {
   const template = content.templates.get(String(quest.templateId));
   quest.status = 'claimed';
+  delete quest.stepId;
   if (!template) return;
   if (quest.kind !== 'wish') save.progress.storyFlags[`done:${template.id}`] = true;
   else bump(save.progress, 'wishes');
   if (template.learning?.from === 'preposition') {
     const step = draftOf(quest, save, content)?.steps.find((entry) => entry.type === 'petPlace');
-    if (step && step.type === 'petPlace') {
-      const words: string[] = Array.isArray(content.furniture.get(step.furniture)?.words) ? content.furniture.get(step.furniture)!.words : [];
+    if (step && step.type === 'petPlace' && typeof step.furniture === 'string' && typeof step.relation === 'string') {
+      const furniture = content.furniture.get(step.furniture);
+      const words: string[] = furniture && Array.isArray(furniture.words) ? furniture.words : [];
       recordLearning(
         save.learning,
         [`en.word.${step.relation}`, `en.word.${save.pet.kind}`, ...words.map((word) => `en.word.${word}`)],
@@ -433,6 +373,7 @@ export function startQuestInternal(
     if (!allOwned) break;
     if (quest.stepIndex < draft.steps.length) quest.stepIndex += 1;
   }
+  commitQuestCursor(quest, draft.steps);
   advanceQuest(quest, save, content);
   return quest;
 }
@@ -444,26 +385,20 @@ function syncUnlocks(save: AnyRecord): boolean {
 }
 
 export function orderQuests(quests: AnyRecord[]): AnyRecord[] {
-  const rank: Record<string, number> = { story: 0, wish: 1, challenge: 2 };
-  return quests.sort(
-    (a, b) =>
-      (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9) ||
-      (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) ||
-      (a.questId < b.questId ? -1 : a.questId > b.questId ? 1 : 0),
-  );
+  return orderQuestRecords(quests);
 }
 
 /** 可选作用域：只对满足条件的任务记录执行推进/完成；缺省等价于全部任务。 */
 export type QuestScope = (quest: AnyRecord) => boolean;
 
-export function settle(save: AnyRecord, content: GameContent, now: number, scope?: QuestScope): void {
+export function settle(save: AnyRecord, content: GameContent, now: number, scope?: QuestScope, currentMap?: string): void {
   const eligible = (quest: AnyRecord): boolean => !scope || scope(quest);
   for (let guard = 0; guard < 24; guard++) {
     let changed = false;
     if (syncUnlocks(save)) changed = true;
     for (const quest of save.quests as AnyRecord[]) {
       if (!eligible(quest)) continue;
-      if (advanceQuest(quest, save, content)) changed = true;
+      if (advanceQuest(quest, save, content, undefined, currentMap)) changed = true;
     }
     for (const quest of save.quests as AnyRecord[]) {
       if (!eligible(quest)) continue;
@@ -497,6 +432,7 @@ export function applyEvent(
   content: GameContent,
   _now: number,
   scope?: QuestScope,
+  currentMap?: string,
 ): void {
   const progress = save.progress;
   let consumed = false;
@@ -576,7 +512,7 @@ export function applyEvent(
   if (!consumed) {
     for (const quest of save.quests as AnyRecord[]) {
       if (scope && !scope(quest)) continue;
-      advanceQuest(quest, save, content, event);
+      advanceQuest(quest, save, content, event, currentMap);
     }
   }
 }

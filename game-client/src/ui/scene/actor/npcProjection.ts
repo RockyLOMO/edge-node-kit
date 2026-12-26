@@ -16,9 +16,15 @@
  */
 import type { Content } from '../../../core/content';
 import type { FacingDir } from '../../../core/types';
-import type { Vec2 } from '../../../core/home/roomNav';
+import type { NavGrid, Vec2 } from '../../../core/home/roomNav';
+import type { MotionCollisionContext } from '../../../core/scene/movement/actorMovement';
+import { canOccupy, sweepQueryBounds } from '../../../core/scene/navigation/collision';
+import { entityStandPoints, planApproachPath } from '../../../core/scene/navigation/spatialAnchors';
 import type { NpcActivityId } from '../../../core/scene/actor/npcSchedules';
+import { seatedVisualSortY } from '../../../core/scene/contracts';
+import type { SeatedKind } from '../../../core/scene/interaction/seatTypes';
 import type { NpcPlacement, NpcTimeline } from '../../../core/scene/actor/npcRuntime';
+import type { OutdoorPresentation } from '../../../core/scene/actor/outdoorPresentation';
 import { humanPresetLook, residentLook, type HumanPresetLook } from '../../../core/actor/humanLooks';
 import type { ActorGaitState, FootprintLayer } from '../movement/footprintLayer';
 import type { SceneRenderStatsCollector } from '../rendering/renderDiagnostics';
@@ -30,6 +36,7 @@ import {
   updateHumanArt,
   createHumanActorNode,
   humanActorArtKey,
+  outdoorActorArt,
   type ActorArtKind,
   type HumanActorArt,
   type WorldActorNode,
@@ -142,6 +149,7 @@ export class YieldGate {
 
 /** 走到居民身边时站的位置离对方多远 */
 export const GREET_DISTANCE = 46;
+export const GREET_REACH = GREET_DISTANCE + 18;
 
 export const ACTIVITY_LABEL: Readonly<Record<NpcActivityId | 'walk' | 'offstage', { en: string; zh: string }>> = {
   greet: { en: 'Saying hello', zh: '在打招呼' },
@@ -191,6 +199,40 @@ interface Tracked {
   attrs: Readonly<Record<string, string>>;
 }
 
+interface NpcSeatContact {
+  readonly kind: SeatedKind;
+  readonly facing: FacingDir;
+  /** Deliberate seated action, separate from optional street greetings. */
+  readonly gesture?: HumanActorArt['gesture'];
+}
+
+interface SeatAccess {
+  readonly collision: MotionCollisionContext;
+  readonly grid: () => NavGrid;
+  readonly instanceOf: (seat: NonNullable<NpcPlacement['seat']>) => string | undefined;
+}
+
+/** The same walk-up for a conversation or a handoff. A seated person's neighbour is not a stand. */
+export function residentApproachPoint(
+  view: Pick<NpcView, 'x' | 'y' | 'placement'>, from: Vec2, access?: SeatAccess,
+): Vec2 | null {
+  const seat = view.placement.seat;
+  if (!seat) return { x: view.x + (from.x < view.x ? -1 : 1) * GREET_DISTANCE, y: view.y + 6 };
+  if (!access || access.collision.mapId !== view.placement.mapId) return null;
+  const instanceId = access.instanceOf(seat);
+  if (!instanceId) return null;
+  const grid = access.grid();
+  const { registry, mapId, footprint, actorId, ignoreInstanceIds, segmentAllowed } = access.collision;
+  const ignore = new Set(ignoreInstanceIds);
+  if (actorId) ignore.add(actorId);
+  const stands = entityStandPoints(registry, mapId, { grid, instanceIds: [instanceId], kinds: ['approach'] })
+    .filter(p => Math.hypot(p.x - view.x, p.y - view.y) <= GREET_REACH
+      && canOccupy(p, footprint, registry.queryMapColliders(mapId,
+        sweepQueryBounds(p, { x: 0, y: 0 }, footprint), { includeDynamic: true }), ignore));
+  const route = planApproachPath(grid, from, stands, { maxEndpointDrift: 0, reachTolerance: 6, segmentAllowed });
+  return route.status === 'path_found' || route.status === 'already_in_range' ? stands[route.anchorIndex] : null;
+}
+
 export interface SceneNpcLayerOptions {
   readonly actorProfile?: import('../../../core/scene/actor/indoorActorProfile').IndoorActorProfile;
   readonly renderer: SceneRenderer;
@@ -213,10 +255,19 @@ export interface SceneNpcLayerOptions {
   };
   /** 52 号 R02：实名居民的实时有效外观解析器（接入当前角色存档美容覆盖与午夜妆容过期） */
   readonly resolveResidentLook?: (npcId: string, nowMs: number) => HumanPresetLook | null;
+  /** Brief non-blocking social gestures never override work, a carried item, sitting or a real hail. */
+  readonly gestureFor?: (id: string) => HumanActorArt['gesture'];
+  /** A stationary task may face the work surface or the audience. Movement and social actions take priority. */
+  readonly idleFacingFor?: (id: string) => FacingDir | undefined;
+  readonly handItemsFor?: (id: string) => HumanActorArt['handItems'];
+  readonly outdoorFor?: (id:string, placement:NpcPlacement) => OutdoorPresentation | undefined;
   /** 写在实体根节点上的场景专属属性（银行 / 超市沿用历史 data-* 钩子） */
   readonly attrsFor?: (npcId: string, kind: 'resident' | 'visitor') => Readonly<Record<string, string>>;
   /** 座位是不是被别人（通常是坐着的玩家）占了：占了的人改站到 fallback 点 */
   readonly seatTaken?: (benchId: string, seat: 1 | 2, npcId: string) => boolean;
+  /** A physical seat locks the pose to the furniture even during a conversation. */
+  readonly seatContact?: (seat: NonNullable<NpcPlacement['seat']>, id: string) => NpcSeatContact | undefined;
+  readonly seatAccess?: SeatAccess;
   readonly onTap: (npcId: string) => void;
 }
 
@@ -304,11 +355,13 @@ export class SceneNpcLayer {
     const visible = this.opts.visibleInScene?.(placement) ?? true;
     // 被叫住或聊天时面向玩家
     const pause = worldNpcs.pauseReason(id);
-    let facing = placement.facing;
-    if (pause === 'talk' || pause === 'hail') {
+    const contact = placement.kind === 'act' && placement.seat ? this.opts.seatContact?.(placement.seat, id) : undefined;
+    let facing = contact?.facing ?? placement.facing;
+    if (!contact && (pause === 'talk' || pause === 'hail')) {
       const p = this.opts.playerPos();
       facing = Math.abs(p.x - x) >= Math.abs(p.y - y) * 0.85 ? (p.x >= x ? 'right' : 'left') : p.y >= y ? 'down' : 'up';
     }
+    if (placement.kind === 'act' && !pause && !placement.seat) facing = this.opts.idleFacingFor?.(id) ?? facing;
     const walking = placement.kind === 'walk' && !pause;
     // 49 号 §5：走路不再整身起伏，步态按与脚印相同的相位局部更新腿脚和手臂；
     // 57 号 R2：和主角 / 宠物同一个姿态快照（真实脚点、sortY = 脚点、朝向、翻转、步态），不再手拼投影对象
@@ -320,14 +373,21 @@ export class SceneNpcLayer {
       surface: step.surface?.(x, y) ?? 'indoor_tile', visible: visible && step.visible(x, y), gait: 'walk',
       snow: step.snow?.(), distant: step.distant?.(x, y),
     }, sampleTime);
+    // During the sit leg the real feet travel from the stand to the seat. Locking the
+    // first frame would leave the drawing at the stand while the resident finishes sitting.
+    const seated = contact && placement.leg.kind === 'act';
+    const previous = seated ? renderer.getSnapshot(id) : null;
     const pose = actorPoseSnapshot({
       id,
       x,
       y,
       facing,
       walking,
+      poseLocked: !!seated && (!previous?.poseLocked ||
+        (previous.x === x && previous.y === y && previous.facing === facing)),
+      sortY: contact ? seatedVisualSortY(contact.kind, y, facing) : y,
       // 49 号 §5：居民的步态快照（场景按同一个 key 给脚印采样时传进来，居民和主角用同一套人类步态）
-      gait: layer?.gaitOf(key) ?? null,
+      gait: contact ? null : layer?.gaitOf(key) ?? null,
       scale: this.opts.actorProfile?.human.scale,
       bounds: this.opts.actorProfile ? actorWorldBounds('human', undefined, this.opts.actorProfile) : NPC_ACTOR_BOUNDS,
     });
@@ -335,7 +395,7 @@ export class SceneNpcLayer {
     if (!tracked) {
       const meta = this.describe(id, kind);
       if (!meta) return;
-      const art = this.artOf(id, kind, placement, nowMs);
+      const art = this.artOf(id, kind, placement, nowMs, contact);
       const extraAttrs = this.opts.attrsFor?.(id, kind) ?? {};
       const node = createHumanActorNode(content, art, {
         content,
@@ -395,7 +455,7 @@ export class SceneNpcLayer {
       else tracked.node.root.removeAttribute('data-market-contact-phase');
     }
     // 外观：在班穿制服；落座换坐姿；被叫住时正面招手
-    const art = this.artOf(id, kind, placement, nowMs);
+    const art = this.artOf(id, kind, placement, nowMs, contact);
     const artKey = humanActorArtKey(art, this.opts.actorProfile);
     if (artKey !== tracked.artKey) {
       tracked.artKey = artKey;
@@ -404,7 +464,7 @@ export class SceneNpcLayer {
     tracked.node.root.classList.toggle('is-seated', Boolean(placement.seat));
     tracked.node.root.classList.toggle('is-waving', pause === 'hail');
 
-    tracked.view = this.viewOfPlacement(id, kind, placement, tracked.view);
+    tracked.view = this.viewOfPlacement(id, kind, placement, tracked.view, facing);
     const activity = placement.activity ?? placement.kind;
     if (tracked.node.root.dataset.activity !== activity) tracked.node.root.dataset.activity = activity;
     renderer.updateActor(pose, visible);
@@ -434,20 +494,18 @@ export class SceneNpcLayer {
     }
     const parsed = parseVisitorId(id);
     const template = parsed ? worldNpcs.visitorTemplateOf(parsed.mapId) : undefined;
-    const presetId = worldNpcs.visitorAppearanceOf(id) ??
-      (template && parsed && !parsed.identity ? template.presets[Math.floor(parsed.minute / template.interval) % template.presets.length] : '');
+    const presetId = template && parsed ? template.presets[Math.floor(parsed.minute / template.interval) % template.presets.length] : '';
     const preset = presetId ? humanPresetLook(this.opts.content, presetId) : null;
     if (!preset) return null;
-    const slot = parsed?.identity?.slot;
     return {
-      nameEn: preset.nameEn || (slot === undefined ? 'Visitor' : `Visitor ${slot + 1}`),
-      nameZh: preset.nameZh || (slot === undefined ? '游客' : `游客 ${slot + 1}`),
+      nameEn: preset.nameEn || 'Visitor',
+      nameZh: preset.nameZh || '游客',
       titleEn: 'Visitor', titleZh: '游客', presetId,
     };
   }
 
   /** 此刻的造型：匿名来客用预设；实名居民优先走 resolveResidentLook 消费美容院覆盖，在班加制服 */
-  private artOf(id: string, kind: 'resident' | 'visitor', placement: NpcPlacement, nowMs: number): HumanActorArt {
+  private artOf(id: string, kind: 'resident' | 'visitor', placement: NpcPlacement, nowMs: number, seat?: NpcSeatContact): HumanActorArt {
     const meta = this.describe(id, kind);
     const timeline = worldNpcs.timelineOf(id);
     const look =
@@ -471,20 +529,28 @@ export class SceneNpcLayer {
     const carryingCargo = cargoSkus.length > 0;
     const workGesture = id === 'leo' ? 'scan' as const : undefined;
     const baseGesture = marketNpcContactGesture(contact, carryingCargo, Boolean(prop), this.opts.motionOn?.() !== false, workGesture);
-    const gesture = pause === 'hail' && !prop ? 'wave' as const : (baseGesture as HumanActorArt['gesture'] | undefined);
+    const handItems = !onDuty && !prop && !carryingCargo && !placement.seat && !baseGesture && pause !== 'hail'
+      ? this.opts.handItemsFor?.(id) : undefined;
+    const greeting = !onDuty && !pause && !prop && !carryingCargo && !handItems && !(placement.kind === 'act' && placement.seat)
+      ? this.opts.gestureFor?.(id) : undefined;
+    const seatedAction = !pause && !prop && !carryingCargo && this.opts.motionOn?.() !== false ? seat?.gesture : undefined;
+    const gesture = pause === 'hail' && !prop ? 'wave' as const : (baseGesture as HumanActorArt['gesture'] | undefined) ?? seatedAction ?? greeting;
     const art: HumanActorArt = {
       look: look?.look ?? null,
       bodyProfile: look?.bodyProfile,
       uniform: onDuty ? look?.uniform : undefined,
       prop,
       ...(carryingCargo ? { cargoSkus } : {}),
+      ...(handItems ? { handItems } : {}),
       seated: placement.kind === 'act' && Boolean(placement.seat),
+      seatedFacing: seat?.facing,
+      seatContact: !!seat,
       ...(gesture ? { gesture, directionalGesture: gesture !== 'wave' } : {}),
     };
-    return art;
+    return onDuty ? art : outdoorActorArt(art,this.opts.outdoorFor?.(id,placement));
   }
 
-  private viewOfPlacement(id: string, kind: 'resident' | 'visitor', placement: NpcPlacement, prev: NpcView | { nameEn: string; nameZh: string; titleEn: string; titleZh: string; presetId: string }): NpcView {
+  private viewOfPlacement(id: string, kind: 'resident' | 'visitor', placement: NpcPlacement, prev: NpcView | { nameEn: string; nameZh: string; titleEn: string; titleZh: string; presetId: string }, facing = placement.facing): NpcView {
     return {
       id,
       kind,
@@ -495,7 +561,7 @@ export class SceneNpcLayer {
       titleZh: prev.titleZh,
       x: placement.x,
       y: placement.y,
-      facing: placement.facing,
+      facing,
       activity: placement.kind === 'walk' || placement.kind === 'fade' ? 'walk' : placement.activity ?? 'walk',
       walking: placement.kind === 'walk',
       seated: placement.kind === 'act' && Boolean(placement.seat),
@@ -543,10 +609,12 @@ export class SceneNpcLayer {
       const p = this.opts.playerPos();
       if (Math.hypot(view.x - p.x, view.y - p.y) <= HAIL_RANGE) worldNpcs.pause(npcId, 'hail', worldClock.now() + HAIL_WAIT_MS);
     }
-    // 站到对方侧前方：优先玩家当前所在的一侧，避免穿过对方
-    const p = this.opts.playerPos();
-    const side = p.x < view.x ? -1 : 1;
-    const target = { x: view.x + side * GREET_DISTANCE, y: view.y + 6 };
+    const target = residentApproachPoint(view, this.opts.playerPos(), this.opts.seatAccess);
+    if (!target) {
+      worldNpcs.resume(npcId, 'hail');
+      hooks.onUnreachable?.(view);
+      return;
+    }
     const status = hooks.walkTo(
       target,
       () => {

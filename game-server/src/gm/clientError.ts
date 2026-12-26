@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { createClientErrorLimiter as createLimiterCore } from '../../../shared/gm/client-error-core.mjs';
+import { createClientErrorLimiter as createLimiterCore } from '../../../tools/diagnostics/client-error-core.mjs';
 import {
   CLIENT_ERROR_BODY_LIMIT,
   CLIENT_ERROR_GROUPS,
@@ -95,7 +95,7 @@ export interface ClientErrorRateLimiter {
 export const CLIENT_ERROR_LIMITS = Object.freeze({ perUserPerMin: 10, perIpPerMin: 3, globalPerMin: 120, maxKeys: 4096 });
 
 /** 进程内、固定分钟窗口、懒清理的有界计数器（实例在 api 插件外创建，双前缀共享同一实例）。 */
-/** 固定分钟窗口有界限流器：单一实现位于 shared/gm/client-error-core.mjs（TestHub 同用）。 */
+/** 固定分钟窗口有界限流器：单一实现位于 tools/diagnostics/client-error-core.mjs（TestHub 同用）。 */
 export function createClientErrorLimiter(opts: { maxKeys?: number; globalPerMin?: number } = {}): ClientErrorRateLimiter {
   return createLimiterCore({
     maxKeys: opts.maxKeys ?? CLIENT_ERROR_LIMITS.maxKeys,

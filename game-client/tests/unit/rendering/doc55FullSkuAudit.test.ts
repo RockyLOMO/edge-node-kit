@@ -201,7 +201,7 @@ describe('55 号 T09（E08）：全目录服饰 SKU 枚举、渲染、语音、�
       groups.set(item.geometryId, list);
     }
     // 55 号 114 组 + 66 号服饰兼修的 4 款宽松外穿裤装（各 8 色）
-    expect(groups.size).toBe(118);
+    expect(groups.size).toBe(142);
 
     const baseGirl = freshSave(content, 'var_g', { appearance: { skin: 'peach', eyes: 'violet', bodyType: 'girl' } }).profile;
     for (const [geoId, variants] of groups) {

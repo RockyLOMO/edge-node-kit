@@ -1416,11 +1416,16 @@ export class SpeechVariantRotator {
 
   /** @param {string} groupId @param {{ firstOnly?: boolean }} [opts] */
   next(groupId, opts = {}) {
-    const group = ACTION_SPEECH_GROUPS[groupId];
-    if (!group || !group.variants.length) return null;
-    const count = group.variants.length;
+    return this.nextVariant(groupId, ACTION_SPEECH_GROUPS[groupId]?.variants, opts);
+  }
+
+  /** One stable key per semantic set. A dialogue can pair its response to the selected prompt.
+   * @param {string} groupId @param {readonly SpeechVariant[] | undefined} variants @param {{ firstOnly?: boolean }} [opts] */
+  nextVariant(groupId, variants, opts = {}) {
+    if (!variants?.length) return null;
+    const count = variants.length;
     if (opts.firstOnly || count === 1) {
-      const variant = group.variants[0];
+      const variant = variants[0];
       this.lastPlayed = { groupId, variant };
       return variant;
     }
@@ -1457,7 +1462,7 @@ export class SpeechVariantRotator {
     }
 
     entry.lastIndex = pickIdx;
-    const variant = group.variants[pickIdx];
+    const variant = variants[pickIdx];
     this.lastPlayed = { groupId, variant };
     return variant;
   }

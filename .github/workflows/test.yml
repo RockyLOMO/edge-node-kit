@@ -45,6 +45,7 @@ jobs:
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
       has_jobs: ${{ steps.gen.outputs.has_jobs }}
+      needs_e2e: ${{ steps.gen.outputs.needs_e2e }}
     steps:
       - name: Checkout for test discovery
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -113,12 +114,116 @@ jobs:
             }
           }
           if (!items.length) throw new Error('No jobs generated for given suite/files');
+          const needsE2e = items.some((it) => it.kind === 'game-e2e');
           const out = process.env.GITHUB_OUTPUT;
-          writeFileSync(out, `matrix=${JSON.stringify({ include: items })}\nhas_jobs=true\n`, { flag: 'a' });
+          writeFileSync(out, `matrix=${JSON.stringify({ include: items })}\nhas_jobs=true\nneeds_e2e=${needsE2e}\n`, { flag: 'a' });
           NODE
 
-  run:
+  # 多个 Playwright 分片共享一次构建产物：只在含 game-e2e 的套件构建一次，产物（不含音频）经 artifact 分发到各分片。
+  game-build:
     needs: prepare
+    if: ${{ needs.prepare.outputs.needs_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      XW_CI_SHARED_AUDIO: '1'
+    steps:
+      - name: Checkout this public repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            game-client/package-lock.json
+            game-server/package-lock.json
+
+      - name: Restore shared audio cache
+        id: audio-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: game-client/public/assets/audio
+          key: game-audio-${{ hashFiles('.ci-audio-pack.json') }}
+
+      - name: Download audio pack from this repository Release on cache miss
+        if: steps.audio-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p game-client/public/assets/audio
+          url="https://github.com/${{ github.repository }}/releases/download/assets-audio/audio-pack.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/audio-pack.tar.gz" "$url"
+          tar -xzf "$RUNNER_TEMP/audio-pack.tar.gz" -C game-client/public/assets/audio
+          rm -f "$RUNNER_TEMP/audio-pack.tar.gz"
+
+      - name: Save shared audio cache
+        if: always() && steps.audio-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: game-client/public/assets/audio
+          key: game-audio-${{ hashFiles('.ci-audio-pack.json') }}
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm --prefix game-client ci --no-audit --no-fund
+          npm --prefix game-server ci --no-audit --no-fund
+
+      - name: Build once for all Playwright shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/testing/command.mjs game-build
+
+      - name: Remove audio symlink from dist and verify artifact size
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { lstatSync, unlinkSync, statSync, readdirSync } from 'node:fs';
+          import { join } from 'node:path';
+          const link = 'game-client/dist/assets/audio';
+          try { if (lstatSync(link).isSymbolicLink()) unlinkSync(link); } catch { /* 不存在则忽略 */ }
+          const totalBytes = (dir) => {
+            let sum = 0;
+            for (const e of readdirSync(dir, { withFileTypes: true })) {
+              const p = join(dir, e.name);
+              if (e.isSymbolicLink()) continue;
+              if (e.isDirectory()) sum += totalBytes(p);
+              else sum += statSync(p).size;
+            }
+            return sum;
+          };
+          for (const d of ['game-client/dist', 'game-client/dist-lab']) {
+            const mb = totalBytes(d) / 1048576;
+            console.log(`artifact ${d}: ${mb.toFixed(1)} MiB (audio excluded)`);
+            if (mb > 150) throw new Error(`${d} too large (${mb.toFixed(1)} MiB): audio must not be packed into artifact`);
+          }
+          NODE
+
+      - name: Upload shared E2E build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: game-e2e-dist
+          path: |
+            game-client/dist
+            game-client/dist-lab
+          if-no-files-found: error
+          retention-days: 1
+
+  run:
+    needs: [prepare, game-build]
+    # 纯单测套件 game-build 为 skipped：不触发隐式 success()，仅在上游失败或取消时跳过本 job
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -195,6 +300,25 @@ jobs:
           set -euo pipefail
           node node_modules/playwright/cli.js install --with-deps chromium chromium-headless-shell
 
+      - name: Download shared E2E build (Playwright shards only)
+        if: matrix.browser
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: game-e2e-dist
+          path: game-client
+
+      - name: Link shared audio into prebuilt dist (Playwright shards only)
+        if: matrix.browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f game-client/dist/index.html
+          test -f game-client/dist-lab/index.html
+          mkdir -p game-client/dist/assets
+          ln -sfn "$GITHUB_WORKSPACE/game-client/public/assets/audio" game-client/dist/assets/audio
+          test -d game-client/dist/assets/audio
+          du -sh game-client/dist game-client/dist-lab
+
       - name: Report host CPU / memory / GPU
         shell: bash
         run: node test-hub/scripts/ci-runtime-info.mjs
@@ -231,10 +355,11 @@ jobs:
               code=$?
               ;;
             game-e2e)
+              # 构建已由上游 game-build 统一完成并经 artifact 就位，XW_TESTHUB_SKIP_BUILD=1 让受管入口只跑 Playwright
               if [ "${#FARGS[@]}" -gt 0 ]; then
-                timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter=list --reporter="$REPORTER" "${FARGS[@]}"
+                XW_TESTHUB_SKIP_BUILD=1 timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter=list --reporter="$REPORTER" "${FARGS[@]}"
               else
-                timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter=list --reporter="$REPORTER"
+                XW_TESTHUB_SKIP_BUILD=1 timeout 50m node tools/testing/command.mjs game-e2e --shard="$MATRIX_SHARD_INDEX/$MATRIX_SHARD_COUNT" --reporter=list --reporter="$REPORTER"
               fi
               code=$?
               ;;

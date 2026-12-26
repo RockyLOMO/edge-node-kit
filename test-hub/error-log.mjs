@@ -2,12 +2,12 @@
  * TestHub Hub 与 TestAgent 共用的错误日志模块（单份实现，与 game 复用同一套 TraceId + JSONL + 诊断查询契约）：
  * - JSONL 字段与 game-server Pino 对齐（time/level/traceId/msg/err{message,stack}/event），event='testhub_error'
  *   由 scripts/diagnostics.mjs 直接识别并聚合到 server_error 视图（--trace-id 一条命令查全部，不写第二套查询器）；
- * - 限流复用 shared/gm/client-error-core.mjs 的 createClientErrorLimiter（game 同一实现）；
+ * - 限流复用 tools/diagnostics/client-error-core.mjs 的 createClientErrorLimiter（game 同一实现）；
  * - TestHub 自动上报的错误日志只保留 24 小时：按 UTC 小时切分文件 testhub-error-YYYY-MM-DD-HH.jsonl，滚动清理超 24h 文件。
  */
 import { appendFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { createClientErrorLimiter, sanitizeStackFrames } from '../shared/gm/client-error-core.mjs';
+import { createClientErrorLimiter, sanitizeStackFrames } from '../tools/diagnostics/client-error-core.mjs';
 import { currentTraceId, newTraceId, normalizeTraceId } from './trace-context.mjs';
 
 const RETENTION_MS = 24 * 3600_000; // 硬约束：只存 24h

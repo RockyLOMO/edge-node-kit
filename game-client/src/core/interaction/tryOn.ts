@@ -14,6 +14,10 @@ export function trialLook(look: Look, item: ItemDef): Look {
   return { appearance: { ...look.appearance }, outfit: item.slot === 'petAcc' ? { ...look.outfit }
     : applyClothingSelection(look.outfit, item.slot, item.id) };
 }
+/** Apply samples to the current look. Removing the selection reveals any newer style underneath. */
+export function trialSelection(look: Look, items: readonly ItemDef[]): Look {
+  return items.reduce(trialLook, look);
+}
 export function sampleBag(item: ItemDef) {
   const skin = WEARABLE_BAG_SKIN_MAP[item.id];
   return skin && BAG_DEF_MAP.get(skin.defId);
@@ -170,6 +174,25 @@ export function rackOf(item:ItemDef):string | undefined {
     case 'dress': return 'gowns';
     default: return 'accessories';
   }
+}
+/** The fixture, its interactive rail and a visiting shopper draw from the same catalogue. */
+export function rackItems(items:readonly ItemDef[], station:{kind:string;id:string}):ItemDef[] {
+  const row=station.kind==='gown'?'gowns':station.id;
+  return items.filter(item=>!item.none && rackOf(item)===row);
+}
+
+/** Only ordinary wearables can be borrowed without an equipment or pet transaction. */
+export function preferredSample(items:readonly ItemDef[], likes:readonly string[], look:Look):ItemDef|undefined {
+  let best:ItemDef|undefined, score=-1;
+  for (const item of items) {
+    if (item.none || item.fashionDesign || !isFreeToUse(item) && !isPurchasable(item) ||
+        item.slot==='bag' || item.slot==='wand' || item.slot==='petAcc' || !rackOf(item) ||
+        look.outfit[item.slot]===item.id) continue;
+    const tags=new Set([item.id,item.slot,...item.words,...item.tags,...item.outfitTags??[]]);
+    const matches=likes.filter(like=>tags.has(like)).length;
+    if (matches>score) { best=item;score=matches; }
+  }
+  return best;
 }
 export function curtainClosed(ratio:number): boolean { return ratio >= 0.8; }
 export function rackSwipe(dx:number, dy:number): 'lift'|number {

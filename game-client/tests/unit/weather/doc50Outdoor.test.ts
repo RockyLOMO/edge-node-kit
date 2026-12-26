@@ -203,13 +203,16 @@ describe('50 号 §9：户外天气的画面计划', () => {
 /** 粒子层用到的最小假节点（单测没有 DOM） */
 class StubNode {
   tag = '';
+  attributeWrites = 0;
+  cssWrites = 0;
   readonly attrs = new Map<string, string>();
   readonly dataset: Record<string, string> = {};
   readonly style: Record<string, string> & { setProperty(k: string, v: string): void } = Object.assign(
     {} as Record<string, string>,
     {
-      setProperty(this: Record<string, string>, k: string, v: string): void {
-        this[k] = String(v);
+      setProperty: (k: string, v: string): void => {
+        this.cssWrites++;
+        this.style[k] = String(v);
       },
     },
   );
@@ -218,6 +221,7 @@ class StubNode {
   parentNode: StubNode | null = null;
   removed = false;
   setAttribute(name: string, value: string): void {
+    this.attributeWrites++;
     this.attrs.set(name, String(value));
     if (name === 'class') {
       this.classes.clear();
@@ -226,6 +230,10 @@ class StubNode {
   }
   getAttribute(name: string): string | undefined {
     return this.attrs.get(name);
+  }
+  removeAttribute(name: string): void {
+    this.attributeWrites++;
+    this.attrs.delete(name);
   }
   appendChild<T extends StubNode>(child: T): T {
     child.parentNode = this;
@@ -319,6 +327,83 @@ describe('50 号 §9：粒子层（DOM 池）', () => {
     again.setViewport(0, 0, 700, 360);
     again.setPlan(weatherFxPlan(cond('rain', 3), { minuteOfDay: 12 * 60 }));
     expect(all(again.el as unknown as StubNode).filter((n) => n.classes.has('wl-pos')).map((n) => n.attrs.get('transform'))).toEqual(positions());
+  });
+
+  it('晴天、大雨、院子固定裁剪各平移 59 帧，每帧只写 viewBox 和一层位移，重复视口零写入', () => {
+    const { parent, layer } = mount();
+    const root = parent.children[0]!;
+    const part = (cls: string) => all(root).find(n => n.classes.has(cls))!;
+    const writes = () => [root, ...all(root)].reduce((out, n) => {
+      out.attr += n.attributeWrites;
+      out.css += n.cssWrites;
+      return out;
+    }, { attr: 0, css: 0 });
+    layer.setViewport(0, 0, 580, 360);
+    expect(root.style['--wl-fall-y']).toBe('405.0px');
+    expect(root.style['--wl-top']).toBe('15.0px');
+    expect(root.style['--wl-sway']).toBe('3.5px');
+    expect(part('wl-rain').style['--wl-speed']).toBe('3.375s');
+    expect(part('wl-snow').style['--wl-speed']).toBe('20.25s');
+    const pan = (clip?: { x: number; y: number; w: number; h: number }) => {
+      layer.setViewport(0, 0, 580, 360, clip);
+      const before = writes();
+      for (let i = 1; i <= 59; i++) {
+        layer.setViewport(i, i / 2, 580, 360, clip && { ...clip });
+      }
+      expect(writes()).toEqual({ attr: before.attr + 2 * 59, css: before.css });
+      expect(root.attrs.get('viewBox')).toBe('59.0 29.5 580.0 360.0');
+      expect(part(clip ? 'wl-particles' : 'wl-follow').attrs.get('transform')).toBe('translate(59.0 29.5)');
+      const last = writes();
+      layer.setViewport(59, 29.5, 580, 360, clip);
+      expect(writes()).toEqual(last);
+    };
+    layer.setPlan(weatherFxPlan(cond('clear'), { minuteOfDay: 720 }));
+    pan();
+    layer.setPlan(weatherFxPlan(cond('rain', 3), { minuteOfDay: 720 }));
+    expect(part('wl-rain').style['--wl-speed']).toBe('2.531s');
+    expect(layer.particleCount).toBe(160);
+    const drop = part('wl-drop');
+    pan();
+    pan({ x: 800, y: 0, w: 720, h: 360 });
+    expect(part('wl-drop')).toBe(drop);
+    expect(part('wl-follow').attrs.has('transform')).toBe(false);
+  });
+
+  it('计划先到也保留降雪速度，视口缩放、院子范围变更和切回全屏即时对齐裁剪区和两条雾带', () => {
+    const { parent, layer } = mount();
+    const root = parent.children[0]!;
+    const part = (cls: string) => all(root).find(n => n.classes.has(cls))!;
+    const box = (rect: StubNode) => ['x', 'y', 'width', 'height'].map(k => rect.attrs.get(k));
+    const clip = all(root).find(n => n.tag === 'clipPath')!.children[0]!;
+    const fog = part('wl-fog').children[0]!;
+    const morning = part('wl-morning').children[0]!;
+    layer.setPlan(weatherFxPlan(cond('snow', 1), { minuteOfDay: 300 }));
+    const flake = part('wl-flake');
+    expect(part('wl-snow').style['--wl-speed']).toBe('32.40s');
+    layer.setViewport(120, 50, 580, 360);
+    expect(box(clip)).toEqual(['0.0', '0.0', '580.0', '360.0']);
+    expect(box(morning)).toEqual(['0.0', '115.2', '580.0', '244.8']);
+    const garden = { x: 450, y: 10, w: 720, h: 250 };
+    layer.setViewport(120, 50, 580, 360, garden);
+    expect(box(clip)).toEqual(['450.0', '10.0', '720.0', '250.0']);
+    expect(box(fog)).toEqual(box(clip));
+    expect(box(morning)).toEqual(['450.0', '90.0', '720.0', '170.0']);
+    garden.x = 470;
+    layer.setViewport(120, 50, 580, 360, garden);
+    expect([clip, fog, morning].map(n => n.attrs.get('x'))).toEqual(['470.0', '470.0', '470.0']);
+    layer.setViewport(150, 90, 700, 450);
+    expect(part('wl-particles').attrs.has('transform')).toBe(false);
+    expect(part('wl-follow').attrs.get('transform')).toBe('translate(150.0 90.0)');
+    expect(box(fog)).toEqual(box(clip));
+    expect(box(clip)).toEqual(['0.0', '0.0', '700.0', '450.0']);
+    expect(box(morning)).toEqual(['0.0', '144.0', '700.0', '306.0']);
+    expect(part('wl-morning').style.opacity).toBe('0.060');
+    expect(part('wl-snow').style['--wl-speed']).toBe('39.60s');
+    expect(part('wl-flake')).toBe(flake);
+    layer.setViewport(120, 50, 580, 360);
+    expect(part('wl-snow').style['--wl-speed']).toBe('32.40s');
+    expect(box(morning)).toEqual(['0.0', '115.2', '580.0', '244.8']);
+    expect(layer.particleCount).toBe(30);
   });
 
   it('计划没变就不碰 DOM；裁切区跟着给的范围走（小屋只让雨雪落在院子里）；卸载时把自己摘掉', () => {

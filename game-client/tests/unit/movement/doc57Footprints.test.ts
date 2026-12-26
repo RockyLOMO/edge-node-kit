@@ -123,11 +123,11 @@ describe('57 号 M3-home：40 单位布局格从注册表派生', () => {
       '48,0', '48,5', '50,0', '51,0', '52,0', '53,0',
       '54,0', '55,0', '57,0', '63,5',
     ].sort());
-    // 长椅（现移至草坪中央 x 1480..1560，对应布局数组第 52..53 列）：兼容图寻路只挡座面第 4 行，椅背后第 3 行能走；摆放占地仍是两排（y 240..320）
-    expect([[52, 3], [53, 3], [52, 4], [53, 4]].map(([c, r]) => [old.walkable[r]![c], grid.walkable[r]![c]])).toEqual([
+    // 长椅：兼容图寻路只挡座面那一排（第 4 行），椅背后第 3 行能走——和派生图逐格一致；摆放占地仍是两排（y 240..320）
+    expect([[47, 3], [48, 3], [47, 4], [48, 4]].map(([c, r]) => [old.walkable[r]![c], grid.walkable[r]![c]])).toEqual([
       [true, true], [true, true], [false, false], [false, false],
     ]);
-    expect(old.occupant[4]![52]).toBe('builtin:garden_bench');
+    expect(old.occupant[4]![47]).toBe('builtin:garden_bench');
     const bench = homeBuiltInPlacementShapes().find((p) => p.id === 'garden_bench')!.shapes[0]!;
     const benchYs = bench.kind === 'polygon' ? bench.points.map((q) => q.y) : [];
     expect([Math.min(...benchYs), Math.max(...benchYs)]).toEqual([240, 320]);
@@ -307,13 +307,11 @@ describe('57 号 §4-4：家具不能压在角色脚下', () => {
   const bounds = { minCol: HOME_MIN_COL, maxCol: HOME_MAX_COL };
 
   it('canPlace 带 actors：宠物垫压着主角就放不下；地毯能垫在脚下；不在那儿的角色不影响', () => {
-    // 旧 (37,5) 现为长椅 keep:bench 禁摆缓冲区（不可摆放）；改用长椅右侧真实空地 (39,4)
-    expect(canPlace(defs, [], petbed, 37, 5, 0, undefined, bounds), '长椅前禁摆缓冲区不可摆').toBe(false);
-    expect(canPlace(defs, [], petbed, 39, 4, 0, undefined, bounds), '院子里空地').toBe(true);
-    // 宠物垫 2×1 在格 (39,4)：x 1560..1640、y 280..320；主角站在垫子中心 (1600, 300)
-    const player = { x: 1600, y: 300, radius: PLAYER_FOOTPRINT.radius };
-    expect(canPlace(defs, [], petbed, 39, 4, 0, undefined, bounds, [player]), '压着主角').toBe(false);
-    expect(placementHitsActor(petbed, 39, 4, 0, [player])).toBe(player);
+    expect(canPlace(defs, [], petbed, 37, 5, 0, undefined, bounds), '院子里空地').toBe(true);
+    // 宠物垫 2×1 在第 37..38 列第 5 行：x 1480..1560、y 320..360；主角站在 (1520, 340)
+    const player = { x: 1520, y: 340, radius: PLAYER_FOOTPRINT.radius };
+    expect(canPlace(defs, [], petbed, 37, 5, 0, undefined, bounds, [player]), '压着主角').toBe(false);
+    expect(placementHitsActor(petbed, 37, 5, 0, [player])).toBe(player);
     // 地毯（客厅第 3 列起，宽 w、高 h）能垫在站在它格子里的主角脚下：canPlace 放行、placementHitsActor 为 null
     expect(canPlace(defs, [], rug, 3, 2, 0, undefined, bounds)).toBe(true);
     const rugRect = { x: 3 * CELL, y: (2 + 3) * CELL, w: rug.w * CELL, h: rug.h * CELL };
@@ -322,8 +320,8 @@ describe('57 号 §4-4：家具不能压在角色脚下', () => {
     expect(placementHitsActor(rug, 3, 2, 0, [onRug])).toBeNull();
     expect(canPlace(defs, [], defs.get('sofa')!, 3, 2, 0, undefined, bounds, [onRug]), '沙发压着主角').toBe(false);
     // 身位之外就不算压：主角站在宠物垫下方 12 单位（半径 11）
-    expect(canPlace(defs, [], petbed, 39, 4, 0, undefined, bounds, [{ x: 1600, y: 332, radius: 11 }])).toBe(true);
-    expect(canPlace(defs, [], petbed, 39, 4, 0, undefined, bounds, [{ x: 1600, y: 330, radius: 11 }]), '离垫子 10 单位：圆压到').toBe(false);
+    expect(canPlace(defs, [], petbed, 37, 5, 0, undefined, bounds, [{ x: 1520, y: 372, radius: 11 }])).toBe(true);
+    expect(canPlace(defs, [], petbed, 37, 5, 0, undefined, bounds, [{ x: 1520, y: 370, radius: 11 }]), '离垫子 10 单位：圆压到').toBe(false);
   });
 
   it('RoomSimulation.placementActors：主角（11）+ 站在地上的小伙伴（8）', () => {

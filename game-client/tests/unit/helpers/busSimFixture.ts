@@ -20,7 +20,7 @@ import type {
   CompiledBusRoute,
   CompiledBusStop,
 } from '../../../src/core/scene/bus_company/busContracts';
-import { BUS_ROUTE_SEEDS, BUS_STOP_SEEDS, BUS_VEHICLE } from '../../../src/core/scene/bus_company/busContracts';
+import { BUS_ROUTE_SEEDS, BUS_STOP_SEEDS, BUS_VEHICLE, busDoorAt } from '../../../src/core/scene/bus_company/busContracts';
 
 type Xy = { x: number; y: number };
 
@@ -97,6 +97,8 @@ export const FORK = { x: 1000, y: 1500 } as const;
 /** 双入口路口 J（底边 x=1000）：bus_1 从北面汇入，bus_2 从东面驶来 */
 export const JUNCTION = { x: 1000, y: 2400 } as const;
 /** bus_1 / bus_2 环线一圈的长度 */
+// 魔法街与路口之间容纳两辆长车及其间距，保证排队的第二辆车已经完成首站停靠。
+const MAGIC_TO_JUNCTION = BUS_VEHICLE.length * 2 + 120;
 export const LOOP1_LENGTH = 3400;
 export const LOOP2_LENGTH = 5000;
 /** 两条线在顶边上的回库点（x=350）：在各自的最后一站 bus_bank 之后、出入道口（x=500）之前 */
@@ -104,18 +106,21 @@ const EXIT_X = 350;
 /** 出入库道与顶边相接的点（顶边 x=500；车库在北侧） */
 export const ROAD_POINT = { x: 500, y: 1500 } as const;
 const AISLE_Y = 1310;
-const SLOT_Y = 1180;
+// 车头、横穿车道的车身半宽及安全余量都要留在车位和通道之间。
+const SLOT_Y = AISLE_Y - BUS_VEHICLE.length / 2 - BUS_VEHICLE.width / 2 - 48;
 /** 车位：出入道两侧各两个（避开出入道本身的直线） */
 const SLOT_X = [280, 360, 640, 720] as const;
-/** 车库冲突区：覆盖整条出入道和它在顶边上的开口 */
-/** 140 长的车从出入道拐进车道时，车身会沿车道扫出 70；等待线要留在这个范围之外，所以半径取 150 */
-export const FIXTURE_GATE_ZONE: BusConflictZone = { id: 'fixture_gate', x: ROAD_POINT.x, y: 1400, r: 150 };
-/** 路口冲突区：bus_1 汇入底边的地方 */
-export const FIXTURE_JUNCTION_ZONE: BusConflictZone = { id: 'fixture_junction', x: JUNCTION.x, y: JUNCTION.y, r: 70 };
+/** 折线 J 处整辆车在同一点转向，等待线须避开转向后伸进横向车道的半个车身。 */
+export const FIXTURE_JUNCTION_ZONE: BusConflictZone = { id: 'fixture_junction', ...JUNCTION, r: BUS_VEHICLE.length / 2 };
+/** 以车道口为基准向车库一侧延长，盖住整条出入道和横向车身，停在各自车位上的车不进入该区。 */
+const GATE_REACH = 80;
+export const FIXTURE_GATE_ZONE: BusConflictZone = {
+  id: 'fixture_gate', x: ROAD_POINT.x, y: ROAD_POINT.y - GATE_REACH, r: FIXTURE_JUNCTION_ZONE.r + GATE_REACH,
+};
 
 /** 顶边上某点（x ∈ 200..1000）在 bus_1 环线上的里程 */
 export function topS1(x: number): number {
-  return 2150 + (x - 200);
+  return MAGIC_TO_JUNCTION + 1700 + (x - 200);
 }
 /** 顶边上某点（x ∈ 200..1800）在 bus_2 环线上的里程 */
 export function topS2(x: number): number {
@@ -127,7 +132,7 @@ export const EXIT_S2 = topS2(EXIT_X);
 
 /** 站在世界坐标里的位置；bus_park / bus_plaza / bus_home_e 这两条线不停，放在车道以外 */
 export const FIXTURE_STOP_XY: Readonly<Record<string, Xy>> = {
-  bus_magic: { x: 1000, y: 1950 },
+  bus_magic: { x: JUNCTION.x, y: JUNCTION.y - MAGIC_TO_JUNCTION },
   bus_market: { x: 600, y: 2400 },
   bus_park: { x: 1600, y: 2200 },
   bus_bank: { x: 200, y: 1950 },
@@ -152,7 +157,7 @@ function stopOf(id: BusStopId, at: Xy): CompiledBusStop {
     boarding: { x: at.x, y: at.y - 40 },
     alight: { x: at.x, y: at.y - 40 },
     stopS: { x: at.x, y: at.y },
-    door: { x: at.x + 40, y: at.y + 29 },
+    door: busDoorAt({ ...at, heading: 0 }),
   };
 }
 
@@ -216,8 +221,8 @@ export function fixtureNetwork(opts: { zones?: readonly BusConflictZone[] } = {}
         loop1,
         [
           { stopId: 'bus_magic', s: 0 },
-          { stopId: 'bus_market', s: 850 },
-          { stopId: 'bus_bank', s: 1700 },
+          { stopId: 'bus_market', s: MAGIC_TO_JUNCTION + 400 },
+          { stopId: 'bus_bank', s: MAGIC_TO_JUNCTION + 1250 },
         ],
         makePath('bus_1.depotOut', [ROAD_POINT, FORK, FIXTURE_STOP_XY.bus_magic], false),
         depotIn,

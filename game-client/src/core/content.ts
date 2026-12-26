@@ -1,3 +1,6 @@
+import { validResidentStyle } from './actor/residentStyle';
+import { scheduleOf } from './scene/actor/npcSchedules';
+import { buildQuestCatalog, buildResidentMemoryIndex } from '../../../shared/education/questCatalog';
 /**
  * 静态内容加载与校验。
  * 内容来自 public/content/*.json 与 public/assets/manifest.json，启动时一次性读取；
@@ -188,6 +191,8 @@ export function validateContent(raw: RawContent): string[] {
     for (const t of strs(r.toppings)) if (!toppings.has(t)) fail(`食谱 ${r.id} 引用了不存在的顶料 ${t}`);
   }
   for (const n of npcs) {
+    const styling = n.look?.appearance?.styling;
+    if (styling !== undefined && !validResidentStyle(styling)) fail(`NPC ${n.id} 的定妆细节无效`);
     const outfit = n.look?.outfit;
     if (!isObj(outfit)) {
       fail(`NPC ${n.id} 缺少造型`);
@@ -218,6 +223,23 @@ export function validateContent(raw: RawContent): string[] {
     }
     for (const entry of n.story ?? []) {
       if (!isObj(entry) || !str(entry.en).trim() || !str(entry.zh).trim()) fail(`NPC ${n.id} 的自我介绍缺少英文或中文`);
+    }
+    const schedule = scheduleOf(n.id);
+    if (schedule) {
+      const habit = n.story?.[1];
+      const stops = schedule.entries.flatMap(entry => entry.stops).concat(schedule.idleCircuit?.stops ?? []);
+      if (n.story?.length !== 3 || !Array.isArray(habit?.activities) || !habit.activities.length
+          || !habit.activities.every(activity => stops.some(stop => stop.activity === activity))
+          || habit.at !== undefined && (!Array.isArray(habit.at) || !habit.at.length
+            || !habit.at.every(anchor => stops.some(stop => stop.at === anchor && habit.activities?.includes(stop.activity))))) {
+        fail(`NPC ${n.id} 的日常对白需要匹配本人实际活动和地点`);
+      }
+      const required = n.story?.[2]?.requiresBeatId;
+      if (required !== undefined && (!str(required).trim() || !Array.isArray(n.memories)
+          || !n.memories.some(memory => memory?.beatId === required) || !templates.some(template => {
+            const last = template.steps?.at(-1);
+            return last?.type === 'talk' && last.npc === n.id && last.beatId === required;
+          }))) fail(`NPC ${n.id} 的收尾对白必须关联本人的任务回忆`);
     }
     if (n.preference && (!n.preference.en?.trim() || !n.preference.zh?.trim())) fail(`NPC ${n.id} 的偏好缺少英文或中文`);
   }
@@ -365,6 +387,8 @@ const VIRTUAL_EMPTY_ITEMS: Readonly<Record<string, ItemDef>> = {
 };
 
 export class Content {
+  readonly questCatalog;
+  readonly residentMemories;
   private readonly pieces = new PieceProjection();
   bindFashionPieces(read: Parameters<PieceProjection['bind']>[0]) { this.pieces.bind(read); }
   fashionItems(): readonly ItemDef[] { return this.pieces.all(); }
@@ -388,7 +412,11 @@ export class Content {
     this.recipes = new Map(raw.recipes.recipes.map((r) => [r.id, r]));
     this.ingredients = new Map(raw.recipes.ingredients.map((i) => [i.id, i]));
     this.npcs = new Map(raw.npcs.npcs.map((n) => [n.id, n]));
-    this.templates = new Map(raw.quests.templates.map((t) => [t.id, t]));
+    this.residentMemories = buildResidentMemoryIndex(raw.npcs.npcs);
+    this.questCatalog = buildQuestCatalog(raw.quests.templates, this.npcs.keys(), {
+      requireStepIds: true, residentMemories: this.residentMemories,
+    });
+    this.templates = this.questCatalog.byId;
     this.stickers = new Map(raw.scenes.stickers.map((s) => [s.id, s]));
     this.assets = new Map((manifest?.assets ?? []).map((a) => [a.assetId, a]));
   }

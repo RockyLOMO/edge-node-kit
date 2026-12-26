@@ -152,10 +152,12 @@ test.describe('Doc 37 V3.1 全链路端到端验收（统一交互/银行/钱包
     await claimBtn.click();
     await saveUntil(page, (s) => Number((s.inventory as Record<string, unknown>).coins) === coinsBeforeSms + 15);
 
-    // 回桌面 → 联系人（100% 人类，8 位）→ 点开阿阳详情页再点拨号验证诚实未接通界面
+    // 回桌面 → 联系人（25 位真人，8 位开放短信）→ 点开阿阳详情页再点拨号验证诚实未接通界面
     await phoneModal.locator('[data-sp-home="true"]').click();
     await phoneModal.locator('[data-sp-app="contacts"]').click();
-    await expect(phoneModal.locator('[data-sp-contact]')).toHaveCount(8);
+    await expect(phoneModal.locator('[data-sp-contact]')).toHaveCount(25);
+    await expect(phoneModal.locator('[data-sp-contact="chloe"]')).toContainText('Chloe');
+    await expect(phoneModal.locator('[data-sp-contact="hugo"]')).toContainText('Hugo');
     await expect(phoneModal.locator('[data-sp-contact="iris"]')).toContainText('Iris');
     await expect(phoneModal.locator('[data-sp-contact="zoe"]')).toContainText('Zoe');
     await expect(phoneModal.locator('[data-sp-contact="mimi"]')).toHaveCount(0);

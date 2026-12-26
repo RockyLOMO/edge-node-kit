@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { SIX_CITIZEN_PRESET_IDS } from '../../../src/core/actor/humanLooks';
+import { NEIGHBOUR_IDS } from '../../../src/core/actor/humanNpcs';
 import { BANK_STAFF_IDS, BOUTIQUE_STAFF, MARKET_STAFF_IDS, RESIDENT_SCHEDULES, scheduleOf, type NpcSchedule } from '../../../src/core/scene/actor/npcSchedules';
 import { anchorPoint } from '../../../src/core/scene/navigation/worldAnchors';
 import {
@@ -64,7 +65,7 @@ describe('59 人员：借调资格由地点登记的数据决定', () => {
         MARKET_STAFF_IDS.includes(id) ? 'staff' : BANK_STAFF_IDS.includes(id) || BOUTIQUE_STAFF_IDS.includes(id) ? null : 'customer',
       );
       expect(leaseRoleOf('bank', id, RESIDENT_SCHEDULES), id).toBe(BANK_STAFF_IDS.includes(id) ? 'staff' : null);
-      expect(leaseRoleOf('hair_salon', id, RESIDENT_SCHEDULES), id).toBe(id === 'anna' ? 'staff' : 'customer');
+      expect(leaseRoleOf('hair_salon', id, RESIDENT_SCHEDULES), id).toBe(id === 'anna' ? 'staff' : NEIGHBOUR_IDS.some((n) => n === id) ? null : 'customer');
     }
     // 没登记的地点谁也借不了
     expect(leaseRoleOf('nobody_demo', 'claire', RESIDENT_SCHEDULES)).toBeNull();

@@ -2,7 +2,7 @@
  * 66 号回归：员工逐辆补购物车（平滑推入、不自动增车、不弹纸箱包裹）与具体 SKU 推车补货。
  */
 import { describe, expect, it } from 'vitest';
-import { WorldNpcService, registerVenueNpcCollision, unregisterVenueNpcCollision, type MarketCartBinding, type MarketStockBinding } from '../../../src/ui/scene/actor/worldNpcs';
+import { WorldNpcService, registerVenueNpcCollision, unregisterVenueNpcCollision, type MarketStockBinding } from '../../../src/ui/scene/actor/worldNpcs';
 import { buildMarketEntityNav, buildMarketEntityRegistry, MARKET_MAP_ID } from '../../../src/core/scene/supermarket/marketCatalog';
 import { MarketDoors } from '../../../src/core/scene/supermarket/marketDoors';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
@@ -69,20 +69,7 @@ function runSam(opts: RunOpts, fn: (result: {
     shelfStocks: shelf, warehouseStocks: warehouse, canRestock: () => true, onChanged: () => undefined,
   };
   const unbindStock = world.bindMarketStock(stockBinding);
-  const cartBinding: MarketCartBinding = {
-    rackCount: () => pool.rackCount,
-    returnCount: () => pool.returnCount,
-    needsReplenish: () => pool.needsReplenish(),
-    visitorBorrow: id => pool.borrowFromRack(id),
-    visitorReturn: id => pool.depositToReturn(id),
-    visitorHasCart: id => pool.hasHeld(id),
-    staffPick: id => pool.staffPickFromReturn(id),
-    staffDeposit: id => pool.staffDepositOneToRack(id),
-    staffCarrying: id => pool.carryingCount(id),
-    release: id => pool.releaseActorToReturn(id),
-    onChanged: () => undefined,
-  };
-  const unbindCarts = world.bindMarketCarts(cartBinding);
+  const unbindCarts = world.bindMarketCarts({ pool, onChanged: () => undefined });
 
   // 从 Sam 补货班工作时刻起跑
   let now = findRestockStartMs(world);

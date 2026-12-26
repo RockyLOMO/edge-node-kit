@@ -20,9 +20,9 @@ import {
   generatePlan55Catalog,
   mergeIntoCatalog,
 } from '../../../scripts/gen-clothing-catalog.mjs';
-import { CLOTHING_PALETTES } from '../../../src/renderers/actor/clothingPalettes';
+import { CLOTHING_PALETTES, splitPaletteSuffix, paletteSuffix } from '../../../src/renderers/actor/clothingPalettes';
 import {
-  PaginatedThumbnailCache,
+  PaginatedThumbnailCache, catalogItemId, itemsForWardrobeTab,
   groupCatalogByGeometry,
 } from '../../../src/ui/actor/wardrobeCatalogView';
 import {
@@ -32,19 +32,21 @@ import {
   type CreateDraft,
 } from '../../../src/scenes/auth/create';
 
-describe('55 号 Phase D：150 基础款目录生成器', () => {
+describe('55 号 Phase D：174 基础款目录生成器', () => {
   const catalog = generatePlan55Catalog();
+  const newDesigns = catalog.baseDesigns.filter(d => d.palettes.includes('P13'));
+  const newIds = new Set(newDesigns.map(d => d.geometryId));
 
-  it('150 基础设计分组数量严格等于 150', () => {
-    expect(catalog.stats.baseDesignCount).toBe(150);
-    expect(catalog.baseDesigns).toHaveLength(150);
+  it('174 基础设计分组数量严格等于 174', () => {
+    expect(catalog.stats.baseDesignCount).toBe(174);
+    expect(catalog.baseDesigns).toHaveLength(174);
     expect(catalog.stats.byGroup).toEqual({
-      dressAndSkirt: 16,
-      topTee: 12,
+      dressAndSkirt: 22,
+      topTee: 18,
       topSweater: 8,
-      outerwear: 8,
+      outerwear: 18,
       shorts: 10,
-      pants: 10,
+      pants: 12,
       overalls: 4,
       onepiece: 8,
       sportSet: 6,
@@ -85,7 +87,7 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
     const disk = JSON.parse(readFileSync(new URL('../../../public/content/items.json', import.meta.url), 'utf8')) as {
       items: Array<{ id: string; en: string }>;
     };
-    expect(disk.items).toHaveLength(1174);
+    expect(disk.items).toHaveLength(1390);
     expect(mergeIntoCatalog(disk, catalog).items).toEqual(disk.items);
     // 旧目录（含空槽、shirt_blue、hat_green 和 52 号的付费发型）一条不少，名字没被改写
     const byId = new Map(disk.items.map((item) => [item.id, item]));
@@ -94,9 +96,9 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
     }
     expect(byId.get('shirt_blue')!.en).toBe('blue shirt');
     expect(byId.get('hat_green')!.en).toBe('green hat');
-    // 150 个基础款 + 4 个渐变发色各有一句自己的英文名（语音片段按名字生成）；同一个基础款的所有配色共用这一句
+    // 174 个基础款 + 4 个渐变发色各有一句自己的英文名（语音片段按名字生成）；同一个基础款的所有配色共用这一句
     const generated = [...catalog.items, ...catalog.hairStyles, ...catalog.hairColors, ...catalog.handhelds];
-    expect(new Set(generated.map((item) => item.en)).size).toBe(154);
+    expect(new Set(generated.map((item) => item.en)).size).toBe(178);
     for (const design of catalog.baseDesigns) {
       const variants = generated.filter((item) => item.geometryId === design.geometryId);
       expect(new Set(variants.map((item) => item.en)), design.geometryId).toEqual(new Set([design.en.toLowerCase()]));
@@ -114,7 +116,7 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
     ] as const) {
       expect(price(id), id).toBe(expected);
     }
-    const free = catalog.items.filter((i) => i.price === 0);
+    const free = catalog.items.filter((i) => i.price === 0 && !newIds.has(i.geometryId));
     expect(free.map((i) => i.id).sort()).toEqual([...PLAN55_STARTER_FREE_IDS].sort());
     for (const item of free) {
       expect(item.grantPolicy, item.id).toBe('free_all');
@@ -122,7 +124,7 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
       expect(item.paletteId, item.id).toBe('P01');
     }
     for (const item of catalog.items) {
-      if (item.paletteId !== 'P01') {
+      if (item.paletteId !== 'P01' && !newIds.has(item.geometryId)) {
         expect(item.price, item.id).toBeGreaterThan(0);
         expect(item.starterAvailable, item.id).toBeUndefined();
       }
@@ -134,6 +136,29 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
     expect(catalog.items.find((i) => i.id === 'bottom_wide_leg')!.tuckInBoot).toBe(false);
     expect(catalog.items.find((i) => i.id === 'bottom_jeans_straight')!.tuckInBoot).toBe(true);
     expect(catalog.items.find((i) => i.id === 'top_plain_star')!.tuckInBoot).toBeUndefined();
+  });
+
+  it('74 号的 24 款 × 9 个真实色号可逆，每款只有指定的代表色免费，其他 SKU 按基础售价', () => {
+    const free = ['19','01','14','15','16','15','20','17','17','01','19','19',
+      '13','13','18','14','20','17','15','16','13','18','19','15'];
+    expect(newDesigns).toHaveLength(24);
+    const variants = catalog.items.filter(i => newIds.has(i.geometryId));
+    expect(variants).toHaveLength(216);
+    expect(variants.filter(i => i.price === 0)).toHaveLength(24);
+    expect(variants.filter(i => i.price > 0)).toHaveLength(192);
+    for (const [index, design] of newDesigns.entries()) {
+      const colors = variants.filter(i => i.geometryId === design.geometryId);
+      expect(colors.map(i => i.paletteId)).toEqual(['P01','P13','P14','P15','P16','P17','P18','P19','P20']);
+      for (const item of colors) {
+        const { baseId, paletteId = 'P01' } = splitPaletteSuffix(item.id);
+        expect([baseId, paletteId, baseId + paletteSuffix(paletteId)]).toEqual([design.geometryId, item.paletteId, item.id]);
+        const starter = item.paletteId === 'P' + free[index];
+        expect(item.price, item.id).toBe(starter ? 0 : design.price);
+        expect(item.grantPolicy, item.id).toBe(starter ? 'free_all' : 'paid');
+        expect(item.starterAvailable, item.id).toBe(starter ? true : undefined);
+      }
+    }
+    expect(splitPaletteSuffix('top_test_p21').baseId).toBe('top_test_p21');
   });
 
   it('words 都在词汇表里；鞋袜带着鞋帮高度和袜长；发型按 52 号服务规则登记（免费款 0 价，其余服务专属）', () => {
@@ -156,8 +181,8 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
     expect(catalog.handhelds.every((h) => h.price === 10 && h.grantPolicy === 'paid')).toBe(true);
   });
 
-  it('12 套配色表与 4 个渐变发色完整，四款礼裙生成 P01–P12', () => {
-    expect(PLAN55_PALETTES).toHaveLength(12);
+  it('20 套配色表与 4 个渐变发色完整，四款礼裙生成 P01–P12', () => {
+    expect(PLAN55_PALETTES).toHaveLength(20);
     expect(catalog.hairColors.map((c: { id: string }) => c.id)).toEqual([
       'hairc_sunset',
       'hairc_ocean',
@@ -174,9 +199,9 @@ describe('55 号 Phase D：150 基础款目录生成器', () => {
     expect(teeVariants).toHaveLength(8);
   });
 
-  it('长裤 tuckInBoot 显式标记：宽松款与 wide_leg 外覆靴筒，其余七款塞进靴筒', () => {
+  it('长裤 tuckInBoot 显式标记：宽松款与 wide_leg 外覆靴筒，其余九款塞进靴筒', () => {
     const pants = catalog.baseDesigns.filter((d) => d.group === 'pants');
-    expect(pants).toHaveLength(10);
+    expect(pants).toHaveLength(12);
     for (const p of pants) {
       if (['bottom_wide_leg', 'bottom_relaxed_chinos', 'bottom_relaxed_cargo_pants'].includes(p.geometryId)) {
         expect(p.tuckInBoot).toBe(false);
@@ -193,8 +218,8 @@ describe('55 号 Phase E：衣柜按 geometryId 折叠与缩略图分页懒渲�
   it('groupCatalogByGeometry 将展开项折叠为基础款卡片并标注色点拥有状态', () => {
     const owned = new Set(['dress_galaxy_ball', 'dress_galaxy_ball_p09', 'top_plain_star']);
     const cards = groupCatalogByGeometry(catalog.items, owned);
-    // 150 - 24(hair) - 8(handheld) = 118 个可配色基础款
-    expect(cards).toHaveLength(118);
+    // 174 - 24(hair) - 8(handheld) = 142 个可配色基础款
+    expect(cards).toHaveLength(142);
 
     const galaxyCard = cards.find((c) => c.geometryId === 'dress_galaxy_ball');
     expect(galaxyCard).toBeDefined();
@@ -204,6 +229,25 @@ describe('55 号 Phase E：衣柜按 geometryId 折叠与缩略图分页懒渲�
     expect(galaxyCard!.swatches[0].owned).toBe(true);
     expect(galaxyCard!.swatches[1].owned).toBe(false);
     expect(galaxyCard!.swatches.find((s) => s.paletteId === 'P09')?.owned).toBe(true);
+  });
+
+  it('74 号试衣、实体衣柜按同一版型选中实际 SKU，未购买的颜色不能穿出门', () => {
+    const items = loadContent().raw.items.items.filter(i => i.geometryId === 'top_petal_collar');
+    const free = 'top_petal_collar_p19';
+    const paid = 'top_petal_collar_p14';
+    const wardrobe = itemsForWardrobeTab(items, 'top', new Set([paid]));
+    const cards = groupCatalogByGeometry(itemsForWardrobeTab(items, 'top', 'tryon'), []);
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    expect(card.swatches).toHaveLength(9);
+    expect(card.defaultItemId).toBe(free);
+    expect(card.ownedCount).toBe(1);
+    expect(catalogItemId(card, null, paid)).toBe(paid);
+    expect(catalogItemId(card, free, paid)).toBe(free);
+    expect(wardrobe.map(i => i.id).sort()).toEqual([paid, free]);
+    const [owned] = groupCatalogByGeometry(wardrobe, [paid]);
+    expect(owned.swatches.every(sw => sw.owned)).toBe(true);
+    expect(catalogItemId(owned, 'top_petal_collar_p18', free)).toBe(free);
   });
 
   it('PaginatedThumbnailCache 仅渲染当前可见页并命中缓存', () => {
@@ -331,7 +375,7 @@ describe('55 号 §5.12–5.14：发型 / 头饰 / 手持物款式表都能真�
   });
 });
 
-describe('55 号 L1：996 条目录项的颜色、穿在人物身上的画法、图标三者一致', () => {
+describe('55 号 L1：1212 条目录项的颜色、穿在人物身上的画法、图标三者一致', () => {
   const content = loadContent();
   const catalog = generatePlan55Catalog();
   /** 去掉每次渲染都不同的 id，剩下的差异只来自款式和颜色 */
@@ -358,10 +402,10 @@ describe('55 号 L1：996 条目录项的颜色、穿在人物身上的画法、
     (design.palettes.length ? design.palettes : ['P01']).map((p) => (p === 'P01' ? design.geometryId : `${design.geometryId}_${p.toLowerCase()}`));
 
   it('每一条 55 号衣装 / 鞋袜目录项：按 ID 取到的款式和配色就是目录项写着的那一套（首配色不带后缀 = P01，不再按 ID 哈希挑颜色）', () => {
-    expect(catalog.items).toHaveLength(960);
+    expect(catalog.items).toHaveLength(1176);
     // 头饰不走衣装描述符（颜色直接取配色表），这里只查衣装和鞋袜
     const garmentsAndFeet = catalog.items.filter((item: { slot: string }) => item.slot !== 'crown');
-    expect(garmentsAndFeet).toHaveLength(832);
+    expect(garmentsAndFeet).toHaveLength(1048);
     for (const item of garmentsAndFeet) {
       // 不带目录提示、只凭 ID 取：人物渲染器和图标走的正是这条路径
       const byId = getGarmentSpec(item.id)!;
@@ -389,9 +433,9 @@ describe('55 号 L1：996 条目录项的颜色、穿在人物身上的画法、
     }
   });
 
-  it('996 条都在磁盘目录里，穿到人物身上时每一条都按自己的 ID 和颜色画出来；同一款的两种配色画出来不一样', () => {
+  it('1212 条都在磁盘目录里，穿到人物身上时每一条都按自己的 ID 和颜色画出来；同一款的两种配色画出来不一样', () => {
     const entries = [...catalog.items, ...catalog.hairStyles, ...catalog.hairColors, ...catalog.handhelds];
-    expect(entries).toHaveLength(996);
+    expect(entries).toHaveLength(1212);
     for (const item of entries) {
       const disk = diskItem(item.id);
       expect(disk.none, item.id).not.toBe(true);
@@ -407,15 +451,15 @@ describe('55 号 L1：996 条目录项的颜色、穿在人物身上的画法、
       const shapes = idsOf(design).map((id) => stripIds(renderCharacterSVG(look(wearing(design.slot, id)), content, { facing: 'down', still: true })));
       expect(new Set(shapes).size, design.geometryId).toBe(shapes.length);
     }
-    // 82 件衣装在男女两种身形下各画出 82 种不同的正面（款式之间的差别不止是颜色）
+    // 106 件衣装在男女两种身形下各画出 106 种不同的正面（款式之间的差别不止是颜色）
     for (const bodyType of ['girl', 'boy'] as const) {
       const shapes = catalog.baseDesigns.filter((d) => ['dress', 'top', 'bottom', 'outerwear'].includes(d.slot)).map((d) =>
         stripIds(renderCharacterSVG(look(wearing(d.slot, d.geometryId), bodyType), content, { facing: 'down', still: true })));
-      expect(new Set(shapes).size, bodyType).toBe(82);
+      expect(new Set(shapes).size, bodyType).toBe(106);
     }
   });
 
-  it('图标：150 个基础款在每一种配色下都有图标（992 个），同一配色下不同款两两不同，同一款不同配色也两两不同；4 个渐变发色各有一张色卡', () => {
+  it('图标：174 个基础款在每一种配色下都有图标（1208 个），同一配色下不同款两两不同，同一款不同配色也两两不同；4 个渐变发色各有一张色卡', () => {
     const iconOf = (id: string): string => renderItemIconSVG(diskItem(id), 54);
     let total = 0;
     const firstPalette = new Map<string, string[]>();
@@ -432,7 +476,7 @@ describe('55 号 L1：996 条目录项的颜色、穿在人物身上的画法、
       expect(new Set(icons).size, design.geometryId).toBe(icons.length);
       firstPalette.set(design.group, [...(firstPalette.get(design.group) ?? []), icons[0]!]);
     }
-    expect(total).toBe(992);
+    expect(total).toBe(1208);
     for (const [group, icons] of firstPalette) expect(new Set(icons).size, group).toBe(icons.length);
     const tints = catalog.hairColors.map((c: { id: string }) => iconOf(c.id));
     expect(new Set(tints.map(stripIds)).size).toBe(4);
@@ -453,7 +497,7 @@ describe('55 号 L1：996 条目录项的颜色、穿在人物身上的画法、
     expect(legacyDresses).toHaveLength(36);
     expect(legacyDresses).toContain('shirt_blue');
     const outerwears = catalog.baseDesigns.filter((d) => d.slot === 'outerwear').map((d) => d.geometryId);
-    expect(outerwears).toHaveLength(8);
+    expect(outerwears).toHaveLength(18);
     const check = (inner: string, outer: string, facing: 'down' | 'right' | 'up', pose: 'stand' | 'sit', bodyType: 'girl' | 'boy' = 'girl'): void => {
       const label = `${inner}+${outer} ${facing} ${pose} ${bodyType}`;
       const svg = renderCharacterSVG(look({ dress: inner, outerwear: outer }, bodyType), content, { facing, pose, still: true });

@@ -134,6 +134,17 @@ export function hairDesignOf(style: string | null | undefined): HairDesign | und
 
 // ───────────────────── 刘海 ─────────────────────
 
+/** 王冠底边贴着发顶（320×400 角色坐标）。齐刘海最高点是 y=87，部分后发没有更高的头顶发片。 */
+export function crownSeatY(style: string, view: 'front' | 'side' | 'back'): number {
+  if (view === 'back') return 82; // 背面共用的圆形头发顶部 y=76
+  if (view === 'side') return 81; // 侧刘海最高点约 y=73
+  const d = hairDesignOf(style);
+  if (d?.bangs === 'straight' && (d.back === 'long' || d.back === 'low_twin')) return 93;
+  if (d?.back === 'bob_wavy' || d?.back === 'angled_bob') return 91;
+  if (d?.back === 'cap_fade') return 85;
+  return 78;
+}
+
 /** 正面刘海：从左太阳穴越过头顶到右太阳穴，下沿是发际线 */
 const BANGS: Record<HairBangs, string> = {
   // 齐刘海：一条几乎平直的发际线

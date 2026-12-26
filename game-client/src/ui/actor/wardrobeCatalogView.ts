@@ -1,9 +1,10 @@
 /**
- * 55 号方案（UI 补充）：1,138 目录项按 geometryId 折叠与缩略图分页懒渲染缓存。
+ * 同一版型只生成一张缩略图，颜色选择保留真实 SKU 和单价。
  * 避免衣柜/商店一次性平铺上百张内联 SVG 导致 iPad 1180×820 卡顿。
  */
-import type { GarmentKind } from '../../../../shared/actor/clothing';
+import { isFreeToUse, isPlayerGrantable, type GarmentKind, type GrantPolicy } from '../../../../shared/actor/clothing';
 import type { ItemDef, Slot } from '../../core/types';
+import { h, withKeptFocus } from '../dom';
 
 export const WARDROBE_MENU_TOOLS = {
   showCloseButton: true, moreEn: 'View More', moreZh: '查看更多',
@@ -32,7 +33,7 @@ export const WARDROBE_TAB_BY_SLOT: Partial<Record<ItemDef['slot'], WardrobeTabId
 
 export function itemsForWardrobeTab(items: readonly ItemDef[], tab: WardrobeTabId, owned: ReadonlySet<string> | 'tryon'): ItemDef[] {
   return items.filter(item => WARDROBE_TAB_BY_SLOT[item.slot] === tab && !item.none &&
-    (owned === 'tryon' || owned.has(item.id)));
+    (owned === 'tryon' ? isPlayerGrantable(item) : isFreeToUse(item) || owned.has(item.id)));
 }
 
 export interface CatalogItemLike {
@@ -43,7 +44,10 @@ export interface CatalogItemLike {
   price: number;
   geometryId?: string;
   garmentKind?: GarmentKind;
+  grantPolicy?: GrantPolicy;
   paletteId?: string;
+  paletteEn?: string;
+  paletteZh?: string;
   color?: string;
   accent?: string;
   shade?: string;
@@ -52,6 +56,8 @@ export interface CatalogItemLike {
 export interface CatalogSwatch {
   itemId: string;
   paletteId: string;
+  en: string;
+  zh: string;
   color: string;
   accent?: string;
   shade?: string;
@@ -77,7 +83,7 @@ function paletteRank(paletteId: string): number {
 }
 
 /**
- * 将展开的目录项按 geometryId 聚合为基础款卡片，每张卡片附带 P01–P08/P12 色点与已拥有标记。
+ * 按物品目录登记的实际颜色聚合。免费代表色可以是任何色号。
  */
 export function groupCatalogByGeometry(
   items: readonly CatalogItemLike[],
@@ -90,10 +96,12 @@ export function groupCatalogByGeometry(
   for (const item of items) {
     const geometryId = item.geometryId || item.id;
     const paletteId = item.paletteId || 'P01';
-    const owned = ownedSet.has(item.id);
+    const owned = isFreeToUse(item) || ownedSet.has(item.id);
     const swatch: CatalogSwatch = {
       itemId: item.id,
       paletteId,
+      en: item.paletteEn ?? item.en,
+      zh: item.paletteZh ?? item.zh,
       color: item.color ?? '#F65B9A',
       accent: item.accent,
       shade: item.shade,
@@ -120,23 +128,46 @@ export function groupCatalogByGeometry(
       card.swatches.push(swatch);
       card.totalCount += 1;
       if (owned) card.ownedCount += 1;
-      // 若 P01 在后面出现，用 P01 作为默认展示项与标题
-      if (paletteId === 'P01' && card.swatches[0]?.paletteId !== 'P01') {
-        card.defaultItemId = item.id;
-        card.zh = item.zh;
-        card.en = item.en;
-      }
     }
   }
 
   for (const card of order) {
     card.swatches.sort((a, b) => paletteRank(a.paletteId) - paletteRank(b.paletteId) || a.price - b.price || a.itemId.localeCompare(b.itemId));
-    if (card.swatches[0]) {
-      card.defaultItemId = card.swatches[0].itemId;
-    }
+    card.defaultItemId = (card.swatches.find(sw => sw.owned) ?? card.swatches[0]).itemId;
   }
 
   return order;
+}
+
+/** Select the displayed SKU by a valid explicit choice, then the actual outfit. */
+export function catalogItemId(card: CatalogGeometryCard, selected?: string | null, worn?: string): string {
+  return card.swatches.find(sw => sw.itemId === selected)?.itemId
+    ?? card.swatches.find(sw => sw.itemId === worn)?.itemId
+    ?? card.defaultItemId;
+}
+
+/** One accessible, touch-sized palette for the active shape, shared by racks and both wardrobes. */
+export function catalogSwatches(
+  card: CatalogGeometryCard, selectedId: string, onPick: (id: string) => void, surface: 'wardrobe' | 'rack',
+): HTMLElement {
+  const rack = surface === 'rack';
+  return h('div', {
+    class: rack ? 'btq-swatches' : 'wb-swatch-row',
+    role: 'group', 'aria-label': `${card.en} colors · ${card.zh}配色`,
+    'data-wb-swatches': rack ? undefined : card.geometryId, 'data-count': card.swatches.length,
+  }, card.swatches.map(sw => {
+    const label = `${sw.en} · ${sw.zh} · ${sw.owned ? 'Yours 已拥有' : sw.price + ' coins 星光币'}`;
+    return h('button', {
+      type: 'button', class: rack ? 'btq-swatch' : 'wb-swatch-dot',
+      [rack ? 'data-boutique-color' : 'data-wb-swatch']: sw.itemId,
+      'data-owned': String(sw.owned), 'aria-label': label, 'aria-pressed': String(sw.itemId === selectedId),
+      title: label,
+      onclick: (event: MouseEvent) => {
+        event.stopPropagation();
+        withKeptFocus(() => onPick(sw.itemId));
+      },
+    }, h('i', { 'aria-hidden': 'true', style: { backgroundColor: sw.color, borderColor: sw.accent ?? '#fff' } }));
+  }));
 }
 
 export interface VisiblePageResult {

@@ -2,7 +2,6 @@
 
 > **核心原则（强制）**：**TestHub server 负责全部调度逻辑与测试时间预估，调用方都是轻量 HTTP API 客户端。**
 > 本地主模型 / AI Agent 只调用本文接口（或等价轻量封装 `test-hub/cli.mjs`），不在本地做测试时间预估、不选机、不判断 GA 是否可用、不决定分片或重试策略。
-> **分支与执行环境也完全收口**：agent 只需把代码 `git push` 到自己的分支后传 `branches` 分支名；从远端拉取分支、锁定 SHA、GA 代码快照、音频资源准备与并发控制全部由 Hub 服务端完成。调用方不需要配置 `mirrorRoots`、不需要 `test/*` 分支前缀，也不需要关心公开镜像仓 `main`、音频包或 GA 配额。
 
 本文面向调用方（AI Agent / 本地主模型 / 运维脚本）。物理机与 GA（GitHub Actions 原生公开 CI）在对外接口中是**完全同构的统一数据结构**：
 - 入参最多只能传可选的优先倾向 `prefer`（`'ga' | 'physical'`，**优先非必须**），最终由服务端按权重与固有规则决定；
@@ -29,18 +28,14 @@
 1. **先调预估接口（本地不做估时）**：`POST /v1/estimates` 或 `node test-hub/cli.mjs estimate --repo xiaowang --test <文件1> --test <文件2> ...`。
    - 返回 `requiresTestHub: true`（即 `estimatedLocalSeconds > 300`，本地串行预估超过 5 分钟）→ **必须提交 TestHub 执行，本地不再跑这批测试**。
    - 返回 `requiresUserConfirmation: true`（即 `estimatedHubSeconds > 1800`，TestHub 执行预估超过 30 分钟）→ **必须先询问用户是否执行**，得到用户同意后再提交；用户未确认不得直接提交。
-2. **统一提交**：`POST /v1/jobs`（或 `cli.mjs submit`）拿到批次 `id` 与初始 `cursor`。提交接口立即返回（分支拉取、GA 代码/音频准备与触发、物理排队都在服务端后台进行），带相同 `id` 与相同内容的重试幂等返回同一批次。
-   - **分支只需 push 到远端**：`--branch` 支持 `feat/...`、`fix/...`、`test/...` 等任意分支（单次最多 **8 个**）；Hub 配置 `branchRemotes` 时由服务端直接拉取，调用方不用配 `mirrorRoots`（本机 `cli.json` 即使有 `mirrorRoots`，`submit`/`result` 的自动增量包上传也只针对旧 `test/*` 分支，不会拦截 `feat/*`）。
-   - **大批测试列表可用 `--tests-file`**：`--tests-file <文件>` 支持「每行一个选择器的文本（忽略空行和 `#` 注释行）」或「JSON 字符串数组」，与 `--test` 合并去重（去重后 ≤512 个），免去拼超长命令行与转义烦恼；`submit` 与 `estimate` 都支持。
-   - 参数错误返回 `400`（如 `--branch` 超 8 个）；分支规划失败返回 `400 PLAN_FAILED`，`error` 字段含具体可读原因（如 `分支在远端不存在（请先 git push 到远端）：<branch>`、`test file not found in <branch>: <file>`、`head changed during planning`），不含 token 或本机绝对路径，agent 可直接据此修正输入后重试。
+2. **统一提交**：`POST /v1/jobs`（或 `cli.mjs submit`）拿到批次 `id` 与初始 `cursor`。提交接口立即返回（GA 触发、物理排队都在服务端后台进行），带相同 `id` 与相同内容的重试幂等返回同一批次。
 3. **实时结果通知（HTTP 长轮询，由服务端挂起）**：把 `watch` 挂为后台任务，或直接调用 `GET /v1/jobs/<id>/wait?after=<cursor>&timeout=...`。
    - Hub 服务端持有该长轮询连接不返回，直到**出现新的失败/阻塞/取消单元**或**整批到达终态**时立即响应——agent 无需定时来问。
    - `cli.mjs watch <id> [--after <cursor>]` 内部用 `timeout=480` 长轮询：480 秒空等超时后由 CLI 静默携带最新 `cursor` 续等，**不退出、不输出、不打扰模型**；只有新增失败/阻塞/取消或批次终态时才退出进程，从而唤醒作为后台任务宿主的主模型。瞬时网络错误自动退避重连。
-   - **`watch` / `status` / `result` 默认精简输出**（省主模型上下文）：非 `--full` 时只输出 `{ id, repo, traceId, status, done, safeToWait, cursor, total, counts, machines, failures, alerts, etaSeconds, ...extra }`，其中 `failures` 包含 `failed` **以及 `blocked`、`cancelled`** 单元，每项为 `{ file, state, error, branch?, machineKind? }`（最多前 20 条，超出带 `failuresTotal`）——被失败/阻塞事件唤醒时直接在输出里就能看到原因，无需再发请求；`submit` 默认返回同样精简摘要并附 `submitted: true`；需要全部 `units` 明细时加 `--full` 或直接调 HTTP 接口。
    - 收到唤醒（`watch` 退出或 `wait` 返回非空增量）后：失败可先 `report` / `logs` / `evidence` 定位并重跑，整批结束调用 `result` 领取报告与增量核对。
 4. **重跑失败**：`POST /v1/jobs` 传 `retryFailedFrom: "<原批id>"`（或 `cli.mjs submit --repo ... --branch ... --retry-failed-from <原批id>`），只重跑原批 `failed` / `blocked` / `cancelled` 单元。
 
-CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0` 且 `reason: "event"`，需看输出中的 `failures` 与 `status`），`1` 批次终态有失败/阻塞/取消（或初次 `watch` 即发现未通过单元），`2` 参数或接口错误，`124` 单次 `wait` 超时（`watch` 内部已处理 124 续等，不会把 124 暴露给模型）。
+CLI 退出码：`0` 成功/通过，`1` 批次有失败/阻塞/取消，`2` 参数或接口错误，`124` 单次 `wait` 超时（`watch` 内部已处理 124 续等，不会把 124 暴露给模型）。
 
 ---
 
@@ -97,7 +92,7 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `repo` | string | 是 | Hub 登记的仓库别名（`xiaowang` 走项目受管入口） |
-| `branches` | string[] | 是 | **1..8** 个分支名（如 `["feat/202612-74"]`；`plan` 单次执行上限 8，更多请分批提交）。已 `git push` 到仓库远端即可；Hub 配置了 `branchRemotes` 时由服务端自动拉取并锁定精确 SHA（也兼容旧的 `test/*` `/v1/mirror` 模式） |
+| `branches` | string[] | 是 | 1..32 个分支名（已推送/同步到 Hub 的分支，如 `["test/home-fix"]`） |
 | `tests` | string[] | 条件必填 | 1..512 个测试选择器；当传了非空 `retryFailedFrom` 时可省略（服务端自动取原批未通过项） |
 | `id` | string | 否 | 调用方自带 UUID（请求幂等键）。相同 `id` + 相同指纹返回原批次；相同 `id` + 不同内容返回 409 `ID_CONFLICT` |
 | `prefer` | string | 否 | `'ga'` 或 `'physical'`。**只是优先倾向、不是必须**，最终由服务端按权重与固有规则决定 |
@@ -223,8 +218,8 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 
 | CLI 命令 | 对应接口 / 说明 |
 | --- | --- |
-| `estimate --repo xiaowang --test <f> [--test <f>...] [--tests-file <文件>] [--prefer ga\|physical]` | `POST /v1/estimates`（只预估不执行；`--tests-file` 支持换行文本或 JSON 字符串数组，与 `--test` 合并去重） |
-| `submit --repo xiaowang --branch <b> --test <f> ... [--tests-file <文件>] [--prefer ga\|physical] [--after-job <id>] [--id <uuid>]` | `POST /v1/jobs`（统一提交入口；`--branch` 单次 1..8 个任意已推送分支，非 `test/*` 分支自动交服务端拉取） |
+| `estimate --repo xiaowang --test <f> [--test <f>...] [--prefer ga\|physical]` | `POST /v1/estimates`（只预估不执行） |
+| `submit --repo xiaowang --branch <b> --test <f> ... [--prefer ga\|physical] [--after-job <id>] [--id <uuid>]` | `POST /v1/jobs`（统一提交入口） |
 | `submit --repo xiaowang --branch <b> --retry-failed-from <原批id> [--prefer ga\|physical]` | `POST /v1/jobs`（重跑失败） |
 | `status <id> [--full]` | `GET /v1/jobs/<id>`（默认精简摘要含 `traceId`；`--full` 输出完整 JSON） |
 | `list [--full]` | `GET /v1/jobs` |
@@ -234,7 +229,7 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | `report <id>` | `GET /v1/jobs/<id>/report` |
 | `cancel <id>` | `POST /v1/jobs/<id>/cancel` |
 | `logs <id>` / `evidence <id> --out <dir>` | 拉取失败日志 / 下载证据文件 |
-| `ga-config [--weight N] [--max-parallel 1..5] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重、并发预算与目标设置，默认 `weight: 100`、`maxParallel: 5`） |
+| `ga-config [--weight N] [--owner O] [--repo R] [--workflow-id W] [--ref REF]` | `GET`/`POST /v1/ga-config`（管理端 GA 权重与目标设置，默认 `weight: 100`） |
 
 已删除、不再提供（调用一律失败）的旧入口：
 - `POST /v1/gh-ci/runs`、`GET /v1/gh-ci/status`、`GET /v1/gh-dispatch/status` → **404**。
@@ -257,37 +252,16 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
    - 固定检查 token（`@docs`、`@browser-check`、`@voice`、`@server-typecheck`、`@game-build`）；
    - 非 `xiaowang` profile（`node` / `maven` / `gradle`）或不属于 GA 白名单路径模式的单元。
    - 其余（`game-unit`、`server-unit`、`tooling` → GA `test-hub` 套件，非视觉非 FPS `game-e2e` → GA `playwright` 套件）按权重在两个池之间平滑加权轮询分配。
-3. **分支、GA 代码快照与音频全部由服务端准备（agent 只传分支名）**：
-   - **服务端拉分支**（`test-hub/branch-sync.mjs`）：Hub `server.json` 可配置 `"branchRemotes": { "xiaowang": "https://github.com/<owner>/<private-repo>.git" }`（生产已配）。提交 `POST /v1/jobs` 时 Hub 服务端在 `plan` 前用 Hub 自身 GitHub token 把请求分支 fetch 到 seed 的 `refs/xw-testhub/fetched/<repo>/<branch>`（不改 `refs/heads/*`、不碰 worktree），据此锁定精确 SHA，物理 bundle、音频与 GA 都从这个 SHA 取。分支未 push 到远端时立即返回 `400 PLAN_FAILED` 并在 `error` 指明分支名提示先 push。未配置 `branchRemotes` 的仓库保持旧 `/v1/mirror`（`test/*` + 调用方 `mirrorRoots`）行为不变。
-   - **GA 代码快照**（`test-hub/ga-workspace-sync.mjs`）：分到 GA 的 dispatch 先在服务端进入 `preparing`（对外单元投影为统一 `pending`，`safeToWait` 正常可等）。Hub 从 seed 按精确 `<sha>` 导出代码，走与手动同步完全相同的 `buildPublicMirror`（白名单 + 域名/路径脱敏 + 秘密扫描门禁）生成公开仓不可变快照分支 `dispatch/<40hex sha>`（非强推、绝不改公开 `main`、按 SHA 单飞 + 磁盘缓存 + 远端存在性核验）。含私钥/token 的分支会被扫描直接拦下并标记失败，绝不推上公开仓。
-   - **音频自动准备**：Hub 直接按 git 对象树流式计算音频 `packHash`（按音频 tree OID 缓存，与 `computeAudioPackInfo` 逐字节一致）：若与公开 `baseRef` 的 `packHash` 相同，直接复用 `baseRef` 的 `asset`（通常 `audio-pack.tar.gz`，零上传）；不同则检查公开仓 Release `assets-audio` 是否已有 `audio-pack-<packHash>.tar.gz`，没有则从该 `<sha>` 异步打包上传，并把 `asset` 字段写进该快照分支的 `.ci-audio-pack.json`。GA workflow 按 `asset` 下载并以 `.ci-audio-pack.json` 哈希做缓存（找不到 hash 资产时兜底 `audio-pack.tar.gz`）。
-   - **凭据安全**：git 推送/fetch 的 token 只通过子进程 env `TESTHUB_GIT_TOKEN` + 临时 `GIT_ASKPASS` 脚本传递，清空 `credential.helper`，绝不写进命令行参数、remote URL 或 `.git/config`，错误消息脱敏。GA 侧依然 `permissions: contents: read`、`persist-credentials: false`、不接触任何私服域名与 token。
-4. **GA 并发预算（`maxParallel`，默认 5，1..5）与执行透明**：
-   - **单 run + matrix 吃满预算并发**：Hub 把分到 GA 的单元按 `(suite, sha)` 分组（同一 sha 的不同分支别名合并，不重复跑；不跨 suite 混装，避免单测等 `game-build`），单块上限 `maxFilesPerRun=512` / `maxFilesChars=48000`（单次提交 ≤512 选择器时同 suite 通常就 1 个 run），matrix 分片数 `shards = min(maxParallel, 文件数)`，配合 `strategy.max-parallel: 5` 立即并发跑满预算。
-   - **全局并发绝不超预算上限**：所有 Hub 发起的 `workflow_dispatch` 的 `ref` 固定为公开仓 baseRef（GA 设置 `ref`，默认 `main`），共享同一 `concurrency.group`（`tests-${{ github.ref }}`，无 `cancel-in-progress`），因此不同批次/不同 suite 的多个 workflow run 在 GitHub 侧串行排队——跨批次叠加的总并发也被锁在 `maxParallel`（≤5）以内。**评估结论**：拆成多个 GA run 若放在不同 ref 虽能同时跑，但 N 个 run × 5 matrix 会把并发放大到 5N 超预算；若放在同一 ref 则受 `concurrency.group` 串行化，并发并不会增加，反而多付多份 `prepare`/`npm ci`/构建开销。所以由 Hub 把测试 list 合并成每 suite 单 run、用 matrix 分片吃满 `maxParallel` 是更优解（这也是 `max-parallel` 设计本意）。
-   - **workflow ref 与代码 checkout 分离**：`workflow_dispatch` 用固定 `ref`（取编排 workflow 与 concurrency 组），Job 内三处 `actions/checkout` 统一 `ref` 为 `inputs.checkout_ref || github.ref`（Hub 传入 `checkout_ref = dispatch/<sha>`），因此 GA 真正 checkout 执行的是调用方分支的代码、测试与脚本。触发带 `tag`（dispatch id）并体现在 `run-name` 的 `[tag]` 中，Hub 按 `headBranch + [tag]` 精确关联 runId（未带 tag 的旧升级窗口运行才走保守时间窗兜底且不抢占带其它 tag 的 run）。
-   - Hub 后台把 GA 执行结果与物理账本并入同一个批次 `id`：结果就绪以 SQLite（`unit_runs`）持久化行为准——日志回收按 GitHub Job 整批入库，**某文件一旦在库中有结果行（`passed`/`failed`）即立即落定**（运行中批次未产出的其它文件继续 `running`/`pending`，已产出的失败文件立即带断言错误与 `progress` 透出，不必等整个 workflow 跑完），**不受 Hub 重启丢失内存 `harvested` 标志或 `prepare`/`game-build` 非矩阵日志未回收的影响**，已完结批次绝不会从 `failed`/`passed` 回退成 `running`。
-   - 尚无结果行的文件按以下顺序兜底投影：`run.conclusion === 'cancelled'` → `cancelled`；`prepare` 未通过或 `game-build` 失败/超时/取消 → `blocked`（错误注明阶段）；矩阵 Job（排除 `prepare`/`game-build`）未全部完成或仍在日志回收宽限内（矩阵全部完成后 45s）→ `running`/`pending`；矩阵已落定后按兜底归类——矩阵中存在 `failure`/`timed_out` 任务标 `failed`（注明未产出结果的 Job 名），其余无结果文件标 `blocked`（被跳过或无结果输出）。
-   - GA 日志回收队列优先服务 Hub 统一批次钉住的 run（`pinnedRunIds`），其后才是其它已完成待回收任务与较新 run id（每轮最多 6 个 Job 日志），保证 Hub 发起的批次在公开仓高频 push 场景下不会被挤在队尾；`conclusion === 'skipped'` 的 Job 直接标记已处理，不下载日志也不占用回收配额。`preparing` 最终失败时对应 dispatch 全部单元转 `blocked` 并在 `error` 说明原因，立即唤醒长轮询。状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
+3. **GA 执行对调用方透明**：
+   - Hub 把分到 GA 的单元按 `(suite, branch, sha)` 分组切块，内部单向调用 GitHub `workflow_dispatch`（`max-parallel: 5`、同 `ref` `concurrency.group` 排队不互相取消），`ref` 为 GA 设置里的公开仓分支（默认 `main`）。
+   - Hub 后台关联 run 并把 GA 执行结果与物理账本并入同一个批次 `id`：GA 运行中已产出的失败文件**立即**标为 `failed`（不必等整个 workflow 跑完），回收完成后其余文件标 `passed`；`prepare` 失败导致未执行的文件标 `blocked`；状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
    - 看板统一批次列表把已关联的 GA run 折叠进对应统一批次卡（硬件并入 `nodes`），不重复出现独立的 `ghci:` 卡片。
-
----
-
-### 9.1 统一工具链分发与看板约定（管理/运维参考）
-
-- **工具链分发接口**（内部运维通道，不对测试任务调用方暴露 GA 控制）：`GET /v1/toolchain/manifest` 与 `GET|HEAD /v1/toolchain/windows-git` 接受 agent Bearer 或 admin Bearer。前者返回钉死版本 `tag`/`gitVersion`/`assetName`/`sha256`/`sizeBytes`；后者流式下发官方 `PortableGit 2.56.1.2` 包（Hub 首次从官方 Release 下载并校验 SHA256 后缓存在 `<dir>/toolchain-archives/`，多 TestAgent 拉取共享单飞与缓存）。TestAgent 生产 `main()` 启动自动拉取并验哈希安装到 `<agent.dir 同级>/toolchain/`，随后本进程及测试子进程 `git`/`bash`/`tar` 全部走该统一工具链。
-- **GA 镜像基线**：`test.yml` 固定 `runs-on: ubuntu-24.04`，避免 `ubuntu-latest` 滚动换版造成 git/coreutils 漂移。
-- **GA 实测硬件多配置摘要**：`/v1/viewer-status`、`/api/status` 中的 `githubCi` 除原有 `hostSummary`（最近单条硬件，保留兼容）外，新增 `hostSummaries` 数组：按 `cpuModel | cpus | memTotalMb | gpu.model` 去重保留**最近最多 10 组不同硬件配置**，按最近观测时间倒序，每项含 `{ cpuModel, cpus, memTotalMb, gpu, at, jobName, sampleJobs }`。看板 GA 概览用药丸标签展示权重 / `maxParallel` / 目标 / `ref` / Token 状态，并渲染最多 10 张紧凑硬件卡（CPU 去 `(R)/(TM)` 与频率尾缀、GPU 显示短标签，完整原文在鼠标悬停 `title` 中）。
-- **看板统一两层详情（先通用、后个性化）**：所有批次（统一 `source: 'testhub'`、GA `source: 'ga-ci'`、历史 `historyOnly`）共用**同一套通用详情组件**（`detailJobView` 将 GA `ciJobs`/已入库文件行与历史文件行规整为统一 `units` 视图后交给 `renderSelectedJob` 渲染 `#job-content`）。通用层包含状态徽章与批号、`仓库` 与分支/SHA 复制标签、四张 KPI（`已完成 / 总数`、`剩余估算`、`执行中单元`、`提交时间`）、进度条与图例、用例进度、`正在执行的测试`、`失败与异常摘要`、`测试单元明细`（筛选/排序/展开硬件与错误详情、GA Job 外链）。术语统一为 **`提交时间`** 与 **`已历时`**（KPI 副行：运行中 = 当前时间 − 提交时间；终态 = 完成时间（`finishedAt` 或最晚单元/Job 完成时间）− 提交时间，不再使用「创建时间」「xx 分钟前提交」）。已关联到统一批次的 GA run 的 `ciJobs` 与节点硬件优先从 Hub 的 pinned run 缓存（`ghCiReader.getRun(runId)`）读取，即使该 run 已掉出最近列表快照也不会丢 Job 明细。
-- **服务端 git HTTPS 后端统一 OpenSSL**：Hub 与 TestAgent 的 git 网络子进程在 Windows 下统一带 `-c http.sslBackend=openssl` 与 `-c http.schannelCheckRevoke=false`（统一 PortableGit 2.56.1 的 schannel 在吊销服务器不可达时仍会报 `CRYPT_E_REVOCATION_OFFLINE`，改走 OpenSSL 配合包内 CA bundle 验证证书链；绝不设 `sslVerify=false`）。
-- **Hub 部署启停交接**：`server.mjs` 主进程收到 `SIGINT`/`SIGTERM` 完成 `close()`（停 HTTP/Socket.IO、关 SQLite 与引擎、写盘并释放协调锁）后显式 `process.exit(0)`，避免后台读取器定时器令进程残留；`deploy/test-hub/activate-remote.ps1` 在强杀旧 Hub 后执行 `Wait-Process` 并轮询 CIM 确认内核进程对象已回收，且仅当 `coordinator.lock` 记录的 PID 已无任何活进程时才删除残留锁文件，杜绝新旧实例交接时的 `COORDINATOR_BUSY` 竞态误回滚。
-- **看板个性化层（`#job-personalized`）与默认选中**：页面加载/刷新默认选中左侧列表可见第一条（最新一条）。详情内部阅读顺序为：通用概览（状态/仓库分支/4 KPI/进度）→ 通用摘要（正在执行的测试 / 失败与异常摘要）→ **个性化层 `#job-personalized`**（避免长文件明细把摘要推到深处）→ 通用 `测试单元明细` 列表。个性化层按类型展示各自特有部分：GA 批次展示 `GitHub Actions 运行`（Run 标题/编号与「在 GitHub 查看 Run ↗」外链）、`执行机器（抽象执行节点 · CPU / 内存）` 硬件卡（`GA 节点 #1..N`、短 CPU 型号、线程、内存、GPU 短标签）以及 `批次内执行任务 · GitHub Jobs` 表（Job 状态、CPU/内存、文件结果统计、执行耗时与 Job 外链）；历史物理批次展示执行机器硬件卡；关联了 GA Jobs 的统一活跃批次也会在下方列出该 GitHub Jobs 表。
 
 ---
 
 ## 10. 错误日志自动上报（复用 game 同一套 TraceId + JSONL + 限流/帧解析实现）
 
-TestHub 与 TestAgent 的报错自动落本地 JSONL 并上传 Hub，与 game 复用 `shared/gm/client-error-core.mjs`（`extractStackFrames` 栈帧提取与 `createClientErrorLimiter` 限流器单一实现，game 前端 `clientErrors.ts` 与服务端 `gm/clientError.ts` 同样引用该文件），**不写第二套查询器**。
+TestHub 与 TestAgent 的报错自动落本地 JSONL 并上传 Hub，与 game 复用 `tools/diagnostics/client-error-core.mjs`（`extractStackFrames` 栈帧提取与 `createClientErrorLimiter` 限流器单一实现，game 前端 `clientErrors.ts` 与服务端 `gm/clientError.ts` 同样引用该文件），**不写第二套查询器**。
 
 - **保留时长硬约束：只存 24 小时**。按 UTC 小时切分文件 `testhub-error-YYYY-MM-DD-HH.jsonl`，存放在 Hub `<dir>/logs/`（以及 TestAgent 本机 `<dir>/logs/`）；每次写入跨小时窗口时自动删除所有早于 `当前时间 - 24h` 的小时文件。与批次账本 30 天保留期互不相干。
 - **JSONL 字段**：与 game-server Pino 日志同构：`time`（ISO）、`level: 50`、`event: "testhub_error"`、`traceId`、`source`（`hub` / `testagent` / `dashboard`）、`msg`、`stage`、`code`（可空）、`machineId`、`unitId`（可空）、`err: { message, stack }`；15 秒窗口按 `(stage, code, msg)` 去重，令牌与 Bearer 头脱敏，URL query 清洗不写入。

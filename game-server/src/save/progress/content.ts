@@ -5,8 +5,17 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import {
+  buildQuestCatalog,
+  buildResidentMemoryIndex,
+  type QuestCatalog,
+  type QuestCatalogTemplate,
+  type ResidentMemoryIndex,
+} from '../../../../shared/education/questCatalog.ts';
 import { SERVER_ROOT } from '../../config.ts';
 import type { AnyRecord } from './state.ts';
+
+type CatalogEntry = AnyRecord & QuestCatalogTemplate;
 
 export interface GameContent {
   raw: AnyRecord;
@@ -18,6 +27,10 @@ export interface GameContent {
   toppings: string[];
   npcs: Map<string, AnyRecord>;
   templates: Map<string, AnyRecord>;
+  /** 74 号 §2C：加载时一次构建并校验的共享任务目录索引（不在事件热路径反复扫描模板） */
+  questCatalog: QuestCatalog<CatalogEntry>;
+  /** 74 号 P1：从 npcs.json 各居民 memories 一次校验构建的 beatId → 回忆索引（任务尾声 beatId 引用唯一数据源） */
+  residentMemories: ResidentMemoryIndex;
   stickers: AnyRecord[];
   discoveries: AnyRecord[];
   milestones: AnyRecord[];
@@ -142,6 +155,11 @@ export function loadGameContentFrom(dir: string): GameContent {
   const economy = readJson(dir, 'economy');
   const scenes = readJson(dir, 'scenes');
   const quests = readJson(dir, 'quests');
+  const questTemplates = Array.isArray(quests.templates) ? quests.templates as CatalogEntry[] : [];
+  const npcRows = Array.isArray(npcs.npcs) ? (npcs.npcs as AnyRecord[]) : [];
+  const npcIds = npcRows.map((item) => String(item.id));
+  const residentMemories = buildResidentMemoryIndex(npcRows);
+  const questCatalog = buildQuestCatalog<CatalogEntry>(questTemplates, npcIds, { requireStepIds: true, residentMemories });
   const content: GameContent = {
     raw: { items, skills, recipes, npcs, economy, scenes, quests },
     items: new Map<string, AnyRecord>((items.items ?? []).map((item: AnyRecord): [string, AnyRecord] => [String(item.id), item])),
@@ -151,7 +169,9 @@ export function loadGameContentFrom(dir: string): GameContent {
     ingredients: new Map<string, AnyRecord>((recipes.ingredients ?? []).map((item: AnyRecord): [string, AnyRecord] => [String(item.id), item])),
     toppings: Array.isArray(recipes.toppings) ? recipes.toppings.filter((t: unknown): t is string => typeof t === 'string') : [],
     npcs: new Map<string, AnyRecord>((npcs.npcs ?? []).map((item: AnyRecord): [string, AnyRecord] => [String(item.id), item])),
-    templates: new Map<string, AnyRecord>((quests.templates ?? []).map((item: AnyRecord): [string, AnyRecord] => [String(item.id), item])),
+    templates: questCatalog.byId,
+    questCatalog,
+    residentMemories,
     stickers: Array.isArray(scenes.stickers) ? scenes.stickers : [],
     discoveries: Array.isArray(scenes.discoveries) ? scenes.discoveries : [],
     milestones: Array.isArray(scenes.milestones) ? scenes.milestones : [],

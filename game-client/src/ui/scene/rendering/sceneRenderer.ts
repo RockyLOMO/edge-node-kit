@@ -26,6 +26,8 @@ import {
 } from './renderDiagnostics';
 import { SpatialGrid, type SpatialBox } from '../navigation/spatialGrid';
 import { compareSceneDepth, type SceneDepthOrder } from './sceneDepth';
+import type { BufferedSvgLayer } from './bufferedSvgLayer';
+import { SvgArtStore } from './svgArtStore';
 
 /** 空间索引的格子边长（世界单位）：43 号 §7 的初始值，6600×5000 的小镇是 11×8 格 */
 export const SPATIAL_CHUNK = 640;
@@ -88,7 +90,7 @@ export interface RenderEntitySnapshot {
   /** 姿态锁定（坐/卧/浴/离场期间禁止普通移动覆盖位置和朝向） */
   readonly poseLocked?: boolean;
   /**
-   * 49 号 §5：步态快照（来自 FootprintLayer.gaitOf，对象稳定）。传了就每帧把腿脚 / 手臂更新到这个相位；
+   * 49 号 §5：步态快照（来自 FootprintLayer.gaitOf，对象稳定）。动作和收势期间每帧更新，静止后等下一次变化；
    * 省略或 null = 这个人物不做步态（宠物、坐姿、乘车等）。
    */
   readonly gait?: ActorGaitState | null;
@@ -136,13 +138,16 @@ export type RenderEntityPatch = Partial<Omit<RenderEntitySnapshot, 'id'>> & {
   readonly force?: boolean;
 };
 
-export interface MountedEntitySubparts {
+export type MountedEntitySubparts = {
   readonly root: SVGElement;
   readonly flipEl?: SVGElement | null;
   readonly animEl?: SVGElement | null;
   readonly appearanceKey?: string;
-  readonly artEl?: SVGElement | null;
-}
+} & (
+  | { readonly artEl?: SVGElement | null; readonly parkOffscreen?: false }
+  /** Only a separate, non-interactive visual part of a bounded static entity may leave the viewport. */
+  | { readonly artEl: SVGElement; readonly parkOffscreen: true }
+);
 
 export interface EntityHooks {
   /** 外观 key 变更时的局部子树更新钩子（不重建根节点身份） */
@@ -211,6 +216,8 @@ interface InternalEntityRecord {
 export interface SceneRendererOptions {
   readonly svg?: SVGSVGElement | null;
   readonly diagnostics?: SceneRenderStatsCollector;
+  /** Bounded viewport translation for an SVG in a fixed clipping stage. */
+  readonly bufferedWorld?: BufferedSvgLayer;
   /** 进入视口缓冲（世界单位，默认 96） */
   readonly cullEnterMargin?: number;
   /** 离开视口缓冲（必须大于 enterMargin 避免边缘抖动，默认 144） */
@@ -308,6 +315,8 @@ export function incrementalSortLayerChildren(
 
 export class SceneRenderer implements WorldRenderPort {
   private svg: SVGSVGElement | null = null;
+  private bufferedWorld?: BufferedSvgLayer;
+  private artStore?: SvgArtStore;
   private readonly layers = new Map<WorldLayerId, SVGGElement>();
   private readonly entities = new Map<string, InternalEntityRecord>();
   private readonly nodeToMountOrder = new WeakMap<Element, number>();
@@ -319,12 +328,14 @@ export class SceneRenderer implements WorldRenderPort {
   private initialDepthSort = false;
   private cameraRect: CameraViewRect | null = null;
   private cameraDirty = false;
+  private presentationActive = true;
+  private countsDirty = true;
   private mountSeq = 0;
   private disposed = false;
   private readonly diagnostics?: SceneRenderStatsCollector;
   private readonly cullEnterMargin: number;
   private readonly cullExitMargin: number;
-  private lastViewBox = '';
+  private lastCameraBox = '';
   /** 静态索引：挂载后没动过的实体（建筑、树、路灯……），只在挂载 / 卸载时变 */
   private readonly staticIndex = new SpatialGrid(SPATIAL_CHUNK);
   /** 动态索引：挂载后位移过的实体（居民、动物、主角），每次位移更新它占用的格子 */
@@ -338,6 +349,7 @@ export class SceneRenderer implements WorldRenderPort {
 
   constructor(opts: SceneRendererOptions = {}) {
     this.diagnostics = opts.diagnostics;
+    this.bufferedWorld = opts.bufferedWorld;
     this.cullEnterMargin = Math.max(16, opts.cullEnterMargin ?? 96);
     this.cullExitMargin = Math.max(this.cullEnterMargin + 24, opts.cullExitMargin ?? 144);
     if (opts.svg) {
@@ -347,11 +359,14 @@ export class SceneRenderer implements WorldRenderPort {
 
   attachSvg(svg: SVGSVGElement): void {
     if (this.svg && this.svg !== svg) {
-      for (const [id, rec] of this.entities) if (rec.adopted) this.remove(id);
+      this.bufferedWorld?.dispose();
+      this.bufferedWorld = undefined;
+      for (const [id, rec] of this.entities) if (rec.adopted || rec.subparts.parkOffscreen) this.remove(id);
+      this.artStore?.clear();
     }
     this.svg = svg;
     this.dirtyDepthParts.clear();
-    this.lastViewBox = svg.getAttribute('viewBox') ?? '';
+    this.lastCameraBox = svg.getAttribute('viewBox') ?? '';
     this.layers.clear();
     for (const id of WORLD_LAYER_ORDER) {
       const layer = svg.querySelector<SVGGElement>(`[data-layer="${id}"]`);
@@ -388,12 +403,24 @@ export class SceneRenderer implements WorldRenderPort {
     return this.entities.size;
   }
 
+  /** A covered world keeps live snapshots and its spatial index. Resume on the host's
+   * existing commit so a camera change, positions, appearances and depth become visible together. */
+  setPresentationActive(active: boolean): void {
+    this.presentationActive = active;
+    this.bufferedWorld?.setPresentationActive(active);
+  }
+
   has(id: string): boolean {
     return this.entities.has(id);
   }
 
   getNode(id: string): SVGElement | null {
     return this.entities.get(id)?.subparts.root ?? null;
+  }
+
+  /** The same live visual source whether visible here or projected into another viewport. */
+  getArtNode(id: string): SVGElement | null {
+    return this.entities.get(id)?.subparts.artEl ?? null;
   }
 
   getSnapshot(id: string): RenderEntitySnapshot | null {
@@ -427,9 +454,14 @@ export class SceneRenderer implements WorldRenderPort {
 
   private mount(entity: RenderEntitySnapshot, subparts: MountedEntitySubparts, hooks: EntityHooks | undefined, adopted: boolean): void {
     if (this.disposed) return;
+    if (subparts.parkOffscreen && (!isIndexable(entity) || subparts.root === subparts.artEl)) {
+      throw new Error('Offscreen artwork needs culling bounds and a separate interaction root.');
+    }
     if (this.entities.has(entity.id)) {
       this.remove(entity.id);
     }
+    // Secondary views can resolve the real entity even while its art lives in defs.
+    if (subparts.parkOffscreen) setAttrIfChanged(subparts.artEl, 'data-art-owner', entity.id, this.diagnostics);
     const layerId: WorldLayerId = entity.layer ?? 'y-sorted';
     const layerEl = this.layers.get(layerId);
     if (!adopted && layerEl && subparts.root.parentNode !== layerEl) {
@@ -471,6 +503,7 @@ export class SceneRenderer implements WorldRenderPort {
       lastAppliedStateKey: entity.visualStateKey ?? '',
     };
     this.entities.set(id, rec);
+    this.countsDirty = true;
     this.dirtyIds.add(id);
     if (layerId === 'y-sorted') this.depthDirty = true;
     trackResourceLifecycle('created', this.diagnostics);
@@ -578,7 +611,9 @@ export class SceneRenderer implements WorldRenderPort {
     if (patch.appearanceKey !== undefined && patch.appearanceKey !== prev.appearanceKey) {
       flags |= DirtyFlag.Appearance;
     }
-    if (patch.gait != null || (patch.gait === null && prev.gait)) flags |= DirtyFlag.Gait;
+    if (patch.gait != null
+      ? nextFacing !== prev.facing || !rec.gaitRig?.settled(patch.gait)
+      : patch.gait === null && prev.gait) flags |= DirtyFlag.Gait;
     if (patch.visualStateKey !== undefined && patch.visualStateKey !== prev.visualStateKey) {
       flags |= DirtyFlag.State;
     }
@@ -587,15 +622,25 @@ export class SceneRenderer implements WorldRenderPort {
       (patch.depthPriority !== undefined && patch.depthPriority !== prev.depthPriority)
     ) {
       flags |= DirtyFlag.Depth;
-      this.depthDirty = true;
     }
     if (patch.visible !== undefined && patch.visible !== prev.visible) {
       flags |= DirtyFlag.Visibility;
+      this.countsDirty = true;
       // 隐藏期间不写位置 / 朝向 / 外观（见下面「隐藏实体跳过」）：重新显示时把最新快照一次同步过去。
       // 否则「加进来时是隐藏的、原地再显示」的节点一直没有 transform（48 号公交公司的人物就画在了世界原点）
       if (patch.visible) flags |= DirtyFlag.Transform | DirtyFlag.FacingPose | DirtyFlag.Appearance | DirtyFlag.State | DirtyFlag.Gait;
     }
 
+    // A rotated vehicle can cross the viewport edge without moving its centre.
+    const boundsChanged = patch.bounds !== undefined && !sameBounds(patch.bounds, prev.bounds);
+    if (boundsChanged) flags |= DirtyFlag.Transform;
+    if (flags === DirtyFlag.None &&
+        (patch.poseLocked === undefined || patch.poseLocked === prev.poseLocked) &&
+        (patch.trace === undefined || patch.trace === prev.trace) &&
+        (patch.gait === undefined || patch.gait === prev.gait) &&
+        (patch.assetId === undefined || patch.assetId === prev.assetId) &&
+        (patch.layer === undefined || patch.layer === prev.layer) &&
+        (patch.neverCull === undefined || patch.neverCull === prev.neverCull)) return;
     const nextSnap: RenderEntitySnapshot = {
       ...prev,
       ...patch,
@@ -606,29 +651,37 @@ export class SceneRenderer implements WorldRenderPort {
       flipX: nextFlipX,
     };
     rec.snapshot = nextSnap;
-    if (patch.depthPriority !== undefined) {
-      this.nodeToPriority.set(rec.subparts.root, patch.depthPriority);
-    }
 
     // 位移或包围盒变了：挪进动态索引，只改它前后占用的那几格（静态索引的其余部分不动）。
     // 57 号 R2：角色快照每帧都带同一个 bounds，包围盒没变就不动索引（站着不动的居民留在静态索引里）
-    if (
-      rec.indexed &&
-      (nextX !== prev.x || nextY !== prev.y || (patch.bounds !== undefined && !sameBounds(patch.bounds, prev.bounds)))
-    ) {
+    const spatialChange = rec.indexed && (nextX !== prev.x || nextY !== prev.y || boundsChanged);
+    if (spatialChange) {
       this.staticIndex.remove(id);
       this.dynamicIndex.insert(id, boxOf(nextSnap));
     }
     if (flags !== DirtyFlag.None) {
       rec.dirty |= flags;
+      // A hidden record keeps its last pending state, even while crossing depth boundaries.
+      // Camera queries and moving bounds can both bring it back on the very next commit.
+      if ((!rec.onScreen || !nextSnap.visible) && !(flags & DirtyFlag.Visibility) &&
+          (!spatialChange || this.computeOnScreen(nextSnap, rec.onScreen) === rec.onScreen)) return;
       this.dirtyIds.add(id);
     }
+  }
+
+  private releaseArt({ subparts }: InternalEntityRecord): void {
+    if (!subparts.parkOffscreen) return;
+    this.artStore?.restore(subparts.artEl);
+    subparts.artEl.removeAttribute('data-art-owner');
+    subparts.root.removeAttribute('data-offscreen');
   }
 
   remove(id: string, detachDom = false): void {
     const rec = this.entities.get(id);
     if (!rec) return;
+    this.releaseArt(rec);
     this.entities.delete(id);
+    this.countsDirty = true;
     this.dirtyIds.delete(id);
     if (rec.indexed) this.unindex(rec, id);
     if (detachDom) {
@@ -647,14 +700,19 @@ export class SceneRenderer implements WorldRenderPort {
       Math.abs(rect.width - this.cameraRect.width) < 0.05 &&
       Math.abs(rect.height - this.cameraRect.height) < 0.05
     ) {
+      // A stage resize can preserve the same world rectangle but change CSS-pixel scale.
+      if (syncViewBox) this.bufferedWorld?.project(this.lastCameraBox);
       return;
     }
     this.cameraRect = rect ? { ...rect } : null;
     this.cameraDirty = true;
     if (syncViewBox && rect && this.svg) {
       const next = `${rect.x.toFixed(1)} ${rect.y.toFixed(1)} ${rect.width.toFixed(1)} ${rect.height.toFixed(1)}`;
-      if (next !== this.lastViewBox) {
-        this.lastViewBox = next;
+      if (this.bufferedWorld) {
+        this.lastCameraBox = next;
+        this.bufferedWorld.project(next);
+      } else if (next !== this.lastCameraBox) {
+        this.lastCameraBox = next;
         this.svg.setAttribute('viewBox', next);
         this.diagnostics?.recordAttrWrite(true);
       } else {
@@ -665,7 +723,10 @@ export class SceneRenderer implements WorldRenderPort {
 
   /** 强制触发一次完整可见性与脏状态提交 */
   flush(): void {
-    if (this.disposed) return;
+    if (this.disposed || !this.presentationActive) return;
+    this.bufferedWorld?.commit();
+    const diagnostics = this.diagnostics && isRenderDiagnosticsEnabled() ? this.diagnostics : undefined;
+    if (!this.cameraDirty && !this.depthDirty && !this.dirtyIds.size && !diagnostics) return;
 
     // 1) 若相机移动，重算带包围盒实体的迟滞可见性（仅针对配置了 bounds 且未禁用裁剪的实体）。
     //    43 号 §7：不扫全部实体——按「相机矩形 + 离开缓冲」查两个索引拿到候选，再和「已经可见」的集合做差分：
@@ -701,7 +762,7 @@ export class SceneRenderer implements WorldRenderPort {
           if (nextOn !== rec.onScreen) this.setOnScreen(rec, nextOn);
         }
       };
-      if (this.diagnostics && isRenderDiagnosticsEnabled()) this.diagnostics.measureSpan('render.cull', doCull);
+      if (diagnostics) diagnostics.measureSpan('render.cull', doCull);
       else doCull();
     }
 
@@ -730,10 +791,8 @@ export class SceneRenderer implements WorldRenderPort {
         const nextOn = this.computeOnScreen(snap, rec.onScreen);
         if (nextOn !== rec.onScreen) {
           this.setOnScreen(rec, nextOn);
-          flags |= DirtyFlag.Visibility;
-          if (nextOn) {
-            flags |= DirtyFlag.Transform | DirtyFlag.FacingPose | DirtyFlag.Appearance | DirtyFlag.State | DirtyFlag.Gait;
-          }
+          flags |= rec.dirty;
+          rec.dirty = DirtyFlag.None;
         }
       }
 
@@ -754,14 +813,23 @@ export class SceneRenderer implements WorldRenderPort {
             if (focused && root.contains(focused)) (focused as SVGElement).blur?.();
           }
           setAttrIfChanged(root, 'data-offscreen', off ? 'true' : null, this.diagnostics);
+          if (rec.subparts.parkOffscreen) {
+            const { artEl } = rec.subparts;
+            if (off && this.svg) (this.artStore ??= new SvgArtStore()).park(this.svg, artEl);
+            else this.artStore?.restore(artEl);
+          }
           rec.hooks?.onVisibilityChange?.(rec.subparts, !off, snap);
         }
       }
 
-      // 深度排序键必须始终写入（包括屏外 / 隐藏实体）：否则它重新入屏后仍按旧键（默认 0）排序，
-      // 会排到所有实体后面或前面，遮挡关系就错了
+      // 挂载时先排好一次。屏外移动保留原 DOM 顺序和排序键，回屏同一帧再按最新脚点一起归位。
       if (flags & DirtyFlag.Depth) {
+        if ((!snap.visible || !rec.onScreen) && this.nodeToSortY.has(root)) {
+          rec.dirty |= DirtyFlag.Depth;
+          continue;
+        }
         this.nodeToSortY.set(root, snap.sortY);
+        if (!rec.adopted || snap.depthPriority !== undefined) this.nodeToPriority.set(root, snap.depthPriority ?? 0);
         const sortYStr = snap.sortY.toFixed(1);
         if (sortYStr !== rec.lastSortYStr) {
           rec.lastSortYStr = sortYStr;
@@ -771,6 +839,7 @@ export class SceneRenderer implements WorldRenderPort {
           this.diagnostics?.recordAttrWrite(false);
         }
         if (snap.layer === 'y-sorted') {
+          this.depthDirty = true;
           ySortCandidates.push(root);
         }
       }
@@ -901,13 +970,13 @@ export class SceneRenderer implements WorldRenderPort {
           );
           this.diagnostics?.recordSort(moved);
         };
-        if (this.diagnostics && isRenderDiagnosticsEnabled()) this.diagnostics.measureSpan('render.sort', doSort);
+        if (diagnostics) diagnostics.measureSpan('render.sort', doSort);
         else doSort();
       }
     }
 
     // 4) 更新诊断实体计数（只在开了诊断时数一遍；平时不为统计多扫一遍实体）
-    if (this.diagnostics && isRenderDiagnosticsEnabled()) {
+    if (diagnostics && this.countsDirty) {
       let visible = 0;
       let culled = 0;
       for (const rec of this.entities.values()) {
@@ -915,8 +984,11 @@ export class SceneRenderer implements WorldRenderPort {
         if (rec.onScreen) visible += 1;
         else culled += 1;
       }
-      this.diagnostics.setEntityCounts(this.entities.size, visible, culled);
-      this.diagnostics.setCullStats(
+      diagnostics.setEntityCounts(this.entities.size, visible, culled);
+      this.countsDirty = false;
+    }
+    if (diagnostics) {
+      diagnostics.setCullStats(
         this.lastCullCandidates,
         this.indexedOnScreen.size,
         this.staticIndex.size,
@@ -933,6 +1005,7 @@ export class SceneRenderer implements WorldRenderPort {
   private setOnScreen(rec: InternalEntityRecord, on: boolean): void {
     if (on === rec.onScreen) return;
     rec.onScreen = on;
+    this.countsDirty = true;
     if (rec.indexed) {
       this.indexedOnScreen.delete(rec.snapshot.id);
       this.indexedOffScreen.delete(rec.snapshot.id);
@@ -979,11 +1052,15 @@ export class SceneRenderer implements WorldRenderPort {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.bufferedWorld?.dispose();
+    this.bufferedWorld = undefined;
     this.dirtyDepthParts.clear();
-    const count = this.entities.size;
-    for (let i = 0; i < count; i++) {
+    for (const rec of this.entities.values()) {
+      this.releaseArt(rec);
       trackResourceLifecycle('disposed', this.diagnostics);
     }
+    this.artStore?.clear();
+    this.artStore = undefined;
     this.entities.clear();
     this.dirtyIds.clear();
     this.staticIndex.clear();

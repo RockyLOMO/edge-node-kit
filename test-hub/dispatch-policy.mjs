@@ -117,25 +117,15 @@ export function allocateExecutionTargets({
 }
 
 /**
- * 把分给 GA 的单元按 (suite, sha) 分组并切块成若干 workflow_dispatch 计划。
- * - 每个 workflow run 只含同一 suite 的显式文件列表（不混 E2E 进单测，避免单测被迫等 game-build）；
- * - 同一 sha 即使来自不同 branch 别名也合并（代码完全相同，避免重复跑）；
- * - 默认上限与单次提交 tests 上限（512）一致，使单批次同一 suite 尽量落在 1 个 workflow run 内，
- *   通过 matrix 分片数 shards = min(maxParallel, 文件数) 直接跑满预算并发（受 test.yml max-parallel 与 concurrency.group 双重约束，绝不超预算）。
+ * 把分给 GA 的单元按 (suite, branch, sha) 分组并切块成若干 workflow_dispatch 计划。
+ * 每块只含同一 suite 的显式文件列表（不混 E2E 进单测），shards <= 文件数保证 Playwright 分片不为空。
  */
-export function normalizeGaMaxParallel(maxParallel) {
-  const n = Number(maxParallel);
-  if (!Number.isFinite(n) || n < 1) return GA_MAX_PARALLEL;
-  return Math.min(GA_MAX_PARALLEL, Math.max(1, Math.floor(n)));
-}
-
-export function planGaDispatches(gaItems, profile, { maxParallel = GA_MAX_PARALLEL, maxFilesPerRun = 512, maxFilesChars = 48_000 } = {}) {
-  const parallel = normalizeGaMaxParallel(maxParallel);
+export function planGaDispatches(gaItems, profile, { maxFilesPerRun = 48, maxFilesChars = 6000 } = {}) {
   const groups = new Map();
   for (const item of Array.isArray(gaItems) ? gaItems : []) {
     const suite = gaSuiteForItem(item, profile);
     if (!suite) continue;
-    const key = `${suite}\u0000${item.sha ?? ''}`;
+    const key = `${suite}\u0000${item.branch ?? ''}\u0000${item.sha ?? ''}`;
     let g = groups.get(key);
     if (!g) {
       g = { suite, branch: item.branch ?? null, sha: item.sha ?? null, files: [], seen: new Set() };
@@ -170,7 +160,7 @@ export function planGaDispatches(gaItems, profile, { maxParallel = GA_MAX_PARALL
       if (cur.length) chunks.push(cur);
 
       for (const files of chunks) {
-        const shards = String(Math.min(parallel, Math.max(1, files.length)));
+        const shards = String(Math.min(GA_MAX_PARALLEL, Math.max(1, files.length)));
         plans.push({
           suite,
           kind: SUITE_KIND[suite],
@@ -179,7 +169,6 @@ export function planGaDispatches(gaItems, profile, { maxParallel = GA_MAX_PARALL
           files,
           filesInput: files.join(' '),
           shards,
-          maxParallel: parallel,
         });
       }
     }
@@ -238,16 +227,10 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const run = runEntry?.run ?? null;
   const runStatus = run ? String(run.status || '') : '';
   const runDone = runStatus === 'completed';
+  const allHarvested = runDone && jobs.length > 0 && jobs.every((j) => j && j.status === 'completed' && j.harvested === true);
   const prepareJob = jobs.find((j) => j?.name === 'prepare');
   const buildJob = jobs.find((j) => j?.name === 'game-build');
   const matrixJobs = jobs.filter((j) => j && j.name !== 'prepare' && j.name !== 'game-build');
-  // harvest/import 按 Job 整批落库：SQLite 中某文件已有结果行即说明产出它的 Job 已完整导入，
-  // 绝不能再因 Hub 重启丢失的内存 harvested 标志（或无关的 prepare/game-build 日志未回收）退回 running。
-  // matrixSettled 仅用于“该文件无结果行时”的兜底推断，并提供超时宽限避免 skipped/日志缺失永久卡 running。
-  const matrixDone = runDone && matrixJobs.length > 0 && matrixJobs.every((j) => j && j.status === 'completed');
-  const matrixHarvested = matrixDone && matrixJobs.every((j) => j.harvested === true);
-  const matrixEndMs = Math.max(0, ...matrixJobs.map((j) => Date.parse(j?.completedAt || '') || 0));
-  const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > 45_000);
   const failedMatrixNames = matrixJobs.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out').map((j) => String(j.name));
 
   return (dispatch.files ?? []).map((file) => {
@@ -281,13 +264,13 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     if (failedRows.length) {
       const err = [...new Set(failedRows.map((r) => String(r.error || 'test failed')))].join(' | ').slice(0, 2000);
       const dur = rows.reduce((s, r) => s + (Number.isFinite(Number(r.durationMs)) ? Number(r.durationMs) : 0), 0);
-      const starts = rows.map((r) => Number(r.startedAt)).filter((v) => Number.isFinite(v) && v > 0);
-      const t0 = starts.length ? Math.min(...starts) : null;
       const t1 = Math.max(...rows.map((r) => Number(r.finishedAt) || 0)) || null;
-      const sumOrF = (key) => rows.some((r) => Number.isFinite(Number(r[key]))) ? rows.reduce((s, r) => s + (Number(r[key]) || 0), 0) : null;
-      const totalF = sumOrF('totalCount');
-      const prog = totalF !== null ? { total: totalF, passed: sumOrF('passedCount') ?? 0, failed: sumOrF('failedCount') ?? 0, skipped: 0 } : undefined;
-      return { ...base, state: 'failed', error: err, started: true, durationMs: dur || null, startedAt: t0 ?? (toMsOrNull(rows[0].startedAt) ?? t1), finishedAt: t1, ...(prog ? { progress: prog } : {}) };
+      return { ...base, state: 'failed', error: err, started: true, durationMs: dur || null, startedAt: toMsOrNull(rows[0].startedAt) ?? t1, finishedAt: t1 };
+    }
+
+    if (!allHarvested) {
+      const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');
+      return { ...base, state: st, error: null, started: st === 'running', durationMs: null, startedAt: null, finishedAt: null };
     }
 
     if (rows.length) {
@@ -320,10 +303,6 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     if ((prepareJob && prepareJob.conclusion !== 'success') || (buildJob && ['failure', 'timed_out', 'cancelled'].includes(buildJob.conclusion))) {
       const stage = prepareJob && prepareJob.conclusion !== 'success' ? 'prepare' : 'game-build';
       return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${prepareJob?.conclusion ?? buildJob?.conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: null };
-    }
-    if (!matrixSettled) {
-      const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');
-      return { ...base, state: st, error: null, started: st === 'running', durationMs: null, startedAt: null, finishedAt: null };
     }
     if (failedMatrixNames.length) {
       return { ...base, state: 'failed', error: `GitHub Actions 任务失败且未产出该文件结果：${failedMatrixNames.slice(0, 5).join(', ')}`.slice(0, 2000), started: true, durationMs: null, startedAt: null, finishedAt: null };
@@ -403,7 +382,6 @@ export function estimateExecutionDuration({
   physicalParallelSlots = 1,
   fileMedians = new Map(),
   kindMedians = new Map(),
-  gaMaxParallel = GA_MAX_PARALLEL,
 } = {}) {
   const list = Array.isArray(items) ? items : [];
   const fileMedianMap = fileMedians instanceof Map ? fileMedians : new Map(Object.entries(fileMedians || {}));
@@ -431,10 +409,8 @@ export function estimateExecutionDuration({
   const physSlots = Math.max(1, Number(physicalParallelSlots) || 1);
   const physWall = physSerial / physSlots;
 
-  // GA 不同 workflow run 受公开仓 concurrency.group 同分支串行排队（保证跨批次总并发不超 maxParallel 预算）；
-  // 同一 run 内 matrix 分片数 = min(maxParallel, 文件数)，受 max-parallel 约束。
-  const gaParallel = normalizeGaMaxParallel(gaMaxParallel);
-  const gaPlans = planGaDispatches(alloc.ga, profile, { maxParallel: gaParallel });
+  // GA 不同 workflow run 受公开仓 concurrency.group 同分支串行排队；同一 run 内 matrix 受 max-parallel 约束。
+  const gaPlans = planGaDispatches(alloc.ga, profile);
   let gaWall = 0;
   for (const p of gaPlans) {
     const perFile = p.files.map((f) => durOfFile(f, p.kind));
@@ -462,7 +438,6 @@ export function estimateExecutionDuration({
       physicalItems: alloc.physical.length,
       gaSerialSeconds: Math.ceil(alloc.ga.reduce((s, item) => s + itemSeconds(item), 0)),
       gaDispatches: gaPlans.length,
-      gaMaxParallel: gaParallel,
       gaWallSeconds: Math.ceil(gaWall),
       effectiveWeights: alloc.weights,
     },

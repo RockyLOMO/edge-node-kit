@@ -76,6 +76,35 @@ export function featTaskIdFor(planNo, date = new Date()) {
   return `feat-${chinaMonthKey(date)}-${positiveInt(planNo, 'Plan number')}`;
 }
 
+// 轻量 --name 短名：不带编号的 Feat，分支固定为 feat/yyyyMM-<slug>（非纯数字 slug，永不占用 docs/ 计划号命名空间）
+const TASK_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+const NAMED_FEAT_BRANCH_RE = /^feat\/([0-9]{6})-([a-z0-9][a-z0-9-]{1,40})$/;
+
+export function validateTaskSlug(value) {
+  if (typeof value !== 'string' || !TASK_SLUG_RE.test(value) || /^\d+$/.test(value)) {
+    throw new Error(`Task name slug must match [a-z0-9][a-z0-9-]{1,40} and not be purely numeric (plan numbers are reserved): ${String(value)}`);
+  }
+  return value;
+}
+
+/** feat/yyyyMM-<slug> 里的 <slug>；计划分支（纯数字后缀）或非轻量分支返回 null（绝不抛错） */
+export function namedBranchSlug(branch) {
+  const match = typeof branch === 'string' && NAMED_FEAT_BRANCH_RE.exec(branch);
+  if (!match) return null;
+  const [, month, slug] = match;
+  if (!isValidChinaDate(month.slice(0, 4), month.slice(4, 6), 1)) return null;
+  if (!TASK_SLUG_RE.test(slug) || /^\d+$/.test(slug)) return null;
+  return slug;
+}
+
+export function namedFeatBranchFor(slug, date = new Date()) {
+  return `feat/${chinaMonthKey(date)}-${validateTaskSlug(slug)}`;
+}
+
+export function namedFeatTaskIdFor(slug, date = new Date()) {
+  return namedFeatBranchFor(slug, date).replace('/', '-');
+}
+
 /** hex 是调用方给的 8–12 位小写十六进制随机串；撞上已有任务时由调用方重新生成 */
 export function newBugTaskId(date = new Date(), hex) {
   if (typeof hex !== 'string' || !/^[0-9a-f]{8,12}$/.test(hex)) throw new Error(`Bug task id needs 8–12 lower-case hex characters: ${hex}`);
@@ -110,16 +139,19 @@ export function planIdentity(planArg, { repoRoot, exists = isFile } = {}) {
 }
 
 /**
- * 领取时只看两个开关：执行编号计划是 Feat，其它要改代码的是 Bug（46 号 §0）。
- * 两个都给、或给了 --bug 却没有标题，直接拒绝；都没给返回 none——讨论、Review、纯文档不需要任务。
+ * 领取开关：执行编号计划（--plan）或轻量短名（--name）是 Feat，其它要改代码的是 Bug（46 号 §0）。
+ * 互斥参数同给、给了 --bug 却没有标题、或 slug 非法，直接拒绝；都没给返回 none——讨论、Review、纯文档不需要任务。
  */
-export function classifyTask({ plan, bug, title } = {}) {
-  if (plan && bug) throw new Error('--plan and --bug are mutually exclusive: executing a numbered plan is a Feat, any other code change is a Bug');
+export function classifyTask({ plan, bug, name, title } = {}) {
+  if ((plan && bug) || (name && (plan || bug))) {
+    throw new Error('--plan, --bug and --name are mutually exclusive: executing a numbered plan or a named task is a Feat, any other code change is a Bug');
+  }
   if (bug) {
     if (typeof title !== 'string' || !title.trim()) throw new Error('A Bug task needs a non-empty --title');
     return { kind: 'bug', title: title.trim() };
   }
   if (plan) return { kind: 'feat', planPath: plan };
+  if (name) return { kind: 'feat', name: validateTaskSlug(name) };
   return { kind: 'none' };
 }
 

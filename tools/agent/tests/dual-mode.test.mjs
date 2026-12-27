@@ -197,7 +197,7 @@ test('T01 executing a numbered plan is a Feat: feat/yyyyMM-<planNo>, base = orig
   git(offline, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
   const offlineOpts = { kind: 'feat', plan: PLAN, worktreePath: join(root, 'offline-feat'), date };
   const offlineFeat = await newTask(offline, offlineOpts);
-  assert.equal(offlineFeat.baseSource, 'cached origin/main');
+  assert.equal(offlineFeat.baseSource, 'local main');
   assert.equal(offlineFeat.baseSha, git(offline, ['rev-parse', 'HEAD']).trim());
   assert.equal(existsSync(offlineFeat.worktreePath), true);
   git(offline, ['commit', '--allow-empty', '-qm', 'Local main ahead of cache']);
@@ -865,7 +865,7 @@ test('46 §17.4 installDeps prepares an untouched worktree and selects projects 
   git(repo, ['add', '--', 'package-lock.json', 'game-client/package-lock.json', 'game-server/package-lock.json']);
   git(repo, ['commit', '-q', '-m', 'Package lock fixtures']);
   git(repo, ['push', '-q', 'origin', 'main']);
-  const bug = await newTask(repo, { kind: 'bug', title: '装依赖', worktreePath: join(root, 'bug') });
+  const bug = await newTask(repo, { kind: 'bug', title: '装依赖', worktreePath: join(root, 'bug'), deps: false });
   const log = join(root, 'npm.log');
   const mockNpm = join(root, 'npm-fixture.mjs');
   await writeFile(mockNpm, `
@@ -917,7 +917,7 @@ appendFileSync(process.env.P46_NPM_LOG, process.cwd() + '\\n');
   assert.deepEqual(await installed(), ['.', 'game-client', 'game-server']);
 
   // 只改文档的 Bug 还是只装仓库根：game-server/ 只在改到它、改到 shared/、改到工具自检涉及的路径，或者这次改到 game-client/ 时才装
-  const docs = await newTask(repo, { kind: 'bug', title: '只改文档', worktreePath: join(root, 'bug-docs') });
+  const docs = await newTask(repo, { kind: 'bug', title: '只改文档', worktreePath: join(root, 'bug-docs'), deps: false });
   await writeFile(join(docs.worktreePath, 'docs', 'a.md'), '# Local change\n');
   assert.deepEqual((await installDeps(repo, docs.taskId, { apply: false })).projects, ['.']);
   await installDeps(repo, docs.taskId);
@@ -953,7 +953,7 @@ test('game-only changes also install server dependencies because game e2e and T4
   git(repo, ['add', '--', 'package-lock.json', 'game-client/package-lock.json', 'game-server/package-lock.json']);
   git(repo, ['commit', '-q', '-m', 'Package lock fixtures']);
   git(repo, ['push', '-q', 'origin', 'main']);
-  const bug = await newTask(repo, { kind: 'bug', title: '只改游戏', worktreePath: join(root, 'bug') });
+  const bug = await newTask(repo, { kind: 'bug', title: '只改游戏', worktreePath: join(root, 'bug'), deps: false });
   await mkdir(join(bug.worktreePath, 'game-client', 'tests'));
   await writeFile(join(bug.worktreePath, 'game-client', 'tests', 'a.test.ts'), '// game change\n');
   git(bug.worktreePath, ['add', '--', 'game-client/tests/a.test.ts']);

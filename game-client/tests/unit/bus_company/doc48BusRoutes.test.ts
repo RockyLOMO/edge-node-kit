@@ -13,11 +13,14 @@ import {
   BUS_ROUTE_SEEDS,
   BUS_STOP_SEEDS,
   BUS_VEHICLE,
+  busDoorAt,
   type BusPath,
   type BusPathPoint,
   type BusRouteId,
 } from '../../../src/core/scene/bus_company/busContracts';
-import { BUS_LANE_OFFSET, busNetworkAuditReport, busNetworkDebugSvg, compileBusNetwork } from '../../../src/core/scene/bus_company/busRoutes';
+import { HUMANOID_RADIUS } from '../../../src/core/scene/movement/actorFootprints';
+import { HUMAN_ART, WORLD_ACTOR_SCALE } from '../../../src/ui/scene/actor/worldActorNode';
+import { BUS_LANE_OFFSET, BUS_LEFT_INSET, BUS_RING_INSET, busNetworkAuditReport, busNetworkDebugSvg, compileBusNetwork } from '../../../src/core/scene/bus_company/busRoutes';
 import {
   PLAZA_RING_RADIUS,
   ROAD_CROSS_SECTION,
@@ -31,7 +34,7 @@ import { BUS_DEPOT_DRIVEWAY } from '../../../src/core/scene/town/townProps';
 
 const ROUTES: readonly BusRouteId[] = ['bus_1', 'bus_2'];
 /** 公交车彼此会相撞、需要冲突区的路口（从编译出的路径上推导出来，这里核对推导结果） */
-const EXPECTED_ZONES = ['zone_j_bottom_center', 'zone_j_middle_east', 'zone_j_res_center', 'zone_j_south_east', 'zone_j_south_west'];
+const EXPECTED_ZONES = ['zone_j_bottom_center', 'zone_j_middle_east', 'zone_j_res_center', 'zone_j_south_center', 'zone_j_south_east'];
 
 const roads = buildTownRoadNetwork();
 const net = compileBusNetwork();
@@ -46,7 +49,7 @@ const samePlace = (a: BusPathPoint, b: BusPathPoint, what: string): void => {
   expect((turn * 180) / Math.PI, `${what}：方向差`).toBeLessThan(1);
 };
 
-/** 车身四角和两侧中点的世界坐标（车长 140、车宽 58，中心在 pose） */
+/** 车身四角和两侧中点的世界坐标（车身中心在 pose） */
 const bodyMarks = (pose: BusPathPoint): Array<readonly [number, number]> => {
   const cos = Math.cos(pose.heading);
   const sin = Math.sin(pose.heading);
@@ -130,6 +133,35 @@ describe('48 号：公交路线编译', () => {
     }
   });
 
+  it('四车八站共用真实右前门，门洞容纳原比例站姿，候车位让出上下客通道', () => {
+    const { length, width, height, door } = BUS_VEHICLE;
+    const avatarHeight = HUMAN_ART.height * WORLD_ACTOR_SCALE;
+    expect(door.height).toBeGreaterThanOrEqual(avatarHeight + 6);
+    expect(height).toBeGreaterThan(door.height);
+    expect(length).toBeGreaterThan(2 * avatarHeight);
+    expect(door.x - door.width / 2).toBeGreaterThan(0);
+    expect(door.x + door.width / 2).toBeLessThan(length / 2);
+    for (const stop of Object.values(net.stops)) {
+      expect(stop.door).toEqual(busDoorAt({ ...stop.stopS, heading: 0 }));
+      expect(stop.door.y - stop.stopS.y).toBe(width / 2);
+      for (const point of [stop.boarding, stop.alight]) {
+        expect(Math.abs(point.x - stop.door.x) + HUMANOID_RADIUS).toBeLessThanOrEqual(door.width / 2);
+      }
+      const anchors = [stop.boarding, stop.alight, stop.wait, ...stop.queue];
+      for (const [i, a] of anchors.entries()) for (const b of anchors.slice(i + 1)) {
+        expect(Math.hypot(a.x - b.x, a.y - b.y), stop.id).toBeGreaterThan(2 * HUMANOID_RADIUS);
+      }
+    }
+    for (const slot of net.depot.slots) {
+      const landing = busDoorAt(slot, HUMANOID_RADIUS);
+      close(landing.x, slot.x - width / 2 - HUMANOID_RADIUS);
+      close(landing.y, slot.y + door.x);
+    }
+    expect(net.depot.slots.length).toBe(4);
+    expect(BUS_DEPOT_SEED.slotLength).toBeGreaterThanOrEqual(length + 12);
+    expect(BUS_DEPOT_SEED.slotWidth).toBeGreaterThan(width);
+  });
+
   it('站序不变：每站都在东行车道上，车身中心停在（等候点 x，道路中心线 + 车道偏移），环线依次经过，上车点在人行道上', () => {
     expect(Object.keys(net.stops).sort()).toEqual([...BUS_STOP_SEEDS.map((s) => s.id)].sort());
     for (const seed of BUS_STOP_SEEDS) {
@@ -209,7 +241,7 @@ describe('48 号：公交路线编译', () => {
       expect(depotOut.id).toBe(`${id}.depotOut`);
       expect(depotIn.id).toBe(`${id}.depotIn`);
     }
-    // 生活环线在西南路口（plaza 之后、magic 之前）离开环线回库；居民通勤在公司站之后直接回库
+    // 生活环线在南街中央路口（plaza 之后、magic 之前）离开环线回库；居民通勤在公司站之后直接回库
     expect(net.routes.bus_1.depotInFromS).toBeGreaterThan(net.routes.bus_1.stops[net.routes.bus_1.stops.length - 1].s);
     close(net.routes.bus_2.depotInFromS, net.routes.bus_2.stops[1].s, 0.01);
   });
@@ -222,8 +254,8 @@ describe('48 号：公交路线编译', () => {
         const p = net.routes[id].loop.pointAt(s);
         const d = Math.hypot(p.x - TOWN_CENTER.x, p.y - TOWN_CENTER.y);
         closest = Math.min(closest, d);
-        if (Math.abs(d - (PLAZA_RING_RADIUS + BUS_LANE_OFFSET)) < 1) onRing += 1;
-        else if (d < PLAZA_RING_RADIUS + BUS_LANE_OFFSET - 1) continue;
+        if (Math.abs(d - (PLAZA_RING_RADIUS + BUS_LANE_OFFSET - BUS_RING_INSET)) < 1) onRing += 1;
+        else if (d < PLAZA_RING_RADIUS + BUS_LANE_OFFSET - BUS_RING_INSET - 1) continue;
       }
       // 环路上差不多绕了一整圈（约 2800，每 4 取一点）
       expect(onRing, `${id} 在环路上的点数`).toBeGreaterThan(600);
@@ -236,7 +268,7 @@ describe('48 号：公交路线编译', () => {
     let south = { s: 0, y: -Infinity };
     for (let s = 0; s < loop.length; s += 2) {
       const p = loop.pointAt(s);
-      if (Math.abs(Math.hypot(p.x - TOWN_CENTER.x, p.y - TOWN_CENTER.y) - (PLAZA_RING_RADIUS + BUS_LANE_OFFSET)) > 1) continue;
+      if (Math.abs(Math.hypot(p.x - TOWN_CENTER.x, p.y - TOWN_CENTER.y) - (PLAZA_RING_RADIUS + BUS_LANE_OFFSET - BUS_RING_INSET)) > 1) continue;
       if (p.y < north.y) north = { s, y: p.y };
       if (p.y > south.y) south = { s, y: p.y };
     }
@@ -253,7 +285,7 @@ describe('48 号：公交路线编译', () => {
       expect(p.y).toBeLessThan(SOUTH_TURN.y + SOUTH_TURN.radius);
       if (p.x < west.x) west = { s, x: p.x };
     }
-    // 回车区车道半径：车头 / 车尾的外侧角离圆心 hypot(r + 29, 70) 不超过车行圆面半径（160），还要留 6 的余量
+    // 回车区车道半径：车头 / 车尾的外侧角离圆心 hypot(r + 半宽, 半长) 不超过车行圆面半径（160），还要留 6 的余量
     const turnLane = Math.sqrt((SOUTH_TURN.radius - 6) ** 2 - (BUS_VEHICLE.length / 2) ** 2) - BUS_VEHICLE.width / 2;
     expect(turnLane).toBeLessThan(SOUTH_TURN.radius - BUS_LANE_OFFSET);
     close(west.x, SOUTH_TURN.x - turnLane, 1.5);
@@ -275,7 +307,7 @@ describe('48 号：公交路线编译', () => {
         const compiled = route.legs.filter((leg) => leg.kind === 'turn' && leg.turn === turn).length;
         expect(compiled, `${id} 的${turn === 'left' ? '左' : '右'}转`).toBe(declared);
       }
-      // 左转走经过路口中心的大弧（半径 160），右转贴着路口角（半径 40）
+      // 左转走经过路口中心的大弧（半径 314），右转贴着路口角（半径 40）
       for (const leg of route.legs) {
         if (leg.kind !== 'turn') continue;
         if (leg.turn === 'left') expect(leg.length, `${id} 左转弧长`).toBeGreaterThan(200);
@@ -355,11 +387,14 @@ describe('48 号：公交路线编译', () => {
       expect(net.zones.some((z) => z.id === `zone_${crossing.slice(crossing.lastIndexOf('→ ') + 2)}`), crossing).toBe(true);
     }
     const pairs = new Set(crossings.map((c) => c.replace(/ @ \([^)]*\)/, '')));
-    // 1 路左转横穿 2 路直行（东南、中东两个路口）；出库与回库在西南路口交叉
+    // 1 路左转横穿 2 路直行（东南、中东两个路口）；出库与回库在底街中央路口交叉
     expect([...pairs].some((p) => p.startsWith('bus_1.loop × bus_2.loop') && p.endsWith('j_middle_east'))).toBe(true);
     expect([...pairs].some((p) => p.startsWith('bus_1.loop × bus_2.loop') && p.endsWith('j_south_east'))).toBe(true);
-    expect([...pairs].some((p) => p.startsWith('bus_1.depotOut × bus_1.depotIn'))).toBe(true);
-    // 停站的车（车身前后各 70）不会伸进任何冲突区，停站的 8 秒不会占着路口
+    expect([...pairs].some((p) => p.startsWith('bus_1.depotOut × bus_1.depotIn') && p.endsWith('j_bottom_center'))).toBe(true);
+    const center = TOWN_JUNCTIONS.find((j) => j.id === 'j_bottom_center')!;
+    expect(net.routes.bus_1.depotIn.pts.some((p) =>
+      Math.abs(p.x - (center.x - BUS_LANE_OFFSET)) < 1 && Math.abs(p.y - center.y) < 5)).toBe(true);
+    // 停站的车（车身前后各半车长）不会伸进任何冲突区，停站的 8 秒不会占着路口
     for (const id of ROUTES) {
       for (const { stopId, s } of net.routes[id].stops) {
         const p = net.routes[id].loop.pointAt(s);
@@ -402,7 +437,8 @@ describe('48 号：公交路线编译', () => {
       expect(back.length - behind, `${id} 回库穿过连接道`).toBeGreaterThan(100);
       while (behind > 0 && Math.abs(Math.cos(back.pointAt(behind).heading)) < 0.99999) behind -= 2;
       const start = back.pointAt(behind);
-      close(start.y, SOUTH_RESIDENTIAL_Y + BUS_LANE_OFFSET, 1);
+      close(start.y, SOUTH_RESIDENTIAL_Y + BUS_LANE_OFFSET - BUS_LEFT_INSET, 1);
+      expect(start.y - SOUTH_RESIDENTIAL_Y - BUS_VEHICLE.width / 2).toBeGreaterThan(0);
       expect(start.x, `${id} 回库转弯前还在东行车道上`).toBeLessThan(BUS_DEPOT_SEED.gate.x - BUS_VEHICLE.width);
       expect(Math.hypot(start.x - zone.x, start.y - zone.y), `${id} 回库转弯前`).toBeLessThan(zone.r);
     }

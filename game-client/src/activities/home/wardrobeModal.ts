@@ -6,7 +6,7 @@
  */
 import type { Game } from '../../game';
 import type { ItemDef, Look, Slot } from '../../core/types';
-import { applyClothingSelection, resolveVisibleOutfit } from '../../../../shared/actor/clothing';
+import { applyClothingSelection, isFreeToUse, resolveVisibleOutfit } from '../../../../shared/actor/clothing';
 import { trialLook } from '../../core/interaction/tryOn';
 import { wardrobeRemovalId } from '../../core/save/default';
 import {
@@ -28,7 +28,8 @@ import { h, mount, svgNode } from '../../ui/dom';
 import { candyBtn, celebrate, openModal, toast, type ModalHandle } from '../../ui/feedback';
 import { openOutfitPresetsModal } from '../../ui/actor/outfitPresets';
 import {
-  groupCatalogByGeometry, itemsForWardrobeTab, PaginatedThumbnailCache, WARDROBE_CATS, type WardrobeTabId,
+  catalogItemId, catalogSwatches, groupCatalogByGeometry, itemsForWardrobeTab, PaginatedThumbnailCache,
+  WARDROBE_CATS, type WardrobeTabId,
 } from '../../ui/actor/wardrobeCatalogView';
 
 export interface WardrobeModalOptions {
@@ -296,6 +297,8 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
   };
 
   const render = () => {
+    const oldGrid = root.querySelector<HTMLElement>('.wardrobe-grid');
+    const scroll = oldGrid?.dataset.page === `${activeCat}:${currentPage}` ? oldGrid.scrollTop : 0;
     const pieces = game.content.fashionItems();
     const owned = new Set([...game.s.inventory.ownedItems, ...pieces.map(p => p.id)]);
     const phys = physicalOfSave(game.s);
@@ -388,6 +391,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
               activeCat = c.id;
               currentPage = 0;
               selectedKey = null;
+              lastPicked = null;
               render();
             },
           },
@@ -399,6 +403,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
 
     let tiles: HTMLElement[];
     let pager: HTMLElement | null = null;
+    let swatchBar: HTMLElement | null = null;
     if (isWardrobeActionMode && activeCat === 'bags') {
       tiles = phys.bags.map((bag) => {
         const key = `bag:${bag.instanceId}`;
@@ -438,10 +443,8 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
       const items = itemsForWardrobeTab([...pieces, ...game.content.raw.items.items], activeCat, mode === 'tryon' ? 'tryon' : owned);
       const itemById = new Map(items.map((it) => [it.id, it]));
       const cards = groupCatalogByGeometry(items, owned);
-      const activeIds = cards.map((card) => {
-        const pickedId = selectedSwatchByGeo.get(card.geometryId);
-        return pickedId && itemById.has(pickedId) ? pickedId : card.defaultItemId;
-      });
+      const activeIds = cards.map(card =>
+        catalogItemId(card, selectedSwatchByGeo.get(card.geometryId), stageLook.outfit[card.slot as Slot]));
       const pageRes = thumbnailCache.renderVisiblePage(activeIds, currentPage, PAGE_SIZE, (id) => {
         const it = itemById.get(id);
         return it ? artSvg(game.content, it.assetId, { size: 46 }) : '';
@@ -467,7 +470,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
         const activeItemId = pageRes.visibleIds[idx] ?? card.defaultItemId;
         const it = itemById.get(activeItemId) ?? itemById.get(card.defaultItemId)!;
         const slot = it.slot as Slot;
-        const isOwned = owned.has(it.id);
+        const isOwned = isFreeToUse(it) || owned.has(it.id);
         const active =
           mode === 'tryon'
             ? previewLook.outfit[slot] === it.id
@@ -486,28 +489,12 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
             : null;
         const cachedSvg = pageRes.svgs.get(it.id);
         const artEl = cachedSvg ? svgNode(cachedSvg) : artNode(game.content, it.assetId, { size: 46 });
-        const swatchBar =
-          card.swatches.length > 1
-            ? h(
-                'div',
-                { class: 'wb-swatch-row', 'data-wb-swatches': card.geometryId },
-                card.swatches.map((sw) => {
-                  const swItem = itemById.get(sw.itemId);
-                  return h('button', {
-                    type: 'button',
-                    class: `wb-swatch-dot${sw.itemId === it.id ? ' is-selected' : ''}${sw.owned ? ' is-owned' : ''}`,
-                    style: `background:${sw.color}`,
-                    title: `${sw.paletteId}${sw.owned ? ' ✓' : ''}`,
-                    'data-wb-swatch': sw.itemId,
-                    'data-owned': sw.owned ? 'true' : 'false',
-                    onclick: (ev: MouseEvent) => {
-                      ev.stopPropagation();
-                      if (swItem) pickItem(swItem, card.geometryId);
-                    },
-                  });
-                }),
-              )
-            : null;
+        if (card.swatches.length > 1 && (mode === 'tryon' ? lastPicked?.id : selectedKey) === it.id) {
+          swatchBar = catalogSwatches(card, it.id, id => {
+            const variant = itemById.get(id);
+            if (variant && id !== it.id) pickItem(variant, card.geometryId);
+          }, 'wardrobe');
+        }
 
         return h(
           'div',
@@ -523,10 +510,10 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
             },
             h('span', { class: 'wb-item-art' }, artEl),
             h('span', { class: 'wb-item-name' }, label(it.en, it.zh)),
+            card.swatches.length > 1 ? h('span', { class: 'wb-colors', 'aria-label': `${card.totalCount} colors 配色` }, `🎨 ${card.totalCount}`) : null,
             handBadge ? h('span', { class: 'wb-price-pill' }, handBadge) : null,
             !isOwned ? h('span', { class: 'wb-price-pill' }, `${it.price}`) : null,
           ),
-          swatchBar,
         );
       });
 
@@ -537,6 +524,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
           candyBtn(label('Prev', '上一页'), 'cream', () => {
             if (currentPage > 0) {
               currentPage -= 1;
+              selectedKey = lastPicked = null;
               render();
             }
           }, { disabled: currentPage <= 0 }),
@@ -544,6 +532,7 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
           candyBtn(label('Next', '下一页'), 'cream', () => {
             if (currentPage < pageRes.totalPages - 1) {
               currentPage += 1;
+              selectedKey = lastPicked = null;
               render();
             }
           }, { disabled: currentPage >= pageRes.totalPages - 1 }),
@@ -551,10 +540,11 @@ export function openWardrobeModal(game: Game, opts: WardrobeModalOptions = {}): 
       }
     }
 
-    const grid = h('div', { class: 'wardrobe-grid' }, tiles);
+    const grid = h('div', { class: 'wardrobe-grid', 'data-page': `${activeCat}:${currentPage}` }, tiles);
     const submenu = renderWardrobeSubmenu();
-    const rightPane = h('div', { class: 'wardrobe-right' }, tabs, grid, pager, submenu);
+    const rightPane = h('div', { class: 'wardrobe-right' }, tabs, grid, pager, swatchBar, submenu);
     mount(root, leftPane, rightPane);
+    grid.scrollTop = scroll;
   };
 
   render();

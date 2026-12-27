@@ -108,7 +108,10 @@ describe('57 号 H-07：剩余 7 个场景源码接线与无遗漏保护', () =>
     expect(bankSrc).toContain("actionId: 'leave_bank'");
 
     const townSrc = source('src/scenes/town/town.ts');
-    expect(townSrc).toContain('actionId: `look_${p.id}`');
+    // 74 号起 look 动作统一经 visit(actionId, perform) 包装进入 InteractionLifecycle（避免重复内联）
+    expect(townSrc).toContain('new InteractionLifecycle({');
+    expect(townSrc).toContain('onClick: () => visit(`look_${p.id}`');
+    expect(townSrc).toContain('actionId, stand: point');
     expect(townSrc).toContain("actionId: 'collect_discovery'");
 
     const salonSrc = source('src/scenes/hair_salon/hairSalon.ts');

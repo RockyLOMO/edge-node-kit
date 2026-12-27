@@ -1,4 +1,12 @@
 import { bindPetCompanionView } from '../../ui/scene/actor/petCompanionView';
+import { actorWorldBounds, outdoorActorArt } from '../../ui/scene/actor/worldActorNode';
+import { createEquippedBagsView } from '../../ui/scene/actor/equippedBagsView';
+import { treeCrownBox } from '../../core/scene/town/townProps';
+import { TOWN_OBSERVATIONS } from '../../core/scene/town/townObservations';
+import { chooseNearestEntityStand } from '../../core/interaction/sceneStands';
+import { TownLifeController } from '../../ui/scene/town/townLifeController';
+import { occludesProjection, type ProjectedOccluder } from '../../ui/scene/rendering/sceneDepth';
+import '../../styles/town/street.css';
 import { ROAD_CROSS_SECTION, TOWN_BUS_STOPS } from '../../core/scene/town/townLayout';
 import { bindTownPicnic } from '../../activities/inventory/bagsPanel';
 import { carriedHumanMeals, giftCarriedMeal, residentAcceptsMeal } from '../../activities/home/mealVisit';
@@ -24,10 +32,14 @@ import type { Scene } from '../../ui/shell';
 import { openPuzzle } from '../../activities/education/puzzle';
 import { availableActivity } from '../../activities/education/playPanel';
 import { openSorting } from '../../activities/education/sorting';
-import { featureUnlocked } from '../../core/education/progress';
+import { featureUnlocked, storyDone } from '../../core/education/progress';
+import { canStart } from '../../core/education/quests';
+import { residentQuestOffers, residentTownLines } from '../../core/education/residentOffers';
+import { residentQuestActions } from '../../ui/scene/interaction/residentQuestActions';
+import { residentStoryBeat, residentStoryFacts, resolveResidentProfile } from '../../core/actor/residentProfile';
 import { resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
 import { makeId } from '../../core/rng';
-import { PetFollower, PlayerWalker, type WalkDispatchStatus } from '../../core/scene/movement/actorMovement';
+import { PetFollower, PlayerWalker, type WalkDispatchStatus, type WalkRequest } from '../../core/scene/movement/actorMovement';
 import { PET_FOOTPRINT, PLAYER_FOOTPRINT } from '../../core/scene/movement/actorFootprints';
 import { moveSession } from '../../core/scene/movement/movementIntent';
 import {
@@ -63,14 +75,14 @@ import { applyOutdoorStyleVars } from '../../ui/scene/weather/outdoorEnvironment
 import { computeLighting, lightingKey, localDaySeconds, worldClock } from '../../core/scene/clock/worldClock';
 import { busUniformFor, busWork } from '../../core/scene/bus_company/busWork';
 import { RESIDENT_IDS, worldNpcs } from '../../ui/scene/actor/worldNpcs';
-import { displayNameOfItem, equippedBagsViewOfSave, HOME_DISH_MAP } from '../../core/inventory/inventory';
+import { displayNameOfItem, HOME_DISH_MAP } from '../../core/inventory/inventory';
 import { buildingThumbSVG } from '../../renderers/town/buildings';
 import { scopeIds, scopeRefs } from '../../renderers/uid';
 import { townFacadeArt } from '../../renderers/town/townFacades';
 import { boutiqueWindowLooks } from '../../core/scene/boutique/windowLooks';
 import { renderCharacterSVG } from '../../renderers/actor/character';
 import { townGroundMarkup, townWeatherStyleVars } from '../../renderers/town/townGround';
-import { busCompanyLightMarkup, busDepotGroundMarkup, busStopPadMarkup } from '../../renderers/bus_company/busArt';
+import { busDepotGroundMarkup, busStopPadMarkup } from '../../renderers/bus_company/busArt';
 import {
   renderTownPropInner,
   townLightLayerMarkup,
@@ -80,7 +92,7 @@ import {
 } from '../../renderers/town/townProps';
 import { formatMinuteOfDay, isShopOpenAt, minutesUntilNextOpen, SHOP_IDS, type ShopId } from '../../../../shared/clock/worldSchedule';
 import { registerMapOverviewProvider } from '../../ui/scene/navigation/mapOverview';
-import { ACTIVITY_LABEL, GREET_DISTANCE, HAIL_RANGE, HAIL_WAIT_MS, SceneNpcLayer, type NpcView } from '../../ui/scene/actor/npcProjection';
+import { ACTIVITY_LABEL, GREET_REACH, HAIL_RANGE, HAIL_WAIT_MS, SceneNpcLayer, type NpcView } from '../../ui/scene/actor/npcProjection';
 import { actorSubparts, updateHumanArt, createHumanActorNode, createPetActorNode, humanActorArtKey, type HumanActorArt, type WorldActorNode } from '../../ui/scene/actor/worldActorNode';
 import { bilingual } from '../../ui/education/bilingual';
 import { h, mount, svgNode } from '../../ui/dom';
@@ -89,22 +101,26 @@ import { LandscapeViewportController, clientDeltaToLogical } from '../../ui/inte
 import { focusPointCamera2D, focusZoneCamera2D, zoneForCamera2D } from '../../ui/interaction/sceneCamera';
 import { busyScenes, npcAvatar } from '../../ui/kit';
 import { arbitratePointerGesture } from '../../ui/scene/interaction/gestureArbiter';
+import { bindPointerReleases, isDirectPointer } from '../../ui/scene/interaction/pointerRelease';
 import { EntityInteractionPanel, type ObjectMenuAction, type ObjectMenuConfig } from '../../ui/scene/interaction/objectActionMenu';
 import { onResidentLocate } from '../../ui/scene/actor/residentLocate';
+import { hasResidentDelivery } from '../../core/education/residentOffers';
 import { KnockCooldown, residentDoorStatus, type ResidentDoorView } from '../../ui/scene/actor/residentStatus';
 import { OffscreenPlayerIndicator } from '../../ui/scene/navigation/offscreenIndicator';
 import { SceneRenderer } from '../../ui/scene/rendering/sceneRenderer';
+import { BufferedSvgLayer } from '../../ui/scene/rendering/bufferedSvgLayer';
 import { FootprintLayer } from '../../ui/scene/movement/footprintLayer';
 import { groundTap, GroundTapRecognizer, pointerKind } from '../../ui/scene/interaction/groundTap';
 import { speakGait } from '../../ui/scene/movement/movementFeedback';
 import { createDestRing, spawnTapRipple } from '../../ui/scene/interaction/tapFeedback';
 import { FOOTPRINT_SNOW_THRESHOLD, humanFootprintKindOf, type FootprintSurface } from '../../core/scene/movement/footsteps';
 import { buildTownRoadNetwork } from '../../core/scene/town/townRoadNetwork';
-import { OccupancyManager, occupancySlotKey } from '../../core/scene/navigation/spatialAnchors';
+import { OBJECT_APPROACH_JOG_THRESHOLD, OccupancyManager, occupancySlotKey, type EntityStandPoint } from '../../core/scene/navigation/spatialAnchors';
+import { canOccupy, sweepQueryBounds } from '../../core/scene/navigation/collision';
 import type { SceneEntityRef } from '../../core/scene/contracts';
 import { InteractionLifecycle } from '../../core/interaction/lifecycle';
 import { SeatSessionController, type SeatSpec } from '../../core/interaction/seats';
-import { isPointInTownPond, townAnimalShelters } from '../../core/scene/town/townProps';
+import { isPointInTownPond, townAnimalShelters, townBenchLayout } from '../../core/scene/town/townProps';
 import { createTownAnimalState, stepTownAnimal, type TownAnimalState } from '../../core/scene/town/townAnimalShelter';
 import { weatherFxPlan } from '../../core/scene/weather/weatherFx';
 import { weatherKindOf } from '../../core/scene/weather/weatherWords';
@@ -120,43 +136,13 @@ import { runtimeSwitches } from '../../ui/scene/rendering/renderDiagnostics';
 import { SceneScope } from '../../ui/scope';
 import '../../styles/bus_company/busTown.css';
 
-const PUZZLE_QUEST = 'challenge_stage_puzzle';
 const SVG_NS = 'http://www.w3.org/2000/svg';
-/** 树冠遮挡检查的频率：只在玩家可能走到树后时重算 */
-const CANOPY_CHECK_MS = 120;
 /** 光照检查的频率：真实时间每分钟才可能跨过边界 */
 const LIGHT_CHECK_MS = 1000;
 /** 住宅 / 门牌小菜单按真实状态刷新的频率（43 号 A4：有人出门 / 到家才重画） */
 const HOME_PANEL_CHECK_MS = 1000;
 /** 敲门之后到门内应声的间隔：先有敲门声，稍等一下才有人回答 */
 const KNOCK_REPLY_DELAY_MS = 380;
-
-/** 点得到、有话可说的景物：其余（树、灌木、灯杆、围栏、花箱）只看不动 */
-const PROP_LOOK: Readonly<Record<string, { en: string; zh: string; icon: string }>> = {
-  'town.flowerbed.round': { en: 'Bees love these bright flowers!', zh: '蜜蜂最喜欢这些鲜艳的小花啦！', icon: '🌸' },
-  'town.flowerbed.long': { en: 'Bees love these bright flowers!', zh: '蜜蜂最喜欢这些鲜艳的小花啦！', icon: '🌸' },
-  'town.fountain': { en: 'The star fountain sparkles in the plaza.', zh: '星光喷泉在广场上一闪一闪的。', icon: '⛲' },
-  'town.pond': { en: 'Little ducks swim between the lotus leaves.', zh: '小鸭子在荷叶间游来游去。', icon: '💦' },
-  'town.bin': { en: 'Keep our town tidy!', zh: '一起让小镇干干净净！', icon: '♻️' },
-  'town.planter': { en: 'Pretty flowers in a wooden box.', zh: '木花箱里开满了漂亮的花。', icon: '🌷' },
-  'town.wayfinding_sign': { en: 'Every arrow points to a real door.', zh: '每块指示牌都指向真实的门，走过去看看吧～', icon: '🪧' },
-  // 43 号住宅（门牌另有自己的小菜单，见 openDoorplatePanel）
-  'town.mailbox': { en: 'Letters for the family go in this little box.', zh: '这户人家的信都投进这个小信箱。', icon: '📮' },
-  'town.mailbox_bank': { en: 'Six little mailboxes for six homes.', zh: '六个小信箱，六户人家。', icon: '📮' },
-  // 公交站（43 号预留、48 号通车）：站牌 / 线路牌 / 候车亭点开后由公交运行时接手，这三句只是备用说明
-  'town.bus_stop': { en: 'Tap the bus stop to choose where to go.', zh: '点站牌，选一选你想去哪里～', icon: '🚌' },
-  'town.bus_route_board': { en: 'Both bus lines and their stops are on this board.', zh: '这块线路牌上写着两路车经过哪些站～', icon: '🪧' },
-  'town.bus_shelter': { en: 'Wait for the bus here, out of the wind.', zh: '在候车亭里等车，不怕风吹日晒～', icon: '🚌' },
-};
-
-/** 原 5 位居民在小镇上的主题活动（句子已在语音目录登记） */
-const RESIDENT_TOWN_LINES: Readonly<Record<string, { en: string; zh: string; activity?: 'puzzle' | 'sorting' | 'bakery' | 'garden' }>> = {
-  claire: { en: 'My magic picture fell apart. Can you help me put it back together?', zh: '我的魔法小镇拼图散啦！能帮我拼好吗？', activity: 'puzzle' },
-  ethan: { en: 'Fresh donuts are ready! Walk over to Magic Bakery anytime.', zh: '香甜的甜甜圈出炉啦！随时走进魔法屋一起做点心吧。', activity: 'bakery' },
-  anna: { en: 'My hair clips are all mixed up. Can you help me tidy up?', zh: '我的发卡和小玩具混在一起啦，能帮我整理吗？', activity: 'sorting' },
-  lily: { en: 'The flowers look lovely today! Let’s make a bouquet pattern.', zh: '今天花园里的花开得好美！一起来排规律花束吧。', activity: 'garden' },
-  princess: { en: 'Starlight Bank is right here! You can exchange coins and save for interest.', zh: '星光银行就在旁边！可以在这里等额换币或存钱生息哦。' },
-};
 
 function starMarkup(r: number, fill: string, stroke: string): string {
   const s = r * 0.42;
@@ -262,7 +248,7 @@ export function townScene(game: Game, notice?: string): Scene {
       ySorted.setAttribute('data-layer', 'y-sorted');
       const night = document.createElementNS(SVG_NS, 'rect');
       night.setAttribute('class', 'tw-night');
-      // 镜头靠 viewBox 移动，100% 只会盖住世界左上角一屏：直接铺满整个世界（屏外部分由视口裁掉）
+      // 夜色跟随世界而非屏幕，视口平移时要覆盖整片画面和缓冲边缘。
       night.setAttribute('x', '-200');
       night.setAttribute('y', '-200');
       night.setAttribute('width', String(TOWN_WORLD_W + 400));
@@ -272,7 +258,7 @@ export function townScene(game: Game, notice?: string): Scene {
       lights.setAttribute('class', 'tw-light');
       lights.setAttribute('pointer-events', 'none');
       // 灯光层：路灯 / 窗灯 + 48 号 §8 的 32 组公园景观灯 + 公交公司与车库的夜间灯光（同一组 CSS 变量驱动）
-      lights.innerHTML = propRefs(scopeIds(`${townLightLayerMarkup()}${townParkLightLayerMarkup()}${busCompanyLightMarkup()}`, uid));
+      lights.innerHTML = propRefs(scopeIds(townLightLayerMarkup() + townParkLightLayerMarkup(), uid));
       const fx = document.createElementNS(SVG_NS, 'g');
       fx.setAttribute('data-layer', 'fx');
       fx.setAttribute('pointer-events', 'none');
@@ -292,8 +278,15 @@ export function townScene(game: Game, notice?: string): Scene {
       });
       stageEl.append(subtitleBar);
 
-      const renderer = new SceneRenderer({ svg, diagnostics: runtimeInst.diagnostics });
+      const renderer = new SceneRenderer({
+        svg, diagnostics: runtimeInst.diagnostics,
+        bufferedWorld: new BufferedSvgLayer(svg, () => runtimeInst.camera.metrics, runtimeInst.diagnostics),
+      });
       runtimeInst.attachRenderer(renderer);
+      lights.querySelectorAll<SVGGElement>('[data-light-area]').forEach((node, i) => {
+        const [x, y, width, height] = node.dataset.lightArea!.split(' ').map(Number);
+        renderer.adoptStatic('town:light:' + i, node, { bounds: { x, y, width, height } });
+      });
       runtimeInst.diagnostics.recordFullRebuild();
 
       // ── 公交（48 号）：整块运行时在 ui/scene/townBusController.ts，这里只装配 ──
@@ -354,17 +347,23 @@ export function townScene(game: Game, notice?: string): Scene {
       });
       walker.setFacingDir(pairedArrival?.facing ?? 'down');
       // 57 号 M1 §3.3：玩家和小屋是同一个身位（PLAYER_FOOTPRINT，半径 11）；小镇道路网格不膨胀，精度由局部扫掠保证
-      walker.setCollisionContext({ registry: townGeometry, mapId: TOWN_MAP_ID, footprint: PLAYER_FOOTPRINT, actorId: 'player' });
+      const playerCollision = { registry: townGeometry, mapId: TOWN_MAP_ID, footprint: PLAYER_FOOTPRINT, actorId: 'player' };
+      walker.setCollisionContext(playerCollision);
 
-      const playerLook = (): HumanActorArt => ({
+      let socialGesture: TownLifeController['gestureFor'] | undefined;
+      const readEquippedBags = createEquippedBagsView(game, myScope);
+      const playerLook = (watering=false): HumanActorArt => outdoorActorArt({
         look: { appearance: game.s.profile.appearance, outfit: game.s.profile.outfit },
-        equippedBags: equippedBagsViewOfSave(game.s),
+        equippedBags: readEquippedBags(),
         seated,
+        seatedFacing: seatSession?.active?.facing,
+        seatContact: seatSession?.active?.spec.surfaceY !== undefined,
         // 48 号：在公交司机岗上时穿司机制服（由岗位会话派生，不写进存档里的穿搭）；
         // 付车费时做一个真实手势（递钱 / 刷卡），由公交控制器按付款进度给出
         uniform: busUniformFor(busWork.get()),
-        gesture: busCtl?.playerGesture(),
-      });
+        gesture: busCtl?.playerGesture() ?? socialGesture?.('player'),
+        directionalGesture: !busCtl?.playerGesture() && socialGesture?.('player') === 'point',
+      }, watering ? {watering:true} : undefined);
       let playerArtKey = humanActorArtKey(playerLook());
       const playerNode = createHumanActorNode(game.content, playerLook(), {
         content: game.content,
@@ -381,9 +380,14 @@ export function townScene(game: Game, notice?: string): Scene {
 
       const petDef = game.content.petDef(game.s.pet.kind);
       const petStart = pairedArrival?.petPoint ?? { x: start.x - 42, y: start.y + 10 };
-      const petFollower = new PetFollower(petStart, { species: petDef?.id, grid: navGrid });
-      if (petDef) {
-        petFollower.setCollisionContext({ registry: townGeometry, mapId: TOWN_MAP_ID, footprint: PET_FOOTPRINT, actorId: 'pet:follower' });
+      const petFollower = new PetFollower(petStart, {
+        species: petDef?.id, grid: navGrid,
+        waitTarget: (_pet, player) => busCtl?.petWaitTarget(player) ?? null,
+        roamAllowed: (_from, point) => !roadNet.isOnVehicle(point.x, point.y),
+      });
+      const petCollision = petDef ? { registry: townGeometry, mapId: TOWN_MAP_ID, footprint: PET_FOOTPRINT, actorId: 'pet:follower' } : undefined;
+      if (petCollision) {
+        petFollower.setCollisionContext(petCollision);
         myScope.own(() => petFollower.setCollisionContext(undefined));
       }
       let paintCompanion: (() => void) | undefined;
@@ -452,22 +456,27 @@ export function townScene(game: Game, notice?: string): Scene {
           rotationDeg: viewportCtrl?.current.rotationDeg ?? 0,
           safeInsets: viewportCtrl?.current.safeInsets,
         });
+      const isRegisteredApproach = (point: Vec2): point is EntityStandPoint =>
+        'anchorId' in point && 'kind' in point && point.kind === 'approach';
       /** 走过去再做事：到不了就温柔提示，绝不隔着老远执行；返回这次步行的派发结果 */
       const walkThen = (
         target: Vec2,
-        opts: { faceX: number; alternates?: readonly Vec2[]; fixedFacing?: FacingDir; ringAt?: Vec2; onCancel?: () => void; onUnreachable?: () => void },
+        opts: { faceX: number; alternates?: readonly Vec2[]; fixedFacing?: FacingDir; ringAt?: Vec2; strictArrival?: boolean; reachTolerance?: number; onCancel?: () => void; onUnreachable?: () => void },
         onArrive: () => void,
       ): WalkDispatchStatus => {
         // 坐着时新的走近先起身（释放座位预约并解锁），否则 walker 会因姿态锁直接判不可达
         standUp();
-        const status: WalkDispatchStatus = walker.walkToPoint(target, opts.faceX, onArrive, {
-          alternates: opts.alternates,
-          arrivalFacing: opts.fixedFacing ? 'fixed' : 'look_at',
-          fixedFacing: opts.fixedFacing,
-          ringAt: opts.ringAt,
-          onCancel: opts.onCancel,
-          onUnreachable: opts.onUnreachable ? () => opts.onUnreachable?.() : undefined,
-        });
+        // Doors and registered approaches are already resolved. A second ring of candidates can
+        // land inside a solid edge or in the lane even when the navigation grid reports a clear point.
+        const registered = isRegisteredApproach(target);
+        const fixedFacing = opts.fixedFacing ?? (registered ? target.facing : undefined);
+        const request: WalkRequest = {
+          ...opts, fixedFacing, arrivalFacing: fixedFacing ? 'fixed' : 'look_at',
+          strictArrival: registered || opts.strictArrival, jogThreshold: OBJECT_APPROACH_JOG_THRESHOLD,
+        };
+        const status = request.strictArrival
+          ? walker.walkToSpot(target, { ...request, onArrive })
+          : walker.walkToPoint(target, opts.faceX, onArrive, request);
         if (status === 'unreachable') toast('那里过不去，绕一下试试吧～', 'gentle');
         return status;
       };
@@ -480,10 +489,11 @@ export function townScene(game: Game, notice?: string): Scene {
         walk: (req) => {
           if (!req.stand) return 'unreachable';
           return walkThen(
-            { x: req.stand.x, y: req.stand.y },
+            req.stand,
             {
               faceX: req.faceX ?? req.stand.x,
               alternates: req.alternates,
+              reachTolerance: isRegisteredApproach(req.stand) ? req.reachTolerance : undefined,
               onCancel: req.onCancel,
               onUnreachable: req.onUnreachable ? () => req.onUnreachable?.() : undefined,
             },
@@ -503,7 +513,8 @@ export function townScene(game: Game, notice?: string): Scene {
       const SHOP_SIGN: Readonly<Record<string, ShopId>> = { sign_supermarket: 'supermarket', sign_bank: 'bank', sign_bus_company: 'bus_company' };
 
       // ── 建筑：参数化临街立面，一次登记为稳定实体 ──
-      const buildingNodes = new Map<string, SVGGElement>();
+      const buildingArt = new Map<string, SVGGElement>();
+      const breadDisplays: Vec2[] = [];
       const windowDolls: { node: SVGGElement; index: number; signature: string }[] = [];
       const refreshWindowDolls = () => {
         const looks = boutiqueWindowLooks(game.s, game.content);
@@ -530,7 +541,40 @@ export function townScene(game: Game, notice?: string): Scene {
         // 所以整体上移一个楼高，让墙基正好落在脚点上
         // 命中面只覆盖可见体量（到墙基线为止）；立面美术本身不接收指针事件，
         // 否则门前的落地阴影会吞掉「点地面走路」
-        g.innerHTML = `<g transform="translate(0 ${-b.height})"><g class="tw-bld-art">${townFacadeArt(b).markup}</g><rect class="tw-bld-hit" x="-10" y="-8" width="${b.width + 20}" height="${b.height + 8}" fill="transparent"/></g>`;
+        const art = townFacadeArt(b);
+        g.innerHTML = `<g transform="translate(0 ${-b.height})"><g class="tw-bld-art">${art.markup}</g><rect class="tw-bld-hit" x="-10" y="-8" width="${b.width + 20}" height="${b.height + 8}" fill="transparent"/></g>`;
+        for (const [i, display] of art.windows.entries()) {
+          const en = display.word;
+          if (en === 'bread') breadDisplays.push({ x: display.x + display.w / 2, y: display.y + display.h / 2 });
+          if (!en || b.doors.some(d => Math.abs(d.spec.x - display.x - display.w / 2) < (d.spec.width + display.w) / 2)) continue;
+          const [zh, icon] = { bread: ['面包', '🥖'], Book: ['书', '📖'], Window: ['窗户', '🪟'] }[en];
+          const glass = document.createElementNS(SVG_NS, 'rect');
+          glass.setAttribute('x', String(display.x - b.x));
+          glass.setAttribute('y', String(display.y - buildingBaseY(b)));
+          glass.setAttribute('width', String(display.w));
+          glass.setAttribute('height', String(display.h));
+          glass.setAttribute('fill', 'transparent');
+          glass.setAttribute('role', 'button');
+          glass.setAttribute('tabindex', '0');
+          glass.setAttribute('aria-label', en + ' ' + zh);
+          glass.setAttribute('data-window-word', en);
+          const readWord = (e: Event) => {
+            e.stopPropagation();
+            if (!busGrounded()) return;
+            const x = display.x + display.w / 2, y = display.y + display.h;
+            panelInst.activate({
+              targetId: 'display_' + b.id + '_' + i, worldX: x, worldY: y,
+              titleEn: en, titleZh: zh, icon, languageMode: lang(), speakNounOnActivate: true,
+              onListenNoun: () => voiceQueue?.speakNoun(en, zh),
+              actions: [{ id: 'read', en, zh, icon, onClick: () => showSubtitle(en, zh, 1900) }],
+            }, projectionFor(x, y, display.w, display.h));
+          };
+          glass.addEventListener('click', readWord);
+          glass.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); readWord(e); }
+          });
+          g.append(glass);
+        }
         g.addEventListener('click', (e: Event) => {
           e.stopPropagation();
           game.audio.click();
@@ -541,7 +585,8 @@ export function townScene(game: Game, notice?: string): Scene {
           e.preventDefault();
           openBuildingPanel(b);
         });
-        buildingNodes.set(b.id, g);
+        const artEl = g.querySelector<SVGGElement>('.tw-bld-art')!;
+        buildingArt.set(b.id, artEl);
         if (b.theme === 'boutique') {
           for (const node of g.querySelectorAll<SVGGElement>('[data-fashion-window]')) {
             windowDolls.push({ node, index: Number(node.dataset.fashionWindow), signature: '' });
@@ -550,14 +595,14 @@ export function townScene(game: Game, notice?: string): Scene {
         }
         renderer.add(
           { id: `bld_${b.id}`, assetId: `town.facade.${b.id}`, layer: 'y-sorted', x: b.x, y: buildingBaseY(b), sortY: buildingBaseY(b), visible: true, bounds: { offsetX: -14, offsetY: -(b.height + 14), width: b.width + 28, height: b.height + 28 } },
-          { root: g },
+          { root: g, artEl, parkOffscreen: true },
         );
       }
       const refreshBuildingState = (): void => {
         const busy = new Set(busyScenes(game.s, game.content));
         for (const b of TOWN_BUILDINGS) {
           const locked = !b.comingSoon && b.id !== 'english' && Boolean(game.content.scene(b.id)) && !game.content.sceneUnlocked(b.id, game.s.progress.unlocks).ok;
-          const node = buildingNodes.get(b.id);
+          const node = renderer.getNode(`bld_${b.id}`);
           if (!node) continue;
           node.classList.toggle('is-locked', locked);
           node.classList.toggle('is-soon', Boolean(b.comingSoon));
@@ -688,12 +733,12 @@ export function townScene(game: Game, notice?: string): Scene {
         const defs = npcIds.map((id) => game.content.npcs.get(id)).filter((def): def is NonNullable<typeof def> => Boolean(def));
         return { en: defs.map((def) => def.en).join(' · '), zh: defs.map((def) => def.name).join('、') };
       };
-      /** 门内的回应：这位居民自己已有的那句英文问候（和当面打招呼用的是同一句，不新增语音） */
+      /** 敲门和当面闲聊共用居民的双语故事。敲门只播放，不会推进交谈步骤。 */
       const knockLineOf = (npcId: string): { en: string; zh: string } => {
-        const line = RESIDENT_TOWN_LINES[npcId];
-        if (line) return { en: line.en, zh: line.zh };
-        const def = game.content.npcs.get(npcId);
-        return { en: def?.hello[0] ?? `Hello! I am ${def?.en ?? 'here'}.`, zh: def?.lines[0] ?? '你好！' };
+        const profile = resolveResidentProfile(game.content, npcId);
+        if (!profile) return residentTownLines[npcId] ?? { en: 'Hello!', zh: '你好！' };
+        return residentStoryBeat(profile, residentStoryFacts(profile, game.content,
+          { npcs: game.s.npcs, progress: game.play?.confirmedProgress }, worldNpcs.placement(npcId), townMinute()));
       };
       /** 敲门冷却（43 号 §14.4）：按住宅单元记——独栋一户一门，公寓六个单元分别记 */
       const knockGate = new KnockCooldown();
@@ -740,11 +785,16 @@ export function townScene(game: Game, notice?: string): Scene {
         selected: string;
         signature: string;
       } | null = null;
-      const presenceIcon = (presence: ResidentDoorView['presence']): string => (presence === 'home' ? '🏠' : '🚶');
+      const presenceIcon = (presence: ResidentDoorView['presence']): string => (presence === 'home' ? '🟢' : presence === 'on_the_way' ? '🟡' : '⚪');
       const homePanelConfig = (): ObjectMenuConfig => {
         const cur = homePanel!;
-        const views = cur.units.map((unit) => ({ unit, st: residentDoorStatus(unit.npcId), name: residentNames([unit.npcId]) }));
-        cur.signature = views.map((v) => `${v.unit.unitId}:${v.st?.presence ?? 'none'}:${v.st?.detailEn ?? ''}`).join('|');
+        const views = cur.units.map((unit) => ({
+          unit, st: residentDoorStatus(unit.npcId), name: residentNames([unit.npcId]),
+          delivery: hasResidentDelivery(game.content, game.s, unit.npcId),
+        })).sort((a, b) => Number(b.delivery) - Number(a.delivery) ||
+          Number(b.st?.presence === 'home') - Number(a.st?.presence === 'home') ||
+          (a.unit.unitNo ?? '').localeCompare(b.unit.unitNo ?? ''));
+        cur.signature = views.map((v) => `${v.unit.unitId}:${v.delivery}:${v.st?.presence ?? 'none'}:${v.st?.detailEn ?? ''}`).join('|');
         const single = cur.units.length === 1 ? views[0] : null;
         const doorActions = (unit: HomeUnit): ObjectMenuAction[] => [
           {
@@ -788,7 +838,7 @@ export function townScene(game: Game, notice?: string): Scene {
                 icon: npcAvatar(game, v.unit.npcId, 56),
                 en: v.unit.unitNo ? `${v.unit.unitNo} · ${v.name.en}` : v.name.en,
                 zh: v.unit.unitNo ? `${v.unit.unitNo} · ${v.name.zh}` : v.name.zh,
-                badge: v.st ? `${presenceIcon(v.st.presence)} ${v.st.stateEn}` : undefined,
+                badge: v.st ? `${v.delivery ? '📬 ' : ''}${presenceIcon(v.st.presence)} ${v.st.stateEn}` : undefined,
                 active: v.unit.unitId === cur.selected,
                 kind: 'navigate' as const,
                 onClick: () => {
@@ -865,7 +915,7 @@ export function townScene(game: Game, notice?: string): Scene {
 
       // ── 景物：母版 + 实例；装饰不吞点击，可互动的 few 件走统一面板 ──
       const propNodes = new Map<string, SVGGElement>();
-      const canopies: Array<{ el: SVGGElement; x: number; y: number; fading: boolean }> = [];
+      const canopies: Array<{ el: SVGGElement; front: ProjectedOccluder; fading: boolean }> = [];
       // 50 号 §6.2：4 处公共动物小屋和其余立体景物同层参与 Y 排序与屏外裁剪
       for (const p of [...props.upright, ...props.shelters]) {
         const g = document.createElementNS(SVG_NS, 'g');
@@ -873,24 +923,27 @@ export function townScene(game: Game, notice?: string): Scene {
         g.setAttribute('data-prop', p.id);
         g.setAttribute('data-kind', p.kind);
         g.setAttribute('transform', `translate(${p.x} ${p.y})`);
-        g.innerHTML = propRefs(renderTownPropInner(p));
+        const artEl = document.createElementNS(SVG_NS, 'g');
+        artEl.setAttribute('pointer-events', 'none');
+        artEl.innerHTML = propRefs(renderTownPropInner(p));
+        g.appendChild(artEl);
         const bounds = townPropBounds(p);
-        const interactive = p.kind === 'town.bench' || p.kind === 'town.store_sign' || p.kind === 'town.doorplate' || Object.hasOwn(PROP_LOOK, p.kind) || isBusStopPropKind(p.kind);
+        const interactive = p.kind === 'town.doorplate' || Boolean(TOWN_OBSERVATIONS[p.kind]) || isBusStopPropKind(p.kind);
         if (interactive) {
           g.classList.add('is-interactive');
           g.setAttribute('role', 'button');
           g.setAttribute('tabindex', '0');
           g.setAttribute('aria-label', `${p.en ?? ''} ${p.zh ?? ''}`);
           // 装饰部分一律不参与命中，只有这块透明热区可点：点树叶不会吞掉地面点击
-          for (const child of g.children) if (!(child instanceof SVGRectElement)) (child as SVGElement).style.pointerEvents = 'none';
           const hit = document.createElementNS(SVG_NS, 'rect');
-          hit.setAttribute('x', ((bounds?.offsetX ?? -20) - 8).toFixed(1));
-          hit.setAttribute('y', ((bounds?.offsetY ?? -30) - 8).toFixed(1));
-          hit.setAttribute('width', ((bounds?.width ?? 40) + 16).toFixed(1));
-          hit.setAttribute('height', ((bounds?.height ?? 36) + 16).toFixed(1));
+          const pad = p.kind === 'town.doorplate' && p.variant ? 0 : 8;
+          hit.setAttribute('x', ((bounds?.offsetX ?? -20) - pad).toFixed(1));
+          hit.setAttribute('y', ((bounds?.offsetY ?? -30) - pad).toFixed(1));
+          hit.setAttribute('width', ((bounds?.width ?? 40) + pad * 2).toFixed(1));
+          hit.setAttribute('height', ((bounds?.height ?? 36) + pad * 2).toFixed(1));
           hit.setAttribute('fill', 'transparent');
           g.appendChild(hit);
-          g.addEventListener('click', (e: Event) => {
+          const activateProp = (e: Event) => {
             e.stopPropagation();
             if (!busGrounded()) return;
             game.audio.click();
@@ -899,6 +952,10 @@ export function townScene(game: Game, notice?: string): Scene {
             else if (isBusStopPropKind(p.kind) && p.busStopId) {
               busCtl?.tapStopProp({ id: p.id, kind: p.kind, busStopId: p.busStopId, x: p.x, y: p.y, width: bounds?.width ?? 60, height: bounds?.height ?? 40 });
             } else openPropPanel(p, bounds?.width ?? 60, bounds?.height ?? 40);
+          };
+          g.addEventListener('click', activateProp);
+          g.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateProp(e); }
           });
         } else {
           g.style.pointerEvents = 'none';
@@ -906,14 +963,29 @@ export function townScene(game: Game, notice?: string): Scene {
         // 树冠淡出：人物走到大树后面时树冠变透；48 号 §8 的树上串灯和树冠是同一组，灯珠跟着一起淡
         if (p.kind === 'town.tree.blossom' || p.kind === 'town.tree.shade' || p.kind === 'park.tree_string') {
           const canopy = g.querySelector<SVGGElement>('.tw-canopy');
-          if (canopy) canopies.push({ el: canopy, x: p.x, y: p.y, fading: false });
+          const host = p.treeId ? props.byId(p.treeId) : p;
+          if (canopy && host) {
+            const box = treeCrownBox(host);
+            canopies.push({ el: canopy, fading: false, front: {
+              x: host.x, y: host.y, sortY: host.y, order: 0,
+              bounds: { offsetX: box.x0, offsetY: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 },
+            } });
+          }
         }
-        propNodes.set(p.id, g);
+        propNodes.set(p.id, artEl);
         renderer.add(
           // 门牌挂在墙上：脚点与建筑墙基同高，深度优先级抬到建筑立面之上（同一 sortY 时后画）
-          { id: `prop_${p.id}`, assetId: p.kind, layer: 'y-sorted', x: p.x, y: p.y, sortY: p.y, visible: true, depthPriority: p.kind === 'town.pond' ? -1 : p.kind === 'town.doorplate' ? 1 : 0, bounds: bounds ?? undefined },
-          { root: g },
+          { id: `prop_${p.id}`, assetId: p.kind, layer: 'y-sorted', x: p.x, y: p.y, sortY: p.kind === 'town.bench' ? p.y + (p.solid?.y ?? 0) : p.y, visible: true, depthPriority: p.kind === 'town.pond' ? -1 : p.kind === 'town.doorplate' ? 1 : 0, bounds: bounds ?? undefined },
+          { root: g, artEl, parkOffscreen: !!bounds },
         );
+        if (p.kind === 'town.bench' && p.rot === 180 && p.solid) {
+          const back = document.createElementNS(SVG_NS, 'g');
+          back.innerHTML = propRefs('<use href="#twp_bench_back"/>');
+          back.setAttribute('pointer-events', 'none');
+          back.setAttribute('data-bench-back', p.id);
+          renderer.add({ id: `back_${p.id}`, assetId: p.kind, layer: 'y-sorted', x: p.x, y: p.y,
+            sortY: p.y + p.solid.y + p.solid.h, visible: true, bounds: bounds ?? undefined }, { root: back });
+        }
       }
       const seatTakenByNpc = (benchId: string, seat: number): boolean => {
         for (const id of RESIDENT_IDS) {
@@ -923,14 +995,16 @@ export function townScene(game: Game, notice?: string): Scene {
         return false;
       };
       const benchSeatOwner = (benchInstanceId: string): SceneEntityRef => ({ sceneId: 'town', kind: 'station', id: benchInstanceId });
-      const townBenchSeatSpec = (p: { id: string; en?: string; zh?: string }): SeatSpec => {
+      const townBenchSeatSpec = (p: TownPropDef): SeatSpec => {
+        const layout = townBenchLayout(p.rot === 180);
         const instanceId = `town:prop_${p.id}`;
         return {
           id: `town-seat:${p.id}`,
           instanceId,
           owner: benchSeatOwner(instanceId),
           noun: { en: p.en ?? 'Bench', zh: p.zh ?? '长椅' },
-          seatKind: 'chair',
+          seatKind: layout.contact.kind,
+          surfaceY: p.y + layout.surfaceY,
           voiceDefId: 'garden-bench',
         };
       };
@@ -982,12 +1056,13 @@ export function townScene(game: Game, notice?: string): Scene {
       };
       const openPropPanel = (p: TownPropDef, width: number, height: number): void => {
         const actions: ObjectMenuAction[] = [];
-        const look = Object.hasOwn(PROP_LOOK, p.kind) ? PROP_LOOK[p.kind] : undefined;
-        const propSpeech = p.en && p.zh ? { en: p.en, zh: p.zh } : undefined;
-        let subtitle: { en: string; zh: string } | undefined = look;
-        let icon = look?.icon ?? '🌸';
+        const look = TOWN_OBSERVATIONS[p.kind];
+        if (!look) return;
+        const propSpeech = p.kind.startsWith('town.flowerbed.') ? { en: 'flower', zh: '花' }
+          : p.en && p.zh ? { en: p.en, zh: p.zh } : undefined;
+        let subtitle: { en: string; zh: string } | undefined = look.en && look.zh ? { en: look.en, zh: look.zh } : undefined;
+        const icon = look.icon;
         if (p.kind === 'town.bench') {
-          icon = '🪑';
           const free = ([1, 2] as const).filter((n) => benchSeatAvailable(p, n));
           if (free.length) {
             actions.push({
@@ -999,29 +1074,37 @@ export function townScene(game: Game, notice?: string): Scene {
           }
         } else if (p.kind === 'town.store_sign') {
           const shop = SHOP_SIGN[p.id];
-          icon = '🪧';
           subtitle = shopOpen(shop) ? { en: `Open · ${formatMinuteOfDay(worldClock.settings.hours[shop].openMinute)} – ${formatMinuteOfDay(worldClock.settings.hours[shop].closeMinute)}`, zh: '营业中' } : closedHint(shop);
+        }
+        const visit = (actionId: string, perform: () => void): void => {
+          const id = `${TOWN_MAP_ID}:prop_${p.id}`;
+          const choice = chooseNearestEntityStand(townGeometry, TOWN_MAP_ID, {
+            instanceIds: [id], kinds: ['approach'], from: walker.pos, grid: navGrid,
+            accept: anchorId => anchorId === look.anchor,
+          });
+          const point = choice && [choice.stand, ...choice.alternates].find(candidate =>
+            canOccupy(candidate, PLAYER_FOOTPRINT, townGeometry.queryMapColliders(
+              TOWN_MAP_ID, sweepQueryBounds(candidate, { x: 0, y: 0 }, PLAYER_FOOTPRINT),
+            )));
+          if (!point) return showSubtitle("I can't reach that spot.", '那里过不去，换个地方试试吧～', 1800);
+          interaction.run({
+            actorId: 'player', target: { sceneId: 'town', kind: 'station', id },
+            actionId, stand: point, faceX: p.x,
+            isCurrent: () => busGrounded() && runtimeInst.lifecycle === 'active',
+            perform: () => { perform(); return true; },
+          });
+        };
+        if (p.kind === 'town.wayfinding_sign') {
+          actions.push({ id: 'ask_park', icon: '🗺️', en: "Where's the Park?", zh: '去公园怎么走？',
+            onClick: () => visit('ask_park', () => street.pointToPark()) });
         }
         actions.push({
           id: `look_${p.id}`, icon: '👀',
           en: p.kind === 'town.store_sign' ? 'Walk Over and Check' : 'Walk Over and Look',
           zh: p.kind === 'town.store_sign' ? '走过去看看营业牌' : '走过去看看',
-          onClick: () => {
-            // 站到景物下方的合法地面：先试正前方，再试左右（统一走 InteractionLifecycle）
-            interaction.run({
-              actorId: 'player',
-              target: { sceneId: 'town', kind: 'station', id: `${TOWN_MAP_ID}:prop_${p.id}` },
-              actionId: `look_${p.id}`,
-              stand: { x: p.x, y: p.y + Math.min(72, height + 24) },
-              faceX: p.x,
-              alternates: [{ x: p.x - 46, y: p.y + 30 }, { x: p.x + 46, y: p.y + 30 }],
-              isCurrent: () => runtimeInst.lifecycle === 'active',
-              perform: () => {
-                if (subtitle) showSubtitle(subtitle.en, subtitle.zh, 2800);
-                return true;
-              },
-            });
-          },
+          onClick: () => visit(`look_${p.id}`, () => {
+            if (!street.inspect(p) && subtitle) showSubtitle(subtitle.en, subtitle.zh, 2800);
+          }),
         });
         panelInst.activate(
           {
@@ -1035,6 +1118,7 @@ export function townScene(game: Game, notice?: string): Scene {
             subtitleZh: subtitle?.zh,
             languageMode: lang(),
             onListenNoun: propSpeech ? () => voiceQueue?.speakNoun(propSpeech.en, propSpeech.zh) : undefined,
+            speakNounOnActivate: true,
             actions,
           },
           projectionFor(p.x, p.y, width, height),
@@ -1062,7 +1146,8 @@ export function townScene(game: Game, notice?: string): Scene {
           g.setAttribute('role', 'button');
           g.setAttribute('tabindex', '0');
           g.setAttribute('aria-label', `Hidden star ${d.hint}`);
-          g.innerHTML = `<circle r="22" fill="transparent"/>${starMarkup(10, '#FDE047', '#FFFFFF')}`;
+          const radius = 22;
+          g.innerHTML = `<circle r="${radius}" fill="transparent"/>${starMarkup(10, '#FDE047', '#FFFFFF')}`;
           g.addEventListener('click', (e: Event) => {
             e.stopPropagation();
             if (!busGrounded()) return;
@@ -1080,7 +1165,8 @@ export function townScene(game: Game, notice?: string): Scene {
               },
             });
           });
-          renderer.add({ id: `star_${d.id}`, assetId: 'town.star', layer: 'y-sorted', x: sx, y: sy, sortY: sy, visible: true, depthPriority: 3 }, { root: g });
+          renderer.add({ id: `star_${d.id}`, assetId: 'town.star', layer: 'y-sorted', x: sx, y: sy, sortY: sy, visible: true, depthPriority: 3,
+            bounds: { offsetX: -radius, offsetY: -radius, width: 2 * radius, height: 2 * radius } }, { root: g });
           starIds.add(d.id);
         }
       };
@@ -1231,6 +1317,9 @@ export function townScene(game: Game, notice?: string): Scene {
       const BUS_OFFSTAGE: Vec2 = { x: -9999, y: -9999 };
       const npcLayer = new SceneNpcLayer({
         renderer,
+        outdoorFor: (id,placement) => street.outdoorFor(id,placement),
+        gestureFor: id => socialGesture?.(id),
+        idleFacingFor: id => street.gestureFacingFor(id),
         mapId: 'town',
         content: game.content,
         diagnostics: runtimeInst.diagnostics,
@@ -1239,6 +1328,18 @@ export function townScene(game: Game, notice?: string): Scene {
           surface: surfaceAt, distant: (x, y) => !runtimeInst.isWorldPointOnScreen(x, -120, y),
           snow: () => worldEnvironment.snapshot.memory.snow >= FOOTPRINT_SNOW_THRESHOLD },
         resolveResidentLook: (id, nowMs) => resolveEffectiveNpcLook(game.content, id, game.hasProfile ? game.s : null, nowMs),
+        seatContact: ({ benchId }) => {
+          const bench = props.byId(benchId);
+          return bench?.kind === 'town.bench' ? townBenchLayout(bench.rot === 180).contact : undefined;
+        },
+        seatAccess: {
+          collision: playerCollision,
+          grid: () => navGrid,
+          instanceOf: ({ benchId }) => {
+            const bench = props.byId(benchId);
+            return bench?.kind === 'town.bench' ? townBenchSeatSpec(bench).instanceId : undefined;
+          },
+        },
         seatTaken: (benchId, seat) =>
           seatedBenchSeat === `${benchId}:${seat}` ||
           runtimeInst.occupancy.statusOf(occupancySlotKey(benchSeatOwner(`town:prop_${benchId}`), `seat_${seat}`)) !== 'free',
@@ -1248,6 +1349,9 @@ export function townScene(game: Game, notice?: string): Scene {
           openNpcPanel(id);
         },
       });
+      // SceneNpcLayer 已选好居民侧前方的站位。再围绕它找最近点，可能停在对话/递餐距离以外。
+      const walkToResident = (id: string) => (target: Vec2, onArrive: () => void, onCancel: () => void) =>
+        walkThen(target, { faceX: npcLayer.viewOf(id)?.x ?? target.x, strictArrival: true, onCancel }, onArrive);
       const offerMeal = (id: string): void => {
         if (handoffRecipient || !myScope.active || !residentAcceptsMeal(id, 'town')) {
           if (myScope.active) toast(label('Maybe later', '现在不方便'), 'info');
@@ -1261,12 +1365,12 @@ export function townScene(game: Game, notice?: string): Scene {
         const beginHandoff = (stackId: string) => {
           if (!myScope.active || !residentAcceptsMeal(id, 'town')) return;
           npcLayer.approach(id, {
-            walkTo: (target, onArrive, onCancel) => walker.walkToPoint(target, target.x, onArrive, { onCancel }),
+            walkTo: walkToResident(id),
             onArrive: (live) => {
               const canHandOff = () => {
                 const recipient = npcLayer.viewOf(live.id);
                 return Boolean(myScope.active && busGrounded() && !walker.walking && recipient &&
-                  Math.hypot(walker.pos.x - recipient.x, walker.pos.y - recipient.y) <= GREET_DISTANCE + 18 &&
+                  Math.hypot(walker.pos.x - recipient.x, walker.pos.y - recipient.y) <= GREET_REACH &&
                   residentAcceptsMeal(live.id, 'town'));
               };
               if (handoffRecipient) {
@@ -1346,7 +1450,7 @@ export function townScene(game: Game, notice?: string): Scene {
                 onClick: () => {
                   focusNpc = id;
                   npcLayer.approach(id, {
-                    walkTo: (target, onArrive, onCancel) => walker.walkToPoint(target, target.x, onArrive, { onCancel }),
+                    walkTo: walkToResident(id),
                     onArrive: (live) => greetResident(live),
                     onUnreachable: () => {
                       game.audio.gentle();
@@ -1355,6 +1459,7 @@ export function townScene(game: Game, notice?: string): Scene {
                   });
                 },
               },
+              ...street.contextActions(view),
               ...(residentAcceptsMeal(id, 'town') && carriedHumanMeals(game).length > 0
                 ? [{
                   id: `gift_meal_${id}`, icon: '🍽️', en: 'Offer a Plate', zh: '送一份菜',
@@ -1367,67 +1472,106 @@ export function townScene(game: Game, notice?: string): Scene {
         );
       };
       const greetResident = (view: NpcView): void => {
-        void game.emit({ type: 'talk', npc: view.id });
-        const line = RESIDENT_TOWN_LINES[view.id];
-        if (line) return openResidentDialogue(view.id, line.en, line.zh, line.activity);
-        // 新增的实名居民：用自己的问候语（内容文件里登记的句子），聊完回到日程
-        const def = game.content.npcs.get(view.id);
-        const en = def?.hello[0] ?? `Hello! I am ${view.nameEn}.`;
-        game.speakPrompt(en);
-        showSubtitle(en, `${view.nameZh}：${def?.lines[0] ?? '很高兴见到你！'}`, 3400);
-        worldNpcs.pause(view.id, 'talk', worldClock.now() + 6000);
-      };
-      const openResidentDialogue = (npcId: string, en: string, zh: string, activity?: 'puzzle' | 'sorting' | 'bakery' | 'garden'): void => {
-        const def = game.content.npcs.get(npcId);
-        if (!def) return;
-        const finished = !!game.s.progress.storyFlags[`done:${PUZZLE_QUEST}`];
-        const active = availableActivity(game, 'puzzle');
-        const lineEn = npcId === 'claire' && finished ? 'Thank you for fixing my picture! Shall we play again?' : en;
-        const lineZh = npcId === 'claire' && finished ? '谢谢你拼好了小镇图片！再玩一次吗？' : zh;
-        const runActivity = async (): Promise<void> => {
-          dialogue.close();
-          if (activity === 'puzzle') {
-            if (finished || active || (await game.do({ type: 'startQuest', templateId: PUZZLE_QUEST }))) {
-              if (root.isConnected) openPuzzle(game, !finished);
-            }
-          } else if (activity === 'sorting') {
-            openSorting(game, 'sort', false);
-          } else {
-            enterBuilding(TOWN_BUILDINGS.find((x) => x.id === (activity === 'bakery' ? 'bakery' : 'garden'))!);
-          }
+        const inReach = () => {
+          const live = npcLayer.viewOf(view.id);
+          return myScope.active && busGrounded() && !walker.walking && live &&
+            Math.hypot(live.x - walker.pos.x, live.y - walker.pos.y) <= GREET_REACH;
         };
-        const dialogue = openModal({
-          kind: 'dialogue',
-          title: `${def.en} / ${def.name}`,
-          titleContent: label(def.en, def.name),
-          closeContent: label('Close', '关闭'),
-          content: h(
-            'div',
-            { class: 'town-dialogue' },
-            npcAvatar(game, npcId, 90, true),
-            h('p', null, label(lineEn, lineZh)),
-            h(
-              'div',
-              { class: 'row wrap' },
-              candyBtn(label('Listen', '听一听'), 'cream', () => game.speakEn(lineEn)),
-              activity ? candyBtn(label("Let's Play", '一起去玩'), 'pink', () => void runActivity()) : null,
-              npcId === 'claire'
-                ? candyBtn(label('Free Puzzle', '魔法拼图'), 'mint', () => {
-                    dialogue.close();
-                    openPuzzle(game);
-                  })
-                : null,
-              npcId === 'anna'
-                ? candyBtn(label('Find Objects', '场景找物'), 'mint', () => {
-                    dialogue.close();
-                    openSorting(game, 'find', false);
-                  })
-                : null,
-            ),
-          ),
-          onClose: () => game.voice.stop(),
+        if (!inReach()) {
+          worldNpcs.resume(view.id, 'talk');
+          showSubtitle("I can't reach them right now.", '现在走不过去，等一下再找 TA 吧～', 2000);
+          return;
+        }
+        worldNpcs.pause(view.id, 'talk', worldClock.now() + 15000);
+        openResidentDialogue(view, () => Boolean(inReach()));
+      };
+      const openResidentDialogue = (view: NpcView, inReach: () => boolean): void => {
+        const npcId = view.id;
+        const line = residentTownLines[npcId];
+        const activity = line?.activity;
+        const actions = residentQuestActions(game, 'town', npcId, { runtime: runtimeInst, renderer });
+        const chat = knockLineOf(npcId);
+        let topic: { en: string; zh: string } = line ?? chat;
+        if (activity === 'puzzle') {
+          // 已有拼图只恢复对应实例；否则优先镇长首次挑战，并保留同一居民承接的舞台挑战。
+          const challenges = (game.content.questCatalog.byNpc.get(npcId) ?? [])
+            .filter(t => t.kind === 'challenge' && t.scene === 'town' &&
+              t.steps.some(step => step.type === 'activity' && step.mode === 'puzzle'));
+          const active = availableActivity(game, 'puzzle');
+          const completed = challenges.some(t => t.npc === npcId && storyDone(game.s.progress, t.id));
+          if (completed) topic = chat;
+          if (active) {
+            actions.push({
+              id: 'resume_puzzle', icon: '🧩', en: 'Finish Picture', zh: '继续拼图',
+              onClick: () => {
+                if (availableActivity(game, 'puzzle')?.questId === active.questId) openPuzzle(game, true);
+              },
+            });
+          } else {
+            for (const t of challenges.sort((a, b) => Number(b.npc === npcId) - Number(a.npc === npcId))) {
+              if (!canStart(t, game.s, game.content).ok) continue;
+              const primary = t.npc === npcId;
+              actions.push({
+                id: t.id, icon: '🧩', en: primary ? "Mayor’s Puzzle" : 'Picture Puzzle',
+                zh: primary ? '镇长的魔法拼图' : '舞台拼图',
+                onClick: async () => {
+                  if (availableActivity(game, 'puzzle') || !canStart(t, game.s, game.content).ok) return;
+                  if (!(await game.do({ type: 'startQuest', templateId: t.id })) || !inReach()) return;
+                  const bound = availableActivity(game, 'puzzle');
+                  if (bound && game.s.quests.some(q => q.questId === bound.questId && q.templateId === t.id)) openPuzzle(game, true);
+                },
+              });
+            }
+          }
+          actions.push({
+            id: 'free_puzzle', icon: '✨', en: completed ? 'Play Again' : 'Free Puzzle',
+            zh: completed ? '再拼一次' : '自由拼图', onClick: () => openPuzzle(game),
+          });
+        } else if (activity === 'sorting') {
+          actions.push(
+            { id: 'sort', icon: '🎀', en: 'Tidy Up', zh: '一起整理', onClick: () => openSorting(game, 'sort', false) },
+            { id: 'find', icon: '🔍', en: 'Find Objects', zh: '场景找物', onClick: () => openSorting(game, 'find', false) },
+          );
+        } else if (activity) {
+          const destination = TOWN_BUILDINGS.find(b => b.id === activity);
+          if (destination) actions.push({
+            id: activity, icon: '👣', en: "Let's Play", zh: '一起去玩', onClick: () => enterBuilding(destination),
+          });
+        } else if (line) {
+          actions.push({
+            id: 'tip', icon: '💡', en: 'Local Tip', zh: '小镇小贴士',
+            onClick: () => {
+              game.speakPrompt(line.en);
+              showSubtitle(line.en, line.zh, 4300);
+            },
+          });
+        }
+        actions.push({
+          id: 'chat', icon: '💬', en: 'Chat', zh: '聊聊天',
+          onClick: () => {
+            // 交付要明确点选。日常闲聊仍能推进原有问候任务，不能顺便完成一条故事。
+            if (!residentQuestOffers(game.content, game.s, 'town', npcId).some(o => o.kind === 'delivery')) {
+              void game.emit({ type: 'talk', npc: npcId });
+            }
+            game.speakPrompt(chat.en);
+            showSubtitle(chat.en, `${view.nameZh}：${chat.zh}`, 3900);
+            worldNpcs.pause(npcId, 'talk', worldClock.now() + 6000);
+          },
         });
-        worldNpcs.pause(npcId, 'talk', worldClock.now() + 15000);
+        panelInst.activate({
+          targetId: `dialogue_${npcId}`, worldX: view.x, worldY: view.y - 8,
+          titleEn: view.nameEn, titleZh: view.nameZh, icon: npcAvatar(game, npcId, 56),
+          subtitleEn: topic.en, subtitleZh: topic.zh, languageMode: lang(), wrapLabels: true,
+          onListenNoun: () => {
+            game.speakEn(topic.en);
+            showSubtitle(topic.en, topic.zh, 3900);
+          },
+          actions: actions.map(action => ({ ...action, onClick: () => {
+            if (!inReach()) return;
+            street.conversed(npcId);
+            action.onClick();
+          } })),
+        }, projectionFor(view.x, view.y - 8, 76, 124));
       };
 
       // ── 四角双语分区导航：只移动镜头，不传送人物 ──
@@ -1486,6 +1630,43 @@ export function townScene(game: Game, notice?: string): Scene {
       let lastX = 0;
       let lastY = 0;
       let panned = false;
+      const gestureAt = (e: PointerEvent, rotationDeg: 0 | 90) => arbitratePointerGesture({
+        insideMenu: false,
+        hitDraggableItem: false,
+        hitPlayerActor: false,
+        allowCameraPan: true,
+        allowYPan: true,
+        dxClient: e.clientX - startX,
+        dyClient: e.clientY - startY,
+        rotationDeg,
+      });
+      // 橱窗是建筑内独立的控件。按下和松手必须命中同一控件，拖镜后即使浏览器漏发 click 也只激活一次。
+      const buildingControl = (hit: Element) => svg.contains(hit) ? hit.closest('[data-window-word], [data-town-building]') : null;
+      let pressedBuilding: Element | null = null;
+      bindPointerReleases(myScope, {
+        accepts: e => isDirectPointer(e) && e.target instanceof Element && !!buildingControl(e.target),
+        onPress: e => { pressedBuilding = buildingControl(e.target as Element); },
+        onCancel: () => {
+          if (!pressedBuilding) return;
+          pressedBuilding = null;
+          ptrActive = false;
+          groundTaps.clear();
+        },
+        onRelease: e => {
+          const target = pressedBuilding;
+          pressedBuilding = null;
+          if (!target || !ptrActive || e.pointerId !== ptrId) return 'suppress';
+          ptrActive = false;
+          groundTaps.clear();
+          if (panned || gestureAt(e, viewportCtrl?.current.rotationDeg ?? 0).claim !== 'tap') return 'suppress';
+          return { target, resolve: buildingControl };
+        },
+      });
+      // A touch swipe may not synthesize a click. Clear its latch before a *new*
+      // pointerdown reaches a control that stops bubbling (zone buttons, asides).
+      myScope.listen(stageEl, 'pointerdown', ev => {
+        if ((ev as PointerEvent).isPrimary) panned = false;
+      }, true);
       myScope.listen(stageEl, 'pointerdown', (ev: Event) => {
         const e = ev as PointerEvent;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -1503,16 +1684,7 @@ export function townScene(game: Game, notice?: string): Scene {
         const e = ev as PointerEvent;
         if (!ptrActive || e.pointerId !== ptrId) return;
         const rot = viewportCtrl?.current.rotationDeg ?? 0;
-        const res = arbitratePointerGesture({
-          insideMenu: false,
-          hitDraggableItem: false,
-          hitPlayerActor: false,
-          allowCameraPan: true,
-          allowYPan: true,
-          dxClient: e.clientX - startX,
-          dyClient: e.clientY - startY,
-          rotationDeg: rot,
-        });
+        const res = gestureAt(e, rot);
         if (panned || res.claim === 'camera_pan') {
           if (!panned) {
             panned = true;
@@ -1531,7 +1703,7 @@ export function townScene(game: Game, notice?: string): Scene {
       // 在建筑 / 人物上按住拖动镜头后松手，浏览器仍会在同一个元素上触发 click：
       // 捕获阶段拦掉这一下，避免「拖完镜头弹出面板」。下一次按下时 panned 会先归零。
       myScope.listen(stageEl, 'click', (ev: Event) => {
-        if (!panned) return;
+        if (!panned || (ev as MouseEvent).detail === 0) return;
         ev.stopPropagation();
         ev.preventDefault();
         myScope.after(0, () => {
@@ -1570,7 +1742,10 @@ export function townScene(game: Game, notice?: string): Scene {
           walker,
           groundTaps,
           { x: lx, y: ly, at: performance.now(), map: 'town', pointer: pointerKind(e) },
-          (req) => walker.moveTo(runtimeInst.logicalPxToWorld(lx, ly), req),
+          (req) => {
+            const target = runtimeInst.logicalPxToWorld(lx, ly);
+            return walker.moveTo(busCtl?.platformLanding(target) ?? target, req);
+          },
           speakGait,
         );
       });
@@ -1614,9 +1789,32 @@ export function townScene(game: Game, notice?: string): Scene {
       // ── 公交（48 号）：四辆车、站点交互、乘车与司机班都在 TownBusController 里 ──
       // 车辆模拟每次进小镇新建一次并按绝对时间摆好初始位置；控制器的一切资源挂在场景作用域上
       // 路网编译不出合法路线时这里是 null：小镇照常可玩，只是暂时没有公交（不白屏）
+      // A passenger still follows the real camera. Only publish its viewport while the
+      // exterior is on screen, including the frame in which it becomes visible again.
+      let wCamX = Number.NaN;
+      let wCamY = Number.NaN;
+      let wCamW = Number.NaN;
+      let wCamH = Number.NaN;
+      const syncExteriorCamera = (): void => {
+        const camRect = runtimeInst.getCameraViewRect();
+        renderer.setCameraRect(camRect, true);
+        if (camRect.x !== wCamX || camRect.y !== wCamY || camRect.width !== wCamW || camRect.height !== wCamH) {
+          wCamX = camRect.x;
+          wCamY = camRect.y;
+          wCamW = camRect.width;
+          wCamH = camRect.height;
+          weatherLayer.setViewport(camRect.x, camRect.y, camRect.width, camRect.height, null);
+        }
+      };
       const busSim = createTownBusSim(worldClock.now());
       if (busSim) {
         busCtl = new TownBusController({
+          readEquippedBags,
+          participants: worldNpcs,
+          weather: weatherLayer.el,
+          syncExteriorCamera,
+          voice: voiceQueue.interactionPort(),
+          onAskAboutPark: question => street.askAboutPark(question),
           game,
           scope: myScope,
           stageEl,
@@ -1626,6 +1824,8 @@ export function townScene(game: Game, notice?: string): Scene {
           panel: panelInst,
           walker,
           pet: petFollower,
+          playerCollision,
+          petCollision,
           sim: busSim,
           scopeRefs: propRefs,
           projectionFor,
@@ -1703,21 +1903,60 @@ export function townScene(game: Game, notice?: string): Scene {
             : `Opens ${formatMinuteOfDay(minute + minutesUntilNextOpen(shop, minute, worldClock.settings.hours))}`;
           el.innerHTML = `<text x="0" y="-82" text-anchor="middle" font-size="11.5" font-weight="900" fill="${open ? '#047857' : '#B91C1C'}" font-family="var(--font-cute)" data-artwork-text="true">${open ? 'OPEN · 营业中' : 'CLOSED · 已打烊'}</text>
             <text x="0" y="-69" text-anchor="middle" font-size="9.4" font-weight="800" fill="#6B4F3A" font-family="var(--font-cute)" data-artwork-text="true">${subEn}</text>`;
-          propNodes.get(propId)?.classList.toggle('is-closed', !open);
+          renderer.getNode(`prop_${propId}`)?.classList.toggle('is-closed', !open);
         }
         refreshBuildingState();
       };
       applyLighting();
       myScope.own(worldClock.onClockChange(applyLighting));
 
+      const street:TownLifeController = new TownLifeController({
+        game, scope: myScope, stage: stageEl, runtime: runtimeInst, voice: voiceQueue, roads: roadNet, props,
+        get grid() { return navGrid; },
+        ground: groundFx, lights, renderer, propNodes, buildings: buildingArt, breadDisplays, subtitle: showSubtitle,
+        player: () => walker.pos, pet: () => petDef ? petFollower.motion : undefined,
+        duck: () => animals.find(a => a.state.def.species === 'duck' && a.state.phase === 'roam')?.state,
+        grounded: busGrounded, vehicles: () => busCtl?.vehicles ?? [], shelters:animalShelters,
+        viewOf: id => npcLayer.viewOf(id),
+        actorNode: id => renderer.getNode(id),
+        projection: (actor, other) => runtimeInst.panelProjection({
+          worldX: actor.x, worldY: actor.y, targetW: 62, targetH: 112, actor: other,
+          compact: viewportCtrl?.current.compact ?? false, rotationDeg: viewportCtrl?.current.rotationDeg ?? 0,
+          safeInsets: viewportCtrl?.current.safeInsets,
+        }),
+        walking: () => walker.walking,
+        blocked: () => {
+          const stage = runtimeInst.actions.currentOf('player')?.stage;
+          return Boolean(ptrActive || busCtl?.busy || seated || panelInst.isOpen || handoffRecipient
+            || walker.jogging || runtimeInst.lifecycle !== 'active'
+            || stage && stage !== 'settled' && stage !== 'cancelled' && stage !== 'failed');
+        },
+        activate: (object, id, point, canUse, perform) => {
+          const [en, zh, icon] = object === 'kite' ? ['Kite', '风筝', '🪁'] : ['Puddle', '水洼', '💦'];
+          game.audio.click();
+          panelInst.activate({
+            targetId: id, worldX: point.x, worldY: point.y, titleEn: en, titleZh: zh, icon, languageMode: lang(),
+            onListenNoun: () => voiceQueue?.speakNoun(en, zh), speakNounOnActivate: true,
+            actions: [{ id: 'play_' + object, icon, en: object === 'kite' ? 'Fly the Kite' : 'Splash',
+              zh: object === 'kite' ? '放风筝' : '踩水洼', onClick: () => {
+                interaction.run({
+                  actorId: 'player', target: { sceneId: 'town', kind: 'station', id: 'town:' + id },
+                  actionId: 'play_' + object, stand: stand('town:' + id), faceX: point.x, reachTolerance: 5,
+                  isCurrent: () => busGrounded() && runtimeInst.lifecycle === 'active' && canUse(),
+                  perform: () => { perform(); return true; },
+                });
+              } }],
+          }, projectionFor(point.x, point.y, 36, 36));
+        },
+      });
+      socialGesture = id => street.gestureFor(id);
+
       // ── 主循环：模拟 → 相机 → 居民 / 宠物 / 动物 → 统一提交 ──
-      let canopyAt = 0;
+      const humanBounds = actorWorldBounds('human');
+      const person = (p: Vec2): ProjectedOccluder => ({ x: p.x, y: p.y, sortY: p.y, order: 1, bounds: humanBounds });
+      let previousOcclusion = '';
       let lightAt = 0;
       let homePanelAt = 0;
-      let wCamX = Number.NaN;
-      let wCamY = Number.NaN;
-      let wCamW = Number.NaN;
-      let wCamH = Number.NaN;
       runtimeInst.onTick((dtMs) => {
         // 角色已经关掉、场景还没来得及卸载（回角色选择、会话被吊销、晚安模式）：这一帧什么都不做。
         // 下面的脚印采样要读当前角色的造型与宠物，读「没有角色」会抛错，把路由打断——页面就停在没有角色的小镇里。
@@ -1731,6 +1970,7 @@ export function townScene(game: Game, notice?: string): Scene {
         if (!seated && busGrounded()) if (petDef) petFollower.tick(dtMs, walker.pos, walker.facing);
         // 公园动物：50 号 §6.2 共享避雨策略 + 49 号物种步速（雨雪进公共动物小屋，鸭先上岸，雨停 5 分钟后错峰恢复）
         const envSnap = worldEnvironment.snapshot;
+        street.setWeather(envSnap,localDaySeconds(nowMs).seconds/60);
         const envTemp = envSnap.realKnown ? (envSnap.real?.temperatureC ?? null) : envSnap.effectiveTemperatureC;
         if (isWeatherWelcoming(envSnap.effective, envTemp)) {
           if (animalWeatherGoodSince === null) animalWeatherGoodSince = realNowMs;
@@ -1763,6 +2003,7 @@ export function townScene(game: Game, notice?: string): Scene {
         const npcViews = npcLayer.views();
         // 性能对照（§9）可以关掉公交运行时来量无车基线：默认一直是开的
         if (runtimeSwitches.bus) busCtl?.tick(dtMs, nowMs, npcViews);
+        street.tick(dtMs, nowMs, npcViews, allowMotion);
         const onBus = !busGrounded();
         // 在候车椅上坐着的人上了车：座位让出来，但走位锁留给公交控制器（人物在车上不走路）
         if (onBus && seated) {
@@ -1851,18 +2092,19 @@ export function townScene(game: Game, notice?: string): Scene {
           });
         }
         // 主角：外观只在换装 / 坐姿变化时重画
-        const key = humanActorArtKey(playerLook());
+        const art=playerLook(!onBus && !walker.walking && street.watering('player'));
+        const key = humanActorArtKey(art);
         if (key !== playerArtKey) {
           playerArtKey = key;
-          updateHumanArt(renderer, 'player', game.content, playerLook(), key);
+          updateHumanArt(renderer, 'player', game.content, art, key);
         }
         const walking = walker.walking;
         // 49 号 §5：走和跑不再整身起伏，腿脚 / 手臂由步态（与脚印同一个相位）局部更新
         renderer.update('player', {
           x: walker.pos.x,
           y: walker.pos.y,
-          sortY: walker.pos.y,
-          facing: walker.facingDir,
+          sortY: seatSession?.active?.sortY ?? walker.pos.y,
+          facing: seatSession?.active?.facing ?? walker.facingDir,
           flipX: walker.facingDir === 'left' ? -1 : 1,
           walking,
           jogging: walker.jogging,
@@ -1886,15 +2128,7 @@ export function townScene(game: Game, notice?: string): Scene {
           });
         }
         const m = runtimeInst.camera.metrics;
-        const camRect = runtimeInst.getCameraViewRect();
-        renderer.setCameraRect(camRect, true);
-        if (camRect.x !== wCamX || camRect.y !== wCamY || camRect.width !== wCamW || camRect.height !== wCamH) {
-          wCamX = camRect.x;
-          wCamY = camRect.y;
-          wCamW = camRect.width;
-          wCamH = camRect.height;
-          weatherLayer.setViewport(camRect.x, camRect.y, camRect.width, camRect.height, null);
-        }
+        if (!busCtl?.insideCabin) syncExteriorCamera();
         const curZone = zoneForCamera2D(runtimeInst.camera.x, runtimeInst.camera.y, m, TOWN_ZONES);
         if (curZone) navInst.setCurrentZone(curZone);
         // 人在车上：屏外指示器不指人（主角此刻不在地面上；车走远了跟车视角 / 手动镜头自己会处理）
@@ -1908,13 +2142,15 @@ export function townScene(game: Game, notice?: string): Scene {
           hudBottom,
         });
         // 树冠遮挡：主角或正在招呼的居民走到大树后面时，树冠淡出到 0.45，保留前后层次又不丢视野
-        if (realNowMs - canopyAt > CANOPY_CHECK_MS) {
-          canopyAt = realNowMs;
-          const focus = focusNpc ? npcLayer.viewOf(focusNpc) : undefined;
-          if (focusNpc && worldNpcs.pauseReason(focusNpc) !== 'talk') focusNpc = null;
+        if (focusNpc && !worldNpcs.pauseReason(focusNpc)) focusNpc = null;
+        const focus = focusNpc ? npcLayer.viewOf(focusNpc) : undefined;
+        const keyOfOcclusion = `${busGrounded() ? walker.pos.x + '/' + walker.pos.y : ''}|${focus?.x}/${focus?.y}`;
+        if (keyOfOcclusion !== previousOcclusion) {
+          previousOcclusion = keyOfOcclusion;
+          const player = busGrounded() ? person(walker.pos) : undefined;
+          const other = focus && person(focus);
           for (const c of canopies) {
-            const behind = (x: number, y: number): boolean => Math.abs(x - c.x) < 62 && y < c.y + 6 && y > c.y - 84;
-            const fading = behind(walker.pos.x, walker.pos.y) || Boolean(focus && behind(focus.x, focus.y));
+            const fading = Boolean(player && occludesProjection(c.front, player) || other && occludesProjection(c.front, other));
             if (fading !== c.fading) {
               c.fading = fading;
               c.el.classList.toggle('is-fading', fading);

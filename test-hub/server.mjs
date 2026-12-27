@@ -47,6 +47,7 @@ import {
   estimateExecutionDuration,
   isGaDispatchBlockingNewTrigger,
   canRequeueGaPreStartCancellation,
+  planGaUnexecutedRequeue,
 } from './dispatch-policy.mjs';
 import { currentTraceId, newTraceId, normalizeTraceId, runWithTrace, traceLogPrefix } from './trace-context.mjs';
 import { createErrorLogger } from './error-log.mjs';
@@ -837,6 +838,10 @@ export async function start(inputConfig, deps = {}) {
           runId: Number.isInteger(d.runId) && d.runId > 0 ? d.runId : null,
           lastError: typeof d.lastError === 'string' ? d.lastError : null,
           ...(d.cancelled === true ? { cancelled: true } : {}),
+          ...(d.checkoutRef ? { checkoutRef: d.checkoutRef } : {}),
+          ...(Array.isArray(d.retiredRunIds) ? { retiredRunIds: d.retiredRunIds.map(Number).filter(Number.isFinite).slice(-10) } : {}),
+          ...(Number.isFinite(Number(d.supersededRetries)) ? { supersededRetries: Number(d.supersededRetries) } : {}),
+          ...(Number.isFinite(Number(d.infraRequeues)) ? { infraRequeues: Number(d.infraRequeues) } : {}),
         })).filter((d) => d.files.length > 0);
         if (dispatches.length) entry.ga = { dispatches };
       }
@@ -977,7 +982,7 @@ export async function start(inputConfig, deps = {}) {
         // GA Run 的 updated_at（GitHub 运行最后更新时间，completed 时即结束时间）作为 GA 结束时间的可靠兜底
         const ru = runEntry?.run?.updatedAt ? Date.parse(String(runEntry.run.updatedAt)) : NaN;
         if (runEntry?.run?.status === 'completed' && Number.isFinite(ru) && ru > 0) gaRunEndCandidates.push(ru);
-        units.push(...projectGaDispatchUnits(d, runEntry, gaRows));
+        units.push(...projectGaDispatchUnits(d, runEntry, gaRows, { deferUnexecutedRequeue: true }));
       }
     }
 
@@ -1035,6 +1040,8 @@ export async function start(inputConfig, deps = {}) {
       safeToWait: !paused && !done && (counts.running > 0 || !!waitingFor || nonTerminalGa) && !alerts.length,
       etaSeconds,
     };
+    const pref = entry?.prefer ?? phys?.prefer;
+    if (pref === 'ga' || pref === 'physical') out.prefer = pref;
     if (paused) out.paused = true;
     if (afterJobId) { out.afterJob = afterJobId; out.waitingFor = waitingFor; }
     if (entry?.parentId) out.parentId = entry.parentId;
@@ -1585,9 +1592,32 @@ export async function start(inputConfig, deps = {}) {
       try { kwBatchIds = history?.searchBatchIdsByKeyword(q) ?? new Set(); } catch { kwBatchIds = new Set(); }
     }
     const qLower = q.toLowerCase();
+    // 与实际执行池标签同一判定：混合批次同时属于 physical 与 ga（两边筛选都能搜到）
+    const poolsOfBatch = (b) => {
+      if (b.source === 'ga-ci') return { ga: true, phys: false };
+      let ga = false;
+      let phys = false;
+      for (const u of b.units ?? []) {
+        if (!u || typeof u !== 'object') continue;
+        if (u.machineKind === 'ga' || u.machineId === 'ga-ci' || String(u.machineId ?? '').startsWith('ga-ci:')) ga = true;
+        else if (u.machineKind === 'physical' || u.machineId) phys = true;
+      }
+      for (const n of b.nodes ?? []) {
+        if (n?.machineKind === 'ga') ga = true;
+        else if (n?.machineKind === 'physical' && n.machineId !== 'ga-ci') phys = true;
+      }
+      if (!ga && Array.isArray(b.ciJobs) && b.ciJobs.length > 0) ga = true;
+      if (!ga && !phys && b.source === 'testhub') {
+        if (b.prefer === 'ga') ga = true; else phys = true;
+      }
+      return { ga, phys };
+    };
     const all = [...byId.values()].filter((b) => {
-      if (machineKind === 'physical' && b.source !== 'testhub') return false;
-      if (machineKind === 'ga' && b.source !== 'ga-ci') return false;
+      if (machineKind === 'physical' || machineKind === 'ga') {
+        const pools = poolsOfBatch(b);
+        if (machineKind === 'physical' && !pools.phys) return false;
+        if (machineKind === 'ga' && !pools.ga) return false;
+      }
       if (status && status !== 'all') {
         if (status === '__active') { if (!['running', 'queued'].includes(b.status)) return false; }
         else if (b.status !== status) return false;
@@ -1931,6 +1961,29 @@ export async function start(inputConfig, deps = {}) {
     return map;
   }
 
+  // 只把仍非终态批次的 run 钉在 gh-ci 每轮优先/补拉名单里（历史终态批次不再永久钉住：
+  // 否则 ownerMapForRuns 累积上百个历史 runId，doRefresh 每轮串行拉上百个 /runs/{id} 拖垮日志回收）。
+  // 终态批次若仍有未回收日志的 job，由 gh-ci-runs 内存桶按 unharvested 自动保留补拉直至完成。
+  function activePinnedRunIds() {
+    const ids = new Set();
+    for (const [jobId, job] of Object.entries(state.jobs)) {
+      const dispatches = Array.isArray(job?.ga?.dispatches) ? job.ga.dispatches : [];
+      if (!dispatches.length) continue;
+      let terminal = false;
+      try {
+        const s = readSummary(jobId);
+        terminal = Boolean(s && TERMINAL_JOB_STATUS.has(String(s.status || '')));
+      } catch {
+        terminal = false;
+      }
+      if (terminal) continue;
+      for (const d of dispatches) {
+        if (Number.isInteger(d.runId) && d.runId > 0) ids.add(Number(d.runId));
+      }
+    }
+    return [...ids];
+  }
+
   function scheduleGaTick(delayMs = 200) {
     if (closing || gaKickTimer) return;
     gaKickTimer = setTimeout(() => {
@@ -1968,6 +2021,55 @@ export async function start(inputConfig, deps = {}) {
             d.requestedAtMs = 0;
             d.nextAttemptAtMs = now + 1000;
             d.lastError = null;
+            stateDirty = true;
+            runOwnerCache.at = 0;
+            unitBatchSummaryCache.at = 0;
+            lastGaLinkFetchAt = 0;
+          }
+        }
+        // GA run 整体跑完但部分 matrix 分片被跳过（未执行文件投影为 infra blocked）时：
+        // 不等批次落到 blocked 终态唤醒 Agent，直接在 Hub 内部把未执行文件拆出自动重派（有上限防死循环）。
+        for (const [jobKey, job] of Object.entries(state.jobs)) {
+          if (!isPlainObject(job) || job.cancelled === true || job.paused === true) continue;
+          const snapshot = Array.isArray(job.ga?.dispatches) ? [...job.ga.dispatches] : [];
+          let gaRows = null;
+          for (const d of snapshot) {
+            if (!d || d.cancelled === true || d.state !== 'linked' || !d.runId) continue;
+            const runEntry = ghCiReader.getRun(d.runId);
+            if (!runEntry?.run || runEntry.run.status !== 'completed') continue;
+            if (gaRows === null) {
+              try { gaRows = queryGaRowsForJob(jobKey); } catch { gaRows = []; }
+            }
+            let projected = [];
+            try { projected = projectGaDispatchUnits(d, runEntry, gaRows); } catch { continue; }
+            const plan = planGaUnexecutedRequeue(d, projected);
+            if (!plan) continue;
+            const nowMs = Date.now();
+            if (plan.kept.length === 0) {
+              d.retiredRunIds = [...(Array.isArray(d.retiredRunIds) ? d.retiredRunIds : []), Number(d.runId)].slice(-10);
+              d.infraRequeues = (Number(d.infraRequeues) || 0) + 1;
+              d.runId = null;
+              d.state = 'planned';
+              d.requestedAtMs = 0;
+              d.nextAttemptAtMs = nowMs + 1000;
+              d.lastError = null;
+            } else {
+              const oldShards = Math.max(1, Number(d.shards) || 1);
+              d.files = [...plan.kept];
+              d.filesInput = plan.kept.join(' ');
+              d.shards = String(Math.min(oldShards, plan.kept.length));
+              job.ga.dispatches.push({
+                id: randomBytes(12).toString('hex'),
+                suite: d.suite, kind: d.kind, branch: d.branch, sha: d.sha,
+                files: [...plan.unexecuted], filesInput: plan.unexecuted.join(' '),
+                shards: String(Math.min(oldShards, plan.unexecuted.length)),
+                ref: d.ref || 'main', checkoutRef: d.checkoutRef ?? null,
+                state: d.checkoutRef || !gaWorkspaceSync ? 'planned' : 'preparing',
+                attempts: 0, prepareAttempts: 0, nextAttemptAtMs: nowMs + 1000,
+                requestedAtMs: null, runId: null, lastError: null,
+                infraRequeues: (Number(d.infraRequeues) || 0) + 1,
+              });
+            }
             stateDirty = true;
             runOwnerCache.at = 0;
             unitBatchSummaryCache.at = 0;
@@ -3056,7 +3158,7 @@ export async function start(inputConfig, deps = {}) {
         fetchImpl: typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch,
         ...(deps.runsTtlMs !== undefined ? { runsTtlMs: deps.runsTtlMs } : {}),
         ...(deps.idleTtlMs !== undefined ? { idleTtlMs: deps.idleTtlMs } : {}),
-        pinnedRunIds: () => [...ownerMapForRuns().keys()],
+        pinnedRunIds: () => activePinnedRunIds(),
         jobIdForRun: (runId) => ownerMapForRuns().get(Number(runId)) ?? null,
         onUpdate: () => {
           try { safeNotify(); } catch { /* ignore */ }

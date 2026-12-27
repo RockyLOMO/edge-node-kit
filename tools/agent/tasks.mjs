@@ -7,7 +7,8 @@ import { cancelQueued, queueStatus, recoverLease, runGuarded, withQueueState } f
 import { canonicalPath, defaultWorktreeRoot, exists, git, owner, ownerStatus, readRegistry, repoContext, transaction, writeRegistry } from './state.mjs';
 import {
   FEAT_BRANCH_RE, LIFECYCLE, TASK_SCHEMA_VERSION, classifyTask, featBranchFor, featTaskIdFor,
-  grantedPermissions, lifecycleAllows, newBugTaskId, planIdentity, protectRefFor, validateRefName,
+  grantedPermissions, lifecycleAllows, namedBranchSlug, namedFeatBranchFor, namedFeatTaskIdFor,
+  newBugTaskId, planIdentity, protectRefFor, validateRefName, validateTaskSlug,
 } from './task-policy.mjs';
 
 const releasedCheckout = new Set(['archived', 'cancelled', 'cleaned']);
@@ -176,7 +177,8 @@ function taskRecord({ kind, taskId, title, agent, planNo, planPath, branch, base
 async function register(cwd, task, key, { apply = true, repo = repoContext(cwd) } = {}) {
   const reserve = tasks => {
     if (task.kind === 'feat') {
-      const active = activePlanTask(tasks, task.planNo);
+      const slug = namedBranchSlug(task.branch);
+      const active = slug ? activeNamedTask(tasks, slug) : activePlanTask(tasks, task.planNo);
       if (active) return active;
     }
     const duplicate = tasks.findIndex(entry => entry.taskId === task.taskId);
@@ -204,24 +206,30 @@ async function register(cwd, task, key, { apply = true, repo = repoContext(cwd) 
 }
 
 function activePlanTask(tasks, planNo) {
+  if (planNo == null) return undefined;
   return tasks.find(entry => entry.kind === 'feat' && entry.planNo === planNo && ownsCheckout(entry));
+}
+
+function activeNamedTask(tasks, slug) {
+  return tasks.find(entry => entry.kind === 'feat' && namedBranchSlug(entry.branch) === slug && ownsCheckout(entry));
 }
 
 const rev = (path, revision) => git(path, ['rev-parse', '--verify', '--quiet', revision], { optional: true })?.trim();
 const isAncestor = (path, ancestor, descendant) => git(path, ['merge-base', '--is-ancestor', ancestor, descendant], { optional: true }) !== undefined;
 const remoteMain = path => rev(path, 'refs/remotes/origin/main');
 
+/** 本地 main 未落后远端（origin/main 是其祖先或相等，或远端不存在）时优先本地 main，保留未推送提交；本地落后或缺失才退回 origin/main */
 function mainBase(path, { fetch = false } = {}) {
   const fetched = fetch && git(path, ['fetch', '--quiet', 'origin'], {
     optional: true, env: { GIT_TERMINAL_PROMPT: '0' },
   }) !== undefined;
   const remote = remoteMain(path);
-  if (remote && fetched) return { sha: remote, baseSource: 'origin/main' };
   const local = rev(path, 'refs/heads/main');
-  if (local && (!remote || (local !== remote && isAncestor(path, remote, local)))) {
+  if (local && (!remote || isAncestor(path, remote, local))) {
     return { sha: local, baseSource: 'local main' };
   }
-  if (remote) return { sha: remote, baseSource: 'cached origin/main' };
+  if (remote) return { sha: remote, baseSource: fetched ? 'origin/main' : 'cached origin/main' };
+  if (local) return { sha: local, baseSource: 'local main' };
   throw blocked('Cannot determine a main baseline from local or remote refs');
 }
 
@@ -233,16 +241,23 @@ function freshBugId(tasks, date) {
   throw new Error('Could not generate an unused Bug task id');
 }
 
-/** 仓库里（本地或 origin 上）叫 feat/yyyyMM-<planNo> 的分支；计划号相同、月份不同的只能有一个 */
-function featBranches(cwd, planNo) {
+function existingFeatBranch(cwd, label, matches) {
   const found = new Map();
   for (const ref of git(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads/feat/', 'refs/remotes/origin/feat/']).trim().split('\n').filter(Boolean)) {
     const branch = ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
-    if (FEAT_BRANCH_RE.test(branch) && branch.endsWith(`-${planNo}`)) found.set(branch, found.get(branch) || ref.startsWith('refs/heads/'));
+    if (matches(branch)) found.set(branch, found.get(branch) || ref.startsWith('refs/heads/'));
   }
-  if (found.size > 1) throw blocked(`Plan ${planNo} has more than one Feat branch: ${[...found.keys()].join(', ')}`);
+  if (found.size > 1) throw blocked(`${label} has more than one Feat branch: ${[...found.keys()].join(', ')}`);
   return found.size ? { branch: [...found.keys()][0], local: found.values().next().value } : null;
 }
+
+/** 仓库里（本地或 origin 上）叫 feat/yyyyMM-<planNo> 的分支；计划号相同、月份不同的只能有一个 */
+const featBranches = (cwd, planNo) =>
+  existingFeatBranch(cwd, `Plan ${planNo}`, branch => FEAT_BRANCH_RE.test(branch) && branch.endsWith(`-${planNo}`));
+
+/** 同一轻量短名的已有分支（跨月份找回，如 feat/202605-foo 对 slug foo） */
+const namedBranches = (cwd, slug) =>
+  existingFeatBranch(cwd, `Named task ${slug}`, branch => namedBranchSlug(branch) === slug);
 
 /** 一个任务工作区的默认位置：<根目录>/<任务 ID>（领取时 --path 可以换掉） */
 export function defaultWorktreePath(taskId, main) {
@@ -352,14 +367,25 @@ async function registerAndOpen(cwd, claim, repo, apply) {
   }
 }
 
+/** apply 且未 --no-deps 时，在已落地的任务工作区里进程内准备依赖（installDeps 幂等：已有 node_modules 的工程不动） */
+async function withAutoDeps(cwd, result, { apply, deps, installDepsFn }) {
+  if (!apply || deps === false || result.dryRun || !result.taskId || !result.worktreePath) return result;
+  if (!existsSync(join(result.worktreePath, '.git'))) return result;
+  const installed = await installDepsFn(cwd, result.taskId, { apply: true });
+  return { ...result, deps: installed };
+}
+
 export async function newTask(cwd, {
-  kind, plan, bug, title, taskId, agent = 'local', worktreePath,
+  kind, plan, bug, name: slugArg, title, taskId, agent = 'local', worktreePath,
   dependsOn = [], priority = 'normal', apply = true, date = new Date(),
+  deps = true, installDepsFn = installDeps,
 } = {}) {
-  kind ??= classifyTask({ plan, bug, title }).kind;
+  kind ??= classifyTask({ plan, bug, name: slugArg, title }).kind;
   if (kind === 'none') throw new Error('Discussion, review and docs-only work need no task');
   if (!['feat', 'bug'].includes(kind)) throw new Error(`Unknown task kind: ${kind}`);
+  if (slugArg && (plan || bug)) throw new Error('--name is mutually exclusive with --plan and --bug');
   if (kind === 'bug') title = classifyTask({ bug: true, title }).title;
+  const autoDeps = result => withAutoDeps(cwd, result, { apply, deps, installDepsFn });
   const repo = repoContext(cwd);
   // worktree list 的第一项是主工作区；这一次列出的结果整段复用，省掉重复的 git 进程
   const entries = worktreeEntries(repo.root);
@@ -367,37 +393,37 @@ export async function newTask(cwd, {
   const tasks = (await readRegistry(repo)).tasks;
   const common = { kind, title: title ?? taskId, agent, dependsOn, priority };
   if (kind === 'feat') {
-    const { planNo, planPath } = planIdentity(plan, { repoRoot: repo.root });
-    // 同一计划的活动工作区可由后续会话接手，沿用分支和基线。
-    const existing = activePlanTask(tasks, planNo);
-    if (existing) {
-      return { ...existing, resumed: true };
-    }
+    const slug = slugArg ? validateTaskSlug(slugArg) : null;
+    const { planNo, planPath } = slug ? { planNo: null, planPath: null } : planIdentity(plan, { repoRoot: repo.root });
+    // 同一计划或同一短名的活动工作区可由后续会话接手，沿用分支和基线。
+    const existing = slug ? activeNamedTask(tasks, slug) : activePlanTask(tasks, planNo);
+    if (existing) return autoDeps({ ...existing, resumed: true });
     const { sha: mainSha, baseSource } = mainBase(repo.root, { fetch: apply });
     // 分支已经存在但没有登记：本地分支直接检出，只在远端的新建跟踪分支；名字（月份）保持原样
-    const found = featBranches(repo.root, planNo);
-    const branchName = found?.branch ?? featBranchFor(planNo, date);
+    const found = slug ? namedBranches(repo.root, slug) : featBranches(repo.root, planNo);
+    const branchName = found?.branch ?? (slug ? namedFeatBranchFor(slug, date) : featBranchFor(planNo, date));
     const source = found ? (found.local ? `refs/heads/${branchName}` : `refs/remotes/origin/${branchName}`) : null;
     const tip = source && rev(repo.root, source);
     const checkedOut = found?.local && entries.find(entry => entry.branch === branchName);
-    const reopening = tasks.some(entry => entry.kind === 'feat' && entry.planNo === planNo && entry.status === 'cleaned');
+    const reopening = tasks.some(entry => entry.kind === 'feat' && entry.status === 'cleaned' &&
+      (slug ? namedBranchSlug(entry.branch) === slug : entry.planNo === planNo));
     const fastForward = reopening && !checkedOut && tip && tip !== mainSha && isAncestor(repo.root, tip, mainSha) ? mainSha : null;
     const baseSha = tip ? git(repo.root, ['merge-base', mainSha, tip]).trim() : mainSha;
-    const id = found ? branchName.replace('/', '-') : featTaskIdFor(planNo, date);
+    const id = found ? branchName.replace('/', '-') : (slug ? namedFeatTaskIdFor(slug, date) : featTaskIdFor(planNo, date));
     const task = taskRecord({ ...common, title: title ?? id, taskId: id, planNo, planPath, branch: branchName, baseSha: fastForward ?? baseSha, worktreePath });
     task.baseSource = baseSource;
     if (checkedOut) {
       // 分支已经检出在某个 Worktree 里：登记它，不新建
       if (canonicalPath(checkedOut.path) === canonicalPath(main)) throw new Error('The plan branch is checked out in the primary checkout; move it to a linked worktree first');
       checkedCheckoutLocation(main, checkedOut.path);
-      return registerAndOpen(cwd, { task: { ...task, worktreePath: checkedOut.path }, key: canonicalPath(checkedOut.path), head: checkedOut.head, add: null }, repo, apply);
+      return autoDeps(await registerAndOpen(cwd, { task: { ...task, worktreePath: checkedOut.path }, key: canonicalPath(checkedOut.path), head: checkedOut.head, add: null }, repo, apply));
     }
     const { checkout: path, key } = checkoutPath(cwd, main, id, worktreePath, entries);
     if (await exists(path)) throw new Error(`Worktree path already exists: ${path}`);
     const add = !source ? ['worktree', 'add', '-b', branchName, '--', path, baseSha]
       : found.local ? ['worktree', 'add', '--', path, branchName]
         : ['worktree', 'add', '--track', '-b', branchName, '--', path, source];
-    return registerAndOpen(cwd, { task: { ...task, worktreePath: path }, key, head: tip ?? baseSha, add, fastForward }, repo, apply);
+    return autoDeps(await registerAndOpen(cwd, { task: { ...task, worktreePath: path }, key, head: tip ?? baseSha, add, fastForward }, repo, apply));
   }
   // Bug 的 ID 带随机段：撞上已有任务就重新生成；显式给的 ID 冲突则拒绝
   const id = taskId ?? freshBugId(tasks, date);
@@ -409,7 +435,7 @@ export async function newTask(cwd, {
   const { checkout: path, key } = checkoutPath(cwd, main, id, worktreePath, entries);
   if (await exists(path)) throw new Error(`Worktree path already exists: ${path}`);
   const task = { ...taskRecord({ ...common, title, taskId: id, planNo: null, planPath: null, branch: branchName, baseSha, worktreePath: path }), baseSource };
-  return registerAndOpen(cwd, { task, key, head: baseSha, add: ['worktree', 'add', '-b', branchName, '--', path, baseSha] }, repo, apply);
+  return autoDeps(await registerAndOpen(cwd, { task, key, head: baseSha, add: ['worktree', 'add', '-b', branchName, '--', path, baseSha] }, repo, apply));
 }
 
 /** 登记已有的 linked Worktree。接手未登记的 detached Worktree 时，从当前 HEAD 创建任务分支。 */
@@ -442,18 +468,23 @@ export async function adoptTask(cwd, {
     return { ...await readTask(cwd, holder.taskId, repo), resumed: true, ...(!apply ? { dryRun: true, applied: false } : {}) };
   }
   branch = checkout.branch;
-  const feat = FEAT_BRANCH_RE.test(branch ?? '');
+  const namedSlug = namedBranchSlug(branch);
+  const feat = FEAT_BRANCH_RE.test(branch ?? '') || namedSlug !== null;
   const kind = feat ? 'feat' : 'bug';
   let identity = { planNo: null, planPath: null };
   if (feat) {
     const derived = branch.replace('/', '-');
     if (taskId && taskId !== derived) throw new Error(`The task ID of ${branch} must be ${derived}`);
     taskId = derived;
-    identity.planNo = validateRefName(branch).planNo;
-    if (plan) {
-      const document = planIdentity(plan, { repoRoot: repo.root });
-      if (document.planNo !== identity.planNo) throw new Error(`Plan document ${plan} belongs to a different plan than branch ${branch}`);
-      identity = document;
+    if (namedSlug !== null) {
+      if (plan) throw new Error(`Named Feat branch ${branch} does not belong to a numbered plan document`);
+    } else {
+      identity.planNo = validateRefName(branch).planNo;
+      if (plan) {
+        const document = planIdentity(plan, { repoRoot: repo.root });
+        if (document.planNo !== identity.planNo) throw new Error(`Plan document ${plan} belongs to a different plan than branch ${branch}`);
+        identity = document;
+      }
     }
   } else if (detached) {
     title = classifyTask({ bug: true, title }).title;

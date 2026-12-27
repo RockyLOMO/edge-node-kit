@@ -10,6 +10,12 @@ const stale = {ok:false,code:'STALE_LEASE'};
 const isGameE2e = (unit) => (unit?.spec?.kind ?? unit?.kind) === 'game-e2e';
 const normalizedRepoPath = (value) => String(value ?? '').replace(/\\/g,'/');
 const isVisualUnit = (unit) => Boolean(unit?.spec?.visual ?? unit?.visual);
+// 动态视觉逐帧采样 / MediaRecorder 录像（visual 分片）与 FPS 帧率性能测量对同机 CPU 争用敏感：
+// 多实例机器若把 2–3 个此类分片压进同一 Job Object 共享 CPU 组，会互相抢占导致假超时、排班错过和帧率失真。
+// 复用 scheduler-ledger / machineEligibility 既有 exclusive 契约（NO_CAPACITY 排队而非永久 blocked）：
+// 独占单元只在完全空闲（running+reserved 均为 0）的物理机启动，且独占期间其它单元不得并入。
+// 只写 ledger 单元顶层 exclusive 字段，不改 spec，TestAgent 收到的执行参数完全不变（无需升级 TestAgent）。
+export const isExclusiveMeasurementUnit = (unit) => isVisualUnit(unit) || isFpsGpuUnit(unit);
 // Multi-case visual shards can occupy all workers for tens of minutes. Preserve
 // inter-batch fairness and the default critical-path order within each class.
 const dispatchClass = unit => !isGameE2e(unit) ? 0 : isVisualUnit(unit) ? 2 : 1;
@@ -164,7 +170,8 @@ export class HubEngine {
   submit({id,repo,items,afterJob}){
     if(afterJob && (afterJob===id||!this.ledger.state.requests[afterJob])) throw Error('Unknown predecessor');
     const units=items.map((spec,i)=>({unitId:sha256Hex(id+'-'+i),requestId:id,standardSeconds:spec.seconds,
-      phaseId:spec.kind,kind:spec.kind,files:spec.files??[spec.file],spec}));
+      phaseId:spec.kind,kind:spec.kind,files:spec.files??[spec.file],spec,
+      ...(isExclusiveMeasurementUnit({spec})?{exclusive:true}:{})}));
     this.ledger.submitRequest({request:{requestId:id,repo,runId:id,afterJob},units});
     return this.summary(id);
   }

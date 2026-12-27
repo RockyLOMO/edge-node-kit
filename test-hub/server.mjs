@@ -1035,6 +1035,8 @@ export async function start(inputConfig, deps = {}) {
       safeToWait: !paused && !done && (counts.running > 0 || !!waitingFor || nonTerminalGa) && !alerts.length,
       etaSeconds,
     };
+    const pref = entry?.prefer ?? phys?.prefer;
+    if (pref === 'ga' || pref === 'physical') out.prefer = pref;
     if (paused) out.paused = true;
     if (afterJobId) { out.afterJob = afterJobId; out.waitingFor = waitingFor; }
     if (entry?.parentId) out.parentId = entry.parentId;
@@ -1585,9 +1587,32 @@ export async function start(inputConfig, deps = {}) {
       try { kwBatchIds = history?.searchBatchIdsByKeyword(q) ?? new Set(); } catch { kwBatchIds = new Set(); }
     }
     const qLower = q.toLowerCase();
+    // 与实际执行池标签同一判定：混合批次同时属于 physical 与 ga（两边筛选都能搜到）
+    const poolsOfBatch = (b) => {
+      if (b.source === 'ga-ci') return { ga: true, phys: false };
+      let ga = false;
+      let phys = false;
+      for (const u of b.units ?? []) {
+        if (!u || typeof u !== 'object') continue;
+        if (u.machineKind === 'ga' || u.machineId === 'ga-ci' || String(u.machineId ?? '').startsWith('ga-ci:')) ga = true;
+        else if (u.machineKind === 'physical' || u.machineId) phys = true;
+      }
+      for (const n of b.nodes ?? []) {
+        if (n?.machineKind === 'ga') ga = true;
+        else if (n?.machineKind === 'physical' && n.machineId !== 'ga-ci') phys = true;
+      }
+      if (!ga && Array.isArray(b.ciJobs) && b.ciJobs.length > 0) ga = true;
+      if (!ga && !phys && b.source === 'testhub') {
+        if (b.prefer === 'ga') ga = true; else phys = true;
+      }
+      return { ga, phys };
+    };
     const all = [...byId.values()].filter((b) => {
-      if (machineKind === 'physical' && b.source !== 'testhub') return false;
-      if (machineKind === 'ga' && b.source !== 'ga-ci') return false;
+      if (machineKind === 'physical' || machineKind === 'ga') {
+        const pools = poolsOfBatch(b);
+        if (machineKind === 'physical' && !pools.phys) return false;
+        if (machineKind === 'ga' && !pools.ga) return false;
+      }
       if (status && status !== 'all') {
         if (status === '__active') { if (!['running', 'queued'].includes(b.status)) return false; }
         else if (b.status !== status) return false;
@@ -1929,6 +1954,29 @@ export async function start(inputConfig, deps = {}) {
     }
     runOwnerCache = { at: Date.now(), map };
     return map;
+  }
+
+  // 只把仍非终态批次的 run 钉在 gh-ci 每轮优先/补拉名单里（历史终态批次不再永久钉住：
+  // 否则 ownerMapForRuns 累积上百个历史 runId，doRefresh 每轮串行拉上百个 /runs/{id} 拖垮日志回收）。
+  // 终态批次若仍有未回收日志的 job，由 gh-ci-runs 内存桶按 unharvested 自动保留补拉直至完成。
+  function activePinnedRunIds() {
+    const ids = new Set();
+    for (const [jobId, job] of Object.entries(state.jobs)) {
+      const dispatches = Array.isArray(job?.ga?.dispatches) ? job.ga.dispatches : [];
+      if (!dispatches.length) continue;
+      let terminal = false;
+      try {
+        const s = readSummary(jobId);
+        terminal = Boolean(s && TERMINAL_JOB_STATUS.has(String(s.status || '')));
+      } catch {
+        terminal = false;
+      }
+      if (terminal) continue;
+      for (const d of dispatches) {
+        if (Number.isInteger(d.runId) && d.runId > 0) ids.add(Number(d.runId));
+      }
+    }
+    return [...ids];
   }
 
   function scheduleGaTick(delayMs = 200) {
@@ -3056,7 +3104,7 @@ export async function start(inputConfig, deps = {}) {
         fetchImpl: typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch,
         ...(deps.runsTtlMs !== undefined ? { runsTtlMs: deps.runsTtlMs } : {}),
         ...(deps.idleTtlMs !== undefined ? { idleTtlMs: deps.idleTtlMs } : {}),
-        pinnedRunIds: () => [...ownerMapForRuns().keys()],
+        pinnedRunIds: () => activePinnedRunIds(),
         jobIdForRun: (runId) => ownerMapForRuns().get(Number(runId)) ?? null,
         onUpdate: () => {
           try { safeNotify(); } catch { /* ignore */ }

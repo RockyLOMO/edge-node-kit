@@ -121,8 +121,15 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 ### 5.2 `GET /v1/jobs`（批次列表）
 返回 `200` + 数组，每项为统一批次摘要。调用方日常定位自己的批次优先用 `id`，无需扫描列表。
 
+看板/管理端分页搜索接口 `GET /v1/batches`（`Bearer adminToken`）支持查询参数 `limit`（1..200，默认 50）、`offset`（≥0，默认 0）、`machineKind`（`physical` / `ga`，按批次**实际包含的执行池单元**过滤：含物理单元的批次在 `physical` 下命中、含 GA 单元的批次在 `ga` 下命中，混合批次两边都命中）、`status`、`kind`、`machine`、`q`（关键词，≤120 字符），返回 `{ ok: true, total, limit, offset, items }`（把已关联的 GA run 折叠进对应统一批次卡并附 `ciJobs` 明细，未关联统一批次的 GA run 以 `source: 'ga-ci'` 单独出现）。
+
+看板左侧搜索框下方的批次列表卡片排版与术语统一：
+- **执行池标签在最前**：左上角依次是池标签 `物理机` / `GA` / `物理机+GA`（`batchPoolInfo`：优先按 `units[].machineKind` / `machineId` 判定，未关联 `runId` 的 GA 派发单元 `machineKind` 也为 `'ga'`，因此排队中即可标出 GA；兜底参考 `nodes` / `ciJobs` / `prefer`）与批号短码，右侧为状态徽标。
+- **时间与耗时**：底部依次为 `创建时间 yyyy-MM-dd HH:mm:ss`（`YYYY-MM-DD HH:mm:ss` 本地时间完整格式）和**紧跟其后的** `耗时：N 分 M 秒`（右侧保留 `完成数/总数`）。
+- **统一称「耗时」**：看板不再出现「已历时」「执行耗时」字样。列表卡片与详情「提交时间」KPI 副行统一用 `耗时：...`（`jobElapsedSpanMs`：终态 = 完成时间 − 提交时间（最晚单元完成 / GA Job `completed_at` 最大值），进行中 = 当前时间 − 提交时间并每秒刷新，绝无「即将完成」ETA 文案）。
+
 ### 5.3 `GET /v1/jobs/<id>/wait?after=<cursor>&timeout=<秒>`（长轮询订阅）
-- **参数**：`after`（必填，取上次响应的 `cursor`）、`timeout`（整数秒，范围 `1..600`，常用 `480`）。不接受其它查询参数（否则 400）。
+- **参数**：`after`（必填，取上次响应的 `cursor`）、`timeout`（可选，秒，范围 `0..600`，支持小数，缺省 `600`；传 `0` 立即返回当前摘要不挂起）。只接受这两个查询参数且不可重复（其它参数、重复参数、缺失/非法 `after` 均返回 400）。
 - **立即返回条件**（满足其一即返回当前摘要 + 新 `cursor`）：
   1. 当前批次已到终态（`passed` / `failed` / `blocked` / `cancelled`）；
   2. `after` 与当前 `cursor` 不一致（意味着自上次以来出现了新的 `failed` / `blocked` / `cancelled` 单元，或批次刚变为终态）；
@@ -148,11 +155,12 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | `inputs` | object[] | `[{ branch, sha }]` 固定受测提交 |
 | `branches` | string[] | 分支列表 |
 | `submittedAt` | number | 提交毫秒时间戳 |
-| `finishedAt` | number \| null | 批次完成毫秒时间戳（终态非空：取最晚单元完成 / GA Job `completed_at` / GA Run `updated_at`；非终态为 `null`）。终态批次已历时 = `finishedAt − submittedAt` |
+| `finishedAt` | number \| null | 批次完成毫秒时间戳（终态非空：取最晚单元完成 / GA Job `completed_at` / GA Run `updated_at`；非终态为 `null`）。终态批次耗时 = `finishedAt − submittedAt` |
 | `etaSeconds` | number \| null | 粗略剩余秒数参考（终态为 0；仅供展示，不作门禁） |
 | `safeToWait` | boolean | 是否适合继续挂起 `watch`/`wait`（非暂停、未终态、无 `NO_CLIENTS` 告警或存在在跑/GA 待完成单元） |
 | `alerts` | object[] | 例如 `[{ "code": "NO_CLIENTS" }]`（非终态且有待派物理工作、无在线物理机、也无 GA 在执行） |
 | `paused` | boolean | 仅暂停时出现，`true` |
+| `prefer` | string | 可选：调用方提交时传入的偏好 `'ga'` 或 `'physical'`（仅倾向，非强制路由），未传时不出现 |
 | `afterJob` / `waitingFor` | string | 有前序依赖时出现；`waitingFor` 非空表示正在等前序批次 |
 
 **明确不返回的字段**：批次摘要不含 `ga`、`dispatches`、`externalUrl`、GitHub `runId`、GitHub token 或任何内部连接/触发对象。
@@ -173,7 +181,7 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 | `durationMs` | number \| null | 执行耗时毫秒 |
 | `prepareMs` / `executionMs` | number \| null | 准备耗时 / 纯执行耗时（有数据时给出） |
 | `machineId` | string \| null | 执行机器标识：物理机为其 `machineId`（如 `gj-pc`），GA 执行机为 `ga-ci`（尚未分配为 `null`） |
-| `machineKind` | string \| null | `'physical'` 或 `'ga'`（未分配时为 `'physical'` 或 `null`，分配后必有明确值）——**标识走了哪类机器** |
+| `machineKind` | string \| null | `'physical'` 或 `'ga'`——**标识走了哪类机器**：GA 派发单元从 Hub 决定分给 GA 起 `machineKind` 即为 `'ga'`（即使尚未关联 `runId`，此时 `machineId` 仍为 `null`）；物理机单元分配后为 `'physical'`，未分配时为 `'physical'` 或 `null` |
 | `cpuModel` | string \| null | 执行机器 CPU 型号（GA 从 Job 日志硬件块回收真实 runner CPU 型号） |
 | `cpus` | number \| null | 执行机器逻辑 CPU 线程数 |
 | `memTotalMb` | number \| null | 执行机器总内存 MB |
@@ -222,6 +230,8 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 
 ## 8. CLI 命令与 HTTP API 对应表（`node test-hub/cli.mjs <cmd>`）
 
+> **版本一致提醒**：`cli.mjs` 只是上述 HTTP 接口的薄封装。跨分支验证时请使用 **`main` 检出中的最新 `test-hub/cli.mjs`**（写绝对路径调用）或直接调 HTTP `POST /v1/jobs`，不要在旧特性分支工作树里用相对路径 `node test-hub/cli.mjs` 执行旧版 `cli.mjs`（旧版可能仍带本地 `mirrorRoots` 同步逻辑并对非 `test/*` 分支误报「无法核实 origin 或同步测试分支」，服务端本身支持任意已推送分支）。
+
 | CLI 命令 | 对应接口 / 说明 |
 | --- | --- |
 | `estimate --repo xiaowang --test <f> [--test <f>...] [--tests-file <文件>] [--prefer ga\|physical]` | `POST /v1/estimates`（只预估不执行；`--tests-file` 支持换行文本或 JSON 字符串数组，与 `--test` 合并去重） |
@@ -257,6 +267,12 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
    - 动态视觉分片单元（依赖 Hub 视觉分片计划与证据链）；
    - 固定检查 token（`@docs`、`@browser-check`、`@voice`、`@server-typecheck`、`@game-build`）；
    - 非 `xiaowang` profile（`node` / `maven` / `gradle`）或不属于 GA 白名单路径模式的单元。
+   - **物理机独占测量（对多实例并发同样生效）**：分到物理机的上述 **FPS / 帧率渲染性能单元** 与 **动态视觉分片单元** 在物理调度账本中以 `exclusive` 独占测量单元派发（`test-hub/engine.mjs` `isExclusiveMeasurementUnit` → `engine.submit` 写入 ledger 单元顶层 `exclusive`，不改下发给 TestAgent 的 `spec`）。规则（复用 `tools/testing/scheduler-dispatch.mjs` `machineEligibility` 既有 `exclusive` 契约，容量拒绝码为 `NO_CAPACITY`，绝不会因排队等待空闲机而触发永久 `blocked`）：
+     - 独占单元只在完全空闲（`running + reserved = 0`，含已预留待启动窗口）的物理机启动；
+     - 独占单元在预留或运行期间，同机即使有多实例空余槽（`targetSlots` 扩容到 2/3），其它任何单元（普通单测、普通 E2E 或第二个独占单元）都不会派入同机（`#machineViews` 的 `exclusiveActive` / `activeCount` 把 `reserved` 与 `running` 一并计入）；
+     - 反向对称：机器上已有普通单元运行或预留时，独占视觉 / FPS 单元也不会并入该机；
+     - 普通单元之间仍按 `multi-instance` 标签 + CPU 预算规则正常多实例叠加，互不影响。
+     - 回归测试：`test-hub/tests/testhub-multi-instance-hub.test.mjs`（`exclusive visual / FPS measurement units never share a physical machine in either direction`、`ordinary units still pack multi-instance slots when no exclusive measurement is present`）。
    - 其余（`game-unit`、`server-unit`、`tooling` → GA `test-hub` 套件，非视觉非 FPS `game-e2e` → GA `playwright` 套件）按权重在两个池之间平滑加权轮询分配。
 3. **分支、GA 代码快照与音频全部由服务端准备（agent 只传分支名）**：
    - **服务端拉分支**（`test-hub/branch-sync.mjs`）：Hub `server.json` 可配置 `"branchRemotes": { "xiaowang": "https://github.com/<owner>/<private-repo>.git" }`（生产已配）。提交 `POST /v1/jobs` 时 Hub 服务端在 `plan` 前用 Hub 自身 GitHub token 把请求分支 fetch 到 seed 的 `refs/xw-testhub/fetched/<repo>/<branch>`（不改 `refs/heads/*`、不碰 worktree），据此锁定精确 SHA，物理 bundle、音频与 GA 都从这个 SHA 取。分支未 push 到远端时立即返回 `400 PLAN_FAILED` 并在 `error` 指明分支名提示先 push。未配置 `branchRemotes` 的仓库保持旧 `/v1/mirror`（`test/*` + 调用方 `mirrorRoots`）行为不变。
@@ -268,8 +284,8 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
    - **跨批次串行排队不放大总并发**：所有 Hub 发起的 `workflow_dispatch` 的 `ref` 固定为公开仓 baseRef（GA 设置 `ref`，默认 `main`），共享同一 `concurrency.group`（`tests-${{ github.ref }}`，无 `cancel-in-progress`），且 Hub 触发侧串行闸门（`isGaDispatchBlockingNewTrigger`）只在上一个 run 拿到并发锁后才触发下一个，避免 GitHub 只保留 1 个 pending 导致前一个 pending run 被取消。因此不同批次/不同 suite 的 workflow run 在 GitHub 侧串行执行，每个活跃 run 内部最多 `min(maxParallel, 文件数)` 个 matrix job 并发（不超 `maxParallel` 预算，且 `maxParallel ≤ 20`）。**评估结论**：拆成多个 GA run 若放在不同 ref 虽能同时跑，但 N 个 run × maxParallel matrix 会把并发放大到 N×maxParallel 超预算；若放在同一 ref 则受 `concurrency.group` 串行化，并发并不会增加，反而多付多份 `prepare`/`npm ci`/构建开销。所以由 Hub 把测试 list 合并成每 suite 单 run、用 matrix 分片吃满 `maxParallel` 是更优解（这也是 `max-parallel` 设计本意）。
    - **workflow ref 与代码 checkout 分离**：`workflow_dispatch` 用固定 `ref`（取编排 workflow 与 concurrency 组），Job 内三处 `actions/checkout` 统一 `ref` 为 `inputs.checkout_ref || github.ref`（Hub 传入 `checkout_ref = dispatch/<sha>`），因此 GA 真正 checkout 执行的是调用方分支的代码、测试与脚本。触发带 `tag`（dispatch id）并体现在 `run-name` 的 `[tag]` 中，Hub 按 `headBranch + [tag]` 精确关联 runId（未带 tag 的旧升级窗口运行才走保守时间窗兜底且不抢占带其它 tag 的 run）。
    - Hub 后台把 GA 执行结果与物理账本并入同一个批次 `id`：结果就绪以 SQLite（`unit_runs`）持久化行为准——日志回收按 GitHub Job 整批入库，**某文件一旦在库中有结果行（`passed`/`failed`）即立即落定**（运行中批次未产出的其它文件继续 `running`/`pending`，已产出的失败文件立即带断言错误与 `progress` 透出，不必等整个 workflow 跑完），**不受 Hub 重启丢失内存 `harvested` 标志或 `prepare`/`game-build` 非矩阵日志未回收的影响**，已完结批次绝不会从 `failed`/`passed` 回退成 `running`。
-   - 尚无结果行的文件按以下顺序兜底投影：`run.conclusion === 'cancelled'` → `cancelled`；`prepare` 未通过或 `game-build` 失败/超时/取消 → `blocked`（错误注明阶段）；矩阵 Job（排除 `prepare`/`game-build`）未全部完成或仍在日志回收宽限内（矩阵全部完成后 45s）→ `running`/`pending`；矩阵已落定后按兜底归类——矩阵中存在 `failure`/`timed_out` 任务标 `failed`（注明未产出结果的 Job 名），其余无结果文件标 `blocked`（被跳过或无结果输出）。
-   - GA 日志回收队列优先服务 Hub 统一批次钉住的 run（`pinnedRunIds`），其后才是其它已完成待回收任务与较新 run id（每轮最多 6 个 Job 日志），保证 Hub 发起的批次在公开仓高频 push 场景下不会被挤在队尾；`conclusion === 'skipped'` 的 Job 直接标记已处理，不下载日志也不占用回收配额。`preparing` 最终失败时对应 dispatch 全部单元转 `blocked` 并在 `error` 说明原因，立即唤醒长轮询。状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
+   - 尚无结果行的文件按以下顺序兜底投影：`run.conclusion === 'cancelled'` → `cancelled`；`prepare` 未通过（仅当 `prepare` 的 `conclusion` 已非空且非 `success` 才判未通过；仍在 `queued`/`in_progress` 时 `conclusion` 为 `null`，属于正常进行中，绝不提前判 `blocked`、绝不误触发终态回退或假 `blocked` 长轮询唤醒）或 `game-build` 失败/超时/取消（`failure`/`timed_out`/`cancelled`/`startup_failure`）→ `blocked`（错误注明阶段与真实 conclusion）；矩阵 Job（排除 `prepare`/`game-build`）未全部完成或仍在日志回收宽限内（矩阵全部完成后 180s；已完成 Job 的日志接口短暂 404 或空正文不标记已回收，下轮继续拉取）→ `running`/`pending`；矩阵已落定后按兜底归类——矩阵中存在 `failure`/`timed_out` 任务标 `failed`（注明未产出结果的 Job 名），其余无结果文件标 `blocked`（被跳过或无结果输出）。
+   - GA 日志回收队列优先服务 Hub 统一批次钉住的 run（`pinnedRunIds`，仅非终态批次钉住，终态后从名单移除），其后按「已完成终态日志（`needFinal`）优先、较新 run id 优先」排序（每轮最多 6 个 Job 日志），保证 Hub 发起的批次在公开仓高频 push 场景下不会被挤在队尾；`conclusion === 'skipped'` 的 Job 直接标记已处理，不下载日志也不占用回收配额。run 列表请求带 `If-None-Match` ETag：**收到 `304 Not Modified` 只跳过 run 列表覆盖，仍照常刷新 jobs 并补拉未回收日志**（避免稳态无新 run 时每轮 304 提前返回导致日志停拉）；已缓存为 `completed` 的钉住 run 不重复请求 `/runs/{id}` 元数据；掉出最近列表但仍有已完成未回收日志的桶保留到全部回收完再清理。`preparing` 最终失败时对应 dispatch 全部单元转 `blocked` 并在 `error` 说明原因，立即唤醒长轮询。状态与硬件取自 Job 日志的 `XW_HOST_CHUNK` / `XW_RESULT_CHUNK`。
    - 看板统一批次列表把已关联的 GA run 折叠进对应统一批次卡（硬件并入 `nodes`），不重复出现独立的 `ghci:` 卡片。
 
 ---
@@ -279,10 +295,10 @@ CLI 退出码：`0` 成功/通过（`watch` 因新增失败事件唤醒也为 `0
 - **工具链分发接口**（内部运维通道，不对测试任务调用方暴露 GA 控制）：`GET /v1/toolchain/manifest` 与 `GET|HEAD /v1/toolchain/windows-git` 接受 agent Bearer 或 admin Bearer。前者返回钉死版本 `tag`/`gitVersion`/`assetName`/`sha256`/`sizeBytes`；后者流式下发官方 `PortableGit 2.56.1.2` 包（Hub 首次从官方 Release 下载并校验 SHA256 后缓存在 `<dir>/toolchain-archives/`，多 TestAgent 拉取共享单飞与缓存）。TestAgent 生产 `main()` 启动自动拉取并验哈希安装到 `<agent.dir 同级>/toolchain/`，随后本进程及测试子进程 `git`/`bash`/`tar` 全部走该统一工具链。
 - **GA 镜像基线**：`test.yml` 固定 `runs-on: ubuntu-24.04`，避免 `ubuntu-latest` 滚动换版造成 git/coreutils 漂移。
 - **GA 实测硬件多配置摘要**：`/v1/viewer-status`、`/api/status` 中的 `githubCi` 除原有 `hostSummary`（最近单条硬件，保留兼容）外，新增 `hostSummaries` 数组：按 `cpuModel | cpus | memTotalMb | gpu.model` 去重保留**最近最多 10 组不同硬件配置**，按最近观测时间倒序，每项含 `{ cpuModel, cpus, memTotalMb, gpu, at, jobName, sampleJobs }`。看板 GA 概览用药丸标签展示权重 / `maxParallel` / 目标 / `ref` / Token 状态，并渲染最多 10 张紧凑硬件卡（CPU 去 `(R)/(TM)` 与频率尾缀、GPU 显示短标签，完整原文在鼠标悬停 `title` 中）。
-- **看板统一两层详情（先通用、后个性化）**：所有批次（统一 `source: 'testhub'`、GA `source: 'ga-ci'`、历史 `historyOnly`）共用**同一套通用详情组件**（`detailJobView` 将 GA `ciJobs`/已入库文件行与历史文件行规整为统一 `units` 视图后交给 `renderSelectedJob` 渲染 `#job-content`）。通用层包含状态徽章与批号、`仓库` 与分支/SHA 复制标签、四张 KPI（`已完成 / 总数`、`剩余估算`、`执行中单元`、`提交时间`）、进度条与图例、用例进度、`正在执行的测试`、`失败与异常摘要`、`测试单元明细`（筛选/排序/展开硬件与错误详情、GA Job 外链）。术语统一为 **`提交时间`** 与 **`已历时`**（KPI 副行：运行中 = 当前时间 − 提交时间；终态 = 完成时间（`finishedAt` 或最晚单元/Job 完成时间）− 提交时间，不再使用「创建时间」「xx 分钟前提交」）。已关联到统一批次的 GA run 的 `ciJobs` 与节点硬件优先从 Hub 的 pinned run 缓存（`ghCiReader.getRun(runId)`）读取，即使该 run 已掉出最近列表快照也不会丢 Job 明细。
+- **看板统一两层详情（先通用、后个性化）**：所有批次（统一 `source: 'testhub'`、GA `source: 'ga-ci'`、历史 `historyOnly`）共用**同一套通用详情组件**（`detailJobView` 将 GA `ciJobs`/已入库文件行与历史文件行规整为统一 `units` 视图后交给 `renderSelectedJob` 渲染 `#job-content`）。通用层包含状态徽章与批号、`仓库` 与分支/SHA 复制标签、四张 KPI（`已完成 / 总数`、`剩余估算`、`执行中单元`、`提交时间`）、进度条与图例、用例进度、`正在执行的测试`、`失败与异常摘要`、`测试单元明细`（筛选/排序/展开硬件与错误详情、GA Job 外链）。术语统一为 **`提交时间`**（详情 KPI 标签）与 **`耗时`**（KPI 副行 `耗时：...`：运行中 = 当前时间 − 提交时间；终态 = 完成时间（`finishedAt` 或最晚单元/Job 完成时间）− 提交时间；不再使用「已历时」「执行耗时」「xx 分钟前提交」；「创建时间」仅用于批次列表卡片的时间标签）。已关联到统一批次的 GA run 的 `ciJobs` 与节点硬件优先从 Hub 的 pinned run 缓存（`ghCiReader.getRun(runId)`）读取，即使该 run 已掉出最近列表快照也不会丢 Job 明细。
 - **服务端 git HTTPS 后端统一 OpenSSL**：Hub 与 TestAgent 的 git 网络子进程在 Windows 下统一带 `-c http.sslBackend=openssl` 与 `-c http.schannelCheckRevoke=false`（统一 PortableGit 2.56.1 的 schannel 在吊销服务器不可达时仍会报 `CRYPT_E_REVOCATION_OFFLINE`，改走 OpenSSL 配合包内 CA bundle 验证证书链；绝不设 `sslVerify=false`）。
 - **Hub 部署启停交接**：`server.mjs` 主进程收到 `SIGINT`/`SIGTERM` 完成 `close()`（停 HTTP/Socket.IO、关 SQLite 与引擎、写盘并释放协调锁）后显式 `process.exit(0)`，避免后台读取器定时器令进程残留；`deploy/test-hub/activate-remote.ps1` 在强杀旧 Hub 后执行 `Wait-Process` 并轮询 CIM 确认内核进程对象已回收，且仅当 `coordinator.lock` 记录的 PID 已无任何活进程时才删除残留锁文件，杜绝新旧实例交接时的 `COORDINATOR_BUSY` 竞态误回滚。
-- **看板个性化层（`#job-personalized`）与默认选中**：页面加载/刷新默认选中左侧列表可见第一条（最新一条）。详情内部阅读顺序为：通用概览（状态/仓库分支/4 KPI/进度）→ 通用摘要（正在执行的测试 / 失败与异常摘要）→ **个性化层 `#job-personalized`**（避免长文件明细把摘要推到深处）→ 通用 `测试单元明细` 列表。个性化层按类型展示各自特有部分：GA 批次展示 `GitHub Actions 运行`（Run 标题/编号与「在 GitHub 查看 Run ↗」外链）、`执行机器（抽象执行节点 · CPU / 内存）` 硬件卡（`GA 节点 #1..N`、短 CPU 型号、线程、内存、GPU 短标签）以及 `批次内执行任务 · GitHub Jobs` 表（Job 状态、CPU/内存、文件结果统计、执行耗时与 Job 外链）；历史物理批次展示执行机器硬件卡；关联了 GA Jobs 的统一活跃批次也会在下方列出该 GitHub Jobs 表。
+- **看板个性化层（`#job-personalized`）与默认选中**：页面加载/刷新默认选中左侧列表可见第一条（最新一条）。详情内部阅读顺序为：通用概览（状态/仓库分支/4 KPI/进度）→ 通用摘要（正在执行的测试 / 失败与异常摘要）→ **个性化层 `#job-personalized`**（避免长文件明细把摘要推到深处）→ 通用 `测试单元明细` 列表。个性化层按类型展示各自特有部分：GA 批次展示 `GitHub Actions 运行`（Run 标题/编号与「在 GitHub 查看 Run ↗」外链）、`执行机器（抽象执行节点 · CPU / 内存）` 硬件卡（`GA 节点 #1..N`、短 CPU 型号、线程、内存、GPU 短标签）以及 `批次内执行任务 · GitHub Jobs` 表（Job 状态、CPU/内存、文件结果统计、`耗时` 与 Job 外链）；历史物理批次展示执行机器硬件卡；关联了 GA Jobs 的统一活跃批次也会在下方列出该 GitHub Jobs 表。
 
 ---
 
@@ -318,7 +334,11 @@ npm run --silent diagnostics -- --file <agent-dir>/logs --trace-id <traceId> --j
 
 以下接口供看板管理弹框与管理员使用（均需 `Bearer adminToken`，看板弹框内令牌只存页面内存变量 `adminTokenMemory`）：
 
-- **GA 设置** `GET /v1/ga-config` / `POST /v1/ga-config`：只接受 `weight`（整数 0..100000，默认 **100**）、`owner`、`repo`、`workflowId`（默认 `test.yml`）、`ref`（默认 `main`）五个字段。旧 `slots` / `enabled` / `maxConcurrentJobs` 字段一律 400 拒绝，落盘 `ga-config.json` 热生效。看板「GA 设置」弹框对应编辑 `weight` 等这 5 个字段；看板顶部 GA 概览只展示权重、目标与最近实测硬件。
+- **GA 设置** `GET /v1/ga-config` / `POST /v1/ga-config`（均需 `Bearer adminToken`；`POST` 允许部分字段增量合并落盘 `ga-config.json` 并热生效，返回 `{ ok: true, config }`；`config` 字段为 `{ owner, repo, workflowId, ref, weight, maxParallel, hasToken, configured }`，绝不回显 token 本体）：只接受以下 **6 个字段**，其余字段一律 400 拒绝（含旧 `slots` / `enabled` / `maxConcurrentJobs`）：
+  - `weight`（整数 `0..100000`，默认 `100`；`0` 表示不按权重自动派 GA）；
+  - `maxParallel`（整数 **`1..20`**，默认 `5`；GA 全局并发预算上限，决定单 run matrix 分片数上限 `shards = min(maxParallel, 文件数)` 与 GA 串行闸门预算）；
+  - `owner`、`repo`（非空且不含 `..`）、`workflowId`（默认 `test.yml`）、`ref`（默认 `main`，字符集 `[A-Za-z0-9][A-Za-z0-9/._-]*`）。
+  CLI 对应命令：`node test-hub/cli.mjs ga-config [--weight 100] [--max-parallel 1..20] [--owner O] [--repo R] [--workflow-id W] [--ref REF]`（不带参数为 `GET`，带任意参数为 `POST`）。看板「GA 设置」弹框可编辑 `weight`、`maxParallel`（`1..20`）与目标字段；看板顶部 GA 概览展示权重、`maxParallel`、目标、Token 状态与最近实测硬件卡。
 - **物理机设置** `POST /v1/nodes/<id>/policy`（及 `/remark`、`/labels`）：`weight`（整数 ≥1，默认 **5**）、`enabled`、`delivery`、`cpuBudget`（按机器独立的 CPU 预算补丁；全局仅保留默认预算，看板无全局预算修改弹框）。看板设置弹框统一走 `settingsWrite` 白名单（`POST` 字面量仅允许在 `settingsWrite` 与固定错误上报函数 `reportPageError` 各出现 1 次，由架构测试 DASH 门禁强制）；本地 `viewer.mjs` 对设置写要求调用方自带 Bearer token 原样转发，对 `/v1/error-logs` 免 token 转发。
 - **看板物理机卡片区排版**：物理机网格第一张卡为 **「AnZhi Server」纯展示卡**（`/api/status`、`/v1/viewer-status` 的顶层 `anzhiServer` 字段：`displayOnly: true`，展示 CPU 使用率/型号、可用与总内存 `freeMemMb`/`totalMemMb`、D 盘存储 `diskDrive`（`'D:\\'`）/`diskFreeBytes`/`diskTotalBytes`、Hub 版本 `hubVersion` 与宿主机在线状态）。**它只用于展示 AnZhi 宿主机状况，不进 `nodes` 数组、不计入物理机数量或容量/权重统计、不参与调度，也没有设置/启停按钮。**
 - **WebSocket 规则不变**：物理 Hub 与物理 TestAgent 之间的六个控制操作（`health`/`pull`/`accept`/`started`/`renew`/`done`）只走 Socket.IO（`test-hub/socket.mjs`，Engine.IO 路径 `/v1/agent/io`），不提供 HTTP POST 后备；浏览器看板保持 HTTP GET 轮询（不建 WebSocket/SSE）。GA 不装 TestAgent、不连 Hub，只由 Hub 单向调用 GitHub API。

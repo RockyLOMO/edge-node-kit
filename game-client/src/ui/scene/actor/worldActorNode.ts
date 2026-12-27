@@ -18,21 +18,22 @@ import { SLOTS, type FacingDir, type HumanBodyProfileId, type Look, type NpcUnif
 import { renderCharacter4DirInner, renderCharacterSVG, type ActorGesture, type CharacterProp, type CharacterRenderOptions } from '../../../renderers/actor/character';
 import { renderSkuCargoCrate } from '../../../renderers/fixtures/marketFixtures';
 import type { CharacterEquippedBagsView } from '../../../renderers/inventory/bagArt';
+import { applyClothingSelection, isEmptySlotId } from '../../../../../shared/actor/clothing';
+import type { OutdoorPresentation } from '../../../core/scene/actor/outdoorPresentation';
 import { renderPet4DirInner } from '../../../renderers/actor/pets';
 import type { MountedEntitySubparts, SceneRenderer, WorldBoundingBox } from '../rendering/sceneRenderer';
 import { sharedSvgTemplateCache } from '../rendering/svgCache';
 
-import { actorArtTransform, HOME_INDOOR_PROFILE, type ActorArtFrame, type IndoorActorProfile } from '../../../core/scene/actor/indoorActorProfile';
+import { actorArtTransform, HOME_INDOOR_PROFILE, WORLD_HUMAN_ART, WORLD_HUMAN_FRAME, type ActorArtFrame, type IndoorActorProfile } from '../../../core/scene/actor/indoorActorProfile';
 
 /** 世界里人物与宠物的统一比例：320×400 的角色画布 × 0.265 ≈ 106 高 */
-export const WORLD_ACTOR_SCALE = 0.265;
+export const WORLD_ACTOR_SCALE = WORLD_HUMAN_FRAME.scale;
 /** 宠物画布 100×100 的世界比例（和小屋一致） */
 export const PET_ACTOR_SCALE = HOME_INDOOR_PROFILE.pet.scale;
 /** 人物美术画布和脚点在画布里的位置（artEl 的 translate 把它挪到节点原点） */
-export const HUMAN_ART = { width: 320, height: 400, footX: 160, footY: 356 } as const;
+export const HUMAN_ART = WORLD_HUMAN_ART;
 /** 宠物美术画布和脚点（画布底边中点） */
 export const PET_ART = HOME_INDOOR_PROFILE.pet;
-const DEFAULT_HUMAN_FRAME: ActorArtFrame = { ...HUMAN_ART, scale: WORLD_ACTOR_SCALE };
 export type ActorArtKind = 'human' | 'pet';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -42,7 +43,7 @@ export function actorScaleOf(kind: ActorArtKind, profile?: IndoorActorProfile): 
 }
 
 function frameOf(kind: ActorArtKind, profile?: IndoorActorProfile): ActorArtFrame {
-  return profile?.[kind] ?? (kind === 'pet' ? PET_ART : DEFAULT_HUMAN_FRAME);
+  return profile?.[kind] ?? (kind === 'pet' ? PET_ART : WORLD_HUMAN_FRAME);
 }
 
 /**
@@ -72,14 +73,30 @@ export interface HumanActorArt {
   readonly seated?: boolean;
   /** 坐姿画面的朝向（renderCharacterSVG 内部对 left 自带镜像，调用方不要再翻 flipEl） */
   readonly seatedFacing?: FacingDir;
+  /** Scale seated profiles about the board contact when a physical surface is supplied. */
+  readonly seatContact?: boolean;
   /** 手持 / 推车载货里的具体商品 SKU id（画真实商品原画，不画通用纸箱） */
   readonly cargoSkus?: readonly string[];
   /** 正面招手（被玩家叫住时），或一个真实手势（48 号：握方向盘 `steer`、刷卡 `tap_card`；只在正面画面里画） */
-  readonly gesture?: 'wave' | Exclude<ActorGesture, 'none'>;
+  readonly gesture?: Exclude<ActorGesture, 'none'>;
   /** 站姿工作动作沿用四向手掌锚点。坐姿和原驾驶手势保持正面。 */
   readonly directionalGesture?: boolean;
   /** 随身标记：手提包放进了购物车（挂在人物旁边的小提示牌） */
   readonly badge?: 'bag-in-cart';
+}
+
+/** A temporary outdoor layer keeps the same sockets and appearance key as equipped art. */
+export function outdoorActorArt(art:HumanActorArt, outdoor?:OutdoorPresentation):HumanActorArt {
+  if (!outdoor || !art.look?.outfit || art.seated || art.uniform || art.prop && art.prop!=='none' || art.cargoSkus?.length) return art;
+  const {outfit}=art.look, bags=art.equippedBags;
+  const handsFree=!art.handItems?.left && !art.handItems?.right && !art.gesture &&
+    !bags?.leftHandBag && !bags?.rightHandBag && !bags?.leftHandheldId && !bags?.rightHandheldId &&
+    (bags ? true : isEmptySlotId(outfit.bag) && isEmptySlotId(outfit.wand));
+  const look=outdoor.outerwear && outdoor.outerwear!==outfit.outerwear
+    ? {...art.look,outfit:applyClothingSelection(outfit,'outerwear',outdoor.outerwear)} : art.look;
+  if (handsFree && outdoor.umbrella) return {...art,look,equippedBags:{...bags,rightHandheldId:'umbrella_basic'}};
+  if (handsFree && outdoor.watering) return {...art,look,gesture:'water',directionalGesture:true};
+  return look===art.look ? art : {...art,look};
 }
 
 export interface WorldActorNode {
@@ -150,8 +167,9 @@ export function humanActorArtKey(art: HumanActorArt, profile?: IndoorActorProfil
     : '';
   return [
     profile?.id ?? '', app?.skin ?? '', app?.eyes ?? '', app?.bodyType ?? 'girl',
+    app?.styling?.hair ?? '', app?.styling?.face ?? '', app?.styling?.accessory ?? '',
     o ? SLOTS.map((slot) => o[slot] ?? '').join('|') : '',
-    art.bodyProfile ?? '', art.uniform ?? '', art.prop ?? 'none', art.seated ? 'sit' : 'stand', art.seated ? (art.seatedFacing ?? 'down') : '',
+    art.bodyProfile ?? '', art.uniform ?? '', art.prop ?? 'none', art.seated ? 'sit' : 'stand', art.seated ? (art.seatedFacing ?? 'down') : '', art.seatContact ? 'hip' : '',
     (art.cargoSkus ?? []).join(','), art.gesture ?? 'none', art.directionalGesture ? 'four-directions' : '', art.badge ?? 'none', bagPart,
     art.handItems?.left??'', art.handItems?.right??'',
   ].join('#');
@@ -160,7 +178,7 @@ export function humanActorArtKey(art: HumanActorArt, profile?: IndoorActorProfil
 /** 画人物内层（四向站立，或单一坐姿画面） */
 function humanInner(content: Content, art: HumanActorArt): string {
   // 真实手势（握方向盘、刷卡）：交给肢体解析器画到掌心锚点上；招手沿用原来的招手姿态
-  const gesture = art.gesture && art.gesture !== 'wave' ? art.gesture : undefined;
+  const gesture = art.gesture === 'wave' && !art.seated ? undefined : art.gesture;
   const cargoSkus = art.cargoSkus?.length ? art.cargoSkus : undefined;
   // 非推车 / 非抱箱姿势但仍有剩余货物时，在胸前画一小筐具体 SKU（推车与抱箱已由 propSVG 自带 SKU 货筐）
   // 抱箱（prop==='box'）与推车（prop==='trolley'）已由 propSVG 自带 SKU 货筐，只有非这两种持物状态才在胸前补一小筐
@@ -170,6 +188,7 @@ function humanInner(content: Content, art: HumanActorArt): string {
   if (art.seated || (gesture && !art.directionalGesture)) {
     return strip(renderCharacterSVG(art.look, content, {
       pose: art.seated ? 'sit' : 'stand', expression: 'smile', facing: art.seated ? (art.seatedFacing ?? 'down') : 'down', bodyProfile: art.bodyProfile,
+      seatContact: art.seatContact, shadow: art.seatContact ? false : undefined,
       uniform: art.uniform, prop: art.prop, equippedBags: art.equippedBags, handItems:art.handItems, gesture, ...(cargoSkus ? { cargoSkus } : {}),
     })) + handCargoMarkup;
   }

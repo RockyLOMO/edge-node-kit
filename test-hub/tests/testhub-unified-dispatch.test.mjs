@@ -15,6 +15,7 @@ import {
   allocateExecutionTargets,
   planGaDispatches,
   projectGaDispatchUnits,
+  GA_MATRIX_LOG_HARVEST_GRACE_MS,
   gaSuiteForItem,
   estimateExecutionDuration,
   classifySelectorsForEstimate,
@@ -170,6 +171,11 @@ test('GA dispatch 分组切块不混 suite、默认 shards 不超文件数且 �
   assert.equal(liveUnits[0].cpus, 4);
   assert.equal(liveUnits[0].memTotalMb, 16000);
   assert.equal(liveUnits[0].gpuModel, 'virtual-gpu');
+  // GA 单元自派发规划起池归属即为 'ga'（未关联 runId 时 machineId 为 null、machineKind 仍为 'ga'），供看板提前标出 GA
+  const plannedGaUnits = projectGaDispatchUnits({ ...d, state: 'planned', runId: null }, null, []);
+  assert.equal(plannedGaUnits[0].state, 'pending');
+  assert.equal(plannedGaUnits[0].machineId, null);
+  assert.equal(plannedGaUnits[0].machineKind, 'ga');
   for (const u of liveUnits) {
     assert.ok(!('externalUrl' in u) && !('htmlUrl' in u) && !('runId' in u), 'GA 单元不暴露外部 URL/runId');
   }
@@ -189,6 +195,36 @@ test('GA dispatch 分组切块不混 suite、默认 shards 不超文件数且 �
   );
   assert.equal(prepFail[0].state, 'blocked');
   assert.ok(prepFail[0].error.includes('prepare'));
+
+  // 回归：prepare / game-build 仍 queued 或 in_progress（conclusion === null）时绝不提前判 blocked（否则批次假终态 blocked 后回退 running/passed 并误唤醒长轮询）
+  for (const prepStatus of ['queued', 'in_progress']) {
+    const prepRunning = projectGaDispatchUnits(
+      { ...d, files: ['game-client/tests/unit/a0.test.ts'] },
+      {
+        run: { id: 9002, status: prepStatus === 'queued' ? 'queued' : 'in_progress', conclusion: null },
+        jobs: [
+          { id: 21, name: 'prepare', status: prepStatus, conclusion: null, harvested: false },
+          { id: 22, name: 'game-unit-1-of-1', status: prepStatus, conclusion: null, harvested: false },
+        ],
+      },
+      [],
+    );
+    assert.notEqual(prepRunning[0].state, 'blocked', `prepare ${prepStatus} 不得判 blocked`);
+    assert.equal(prepRunning[0].error, null);
+    assert.equal(prepRunning[0].state, prepStatus === 'queued' ? 'pending' : 'running');
+  }
+  const buildRunning = projectGaDispatchUnits(
+    { ...d, files: ['game-client/tests/unit/a0.test.ts'] },
+    {
+      run: { id: 9003, status: 'in_progress', conclusion: null },
+      jobs: [
+        { id: 31, name: 'prepare', status: 'completed', conclusion: 'success', harvested: true },
+        { id: 32, name: 'game-build', status: 'in_progress', conclusion: null, harvested: false },
+      ],
+    },
+    [],
+  );
+  assert.equal(buildRunning[0].state, 'running');
 
   // GA 终态无结果行 / Job completed_at 缺失时：finishedAt 退回其它 Job completed_at 或 Run updated_at（供已历时 = 结束 − 创建）
   const gaRunEndIso = '2026-12-27T00:10:00.000Z';
@@ -245,8 +281,13 @@ test('GA 单元投影：Hub 重启丢失内存 harvested 后，SQLite 已有结�
   for (const u of units.slice(0, 5)) assert.deepEqual(u.progress, { total: 3, passed: 3, failed: 0, skipped: 0 });
   assert.equal(units[5].error, 'AssertionError r5');
 
-  // 矩阵 Job 完成但日志迟迟未回收：超过宽限期后无行兜底也必须落定（failedMatrixNames → failed，不永久 running）
-  const oldIso = new Date(Date.now() - 60_000).toISOString();
+  // 矩阵 Job 完成但日志仍在正常回收（宽限内未超 GA_MATRIX_LOG_HARVEST_GRACE_MS）：未落库文件保持 running，绝不提前报 blocked/failed
+  const oldIso = new Date(Date.now() - (GA_MATRIX_LOG_HARVEST_GRACE_MS + 20_000)).toISOString();
+  const stillHarvestingJobs = jobs.map((j) => (j.name.startsWith('playwright') ? { ...j, completedAt: new Date(Date.now() - 60_000).toISOString() } : j));
+  const earlyUnits = projectGaDispatchUnits({ ...dispatch, files: ['game-client/tests/e2e/missing.spec.ts'] }, { run: { id: 51946859032, status: 'completed', conclusion: 'success' }, jobs: stillHarvestingJobs.map((j) => ({ ...j, conclusion: j.name.startsWith('playwright') ? 'success' : j.conclusion })) }, []);
+  assert.equal(earlyUnits[0].state, 'running', '完成 60s 但仍在日志回收宽限内时保持 running（防 15 文件提前 blocked 后又翻 passed）');
+
+  // 超过宽限期后无行兜底也必须落定（failedMatrixNames → failed，不永久 running）
   const agedJobs = jobs.map((j) => (j.name.startsWith('playwright') ? { ...j, completedAt: oldIso } : j));
   const agedUnits = projectGaDispatchUnits({ ...dispatch, files: ['game-client/tests/e2e/missing.spec.ts'] }, { run: { id: 51946859032, status: 'completed', conclusion: 'failure' }, jobs: agedJobs }, []);
   assert.equal(agedUnits[0].state, 'failed');
@@ -949,6 +990,20 @@ test('Hub GA 泵循环：不顶掉 concurrency 组排队中的 dispatch，且被
   const sub = await api('POST', '/v1/jobs', { repo: 'xiaowang', branches: ['main'], tests: [...uFiles, ...eFiles, ...sFiles], prefer: 'ga' });
   assert.equal(sub.status, 200, JSON.stringify(sub.json).slice(0, 300));
   const jobId = sub.json.id;
+
+  // 统一摘要透出 prefer；GA 派生单元自创建起 machineKind='ga'（未关联 runId 时 machineId=null，绝不混物理机 id）；
+  // /v1/batches 的 machineKind 过滤与实际池标签一致（混合批次在 physical 与 ga 筛选下都命中）。
+  const sumEarly = (await api('GET', `/v1/jobs/${jobId}`)).json;
+  assert.equal(sumEarly.prefer, 'ga');
+  const gaUnitsEarly = sumEarly.units.filter((u) => u.machineKind === 'ga');
+  assert.ok(gaUnitsEarly.length > 0, 'prefer=ga 批次包含 GA 池单元');
+  assert.ok(gaUnitsEarly.every((u) => u.machineId === null || u.machineId === 'ga-ci'), 'GA 池单元 machineId 只会是 null 或 ga-ci');
+  const bInGa = (await api('GET', `/v1/batches?machineKind=ga&limit=200`)).json;
+  assert.ok(bInGa.items.some((b) => b.id === jobId), '含 GA 单元的统一批次在 machineKind=ga 下可搜到');
+  if (sumEarly.units.some((u) => u.machineKind !== 'ga')) {
+    const bInPhys = (await api('GET', `/v1/batches?machineKind=physical&limit=200`)).json;
+    assert.ok(bInPhys.items.some((b) => b.id === jobId), '同时含物理单元的混合批次在 machineKind=physical 下也可搜到');
+  }
 
   // 1. 共 3 个 suite（game-unit / playwright / server-unit）→ 3 个 GA dispatch。第 1 个自动开跑，第 2 个触发后停在
   //    concurrency pending 排队（jobs 为空）；门禁必须拦住第 3 个触发，绝不把第 2 个顶掉（githubSupersessions 恒 0）。

@@ -251,6 +251,12 @@ export function isTerminalUnitState(state) {
  * - state / error / durationMs / startedAt / finishedAt / progress 与物理单元同一语义；
  * - 不携带任何 GitHub runId、URL、连接信息或内部 dispatch 字段。
  */
+/**
+ * 矩阵 Job 全部在 GitHub 侧完成后，等待 Hub 日志回收落库的最长宽限：
+ * MAX_LOG_FETCH_PER_CYCLE=6 串行温和拉日志，10+ 矩阵 Job 多批次并发时需多轮才能拉完（45s 曾把仍在正常回收的 15 个文件误判 blocked）。
+ */
+export const GA_MATRIX_LOG_HARVEST_GRACE_MS = 180_000;
+
 export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const jobs = Array.isArray(runEntry?.jobs) ? runEntry.jobs : [];
   const jobsById = new Map(jobs.map((j) => [Number(j.id), j]));
@@ -302,7 +308,7 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const allJobEndMs = Math.max(0, ...jobs.map((j) => Date.parse(j?.completedAt || '') || 0));
   // GA 结束时间兜底：Job completed_at → Run updated_at（GitHub 运行结束时会更新）；终态单元必须带出真实结束时间供已历时计算
   const gaEndMs = allJobEndMs || matrixEndMs || (runDone && runUpdatedMs ? runUpdatedMs : null);
-  const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > 45_000);
+  const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > GA_MATRIX_LOG_HARVEST_GRACE_MS);
   const failedMatrixNames = matrixJobs.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out').map((j) => String(j.name));
 
   return (dispatch.files ?? []).map((file) => {
@@ -316,7 +322,8 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
       branch: dispatch.branch ?? null,
       sha: dispatch.sha ?? null,
       machineId: dispatch.runId ? 'ga-ci' : null,
-      machineKind: dispatch.runId ? 'ga' : null,
+      // 池归属从 Hub 决定派给 GA 起就是 'ga'（即使尚未关联 runId）：看板与调用方据此立即标出 GA，不必等 runner 开跑
+      machineKind: 'ga',
       attempt: 1,
       ...hwOf(rows),
       prepareMs: null,
@@ -375,9 +382,14 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
       }
       return { ...base, state: 'cancelled', error: 'GitHub Actions 运行已取消', started: false, durationMs: gaEndMs !== null && run ? Math.max(0, gaEndMs - (toMsOrNull(run.createdAt) ?? gaEndMs)) : null, startedAt: run ? toMsOrNull(run.createdAt) : null, finishedAt: gaEndMs };
     }
-    if ((prepareJob && prepareJob.conclusion !== 'success') || (buildJob && ['failure', 'timed_out', 'cancelled'].includes(buildJob.conclusion))) {
-      const stage = prepareJob && prepareJob.conclusion !== 'success' ? 'prepare' : 'game-build';
-      return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${prepareJob?.conclusion ?? buildJob?.conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
+    // conclusion 为 null 表示 Job 仍在 queued/in_progress（GitHub 只在 completed 后写 conclusion）：
+    // 绝不能用 conclusion !== 'success' 把正在跑的 prepare 误判 blocked，否则批次假死终态 blocked、提前唤醒 wait 调用方后又回退 running/passed。
+    const prepareFailed = Boolean(prepareJob && prepareJob.conclusion != null && prepareJob.conclusion !== 'success');
+    const buildFailed = Boolean(buildJob && ['failure', 'timed_out', 'cancelled', 'startup_failure'].includes(buildJob.conclusion));
+    if (prepareFailed || buildFailed) {
+      const stage = prepareFailed ? 'prepare' : 'game-build';
+      const conclusion = prepareFailed ? prepareJob.conclusion : buildJob.conclusion;
+      return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
     }
     if (!matrixSettled) {
       const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');

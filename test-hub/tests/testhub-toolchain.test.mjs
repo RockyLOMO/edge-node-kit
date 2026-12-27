@@ -173,7 +173,7 @@ test('工具链下载安全门禁：Hub 包损坏/失败时回退 GitHub 官方�
   assert.equal(readdirSync(dir2).some((n) => n.startsWith('.download-')), false, '临时下载文件已清理');
 });
 
-test('看板交互约束：默认选中最新一条 + 物理/GA 共用通用详情组件（提交时间/已历时统一）+ 个性化层在通用层之后', () => {
+test('看板交互约束：默认选中最新一条 + 物理/GA 共用通用详情组件（提交时间/耗时统一）+ 批次卡片带池标签与创建时间 + 个性化层在通用层之后', () => {
   const dash = readFileSync(new URL('../dashboard.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../dashboard.html', import.meta.url), 'utf8');
   assert.ok(dash.includes('const listTop = filteredJobsList(sortedJobs)[0] || null;'), '选中源为左侧列表当前可见的第一条');
@@ -190,9 +190,11 @@ test('看板交互约束：默认选中最新一条 + 物理/GA 共用通用详�
     html.indexOf('class="duo-grid"') < html.indexOf('id="job-personalized"') && html.indexOf('id="job-personalized"') < html.indexOf('id="units-card"'),
     '阅读顺序：通用概览/摘要 → 个性化层 → 单元明细长列表',
   );
-  assert.ok(html.includes('<div class="kpi-label">提交时间</div>'), 'KPI 标签统一为提交时间');
-  assert.ok(!dash.includes('创建时间'), '术语统一：不再出现创建时间');
-  assert.ok(dash.includes('已历时 ${fmtSpanMs(span)}'), '已历时标签统一展示');
+  assert.ok(html.includes('<div class="kpi-label">提交时间</div>'), '详情 KPI 标签保持提交时间');
+  assert.ok(!html.includes('kpi-label">创建时间'), '详情 KPI 不出现创建时间');
+  assert.ok(!dash.includes('已历时') && !html.includes('已历时'), '看板不再出现「已历时」，统一称「耗时」');
+  assert.ok(!dash.includes('执行耗时') && !html.includes('执行耗时'), '看板不再出现「执行耗时」，统一称「耗时」');
+  assert.ok(dash.includes('setText(els.kpiSubmittedSub, batchElapsedText(job))'), '详情 KPI 副行与列表卡片共用耗时文案');
 
   const extractFn = (src, name) => {
     const idx = src.indexOf(`function ${name}(`);
@@ -246,6 +248,49 @@ test('看板交互约束：默认选中最新一条 + 物理/GA 共用通用详�
   assert.equal(spanFn(0), '0 秒');
   assert.equal(spanFn(264_939), '4 分 24 秒');
   assert.ok(!dash.includes("return fmtEtaSeconds(ms / 1000)"), '已历时不再复用 ETA 即将完成格式');
+
+  // 左侧批次列表（搜索框下方 #batch-list）卡片：先池标签（物理机 / GA / 物理机+GA），底部「创建时间 yyyy-MM-dd HH:mm:ss」紧跟「耗时：…」（终态与进行中统一称耗时）
+  assert.ok(dash.includes("'batch-elapsed mono'"), '批次卡片创建耗时元素');
+  assert.ok(dash.includes("'batch-pool"), '批次卡片创建执行池标签元素');
+  assert.ok(dash.includes("topLeft.append(pool, short)"), '执行池标签排在批次卡片最前');
+  assert.ok(dash.includes("created.appendChild(document.createTextNode('创建时间 '))"), '卡片时间前缀为创建时间');
+  assert.ok(dash.includes('metaLeft.append(created, elapsed)') && dash.includes('bottom.append(metaLeft, fracWrap)'), '创建时间与耗时紧跟排列，右侧为完成计数');
+  assert.ok(dash.includes('setText(item.time, fmtFullTime(num(j.submittedAt)))'), '卡片时间使用 yyyy-MM-dd HH:mm:ss 完整格式');
+  assert.ok(dash.includes('${batchPoolInfo(b).key}|${b.finishedAt || 0}|'), '列表重绘签名包含池归属与完成时间，池变化立即刷新');
+  // eslint-disable-next-line no-new-func
+  const elapsedTextFn = new Function(
+    'TERMINAL_JOB_STATES', 'str', 'jobElapsedSpanMs', 'fmtSpanMs',
+    extractFn(dash, 'batchElapsedText') + '\nreturn batchElapsedText;',
+  )(new Set(['passed', 'failed', 'blocked', 'cancelled']), str, elapsedFn, spanFn);
+  assert.equal(elapsedTextFn({ status: 'passed', submittedAt: t0, finishedAt: t0 + 100_000 }, t0 + 999_000), '耗时：1 分 40 秒');
+  assert.equal(elapsedTextFn({ status: 'failed', submittedAt: t0, units: [{ finishedAt: t0 + 60_000 }, { finishedAt: t0 + 265_000 }] }, t0 + 999_000), '耗时：4 分 25 秒');
+  assert.equal(elapsedTextFn({ status: 'running', submittedAt: t0 }, t0 + 59_000), '耗时：59 秒');
+  assert.equal(elapsedTextFn({ status: 'passed' }, t0 + 59_000), '耗时：—', '缺提交时间如实显示破折号不伪造 0');
+  assert.ok(!elapsedTextFn({ status: 'passed', submittedAt: t0, finishedAt: t0 }, t0).includes('即将完成'));
+
+  // 执行池判定：source=ga-ci → GA；统一批次按实际单元 machineKind / machineId（含未关联 runId 的 GA 单元 machineKind='ga'）与 nodes/ciJobs
+  // eslint-disable-next-line no-new-func
+  const poolInfoFn = new Function('str', extractFn(dash, 'batchPoolInfo') + '\nreturn batchPoolInfo;')(str);
+  assert.deepEqual(poolInfoFn({ source: 'ga-ci' }), { key: 'ga', label: 'GA' });
+  assert.deepEqual(poolInfoFn({ source: 'testhub', units: [{ machineKind: 'ga', machineId: null }] }), { key: 'ga', label: 'GA' }, 'GA 排队未关联 runId 也标 GA');
+  assert.deepEqual(poolInfoFn({ source: 'testhub', units: [{ machineKind: 'ga', machineId: 'ga-ci' }] }), { key: 'ga', label: 'GA' });
+  assert.deepEqual(poolInfoFn({ source: 'testhub', units: [{ machineKind: 'physical', machineId: 'gj-pc' }] }), { key: 'physical', label: '物理机' });
+  assert.deepEqual(
+    poolInfoFn({ source: 'testhub', units: [{ machineKind: 'ga', machineId: 'ga-ci' }, { machineKind: 'physical', machineId: 'xsy-pc' }] }),
+    { key: 'mixed', label: '物理机+GA' },
+    '混合批次标 物理机+GA',
+  );
+  assert.deepEqual(poolInfoFn({ source: 'testhub', prefer: 'ga', units: [{ machineKind: null, machineId: null }] }), { key: 'ga', label: 'GA' }, '未分配时回退 prefer');
+
+  // fmtFullTime 输出 yyyy-MM-dd HH:mm:ss
+  // eslint-disable-next-line no-new-func
+  const fullTimeFn = new Function('num', 'pad2', 'fmtClock', extractFn(dash, 'fmtFullTime') + '\nreturn fmtFullTime;')(
+    num, (n) => String(n).padStart(2, '0'), (ms) => {
+      const d = new Date(ms);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    },
+  );
+  assert.match(fullTimeFn(new Date(2026, 11, 27, 8, 5, 9).getTime()), /^2026-12-27 08:05:09$/, '时间格式严格为 yyyy-MM-dd HH:mm:ss');
 
   // 2) detailJobView：GA 卡（ciJobs + 入库文件行）规整为通用 units 视图，失败行带错误与用例进度，运行中未覆盖 Job 补充展示
   const U_STATES = { pending: 1, reserved: 1, running: 1, committing: 1, passed: 1, failed: 1, blocked: 1, cancelled: 1 };

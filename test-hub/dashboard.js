@@ -419,7 +419,7 @@
     return m ? `约 ${h} 小时 ${m} 分` : `约 ${h} 小时`;
   }
 
-  // 已历时是已发生的跨度，绝不能复用 ETA 的「即将完成」文案；0ms 显示「0 秒」
+  // 耗时是已发生的跨度（运行中为截至当前的跨度），绝不能复用 ETA 的「即将完成」文案；0ms 显示「0 秒」
   function fmtSpanMs(ms) {
     if (num(ms) === null || ms < 0) return '—';
     const sec = Math.floor(ms / 1000);
@@ -1234,13 +1234,18 @@
     });
   }
 
+  const batchElapsedRefs = new Map();
+
   function createBatchItem(job, key) {
     const root = el('button', 'batch-item');
     root.type = 'button';
     const top = el('div', 'batch-top');
+    const topLeft = el('span', 'batch-top-left');
+    const pool = el('span', 'batch-pool batch-pool-physical', '物理机');
     const short = el('span', 'batch-short mono');
+    topLeft.append(pool, short);
     const badge = el('span', 'status-badge b-muted');
-    top.append(short, badge);
+    top.append(topLeft, badge);
 
     const mid = el('div', 'batch-mid');
     const branch = el('span', 'batch-branch');
@@ -1248,13 +1253,20 @@
     mid.append(branch, sha);
 
     const bottom = el('div', 'batch-bottom');
+    const metaLeft = el('span', 'batch-meta-left');
+    const created = el('span', 'batch-created');
+    created.appendChild(document.createTextNode('创建时间 '));
     const time = el('span', 'batch-time mono');
+    created.appendChild(time);
+    const elapsed = el('span', 'batch-elapsed mono');
+    metaLeft.append(created, elapsed);
+    elapsed.title = '耗时：终态批次为完成时间 − 提交时间；进行中批次为当前时间 − 提交时间';
     const fracWrap = el('span', null);
     const alertDot = el('span', 'batch-alert-dot');
     alertDot.title = '该批次存在运行告警';
     const frac = el('span', 'batch-frac mono');
     fracWrap.append(alertDot, frac);
-    bottom.append(time, fracWrap);
+    bottom.append(metaLeft, fracWrap);
 
     const miniBar = el('div', 'batch-mini-bar');
     const miniFill = el('div', 'batch-mini-fill seg-running');
@@ -1262,10 +1274,11 @@
 
     root.append(top, mid, bottom, miniBar);
     root.addEventListener('click', () => selectJob(key, false));
-    return { root, short, badge, branch, sha, time, frac, alertDot, miniFill };
+    return { root, pool, short, badge, branch, sha, time, elapsed, frac, alertDot, miniFill };
   }
 
   function renderBatchList(sortedJobs, selectedId) {
+    batchElapsedRefs.clear();
     setText(els.batchCountLabel, String(sortedJobs.length));
     const filtersActive = Boolean(state.jobSearch.trim()) || state.jobStatusFilter !== 'all';
     setText(els.batchFilterNote, filtersActive ? '' : sortedJobs.length > MAX_BATCH_ITEMS ? `显示前 ${MAX_BATCH_ITEMS} 个` : '');
@@ -1280,18 +1293,26 @@
         const nc = normalizeCounts(j);
         const inputs = inputsOf(j);
         const first = inputs[0] || { branch: '', sha: '' };
-        setClass(item.root, `batch-item${j.source === 'ga-ci' ? ' is-ga' : ''}${selectedId && key === selectedId ? ' is-selected' : ''}`);
+        const poolInfo = batchPoolInfo(j);
+        setClass(item.root, `batch-item${poolInfo.key === 'ga' ? ' is-ga' : ''}${poolInfo.key === 'mixed' ? ' is-mixed' : ''}${selectedId && key === selectedId ? ' is-selected' : ''}`);
         setAttr(item.root, 'aria-current', selectedId && key === selectedId ? 'true' : 'false');
-        const isGaBatch = j.source === 'ga-ci';
-        item.root.title = isGaBatch ? `GA 批次：${str(j.title || key)}\n批号：${key}` : `批号：${key}`;
-        setText(item.short, isGaBatch ? (j.runNumber ? `GA #${j.runNumber}` : `GA ·${key.slice(-5)}`) : shortId(key));
+        setText(item.pool, poolInfo.label);
+        setClass(item.pool, `batch-pool batch-pool-${poolInfo.key}`);
+        item.pool.title = `执行池：${poolInfo.label}（按本批次实际执行单元归属统计）`;
+        const elapsedLabel = batchElapsedText(j);
+        setText(item.elapsed, elapsedLabel);
+        const baseTitle = `执行池：${poolInfo.label}\n批号：${key}`;
+        const createdTitle = num(j.submittedAt) !== null ? `\n创建时间：${fmtFullTime(num(j.submittedAt))}` : '';
+        item.root.title = `${baseTitle}${createdTitle}\n${elapsedLabel}`;
+        batchElapsedRefs.set(key, { job: j, elapsed: item.elapsed });
+        setText(item.short, j.source === 'ga-ci' ? (j.runNumber ? `GA #${j.runNumber}` : `GA ·${key.slice(-5)}`) : shortId(key));
         setText(item.badge, meta.label);
         setClass(item.badge, `status-badge ${meta.cls}`);
-        setText(item.branch, isGaBatch ? (str(j.title) || first.branch || 'GitHub Actions') : (first.branch || str(j.repo || '—')));
-        setText(item.sha, isGaBatch
+        setText(item.branch, j.source === 'ga-ci' ? (str(j.title) || first.branch || 'GitHub Actions') : (first.branch || str(j.repo || '—')));
+        setText(item.sha, j.source === 'ga-ci'
           ? `${first.branch || ''}${first.sha ? ` @${shortSha(first.sha)}` : ''}`
           : (first.sha ? `@${shortSha(first.sha)}${inputs.length > 1 ? ` +${inputs.length - 1}` : ''}` : (inputs.length > 1 ? `共 ${inputs.length} 个输入` : '')));
-        setText(item.time, fmtClock(num(j.submittedAt)));
+        setText(item.time, fmtFullTime(num(j.submittedAt)));
         setText(item.frac, `${nc.done}/${nc.total}`);
         setHidden(item.alertDot, visibleAlertsOf(j).length === 0);
         const pct = nc.total > 0 ? Math.max(0, Math.min(100, (nc.done * 100) / nc.total)) : 0;
@@ -1674,7 +1695,7 @@
     bar.replaceChildren(...segs);
   }
 
-  // 批次已历时（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / GA Job 完成最大值，运行中取当前时间）
+  // 批次耗时跨度（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / GA Job 完成最大值，运行中取当前时间）
   function jobElapsedSpanMs(job, nowMs = Date.now()) {
     const t0 = num(job && job.submittedAt);
     if (t0 === null || t0 <= 0) return null;
@@ -1705,6 +1726,36 @@
     return Math.max(0, t1 - t0);
   }
 
+  // 批次执行池标签（物理机 / GA / 物理机+GA）：按实际归集单元 machineKind / machineId 判定；
+  // GA 派发自创建起单元 machineKind 即为 'ga'（未关联 runId 时 machineId 仍为 null），因此排队期也能准确标出 GA。
+  function batchPoolInfo(job) {
+    const j = job && typeof job === 'object' ? job : {};
+    if (str(j.source) === 'ga-ci') return { key: 'ga', label: 'GA' };
+    const units = Array.isArray(j.units) ? j.units : [];
+    let hasGa = false;
+    let hasPhys = false;
+    for (const u of units) {
+      if (!u || typeof u !== 'object') continue;
+      const mid = str(u.machineId);
+      if (u.machineKind === 'ga' || mid === 'ga-ci' || mid.startsWith('ga-ci:')) hasGa = true;
+      else if (u.machineKind === 'physical' || mid !== '') hasPhys = true;
+    }
+    const nodes = Array.isArray(j.nodes) ? j.nodes : [];
+    if (!hasGa && (nodes.some((n) => n && n.machineKind === 'ga') || (Array.isArray(j.ciJobs) && j.ciJobs.length > 0))) hasGa = true;
+    if (!hasPhys && nodes.some((n) => n && n.machineKind === 'physical' && n.machineId !== 'ga-ci' && !str(n.machineId).startsWith('ga-ci:'))) hasPhys = true;
+    if (hasGa && hasPhys) return { key: 'mixed', label: '物理机+GA' };
+    if (hasGa) return { key: 'ga', label: 'GA' };
+    if (hasPhys) return { key: 'physical', label: '物理机' };
+    if (j.prefer === 'ga') return { key: 'ga', label: 'GA' };
+    return { key: 'physical', label: '物理机' };
+  }
+
+  // 统一耗时文案：终态与进行中均称「耗时」（终态 = 完成 − 提交；进行中 = 当前 − 提交，每秒刷新）
+  function batchElapsedText(job, nowMs = Date.now()) {
+    const span = jobElapsedSpanMs(job, nowMs);
+    return span === null ? '耗时：—' : `耗时：${fmtSpanMs(span)}`;
+  }
+
   function updateKpiSubmittedSub(job) {
     if (!job) return;
     const ts = num(job.submittedAt);
@@ -1714,10 +1765,10 @@
       els.kpiSubmittedSub.title = '';
       return;
     }
-    setText(els.kpiSubmittedSub, `已历时 ${fmtSpanMs(span)}`);
+    setText(els.kpiSubmittedSub, batchElapsedText(job));
     els.kpiSubmittedSub.title = TERMINAL_JOB_STATES.has(str(job.status))
-      ? `提交时间：${fmtFullTime(ts)} · 完成时间：${fmtFullTime(ts + span)}（终态批次已历时 = 完成时间 − 提交时间）`
-      : `提交时间：${fmtFullTime(ts)}`;
+      ? `提交时间：${fmtFullTime(ts)} · 完成时间：${fmtFullTime(ts + span)}（耗时 = 完成时间 − 提交时间）`
+      : `提交时间：${fmtFullTime(ts)}（进行中耗时 = 当前时间 − 提交时间）`;
   }
 
   function renderActiveSummary(job, nc) {
@@ -2290,7 +2341,7 @@
     return items.map((b) => {
       const nc = normalizeCounts(b);
       const jobSig = Array.isArray(b.ciJobs) ? b.ciJobs.map((j) => `${j.status}:${j.conclusion || ''}`).join(',') : '';
-      return `${b.id}|${b.status}|${b.paused ? 1 : 0}|${nc.done}|${nc.total}|${b.nodes ? b.nodes.length : 0}|${jobSig}`;
+      return `${b.id}|${b.status}|${b.paused ? 1 : 0}|${nc.done}|${nc.total}|${b.nodes ? b.nodes.length : 0}|${batchPoolInfo(b).key}|${b.finishedAt || 0}|${jobSig}`;
     }).join('\n');
   }
 
@@ -2632,7 +2683,7 @@
           linkCell,
         ];
       });
-      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '执行耗时', '外链'], rows));
+      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '耗时', '外链'], rows));
       container.appendChild(jobSec);
     }
 
@@ -2719,6 +2770,9 @@
     if (useEl) setAttr(useEl, 'href', state.userPaused ? '#i-play' : '#i-pause');
 
     if (currentJob && !els.jobContent.hidden) updateKpiSubmittedSub(currentJob);
+    for (const ref of batchElapsedRefs.values()) {
+      if (!TERMINAL_JOB_STATES.has(str(ref.job && ref.job.status))) setText(ref.elapsed, batchElapsedText(ref.job));
+    }
   }
 
   function clearNextTimer() {

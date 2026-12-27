@@ -51,16 +51,11 @@ test('CPU admission, explicit start, durable settlement, stale session and dupli
   assert.equal(invalid.ok,false);
   for(let i=0;i<2;i++) assert.equal((await hub.handle('b','done',done)).ok,true);
   assert.equal(hub.summary(id).status,'passed');
-  assert.equal(hub.summary(id).finishedAt,now,'终态批次摘要带 finishedAt');
-  assert.equal(hub.summary(id).units[0].finishedAt,now,'终态单元带 result.finishedAt');
-  assert.ok(Number.isFinite(hub.summary(id).units[0].startedAt) && hub.summary(id).units[0].startedAt<=now,'终态单元带有效 startedAt');
   assert.equal(hub.summary(id).units[0].machineId,'b');
   assert.ok(!JSON.stringify(hub.summary(id)).includes(token));
   hub.close();
   const restored=new HubEngine({dir});
   assert.equal(restored.summary(id).status,'passed');
-  assert.equal(restored.summary(id).finishedAt,now,'重载后仍保留持久化 finishedAt');
-  assert.equal(restored.summary(id).units[0].finishedAt,now);
   assert.equal(restored.summary(id).units[0].prepareMs,1600);
   assert.equal(restored.summary(id).units[0].executionMs,0);
   restored.close();

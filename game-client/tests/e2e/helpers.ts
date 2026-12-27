@@ -489,39 +489,84 @@ type TapProbeHost = Window & { __e2eTapProbe?: TapProbe };
  * 真实点一下目标的中心（可以用 position 指定元素内的偏移），按之前先确认这个点上最上面的是它自己。
  * 场景里的东西（家具、商品、设施、货架）常常被走到前面的小伙伴、居民或飘着的泡泡挡住：`click({ force: true })` 不看点击点上是谁，
  * 挡住的时候那一下就点到别的东西上去了（2026-12-10 测试服1 上：宠物挡住了玩具箱，理货员挡住了货架上的水）。
- * 这里等到点击点空出来再按，最多等 15 秒 × 机器倍率；目标在屏幕外时先等它进到屏幕里。
+ * 这里等到点击点空出来再按，最多等 options.timeoutMs ?? 15 秒 × 机器倍率。
+ * 未显式指定 position 时，若 bbox 中心落在视口外或被浮层（如顶部 HUD）盖住、但目标仍有一部分在屏幕内露出，
+ * 会在目标的可见区域内另选同样「最上层是目标自己」的点（如高大公交车停靠时 bbox 中心在屏幕顶边上方 20px、车身门窗仍完整露出的情况），
+ * 绝不点被别的东西挡住的点；目标完全在屏幕外时先等它进到屏幕里。指定 position 时严格只用该偏移点。
  *
  * 点完还要确认这一下确实落在目标身上：「检查」和「按下去」之间隔着一个来回，这几十毫秒里刚冒出来的东西
  * （主角走到设施跟前后才出现的可点气泡、正在做入场动画的浮层）可能正好盖住这个点，把这一下接走
  * （2026-12-11 测试服1 上：关上衣柜后「重播」气泡接走了紧接着的那一下，衣柜没有重新打开）。
  * 确认落在别的东西上就不算点过，等它让开再点；页面没有派发 click（拖动、被浏览器接管的触摸）时按原来的一次算数。
  */
-export async function tapWhenClear(page: Page, target: Locator, options: { position?: { x: number; y: number }; message?: string } = {}): Promise<void> {
-  const budget = scaledTimeout('UI_READY', 15_000);
+export async function tapWhenClear(page: Page, target: Locator, options: { position?: { x: number; y: number }; message?: string; timeoutMs?: number } = {}): Promise<void> {
+  const budget = options.timeoutMs ?? scaledTimeout('UI_READY', 15_000);
   const deadline = performance.now() + budget;
   const size = page.viewportSize();
+  let noBox = 0, outOfView = 0, covered = 0, missed = 0, lastPoint = '';
+  let lastInfo = '（尚未拿到 boundingBox 或点位）';
   for (;;) {
-    const box = await target.boundingBox();
+    // 目标暂时不存在 / 刚离开屏幕（如公交靠站窗口结束）时短超时返回 null 继续预算内轮询，
+    // 不能用默认 22.5s+ 的 boundingBox 超时直接把整轮抛成 TimeoutError（helpers 契约是预算内轮询）。
+    const remaining = Math.max(100, deadline - performance.now());
+    const box = await target.boundingBox({ timeout: Math.min(1500, remaining) }).catch(() => null);
     if (box && size) {
-      const x = box.x + (options.position?.x ?? box.width / 2);
-      const y = box.y + (options.position?.y ?? box.height / 2);
-      if (x >= 0 && y >= 0 && x < size.width && y < size.height) {
+      const candidates: { x: number; y: number }[] = [];
+      if (options.position) {
+        candidates.push({ x: box.x + options.position.x, y: box.y + options.position.y });
+      } else {
+        const ix0 = Math.max(0, box.x), iy0 = Math.max(0, box.y);
+        const ix1 = Math.min(size.width, box.x + box.width), iy1 = Math.min(size.height, box.y + box.height);
+        if (ix1 > ix0 && iy1 > iy0) {
+          candidates.push({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+          candidates.push({ x: (ix0 + ix1) / 2, y: (iy0 + iy1) / 2 });
+          for (const fy of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+            for (const fx of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+              candidates.push({ x: ix0 + (ix1 - ix0) * fx, y: iy0 + (iy1 - iy0) * fy });
+            }
+          }
+        }
+      }
+      const first = candidates[0];
+      lastPoint = `point=(${first ? `${first.x.toFixed(1)},${first.y.toFixed(1)}` : 'n/a'}) box=${JSON.stringify(box)}`;
+      const usable = candidates.filter((p) => p.x >= 0 && p.y >= 0 && p.x < size.width && p.y < size.height)
+        .filter((p, i, arr) => arr.findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) < 1) === i);
+      if (usable.length) {
         // 在目标的上下文里比较：窗口捕获阶段记下 click 的目标是不是目标自己（或它的子孙）
-        const clear = await target.evaluate((node, point) => {
-          const top = document.elementFromPoint(point.x, point.y);
-          if (!top || (top !== node && !node.contains(top))) return false;
-          const host = window as TapProbeHost;
-          if (host.__e2eTapProbe) window.removeEventListener('click', host.__e2eTapProbe.handler, true);
-          const probe: TapProbe = { landed: null, handler: () => undefined };
-          probe.handler = (e: Event) => {
-            probe.landed = e.target instanceof Node && (e.target === node || node.contains(e.target));
+        const probeRes = await target.evaluate((node, arg) => {
+          const fmt = (el: Element | null): string => {
+            if (!el) return 'null';
+            const cls = typeof el.getAttribute === 'function' ? (el.getAttribute('class') || '') : '';
+            const bus = el.closest?.('.town-bus') as SVGGElement | null;
+            const busInfo = bus ? ` bus[route=${bus.getAttribute('data-bus-route')},stop=${bus.getAttribute('data-bus-stop')},phase=${bus.getAttribute('data-bus-phase')},door=${bus.getAttribute('data-door-open')},tap=${bus.getAttribute('data-tappable')},tf=${bus.getAttribute('transform')}]` : '';
+            const r = el.getBoundingClientRect();
+            return `${el.tagName}${cls ? '.' + cls.trim().replace(/\s+/g, '.') : ''}[rect=${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)}]${busInfo}`;
           };
-          host.__e2eTapProbe = probe;
-          window.addEventListener('click', probe.handler, true);
-          return true;
-        }, { x, y });
-        if (clear) {
-          await page.mouse.click(x, y);
+          for (const point of arg.points) {
+            const top = document.elementFromPoint(point.x, point.y);
+            if (!top || (top !== node && !node.contains(top))) continue;
+            const host = window as TapProbeHost;
+            if (host.__e2eTapProbe) window.removeEventListener('click', host.__e2eTapProbe.handler, true);
+            const probe: TapProbe = { landed: null, handler: () => undefined };
+            probe.handler = (e: Event) => {
+              probe.landed = e.target instanceof Node && (e.target === node || node.contains(e.target));
+            };
+            host.__e2eTapProbe = probe;
+            window.addEventListener('click', probe.handler, true);
+            return { clear: true as const, x: point.x, y: point.y, info: fmt(top) };
+          }
+          const p0 = arg.points[0]!;
+          const stack = document.elementsFromPoint(p0.x, p0.y).slice(0, 4).map(fmt).join(' <- ');
+          const buses = [...document.querySelectorAll('.town-bus')].slice(0, 6).map((b) => {
+            const r = b.getBoundingClientRect();
+            return `bus(route=${b.getAttribute('data-bus-route')},stop=${b.getAttribute('data-bus-stop')},phase=${b.getAttribute('data-bus-phase')},door=${b.getAttribute('data-door-open')},tap=${b.getAttribute('data-tappable')},rect=${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)})`;
+          }).join(' | ');
+          return { clear: false as const, info: `checked=${arg.points.length} stack=[${stack}] targetPts=${node.getAttribute('points')} allBuses=[${buses}]` };
+        }, { points: usable }, { timeout: Math.min(2000, Math.max(100, deadline - performance.now())) })
+          .catch(() => ({ clear: false as const, x: usable[0]!.x, y: usable[0]!.y, info: 'evaluate 超时或目标脱离文档' }));
+        if (probeRes.clear) {
+          lastPoint = `point=(${probeRes.x.toFixed(1)},${probeRes.y.toFixed(1)}) box=${JSON.stringify(box)}`;
+          await page.mouse.click(probeRes.x, probeRes.y);
           // click 派发完才有结果；等几拍是给输入事件排队留的余量
           const landed = await page.evaluate(async () => {
             const probe = (window as TapProbeHost).__e2eTapProbe;
@@ -535,11 +580,20 @@ export async function tapWhenClear(page: Page, target: Locator, options: { posit
             }
           });
           if (landed) return;
+          missed += 1;
+        } else {
+          covered += 1;
+          lastInfo = probeRes.info;
         }
+      } else {
+        outOfView += 1;
+        lastInfo = `box 在视口(${size.width}x${size.height})外`;
       }
+    } else {
+      noBox += 1;
     }
     if (performance.now() > deadline) {
-      throw new Error(`${options.message ?? '点不到目标'}：点击点一直被别的东西挡着，或者目标不在屏幕里（等了 ${budget} 毫秒）`);
+      throw new Error(`${options.message ?? '点不到目标'}：点击点一直被别的东西挡着，或者目标不在屏幕里（等了 ${budget} 毫秒；统计 noBox=${noBox} outOfView=${outOfView} covered=${covered} missed=${missed}；最后 ${lastPoint}：${lastInfo}）`);
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }

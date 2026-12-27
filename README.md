@@ -8,7 +8,7 @@ Native GitHub Actions workflow: [`.github/workflows/test.yml`](.github/workflows
 
 - Trigger manually (`workflow_dispatch`) with `suite` = `unit`, `playwright`, `game-unit`, `server-unit`, `test-hub` or `all`, or push to `main`.
 - Playwright tests use Playwright-managed Chromium (`E2E_CHANNEL=bundled`) and native `--shard=i/N` matrix sharding.
-- Static audio assets are distributed out-of-band from this repository's own GitHub Release (`assets-audio`) and cached with `actions/cache` keyed by the content hash in `.ci-audio-pack.json` (current pack hash: `5b9b0e2f4cb6414f…`, 21566 files, 397.0 MiB).
+- Static audio assets are distributed out-of-band from this repository's own GitHub Release (`assets-audio`) and cached with `actions/cache` keyed by the content hash in `.ci-audio-pack.json` (current pack hash: `189a98bcb4572596…`, 22440 files, 408.7 MiB).
 - Each job reports per-file test results as structured log output only; no external services or secrets are required (`permissions: contents: read`).
 
 ## Run locally

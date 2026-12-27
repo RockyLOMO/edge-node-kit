@@ -20,7 +20,7 @@
  *   124 wait 到达 --timeout 仍未终态且无告警（作业仍在健康排队/运行，可用 --after <cursor> 续等，未取消作业）
  */
 import { readFile } from 'node:fs/promises';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,8 +58,8 @@ const TOKEN_RE = /^[\x21-\x7e]+$/;
 const CURSOR_RE = /^[\x21-\x7e]+$/;
 
 const COMMAND_SPECS = new Map([
-  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', 'tests-file': 'one', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
-  ['estimate', { positionals: 0, flags: { repo: 'one', test: 'many', 'tests-file': 'one', prefer: 'one' } }],
+  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
+  ['estimate', { positionals: 0, flags: { repo: 'one', test: 'many', prefer: 'one' } }],
   ['sync', { positionals: 0, flags: { repo:'one', branch:'one', base:'one' } }],
   ['nodes', { positionals: 0, flags: { full: 'bool' } }],
   ['list', { positionals: 0, flags: { full: 'bool' } }],
@@ -73,13 +73,12 @@ const COMMAND_SPECS = new Map([
   ['cpu-budget', { positionals: 0, flags: { enabled: 'one', 'target-percent': 'one', 'hard-cap-percent': 'one', 'max-instances': 'one', 'deadband-percent': 'one', 'min-expand-interval-ms': 'one', 'min-free-mem-mb': 'one' } }],
   ['labels', { positionals: 1, flags: { add: 'many', remove: 'many', set: 'many' } }],
   ['cancel', { positionals: 1, flags: {} }],
-  ['ga-config', { positionals: 0, flags: { weight: 'one', 'max-parallel': 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
+  ['ga-config', { positionals: 0, flags: { weight: 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
 ]);
 
 const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 TestHub server，本地不做选机/估时）
-  estimate --repo <repo=xiaowang> --test <path|@docs> ... [--tests-file <列表文件>] [--prefer ga|physical]（调用 Hub 历史数据预估接口；只算不跑）
-  submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--tests-file <列表文件>] [--id <uuid>] [--after-job <uuid>]
-  --tests-file 支持每行一个选择器的文本文件（空行与 # 注释行忽略）或 JSON 字符串数组文件，与 --test 合并去重；分支只需先 git push 到远端即可，无需配置 mirrorRoots
+  estimate --repo <repo=xiaowang> --test <path|@docs> ... [--prefer ga|physical]（调用 Hub 历史数据预估接口；只算不跑）
+  submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--id <uuid>] [--after-job <uuid>]
          [--prefer ga|physical]（优先非必须，最终由服务端按权重决定；唯一提交入口，不传机器/GA 指定参数）
          [--domains home,supermarket,boutique,...] [--visual-shard <spec.ts>=0,3,...] [--visual-cases <spec.ts>=<64位hash>,...]
          [--retry-failed-from <原批uuid>]（重跑：只重跑原批 failed/blocked/cancelled 单元，不填 --test 也可）
@@ -97,7 +96,7 @@ const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 Te
              [--deadband-percent 10] [--min-expand-interval-ms 15000] [--min-free-mem-mb 2048]
   labels <machineId> [--add <标签> ...] [--remove <标签> ...] | [--set <标签> ...]（不带标签参数时查询该机标签）
   cancel <批号>
-  ga-config [--weight 100] [--max-parallel 5] [--owner O] [--repo R] [--workflow-id test.yml] [--ref main]（管理端 GA 设置：weight 默认 100，0 表示不按权重派 GA；maxParallel 默认 5（1..20），为 GA 全局并发预算上限；管理页 GA 设置弹框也可改）
+  ga-config [--weight 100] [--owner O] [--repo R] [--workflow-id test.yml] [--ref main]（管理端 GA 设置：weight 默认 100，0 表示不按权重派 GA；管理页 GA 设置弹框也可改）
 纪律与推荐姿势：
   1) 预估：本地 Agent 不做测试估时，先调 estimate；estimatedLocalSeconds>300（requiresTestHub=true）必须走 submit 到 TestHub，本地不跑；estimatedHubSeconds>1800（requiresUserConfirmation=true）必须先询问用户确认后再提交。
   2) 执行与实时通知：submit 拿批号 id → watch <id> 挂为后台任务（HTTP 长轮询由服务端挂起，新增失败或批次终态一出立即返回唤醒，超时内部静默续等、不轮询打扰模型）→ result <id> 取报告；重跑 submit --retry-failed-from <id>。
@@ -251,27 +250,6 @@ function validBranch(branch) {
   return parts.every((part) => part && !part.startsWith('.') && !part.toLowerCase().endsWith('.lock'));
 }
 
-function readTestsFileList(filePath) {
-  if (typeof filePath !== 'string' || !filePath.trim()) throw new CliError('--tests-file 路径不能为空');
-  let text;
-  try {
-    text = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
-  } catch {
-    throw new CliError(`--tests-file 文件无法读取：${short(filePath, 120)}`);
-  }
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-  if (trimmed.startsWith('[')) {
-    let parsed;
-    try { parsed = JSON.parse(trimmed); } catch { throw new CliError('--tests-file JSON 数组格式非法'); }
-    if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string')) {
-      throw new CliError('--tests-file JSON 文件必须是字符串数组');
-    }
-    return parsed.map((s) => s.trim()).filter(Boolean);
-  }
-  return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
-}
-
 function normalizeTestPath(value) {
   if (typeof value !== 'string' || value.length < 1 || value.length > MAX_TEST_LENGTH) throw new CliError(`--test 非法：${short(value, 80)}`);
   if (/[\x00-\x1f\x7f]/.test(value)) throw new CliError('--test 不得包含控制字符');
@@ -332,23 +310,19 @@ export function buildRequest(parsed) {
   if (command === 'list') return { method: 'GET', route: '/v1/jobs', kind: 'list', full };
   if (command === 'submit') {
     if (!validRepo(opts.repo)) throw new CliError(`--repo 非法：${short(opts.repo ?? '', 40)}`);
-    if (!Array.isArray(opts.branch) || opts.branch.length < 1 || opts.branch.length > 8) {
-      throw new CliError('--branch 至少 1 个、最多 8 个（单次提交上限，更多分支请分批或用 --after-job 串接）');
+    if (!Array.isArray(opts.branch) || opts.branch.length < 1 || opts.branch.length > 32) {
+      throw new CliError('--branch 至少 1 个、最多 32 个');
     }
     for (const branch of opts.branch) {
       if (!validBranch(branch)) throw new CliError(`--branch 非法：${short(branch, 80)}`);
     }
-    const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
     if (opts.test !== undefined && (!Array.isArray(opts.test) || opts.test.length > MAX_TESTS)) {
       throw new CliError(`--test 最多 ${MAX_TESTS} 个`);
     }
-    if (opts.test === undefined && !fileTests.length && opts['retry-failed-from'] === undefined) {
-      throw new CliError('submit 至少给一个 --test 或 --tests-file，或用 --retry-failed-from 指定失败批');
+    if (opts.test === undefined && opts['retry-failed-from'] === undefined) {
+      throw new CliError('submit 至少给一个 --test，或用 --retry-failed-from 指定失败批');
     }
-    const mergedTests = [...(opts.test ?? []), ...fileTests];
-    if (mergedTests.length > 10_000) throw new CliError('输入测试选择器数量异常（原始超过 10000 项）');
-    const tests = [...new Set(mergedTests.map(normalizeTestPath))];
-    if (tests.length > MAX_TESTS) throw new CliError(`测试选择器去重后超过 ${MAX_TESTS} 个`);
+    const tests = opts.test ? [...new Set(opts.test.map(normalizeTestPath))] : [];
     if (opts.id !== undefined && !UUID_RE.test(opts.id)) throw new CliError('--id 必须是合法 UUID');
     const body = { repo: opts.repo, branches: [...opts.branch], tests };
     if (opts.id !== undefined) body.id = opts.id;
@@ -392,9 +366,8 @@ export function buildRequest(parsed) {
   }
   if (command === 'estimate') {
     if (opts.test !== undefined && !Array.isArray(opts.test)) throw new CliError('--test 参数格式错误');
-    const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
-    const tests = [...new Set([...(opts.test ?? []), ...fileTests].map(normalizeTestPath))];
-    if (!tests.length) throw new CliError('estimate 至少给一个 --test 或 --tests-file');
+    const tests = [...new Set((opts.test ?? []).map(normalizeTestPath))];
+    if (!tests.length) throw new CliError('estimate 至少给一个 --test');
     if (tests.length > MAX_TESTS) throw new CliError(`estimate --test 最多 ${MAX_TESTS} 个`);
     const body = { repo: opts.repo !== undefined ? String(opts.repo) : 'xiaowang', tests };
     if (opts.prefer !== undefined) {
@@ -408,10 +381,6 @@ export function buildRequest(parsed) {
     if (opts.weight !== undefined) {
       if (!/^\d+$/.test(String(opts.weight)) || Number(opts.weight) > 100000) throw new CliError('--weight 必须是 0..100000 的整数');
       body.weight = Number(opts.weight);
-    }
-    if (opts['max-parallel'] !== undefined) {
-      if (!/^(?:[1-9]|1\d|20)$/.test(String(opts['max-parallel']))) throw new CliError('--max-parallel 必须是 1..20 的整数');
-      body.maxParallel = Number(opts['max-parallel']);
     }
     if (opts.owner !== undefined) {
       if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(opts.owner)) throw new CliError('--owner 非法');
@@ -563,9 +532,7 @@ async function apiRequest(config, { method = 'GET', route, body, timeoutMs = HTT
 
 const isTerminalStatus = (status) => TERMINAL_SET.has(String(status ?? '').toLowerCase());
 const hasAlerts = (summary) => Array.isArray(summary?.alerts) && summary.alerts.length > 0;
-const NON_PASSING_UNIT_STATES = new Set(['failed', 'fail', 'error', 'failed-alone', 'blocked', 'cancelled', 'canceled']);
 const isFailedUnit = (unit) => isPlainObject(unit) && FAILED_UNIT_STATES.has(String(unit.state ?? '').toLowerCase());
-const isNonPassingUnit = (unit) => isPlainObject(unit) && NON_PASSING_UNIT_STATES.has(String(unit.state ?? '').toLowerCase());
 
 function stopReason(summary) {
   const status = String(summary?.status ?? '').toLowerCase();
@@ -658,16 +625,11 @@ export function compactSummary(summary) {
   if (machines.length) out.machines = machines;
 
   if (Array.isArray(summary.units)) {
-    const failed = summary.units.filter(isNonPassingUnit);
+    const failed = summary.units.filter(isFailedUnit);
     if (failed.length) {
       out.failures = failed.slice(0, MAX_FAILURES_SHOWN).map((unit) => {
-        const item = {
-          file: typeof unit.file === 'string' && unit.file ? unit.file : (unit.unitId ?? null),
-          state: String(unit.state ?? 'failed'),
-          error: formatErrorDetail(unit.error),
-        };
+        const item = { file: typeof unit.file === 'string' && unit.file ? unit.file : (unit.unitId ?? null), error: formatErrorDetail(unit.error) };
         if (typeof unit.branch === 'string' && unit.branch) item.branch = unit.branch;
-        if (typeof unit.machineKind === 'string' && unit.machineKind) item.machineKind = unit.machineKind;
         return item;
       });
       if (failed.length > MAX_FAILURES_SHOWN) out.failuresTotal = failed.length;
@@ -710,7 +672,7 @@ async function runWait(request, config, deps) {
   if (!explicitAfter) {
     // 首次订阅补发当前已知的失败，之后只关注新失败和终态
     last = await apiRequest(config, { method: 'GET', route: jobRoute }, fetchImpl);
-    const initialStop = stopReason(last) ?? (last.units?.some(isNonPassingUnit) ? 'failure' : null);
+    const initialStop = stopReason(last) ?? (last.units?.some(isFailedUnit) ? 'failure' : null);
     if (initialStop) {
       return {
         code: initialStop === 'passed' ? EXIT_OK : EXIT_FAILED,
@@ -908,17 +870,14 @@ async function runCliInScope(argv, io) {
       writeOut(JSON.stringify(await sync(request.repo,request.branch,request.base))+'\n');
       return EXIT_OK;
     }
-    // 自动镜像上传只针对旧 test/* 本地镜像分支；feat/* 等任意分支直接由 Hub 服务端 branchRemotes/remote 拉取，
-    // 不再因调用方本机配了 mirrorRoots 而在客户端误报「无法核实 origin」。
-    const needLocalMirrorSync=(b)=>typeof b==='string' && /^test\/[\w-]{1,160}$/.test(b);
     if(request.kind==='submit' && Object.hasOwn(roots,request.body.repo)){
-      for(const branch of request.body.branches) if(needLocalMirrorSync(branch)) await sync(request.body.repo,branch);
+      for(const branch of request.body.branches) await sync(request.body.repo,branch);
     }
     if(request.kind==='result' && !request.body?.dryRun && Object.keys(roots).length){
       const job=await apiRequest(config,{method:'GET',route:request.route.slice(0,-7),timeoutMs:HTTP_TIMEOUT_MS},fetchImpl);
       if(TERMINAL_STATUSES.includes(job.status)&&Object.hasOwn(roots,job.repo)){
         if(!job.inputs?.length)throw new CliError('未取得批次输入，使用 status 查询原始结果');
-        for(const input of job.inputs) if(needLocalMirrorSync(input.branch)) await sync(job.repo,input.branch);
+        for(const input of job.inputs)await sync(job.repo,input.branch);
       }
     }
     let result;

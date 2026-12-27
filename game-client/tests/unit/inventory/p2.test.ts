@@ -21,7 +21,8 @@ describe('P2-A 实物目录', () => {
     // 43 号 H12 新增了 2 件真实衣物（shirt_blue、hat_green）：157 → 159；47 号新增 12 件鞋袜手套 + 3 个空状态：159 → 174；
     // 55 号：16 槽的 3 个空状态 + 928 个可配色目录项 + 24 款发型 + 4 个渐变发色 + 8 款手持物（game-client/scripts/gen-clothing-catalog.mjs 生成）：174 → 1142
     // 66 号服饰兼修：4 款宽松外穿裤装 × 8 色 = 32 个可配色目录项（与 doc55CatalogAndCreate 的 1174 / 118 组同源）：1142 → 1174
-    expect([items.length, furniture.length, roomThemes.length]).toEqual([1174, 68, 15]);
+    // 74 号：24 款日常服饰 × 9 色。
+    expect([items.length, furniture.length, roomThemes.length]).toEqual([1390, 68, 15]);
     const save = freshSave(content);
     // 钱包里放够把整本上架目录、后面的家具和房间主题都买一遍的钱（55 号后上架的有 1000 多件）
     save.inventory.coins =

@@ -30,15 +30,17 @@ import { kitchenCategory, kitchenSteps } from '../../../../shared/kitchen/kitche
 import { SpeechChunker, englishPrefixOf, splitBilingualReply } from '../../../../shared/phone/phoneChat';
 import { sumCash } from '../../core/economy/currency';
 import { cleanText } from '../../core/save/default';
+import { resolveResidentProfile } from '../../core/actor/residentProfile';
+import { residentStoryPage } from '../../ui/scene/actor/residentStoryPage';
 import { HUMAN_NPC_IDS, resolveHumanNpcId, type HumanNpcId } from '../../core/actor/humanNpcs';
 import { physicalOfSave } from '../../core/inventory/inventory';
 import { stickerUnlockHint as stickerUnlockHintText } from '../../core/education/progress';
-import { canStart, offerWishes, offeredStories, questStepScene, stepText } from '../../core/education/quests';
+import { canStart, draftOf, offerWishes, offeredStories, questStepScene, stepText } from '../../core/education/quests';
 import { hashSeed, makeId } from '../../core/rng';
 import { HOME_DISHES } from '../../core/inventory/shopCatalog';
 import { recipeCards, recipeFilters, filterRecipes, type RecipeFilter } from '../../ui/kitchen/recipeBook';
 import { homeRecipeChoices, recipeShoppingList, renderRecipeShoppingRows } from '../kitchen/recipeShoppingView';
-import { inviteMeal } from '../home/mealVisit';
+import { cancelMealInvitation, inviteMeal, mealInvitationStatus } from '../home/mealVisit';
 import { tierLabel, tierOf } from '../../core/education/tiers';
 import { ApiError, NetworkError } from '../../auth/api';
 import { renderFoodSVG, renderIngredientSVG } from '../../renderers/kitchen/food';
@@ -57,7 +59,7 @@ import { cardFor, exportPhoto, photoActions } from './photoActions';
 import { h, mount, svgNode } from '../../ui/dom';
 import { candyBtn, celebrate, flyCoinsFrom, motionOn, openModal, showSuccessToast, toast, type ModalHandle } from '../../ui/feedback';
 import { npcAvatar, pendingStoryChoice, residentName, sceneName, stickerNode } from '../../ui/kit';
-import { residentStatus, residentStatusLines } from '../../ui/scene/actor/residentStatus';
+import { residentMeetingHint, residentStatus, residentStatusLines } from '../../ui/scene/actor/residentStatus';
 import { worldNpcs } from '../../ui/scene/actor/worldNpcs';
 import { requestLocateResident } from '../../ui/scene/actor/residentLocate';
 import { setHudPhoneUnreadCount } from '../../ui/shell';
@@ -229,6 +231,26 @@ for (const c of STAR_PHONE_CONTACTS) {
   if (!(HUMAN_NPC_IDS as readonly string[]).includes(c.npcId)) {
     throw new Error(`Non-human contact forbidden: ${c.npcId}`);
   }
+}
+
+// Only these existing contacts have a messaging/calling persona. Knowing a resident does not grant SMS access.
+export function residentContacts(content: Game['content']): readonly StarPhoneContact[] {
+  const contacts = [...STAR_PHONE_CONTACTS];
+  for (const id of HUMAN_NPC_IDS) {
+    if (STAR_PHONE_CONTACTS.some((c) => c.npcId === id)) continue;
+    const profile = resolveResidentProfile(content, id);
+    if (!profile) continue;
+    const { definition, home, story } = profile;
+    contacts.push({
+      npcId: id, nameEn: definition.en, nameZh: definition.name,
+      roleEn: definition.titleEn ?? 'Neighbour', roleZh: definition.titleZh ?? '邻居',
+      greetingEn: story.intro.en, greetingZh: story.intro.zh,
+      whereEn: home.unitNo ? `Apartment ${home.unitNo}` : home.doorLabelEn,
+      whereZh: home.unitNo ? `星光公寓 ${home.unitNo} 室` : home.doorLabelZh,
+      accent: '#0F766E',
+    });
+  }
+  return contacts;
 }
 
 export function isStarPhoneRinging(game: Game): boolean {
@@ -404,6 +426,7 @@ export function openStarPhone(
   let workDraft: string | null = null;
   let workMessage: HTMLElement | null = null;
   let invitePending = false;
+  const contacts = residentContacts(game.content);
   const recipeScroll = new Map<string, number>();
   const photoUrls: string[] = [];
   let dialingContact: StarPhoneContact | null = null;
@@ -1029,12 +1052,35 @@ export function openStarPhone(
     else if (appId === 'weather' && !weatherData && !weatherLoading) void loadWeather();
   };
 
+  const updateMeeting = (line: HTMLElement, now = worldClock.now()) => {
+    const { spStoryMeeting: id, spMeetingMap: map } = line.dataset;
+    if (!id || !map) return;
+    const person = game.content.npcs.get(id);
+    const hint = residentMeetingHint(id, map, now);
+    if (person && hint) line.replaceChildren(label(`${person.en} · ${hint.en}`, `${person.name} · ${hint.zh}`));
+  };
   const phoneTime = (): string => formatMinuteOfDay(localMinuteOfDay(worldClock.now()));
   const refreshPhoneTime = () => {
     const clock = root.querySelector('.sp-clock');
     const time = phoneTime();
     if (clock && clock.textContent !== time) clock.textContent = time;
     const now = worldClock.now();
+    for (const line of root.querySelectorAll<HTMLElement>('[data-sp-story-meeting]')) updateMeeting(line, now);
+    const live = root.querySelector<HTMLElement>('[data-sp-live-presence]');
+    if (live && selectedContactId) {
+      const current = residentStatus(selectedContactId, now);
+      if (current) live.replaceChildren(...residentStatusLines(current, lang()));
+    }
+    const status = root.querySelector<HTMLElement>('[data-sp-meal-state]');
+    if (status && selectedContactId && currentApp === 'contacts' && !invitePending) {
+      const meal = mealInvitationStatus(game, selectedContactId);
+      if (status.dataset.spMealState !== meal.state) {
+        const scroll = status.closest('.sp-app-body')?.scrollTop ?? 0;
+        render();
+        const body = root.querySelector<HTMLElement>('.sp-contact-detail-view');
+        if (body) body.scrollTop = scroll;
+      } else if (meal.state === 'coming') status.replaceChildren(label(meal.en, meal.zh));
+    }
     for (const row of root.querySelectorAll<HTMLElement>('[data-sp-appointment-until]')) {
       if (now >= Number(row.dataset.spAppointmentUntil)) row.remove();
     }
@@ -1131,8 +1177,13 @@ export function openStarPhone(
 
     // M3 `6.3 / T20 + `16.2：联系人详情页（整合原朋友好感度与喜好信息，清晰无重叠，严禁传送）
     if (selectedContactId) {
-      const c = STAR_PHONE_CONTACTS.find((x) => x.npcId === selectedContactId) ?? STAR_PHONE_CONTACTS[0];
+      const c = contacts.find((x) => x.npcId === selectedContactId) ?? contacts[0];
+      const canCall = STAR_PHONE_CONTACTS.some((x) => x.npcId === c.npcId);
+      const meal = parseHash().parts[0] === 'home' ? mealInvitationStatus(game, c.npcId) : null;
       const npcDef = game.content.npcs.get(c.npcId);
+      worldNpcs.prewarm([c.npcId]);
+      const profile = resolveResidentProfile(game.content, c.npcId);
+      const story = profile && residentStoryPage(game, profile);
       const card = cardFor(game, c.npcId);
       const affinity = game.s.npcs.friendship[c.npcId] ?? 0;
       const hearts = Math.min(5, Math.max(1, Math.ceil(affinity / 2)));
@@ -1151,14 +1202,13 @@ export function openStarPhone(
           () => navigate({ app:'photos', photo:card, contact:null }), { 'data-sp-contact-card':c.npcId }) : null,
         (() => {
           // 此刻在哪、在做什么、下一时段（只读：不能从这里传送或领奖）；显式预热这一位的时间线
-          worldNpcs.prewarm([c.npcId]);
           const status = residentStatus(c.npcId);
           if (!status) return null;
           return h(
             'div',
             { class: 'sp-detail-card', 'data-sp-contact-now': c.npcId },
             h('strong', null, label('Right Now', '此刻')),
-            ...residentStatusLines(status, lang()),
+            h('div', { 'data-sp-live-presence': c.npcId }, ...residentStatusLines(status, lang())),
             // 43 号 `14.4：「在哪儿」只把镜头平滑移到这位居民此刻的真实位置，不传送、不加速、不改日程；
             // 居民在另一张地图或在自己家里时只提示一句话，不移镜头
             candyBtn(label('📍 Where?', '📍 在哪儿'), 'cream', () => {
@@ -1213,38 +1263,48 @@ export function openStarPhone(
                 h('p', { class: 'sp-sms-zh' }, npcDef.likes.map((liked) => game.content.word(liked)?.zh ?? game.content.item(liked)?.zh ?? liked).join(' · ')),
               )
             : null,
-        npcDef?.story?.length
+        story
           ? h(
               'div',
               { class: 'sp-detail-card', 'data-sp-contact-story': c.npcId },
               h('strong', null, label('About', 'TA 的自我介绍')),
-              ...npcDef.story.map((entry) => h('p', { class: 'sp-story-line' }, h('span', { class: 'sp-sms-en', lang: 'en' }, entry.en), h('span', { class: 'sp-sms-zh' }, entry.zh))),
+              h('p', { class: 'sp-story-line', 'data-beat-id': story.line.beatId },
+                h('span', { class: 'sp-sms-en', lang: 'en' }, story.line.en), h('span', { class: 'sp-sms-zh' }, story.line.zh)),
+              story.memories,
             )
           : null,
+        meal ? h('p', { class: 'sp-detail-card', role: 'status', 'data-sp-meal-state': meal.state }, label(meal.en, meal.zh)) : null,
         h(
           'div',
           { class: 'sp-detail-actions' },
-          candyBtn(label('Message', '💬 发短信'), 'mint', () => {
+          canCall ? candyBtn(label('Message', '💬 发短信'), 'mint', () => {
             navigate({ app: 'messages', sender: c.npcId, contact: null });
             void loadThread(c.npcId, false);
-          }, { class: 'btn-sm', 'data-sp-msg': c.npcId }),
-          candyBtn(label('Call', '📞 打电话'), 'cream', () => startSimulatedCall(c), {
+          }, { class: 'btn-sm', 'data-sp-msg': c.npcId }) : null,
+          canCall ? candyBtn(label('Call', '📞 打电话'), 'cream', () => startSimulatedCall(c), {
             class: 'btn-sm',
             'data-sp-call': c.npcId,
-          }),
-          parseHash().parts[0] === 'home' && affinity > 0
-            ? candyBtn(label('Invite for a meal', '邀请来吃饭'), 'cream', async () => {
+          }) : null,
+          meal && meal.state !== 'seated' && meal.state !== 'served'
+            ? candyBtn(meal.state === 'coming' ? label('Cancel invitation', '取消邀请') : label('Invite for a meal', '邀请来吃饭'), 'cream', async () => {
               if (invitePending) return;
               invitePending = true;
               render();
               try {
-                const sent = await inviteMeal(game, c.npcId);
-                if (sent) toast(label('Invitation sent', '已送出用餐邀请'), 'info');
+                if (meal.state === 'coming') {
+                  if (await cancelMealInvitation(game, c.npcId)) toast(label('Invitation cancelled', '已取消邀请'), 'info');
+                } else if (await inviteMeal(game, c.npcId)) {
+                  const status = mealInvitationStatus(game, c.npcId);
+                  toast(label(status.en, status.zh), 'info');
+                }
               } finally {
                 invitePending = false;
                 render();
               }
-            }, { disabled: invitePending, 'data-sp-meal-invite': c.npcId })
+            }, {
+              disabled: invitePending || (meal.state !== 'ready' && meal.state !== 'coming'),
+              [meal.state === 'coming' ? 'data-sp-meal-cancel' : 'data-sp-meal-invite']: c.npcId,
+            })
             : null,
         ),
       );
@@ -1254,8 +1314,14 @@ export function openStarPhone(
     return h(
       'div',
       { class: 'sp-app-body sp-contacts-list', 'data-sp-screen': 'contacts' },
-      ...STAR_PHONE_CONTACTS.map((c) =>
-        h(
+      ...contacts.map((c) => {
+        const transit = worldNpcs.presence(c.npcId)?.transit;
+        const activeMeal = game.save?.inventory.physical?.kitchenV1?.visit;
+        const role = activeMeal?.npcId === c.npcId
+          ? mealInvitationStatus(game, c.npcId)
+          : transit?.state === 'riding' ? { en: 'On the bus', zh: '正在坐公交' }
+          : transit?.state === 'waiting' ? { en: 'Waiting for the bus', zh: '正在等公交' } : null;
+        return h(
           'button',
           {
             type: 'button',
@@ -1271,11 +1337,11 @@ export function openStarPhone(
             'div',
             { class: 'sp-contact-info' },
             h('strong', { class: 'sp-contact-name' }, label(c.nameEn, c.nameZh)),
-            h('span', { class: 'sp-contact-role' }, label(c.roleEn, c.roleZh)),
+            h('span', { class: 'sp-contact-role' }, label(role?.en ?? c.roleEn, role?.zh ?? c.roleZh)),
           ),
           h('span', { class: 'sp-row-chevron', 'aria-hidden': 'true' }, '›'),
-        ),
-      ),
+        );
+      }),
     );
   };
 
@@ -1602,7 +1668,6 @@ export function openStarPhone(
           try {
             const ok = await game.do({
               type: 'startQuest', templateId: t.id,
-              ...(prefix ? { doneSteps: prefix.steps.length } : {}),
             });
             if (ok && root.isConnected) {
               const route = walkingRouteHint(t.scene, sceneName(game, t.scene));
@@ -1636,16 +1701,20 @@ export function openStarPhone(
             'div',
             { class: 'sp-wish-sec' },
             h('h4', null, label('Active Stories', '📖 进行中的故事')),
-            ...activeStories.map((q) =>
-              card(
-                q.npc || 'claire',
-                q.title,
-                stepText(q, s, content),
-                questStepScene(q, s, content),
-                [],
-                tierOf(content, q.templateId),
-              ),
-            ),
+            ...activeStories.map((q) => {
+              const scene = questStepScene(q, s, content);
+              const talk = draftOf(q, s, content)?.steps.slice(q.stepIndex)
+                .find(step => step.type === 'talk' && step.mapId === scene);
+              const who = talk?.type === 'talk' ? resolveHumanNpcId(talk.npc) : null;
+              const description = h('span', null, stepText(q, s, content));
+              if (who) {
+                worldNpcs.prewarm([who]);
+                const meeting = h('span', { class: 'sp-where-hint', 'data-sp-story-meeting': who, 'data-sp-meeting-map': scene });
+                updateMeeting(meeting);
+                description.append(h('br'), meeting);
+              }
+              return card(who ?? (q.npc || content.guide().id), q.title, description, scene, [], tierOf(content, q.templateId));
+            }),
           )
         : null,
       h(
@@ -2417,7 +2486,7 @@ export function openStarPhone(
         h('span', { class: 'sp-topbar-name' }, label(c.nameEn, c.nameZh)),
       );
     } else if (currentApp === 'contacts' && selectedContactId) {
-      const c = contactOf(selectedContactId);
+      const c = contacts.find((x) => x.npcId === selectedContactId) ?? contacts[0];
       title = h('div', { class: 'sp-topbar-title' }, label(c.nameEn, c.nameZh));
     } else {
       const app = PHONE_APPS.find((a) => a.id === currentApp);

@@ -14,7 +14,6 @@ import { SCHEDULER_ERRORS, SchedulerPolicyError, loadSchedulerPolicy } from '../
 const leaseVariable = 'XIAOWANG_HEAVY_LEASE';
 const managedCommandVariable = 'XIAOWANG_MANAGED_COMMAND';
 const heartbeatMs = 10_000;
-const HEARTBEAT_STALE_MS = 60_000;
 const leaseHeartbeatStaleMs = 60_000;
 const groupStateFreshMs = 2_500;
 const priorityRank = new Map([['urgent', 0], ['normal', 1]]);
@@ -273,9 +272,7 @@ async function acquire({ taskId, priority, token, worktree, signal, onQueued, on
         }
         if (!queue.some(item => item.token === token)) throw new Error('Queue request cancelled');
         const lease = state.lease;
-        const now = Date.now();
         let recovered = null;
-        let staleStopFile = null;
         if (lease && ownerStatus(lease) === 'dead') {
           const liveness = leaseLiveness(lease);
           if (liveness.unknown.length) {
@@ -289,27 +286,15 @@ async function acquire({ taskId, priority, token, worktree, signal, onQueued, on
             recovered = { token: lease.token, taskId: lease.taskId, confirmedDead: liveness.entries.map(({ pid }) => pid) };
           }
           // 还有活着的受管进程（持有者已经没了、它那棵进程树正在收尾）：等它退出，下一轮再收
-        } else if (lease && Number.isFinite(lease.heartbeatAt) && lease.heartbeatAt > 0 && now - lease.heartbeatAt >= HEARTBEAT_STALE_MS) {
-          // 多实例/共享租约的持有者进程（如 TestAgent）还活着，但持有租约的异步帧已退出（心跳停跳 ≥60s）：
-          // 只要登记的受管进程全部确认 dead（没有 1 个 live / unknown），就可以回收僵尸租约并停掉遗留组控制器。
-          const jobs = Object.values(lease.jobs ?? {});
-          if (jobs.length > 0 && jobs.every((j) => ownerStatus(j) === 'dead')) {
-            staleStopFile = typeof lease.group?.stopFile === 'string' ? lease.group.stopFile : null;
-            state.lease = null;
-            changed = true;
-            recovered = { token: lease.token, taskId: lease.taskId, confirmedDead: jobs.map((j) => j.pid) };
-          }
         }
+        const now = Date.now();
         const effectiveRank = item => now - item.enqueuedAt >= 60_000 ? 0 : priorityRank.get(item.priority);
         const next = [...queue].sort((a, b) => effectiveRank(a) - effectiveRank(b) || a.enqueuedAt - b.enqueuedAt)[0];
-        if (state.lease || next.token !== token) return { changed, value: { acquired: false, owner: state.lease, recovered, staleStopFile } };
+        if (state.lease || next.token !== token) return { changed, value: { acquired: false, owner: state.lease, recovered } };
         state.lease = { ...request, acquiredAt: now, heartbeatAt: now, jobs: {}, group: null };
         state.queue = queue.filter(item => item.token !== token);
-        return { changed: true, value: { acquired: true, waitMs: now - enqueuedAt, recovered, staleStopFile } };
+        return { changed: true, value: { acquired: true, waitMs: now - enqueuedAt, recovered } };
       }, signal);
-      if (value.staleStopFile) {
-        try { await writeFile(value.staleStopFile, '', { flag: 'w' }); } catch { /* 组控制器兜底停止尽力而为 */ }
-      }
       if (value.recovered) onRecovered?.(value.recovered);
       if (value.acquired) return value.waitMs;
       behind = value.owner;
@@ -517,14 +502,12 @@ export async function withHeavyLease(callback, {
             throw new Error('Heavy resource lease ownership changed');
           }
           const jobs = Object.values(state.lease.jobs ?? {});
-          // 只有确认还没退出（live / unknown）的受管进程才阻止放租约；被 taskkill 强杀而来不及注销的子进程已确认 dead，允许正常收尾
-          const unsettledJobs = leaseLiveness({ ...owner(), jobs: state.lease.jobs }).entries.filter((entry) => entry.role === 'job' && entry.status !== 'dead');
-          if (unsettledJobs.length) {
+          if (jobs.length) {
             // 受管命令收尾未确认：不杀仍在服务活子进程的组控制器，也不放租约
-            throw new Error(`Managed process cleanup is unconfirmed; heavy resource is blocked: ${describeProcesses(unsettledJobs)}`);
+            const liveness = leaseLiveness({ ...owner(), jobs: state.lease.jobs });
+            throw new Error(`Managed process cleanup is unconfirmed; heavy resource is blocked: ${describeProcesses(liveness.entries.filter((entry) => entry.role === 'job'))}`);
           }
-          if (jobs.length) state.lease.jobs = {};
-          return { changed: jobs.length > 0 };
+          return {};
         });
         canReleaseLease = true;
       }
@@ -540,9 +523,9 @@ export async function withHeavyLease(callback, {
       if (canReleaseLease) {
         await scheduler(state => {
           if (state.lease?.token !== token) throw new Error('Heavy resource lease ownership changed');
-          const unsettledJobs = leaseLiveness({ ...owner(), jobs: state.lease.jobs }).entries.filter((entry) => entry.role === 'job' && entry.status !== 'dead');
-          if (unsettledJobs.length) {
-            throw new Error(`Managed process cleanup is unconfirmed; heavy resource is blocked: ${describeProcesses(unsettledJobs)}`);
+          if (Object.keys(state.lease.jobs ?? {}).length) {
+            const liveness = leaseLiveness({ ...owner(), jobs: state.lease.jobs });
+            throw new Error(`Managed process cleanup is unconfirmed; heavy resource is blocked: ${describeProcesses(liveness.entries.filter((entry) => entry.role === 'job'))}`);
           }
           state.lease = null;
           return { changed: true };

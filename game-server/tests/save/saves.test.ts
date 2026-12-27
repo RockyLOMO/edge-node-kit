@@ -524,9 +524,16 @@ describe('69 号角色接口：当前存档读取、校验、边界与持久化'
     await createCharacter(app, cookie, 'c_fix');
     const opened = await openCharacter(app, cookie, 'c_fix', 'sess_home_fixes_001');
 
-    // (a) home 下 light:off 允许
+    // (a) 74 号 A13：裸 event interact light:off 必须被拒绝，真实关灯走 setZoneState
+    const lightOffRaw = await submitActions(app, cookie, 'c_fix', opened, 1, [
+      actionOf('op_light_off_raw', { type: 'event', event: { type: 'interact', key: 'light:off' } }),
+    ]);
+    expect(lightOffRaw.json<SubmitActionsResult>()).toMatchObject({
+      version: 1,
+      results: [{ opId: 'op_light_off_raw', status: 'rejected', reason: 'invalid_action' }],
+    });
     const lightOffOk = await submitActions(app, cookie, 'c_fix', opened, 1, [
-      actionOf('op_light_off_home', { type: 'event', event: { type: 'interact', key: 'light:off' } }),
+      actionOf('op_light_off_home', { type: 'setZoneState', room: 'home', zone: 'bedroom', patch: { lightOn: false } }),
     ]);
     expect(lightOffOk.json<SubmitActionsResult>()).toMatchObject({
       version: 2,

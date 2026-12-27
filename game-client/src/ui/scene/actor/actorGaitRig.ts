@@ -192,6 +192,8 @@ function viewRigOf(root: Element): ViewRig {
         thighCoverT: Number(pds.coverT ?? 1),
         hemPathT: Number(pds.hemT ?? 1),
         width: Number(pds.w ?? 20),
+        topWidth: Number(pds.topW ?? pds.w ?? 20),
+        hemWidth: Number(pds.hemW ?? pds.w ?? 20),
         outer: Number(pds.outer) === -1 ? -1 : 1,
         cuffHeight: Number(pds.cuffH ?? 0),
       };
@@ -305,6 +307,8 @@ function clearView(v: ViewRig): void {
   }
 }
 
+const IDLE_BLEND = 0.002;
+
 export class ActorGaitRig {
   private animal: ReturnType<typeof bindAnimalRig> = null;
   private views: ViewRig[] = [];
@@ -348,6 +352,12 @@ export class ActorGaitRig {
     return !!this.animal || this.views.some((v) => v.animated || v.legs.a || v.legs.b);
   }
 
+  /** The controller reuses a mutable gait object. Only a view already reset by apply can sleep.
+   * Animal secondary motion, animated gestures and a held hand still need their real clock. */
+  settled(gait: ActorGaitState): boolean {
+    return this.idle && !this.active?.animated && !gait.dragHand && gait.blend <= IDLE_BLEND;
+  }
+
   /** 每帧：按步态快照更新当前视角；gait 为空或权重为 0 时恢复静止 */
   apply(gait: ActorGaitState | null, facing: FacingDir,actionMs?:number): void {
     if (this.animal) return this.animal(gait,facing,(gait?.blend??0)*(motionOn()?1:REDUCED_MOTION_GAIT_SCALE));
@@ -362,7 +372,7 @@ export class ActorGaitRig {
     if(this.started===undefined||time<this.started) this.started=time;
     const ms=actionMs??time-this.started;
     const animated=gait&&(view.animated||gait.dragHand);
-    if (w <= 0.002&&!animated) {
+    if (w <= IDLE_BLEND && !animated) {
       if (!this.idle) {
         clearView(view);
         this.idle = true;

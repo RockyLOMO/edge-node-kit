@@ -6,8 +6,10 @@ import { teddyArtwork } from '../home/furniture';
  * 每次渲染的 defs id 都带实例前缀，多个角色同页不会冲突。
  */
 import type { Content } from '../../core/content';
+import { residentHair, residentHead, residentNeck } from './residentDetails';
 import type { PetRecord } from '../../core/types';
 import { renderPetSVG } from './pets';
+import { SEAT_HIP_CANVAS_Y } from '../../core/scene/interaction/seatTypes';
 import type { ActorArtFrame } from '../../core/scene/actor/indoorActorProfile';
 import type { BodyType, Expression, FacingDir, HumanBodyProfileId, ItemDef, Look, NpcUniform, Outfit, Pose, Species } from '../../core/types';
 import { normalizeOutfit } from '../../core/save/default';
@@ -61,10 +63,10 @@ import {
   type SleeveStrokeSpec,
 } from './clothing';
 import { resolveUniformPlan, type UniformRenderPlan } from './uniformGarments';
-import { sockDesignOf, starPath } from './clothingArt';
+import { mixGarmentHex, sockDesignOf, starPath } from './clothingArt';
 import { renderContinuousPantGroup, type PantArtStyle, type PantRuntimeParams } from './pantArt';
 import { splitPaletteSuffix } from './clothingPalettes';
-import { gradientHairColorOf, hairBackArt, hairDesignOf, hairFrontArt, hairSideBackArt, hairSideTopArt } from './hairArt';
+import { crownSeatY, gradientHairColorOf, hairBackArt, hairDesignOf, hairFrontArt, hairSideBackArt, hairSideTopArt } from './hairArt';
 import { headwearArt, headwearDesignOf, isHairClip, type HeadwearView } from './headwearArt';
 
 export type CharacterProp = 'none' | 'microphone' | 'cart' | 'basket' | 'tray' | 'trolley' | 'box';
@@ -81,6 +83,11 @@ export type ActorGesture =
   | 'offer_cash'
   | 'laser_point'
   | 'point'
+  /** Upper-body actions can also be used on a seated rig. */
+  | 'wave'
+  | 'scoop'
+  | 'taste'
+  | 'water'
   /** 48 号：司机双手握方向盘（配合坐姿使用） */
   | 'steer'
   /** 48 号：右手捏着公交卡刷卡 */
@@ -124,6 +131,8 @@ export interface CharacterRenderOptions {
   pose?: Pose;
   /** 区分真实席地盘坐/屈膝坐地与椅子坐姿（修复图 4 悬浮红粉圆环） */
   floorSit?: boolean;
+  /** A real bench supplies its support plane. Keep it fixed while scaling a seated body. */
+  seatContact?: boolean;
   species?: Species;
   /** 四向朝向（默认正面 down；up 背面；right 3/4 侧面；left 为 right 水平镜像） */
   facing?: FacingDir;
@@ -599,7 +608,7 @@ function faceSVG(
           ${eyes}
           <circle cx="160" cy="160" r="1.7" fill="#E5A68E"/>
           ${blush}
-          ${mouths[expression]}
+          <g class="rig-mouth" transform-origin="160 171">${mouths[expression]}</g>
         </g>`;
 }
 
@@ -625,7 +634,7 @@ function makeupFinish(outfit: Look['outfit'], expression: Expression): string {
   return (blush[outfit.blush] ? cheeks(blush[outfit.blush]) : '') + (eye[outfit.eyeshadow] ?? '') + (glossOn ? gloss[outfit.lips] ?? '' : '');
 }
 
-function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 'front'): string {
+function crownSVG(crown: ItemDef | undefined, uid: string, hairStyle: string, view: HeadwearView): string {
   if (!crown || crown.none) return '';
   // 55 号的 16 款头饰：按款式表分正 / 背 / 侧出图（画在头发之后，帽子自然盖住发顶）
   const design = headwearDesignOf(crown.geometryId) ?? headwearDesignOf(crown.id);
@@ -674,7 +683,8 @@ function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 
         ${star(176, 60, 9.5, '#FDE047')}${star(190, 77, 4.5, '#F9A8D4')}
       </g>`;
   }
-  return `<g class="layer-crown">
+  const dy = crownSeatY(hairStyle, view) - 78;
+  return `<g class="layer-crown" data-headwear="crown_gold" data-view="${view}" transform="translate(0 ${dy})">
       <path d="M130 78 L136 48 L150 64 L160 40 L170 64 L184 48 L190 78 Z" fill="url(#goldCrown_${uid})" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round"/>
       <circle cx="160" cy="66" r="4.5" fill="#EC4899" stroke="#fff" stroke-width="1.4"/>
       <circle cx="144" cy="69" r="3" fill="#38BDF8"/>
@@ -688,6 +698,7 @@ function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 
  * 身体各分支、手掌、手套、鞋袜、物品图层都只读这一份，不再各自维护坐标。
  */
 interface LimbContext {
+  readonly styling?: Look['appearance']['styling'];
   readonly hugSubject?: string;
   readonly pose: LimbPose;
   readonly charPose: Pose;
@@ -827,20 +838,37 @@ function hipArt(ctx: LimbContext, view: LimbView): string {
   if (!wear || !hip || !rects) return '';
   const side = view === 'side';
   const pad = Math.max(wear.thigh?.padX ?? 2, 2);
-  const left = side ? 137 : Math.min(rects[0].x, rects[1].x) - pad - 1;
-  const right = side ? 185 : Math.max(rects[0].x + rects[0].w, rects[1].x + rects[1].w) + pad + 1;
-  const top = 266;
-  const bottom = 302;
+  const estTubeW = Math.max(rects[0].w, rects[1].w) + 2 * (wear.thigh?.padX ?? pad);
+  const halfTube = side ? estTubeW / 2 + 1.1 : Math.max(rects[0].w, rects[1].w) / 2 + pad;
+  const top = side ? 267 : 266;
+  const bottom = side ? 301 : 302;
+  if (side) {
+    // 侧面骨盆胯片：上段圆润臀线、下缘做成圆弧裆底（盖住两条腿管在裆部以上的交叠区，下面再分出前后两条腿，不再像裙摆或两片叠布）
+    const left = SIDE_HIP_X - halfTube;
+    const right = SIDE_HIP_X + halfTube;
+    const mid = SIDE_HIP_X;
+    const r = Math.min(9, halfTube * 0.9);
+    const shell = `M${num(left)} ${bottom} Q${num(left - 5)} ${top + 24} ${num(left - 3.2)} ${top + 12} Q${num(left - 1)} ${top} ${num(left + r)} ${top} H${num(right - r)} Q${num(right + 1)} ${top} ${num(right + 3.2)} ${top + 12} Q${num(right + 5)} ${top + 24} ${num(right)} ${bottom} Q${num(right)} ${num(bottom + 10)} ${mid} ${num(bottom + 10)} Q${num(left)} ${num(bottom + 10)} ${num(left)} ${bottom} Z M${num(right)} ${bottom} V${bottom}`;
+    const bandTop = top + 3.5;
+    const bandBottom = top + 11;
+    const band = hip.waistband
+      ? `<path d="M${num(left + 0.8)} ${num(bandTop)} H${num(right - 0.8)} L${num(right - 1)} ${num(bandBottom)} H${num(left + 1)} Z" fill="${hip.waistband}"/>`
+      : '';
+    const pocketLine = (d: string): string => `<path d="${d}" stroke="${hip.waistband ?? hip.stroke}" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".85"/>`;
+    const pockets =
+      hip.pockets === 'five_pocket' || hip.pockets === 'slant'
+        ? pocketLine(`M${num(mid - 1)} ${num(bandBottom)} L${num(left + 2.5)} ${num(bandBottom + 7)}`)
+        : '';
+    return `<g class="layer-garment-hip" data-garment="${wear.garmentId}"><path d="${shell}" fill="${hip.fill}"/>${band}${pockets}</g>`;
+  }
+  const left = Math.min(rects[0].x, rects[1].x) - pad - 1;
+  const right = Math.max(rects[0].x + rects[0].w, rects[1].x + rects[1].w) + pad + 1;
   const r = 12;
   const mid = (left + right) / 2;
   // The inner seam lifts between the moving legs. Only the two thigh tubes have hems.
-  const seam = side ? '' : ` H${num(mid + 12)} Q${num(mid)} 288 ${num(mid - 12)} ${bottom}`;
-  // 侧面两条大腿共用一个髋点。站立短裤向裤筒收口，避免腰片两侧悬在腿外。
+  const seam = ` H${num(mid + 12)} Q${num(mid)} 288 ${num(mid - 12)} ${bottom}`;
   const waist = `Q${num(left)} ${top} ${num(left + r)} ${top} H${num(right - r)} Q${num(right)} ${top} ${num(right)} ${top + r}`;
-  const halfTube = Math.max(rects[0].w, rects[1].w) / 2 + pad;
-  const shell = side && ctx.rig && (!wear.shin || wear.shin.opening)
-    ? `M${num(SIDE_HIP_X - halfTube)} ${bottom} Q${num(left)} ${HIP_Y - 8} ${num(left)} ${top + r} ${waist} Q${num(right)} ${HIP_Y - 8} ${num(SIDE_HIP_X + halfTube)} ${bottom}`
-    : `M${num(left)} ${bottom} V${top + r} ${waist} V${bottom}`;
+  const shell = `M${num(left)} ${bottom} V${top + r} ${waist} V${bottom}`;
   const bandTop = top + 3;
   const bandBottom = top + 12;
   const band = hip.waistband
@@ -1172,6 +1200,8 @@ function continuousPantsGroupArt(
   let w: number;
   let thighCoverT = 1;
   let hemPathT = 1;
+  const tucked = !isShorts && !wear.overBoot && bootLike(ctx);
+  let hemW = 0;
   if (isShorts) {
     const tube = wear.thigh!;
     w = rig.thigh.w + tube.padX * 2;
@@ -1186,11 +1216,13 @@ function continuousPantsGroupArt(
   } else {
     const shinTube = wear.shin!;
     w = rig.shin.w + shinTube.padX * 2;
-    const effCover = !wear.overBoot && bootLike(ctx) ? shinTube.cover : 1;
+    const effCover = tucked ? shinTube.cover : 1;
     const skinTop = rig.shin.y - shinTube.padTop;
     const topAt = !rig.split && shinTube.topAboveKnee !== undefined ? rig.kneeY - shinTube.topAboveKnee : undefined;
     const y = topAt !== undefined ? Math.min(skinTop, topAt) : skinTop;
     const bottomY = y + (rig.shin.y + rig.shin.h + shinTube.padBottom - y) * effCover;
+    // 塞进靴筒的部分藏在不透明靴筒后：外轮廓裤脚宽度收进靴筒矩形内（靴筒宽 = rig.shin.w + 1.8），不露出裤脚侧角
+    hemW = tucked ? Math.min(w, rig.shin.w - 0.6) : w;
     const sDx = soleX - kneeX;
     const sDy = soleY - kneeY;
     const l2 = Math.hypot(sDx, sDy) || 1;
@@ -1202,10 +1234,13 @@ function continuousPantsGroupArt(
   const opening = (isShorts ? wear.thigh : wear.shin)?.opening;
   const params: PantRuntimeParams = {
     kind: isShorts ? 'shorts' : 'pants',
-    topExtend: 6,
+    topExtend: 8,
     thighCoverT,
     hemPathT,
     width: w,
+    // 裤筒顶端与裤脚等宽（等粗直筒筒身）：顶端加宽会在外撇站姿下把两条裤筒画成喇叭裙片
+    topWidth: w,
+    hemWidth: isShorts ? w : hemW,
     outer,
     cuffHeight: cuffed?.height ?? 0,
   };
@@ -1216,12 +1251,15 @@ function continuousPantsGroupArt(
     stroke: tTube.stroke,
     strokeWidth: tTube.strokeWidth,
     width: w,
+    ...(tTube.edge ? { edge: tTube.edge } : {}),
+    // 侧面远侧裤腿压暗一档（绘本前后腿明暗区分），避免两条同色的腿叠成一块裙摆
+    ...(ctx.pose.view === 'side' && limb === 'b' ? { farFill: mixGarmentHex(tTube.fill, tTube.edge ?? '#5B4B8A', 0.36) } : {}),
     ...(tTube.stripe ? { stripe: tTube.stripe } : {}),
     ...(tTube.seam ? { seam: tTube.seam } : {}),
     ...(tTube.crease ? { crease: tTube.crease } : {}),
     ...(tTube.check ? { check: tTube.check } : {}),
     ...(tTube.print ? { print: tTube.print } : {}),
-    ...(cuffed ? { cuff: cuffed } : {}),
+    ...(cuffed && !tucked ? { cuff: cuffed } : {}),
     ...(tTube.colorblock ? { colorblock: tTube.colorblock } : {}),
     ...(tTube.gather ? { gather: true } : {}),
     ...(opening ? { opening } : {}),
@@ -1641,6 +1679,20 @@ export function steeringWheelOf(pose: LimbPose): SteeringWheelAnchor | null {
   return { cx: (l.x + r.x) / 2, cy: (l.y + r.y) / 2, rx: span / 2, ry: pose.view==='side'?18:Math.max(6, span * 0.3) };
 }
 
+/** 方向盘轮圈标记（已用 gesture-prop 壳，正面/侧面共用同一几何，保持单一来源） */
+function steerWheelPropSVG(pose: LimbPose): string {
+  const wheel = steeringWheelOf(pose);
+  if (!wheel) return '';
+  const cx = wheel.cx.toFixed(1);
+  const cy = wheel.cy.toFixed(1);
+  return `<g class="gesture-prop" data-gesture-prop="steering_wheel">
+        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#1F2937" stroke-width="7.5"/>
+        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#64748B" stroke-width="4"/>
+        <path d="M${(wheel.cx - wheel.rx).toFixed(1)} ${cy}H${(wheel.cx + wheel.rx).toFixed(1)}M${cx} ${cy}V${(wheel.cy + wheel.ry).toFixed(1)}" stroke="#475569" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+        <ellipse cx="${cx}" cy="${cy}" rx="8" ry="4.4" fill="#F59E0B" stroke="#B45309" stroke-width="1.4"/>
+      </g>`;
+}
+
 /**
  * 手势层：替换掉的手臂（画在脸和头发之上）、这双手的真实手掌与手指、以及手势自带的小物件。
  * 手臂路径与掌心都来自同一次肢体解析；物件的抓握点落在掌心上，手指压在物件之上。
@@ -1648,11 +1700,22 @@ export function steeringWheelOf(pose: LimbPose): SteeringWheelAnchor | null {
 function gestureOverlaySVG(ctx: LimbContext, gesture: ActorGesture | undefined): string {
   if (!gesture || gesture === 'none') return '';
   const { pose, skin } = ctx;
+  const { left, right } = pose.hands;
+  const active = [left, right].find((h) => h.arm.intent.action === gesture);
+  if (!active) return '';
+  // point 在侧面/背面时 pose.gestureArms 为 false：普通层已画全 2 只手掌（不可再加 layer-hand 造成第三只手），
+  // 标记组内补画同一关节坐标的指向手臂几何，使 <g data-gesture="point"> 有真实非零包围盒且全图手掌数恒为 2。
+  const pointFallback = gesture === 'point' && !pose.gestureArms.a && !pose.gestureArms.b;
   const arms: string[] = [];
   const palms: string[] = [];
   const fingers: string[] = [];
   for (const side of ['left', 'right'] as const) {
     const anchor = pose.hands[side];
+    if (pointFallback) {
+      if (anchor !== active) continue;
+      arms.push(armStroke(anchor.arm, skin.base, undefined, ctx));
+      continue;
+    }
     const isGesture = anchor.slot === 'canvasLeft' ? pose.gestureArms.a : pose.gestureArms.b;
     if (!isGesture) continue;
     // 手势手臂是静态的一整条（不进步态骨骼），袖片按这条手臂的肩 / 肘 / 腕画上去，穿新管线衣服做手势时不会露出裸臂
@@ -1661,13 +1724,43 @@ function gestureOverlaySVG(ctx: LimbContext, gesture: ActorGesture | undefined):
     palms.push(art.back);
     fingers.push(art.front);
   }
-  const {left,right}=pose.hands;
-  const active=[left,right].find(h=>h.arm.intent.action===gesture);
-  if(!active) return '';
   const {palm}=active;
   const cx=(left.palm.x+right.palm.x)/2,cy=(left.palm.y+right.palm.y)/2;
   let props = '';
   switch (gesture) {
+    case 'water': {
+      // Pivot about the grip in palm coordinates. The outlet stays attached to the rotating spout.
+      const dir=pose.view==='front'?-1:1;
+      props=`<g class="gesture-prop" data-gesture-prop="watering_can" data-hand-side="${active.side}" transform="translate(${palm.x} ${palm.y}) scale(${dir} 1)">
+        <g data-can-tilt="">
+          <path d="M6 5Q-5 -2 0 -9Q8 -17 18 -7L25 5" stroke="#286972" stroke-width="7" stroke-linecap="round" fill="none"/>
+          <path d="M6 5Q-5 -2 0 -9Q8 -17 18 -7L25 5" stroke="#8DDFD8" stroke-width="4" stroke-linecap="round" fill="none"/>
+          <path d="M30 6Q49 0 57 -25L65 -22Q61 5 33 18Z" fill="#52B7BC" stroke="#286972" stroke-width="2.4"/>
+          <path d="M5 -10Q19 -14 39 -10L42 13Q41 22 7 19Q1 17 5 -10Z" fill="#5FCBC4" stroke="#286972" stroke-width="2.5"/>
+          <ellipse cx="22" cy="-10" rx="17" ry="4.3" fill="#267C88" stroke="#BDF6DF" stroke-width="2"/>
+          <path d="M8 10L9 -4" stroke="#B8F4E1" stroke-width="3" stroke-linecap="round"/>
+          <path d="M22 12Q10 3 18 0Q22 -1 23 3Q26 -2 30 0Q35 5 22 12Z" fill="#FFE29A" stroke="#AA7447" stroke-width="1.4"/>
+          <path d="M56 -24L57 -32L71 -27L65 -21Z" fill="#FFD98C" stroke="#855B46" stroke-width="2.2"/>
+          <ellipse data-spout="" cx="66" cy="-28" rx="7" ry="2.6" transform="rotate(18 66 -28)" fill="#FFF3B6" stroke="#855B46" stroke-width="1.8"/>
+        </g></g>`;
+      break;
+    }
+    case 'scoop':
+    case 'taste': {
+      const tasting = gesture === 'taste';
+      const bowl = tasting
+        ? { x: pose.view === 'side' ? 195 : 160, y: 177 }
+        : { x: palm.x + (pose.view === 'side' ? 22 : 14), y: palm.y + 7 };
+      const dx = bowl.x - palm.x, dy = bowl.y - palm.y;
+      props = `<g class="gesture-prop" data-gesture-prop="spoon" data-hand-side="${active.side}" transform="translate(${palm.x} ${palm.y})">
+        <path d="M${-dx * .37} ${-dy * .37}L${dx} ${dy}" stroke="#496987" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M${-dx * .37} ${-dy * .37}L${dx} ${dy}" stroke="#E0F3FF" stroke-width="2.9" stroke-linecap="round"/>
+        <g transform="translate(${dx} ${dy})"><ellipse rx="9.5" ry="4.2" fill="#A6CCEB" stroke="#496987" stroke-width="1.7"/>
+          <path d="M-8 -1Q0 5 8 -1" fill="none" stroke="#FFF" stroke-width="1.8"/>
+          ${tasting ? '<path d="M-7 -1Q0 -10 7 -1Q0 2 -7 -1" fill="#F6BB58"/>' : ''}
+        </g></g>`;
+      break;
+    }
     case 'hug_teddy':
       props = ctx.hugSubject
         ? `<g data-hug-pet="true" transform="translate(${cx-49} ${cy-70})">${ctx.hugSubject}</g>`
@@ -1719,20 +1812,9 @@ function gestureOverlaySVG(ctx: LimbContext, gesture: ActorGesture | undefined):
       props=propSVG(ctx,'box',active.arm.facing);
       break;
     // 48 号：司机双手握方向盘——轮圈围着两只手的掌心画，手指压在轮圈之上
-    case 'steer': {
-      const wheel = steeringWheelOf(pose);
-      if (wheel) {
-        const cx = wheel.cx.toFixed(1);
-        const cy = wheel.cy.toFixed(1);
-        props = `<g class="layer-gesture" data-gesture="steer" data-gesture-prop="steering_wheel">
-        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#1F2937" stroke-width="7.5"/>
-        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#64748B" stroke-width="4"/>
-        <path d="M${(wheel.cx - wheel.rx).toFixed(1)} ${cy}H${(wheel.cx + wheel.rx).toFixed(1)}M${cx} ${cy}V${(wheel.cy + wheel.ry).toFixed(1)}" stroke="#475569" stroke-width="3.2" stroke-linecap="round" fill="none"/>
-        <ellipse cx="${cx}" cy="${cy}" rx="8" ry="4.4" fill="#F59E0B" stroke="#B45309" stroke-width="1.4"/>
-      </g>`;
-      }
+    case 'steer':
+      props = steerWheelPropSVG(pose);
       break;
-    }
     // 48 号：右手捏着公交卡——卡片下沿就在掌心，手指压在卡片之上
     case 'tap_card':
       props = `<g class="layer-gesture" data-gesture="tap_card" data-gesture-prop="bus_card" transform="translate(${palm.x.toFixed(1)} ${palm.y.toFixed(1)}) rotate(-10) translate(0 7)">
@@ -2011,14 +2093,16 @@ function renderBackCharacterInner(
     ${prop==='basket'?propSVG(ctx,prop,'up',propItems):''}
     ${sideFingers}
     <rect x="151" y="180" width="18" height="22" rx="8" fill="${skin.base}"/>
+    ${residentNeck(ctx.styling,'back')}
     <circle cx="105" cy="148" r="9" fill="${skin.base}"/>
     <circle cx="215" cy="148" r="9" fill="${skin.base}"/>
     ${backHair(hairStyle, hairColor, hairShade)}
     <ellipse cx="160" cy="134" rx="58" ry="58" fill="${hairColor}" stroke="${hairShade}" stroke-width="2.6"/>
     <path d="M130 98 Q160 88 190 98" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="4.5" stroke-linecap="round"/>
+    ${residentHead(ctx.styling, 'back', uniformReplacesCrown(uniform) || !!crown && !crown.none)}
     ${garments?.headBack ? `<g class="layer-garment-head">${garments.headBack}</g>` : ''}
     ${uniformHatFront(uniform)}
-    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, 'back')}
+    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, hairStyle, 'back')}
 
   `;
 }
@@ -2197,6 +2281,7 @@ function renderSideCharacterInner(
     <g class="rig-hair">${sideBackHair}</g>
     ${sideBody}
     <rect x="150" y="182" width="18" height="20" rx="8" fill="${skin.base}"/>
+    ${residentNeck(ctx.styling,'side')}
     <g class="rig-head">
     <!-- 3/4 侧脸轮廓 -->
     <path d="M114 134 C114 96, 206 96, 210 134 C212 152, 214 156, 208 164 C204 182, 184 192, 160 192 C132 192, 114 172, 114 134 Z" fill="url(#skinGrad_${uid})" stroke="${skin.stroke}" stroke-width="1.6"/>
@@ -2208,13 +2293,14 @@ function renderSideCharacterInner(
     <path d="M174 142 Q186 132 198 143" fill="none" stroke="#4A1D42" stroke-width="3.2" stroke-linecap="round"/>
     <!-- 腮红与微笑 -->
     ${blushColor ? `<ellipse cx="178" cy="164" rx="12" ry="7.5" fill="url(#blushGrad_${uid})"/>` : ''}
-    <path d="M188 172 Q196 178 202 172" fill="none" stroke="${lipsColor}" stroke-width="2.8" stroke-linecap="round"/>
+    <g class="rig-mouth" transform-origin="195 172"><path d="M188 172 Q196 178 202 172" fill="none" stroke="${lipsColor}" stroke-width="2.8" stroke-linecap="round"/></g>
     <!-- 侧刘海与发顶 -->
     ${sideHairTop}
     <circle cx="134" cy="152" r="8.5" fill="${skin.base}"/>
+    ${residentHead(ctx.styling, 'side', uniformReplacesCrown(uniform) || !!crown && !crown.none)}
     ${garments?.headFront ?? ''}
     ${uniformHatFront(uniform)}
-    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, 'side')}
+    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, hairStyle, 'side')}
     </g>${prop && !oneHandProp(prop)?propSVG(ctx,prop,'right',propItems):''}
   `;
 }
@@ -2316,8 +2402,10 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const blushColor = blushItem && !blushItem.none ? blushItem.color : undefined;
   // 55 号的 4 款双色渐变发色：从 color 渐变到 accent。头发的 fill 直接用渐变的 url，所有发型都适用
   const hairGradientId = hairColor?.gradient && hairColor.accent ? `hairGrad_${uid}` : null;
-  const hColor = hairGradientId ? `url(#${hairGradientId})` : hairColor?.color ?? '#FCD34D';
-  const hShade = hairColor?.shade ?? '#D97706';
+  const styling = look?.appearance?.styling;
+  const streak = residentHair(styling?.hair, uid);
+  const hColor = streak?.paint ?? (hairGradientId ? `url(#${hairGradientId})` : hairColor?.color ?? '#FCD34D');
+  const hShade = streak?.shade ?? hairColor?.shade ?? '#D97706';
   const suppressLegacyEquip = opts.equippedBags !== undefined;
   const legacyWand = suppressLegacyEquip ? undefined : item(effectiveOutfit.wand);
   const legacyBag = suppressLegacyEquip ? undefined : item(outfit.bag);
@@ -2356,6 +2444,7 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const heldPet = opts.gesture === 'hug_teddy' && opts.heldPet;
   const heldDef = heldPet && content.petDef(heldPet.kind);
   const ctx: LimbContext = {
+    styling,
     hugSubject: heldPet && heldDef ? renderPetSVG(heldPet.kind, heldDef, {
       accessory: heldPet.accessory, happy: true, color: heldPet.color, size: 98,
     }) : undefined,
@@ -2396,6 +2485,7 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const defs = `
         <defs>
           ${garments?.defs ?? ''}
+          ${streak?.defs ?? ''}
           ${hairGradientId ? `<linearGradient id="${hairGradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${hairColor!.color}"/><stop offset="100%" stop-color="${hairColor!.accent}"/></linearGradient>` : ''}
           <radialGradient id="skinGrad_${uid}" cx="50%" cy="40%" r="60%">
             <stop offset="0%" stop-color="${skin.light}"/>
@@ -2430,7 +2520,7 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
           </radialGradient>
           <linearGradient id="hairSheen_${uid}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.35"/>
-            <stop offset="45%" stop-color="${hColor}" stop-opacity="0"/>
+            <stop offset="45%" stop-color="${hairColor?.color ?? '#FCD34D'}" stop-opacity="0"/>
             <stop offset="100%" stop-color="${hShade}" stop-opacity="0.28"/>
           </linearGradient>
         </defs>`;
@@ -2489,15 +2579,17 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
         ${ears(species)}
         ${bodyMarkup}
         ${uniformPlan?.fullOutfit ? uniformOverlayMarkup : uniformOverlayFront(opts.uniform, pose, bodyType, floorSit)}
+        ${residentNeck(styling, 'front')}
         ${forearms(ctx)}
         ${hands.palms}
         ${bagLayers.frontLayer}
         ${faceSVG(skin, lipsColor, blushColor, eyeItem && !eyeItem.none ? eyeItem.color : undefined, expression, Boolean(opts.still), uid, bodyType !== 'boy' && !opts.uniform)}
         ${makeupFinish(outfit, expression)}
         ${frontHair(hairStyle, hColor, hShade, uid)}
+        ${residentHead(styling, 'front', uniformReplacesCrown(opts.uniform) || effectiveOutfit.crown !== 'crown_none')}
         ${garments?.headFront ? `<g class="layer-garment-head">${garments.headFront}</g>` : ''}
         ${uniformHatFront(opts.uniform)}
-        ${uniformReplacesCrown(opts.uniform) ? '' : crownSVG(item(effectiveOutfit.crown), uid, 'front')}
+        ${uniformReplacesCrown(opts.uniform) ? '' : crownSVG(item(effectiveOutfit.crown), uid, hairStyle, 'front')}
         ${handheldSVG(legacyWand, legacyBag, uid, ctx)}
         ${gesture}
         ${propSVG(ctx,opts.prop, 'down', opts.propItems)}
@@ -2505,9 +2597,10 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
       `);
   }
 
+  const pivotY = pose === 'sit' && opts.seatContact && !floorSit ? SEAT_HIP_CANVAS_Y : 382;
   const profileTransform =
     profileScale
-      ? `translate(160 382) scale(${profileScale.widthScale.toFixed(3)} ${profileScale.heightScale.toFixed(3)}) translate(-160 -382)`
+      ? `translate(160 ${pivotY}) scale(${profileScale.widthScale.toFixed(3)} ${profileScale.heightScale.toFixed(3)}) translate(-160 -${pivotY})`
       : '';
   const inner = `
         ${defs}
@@ -2543,6 +2636,16 @@ function sideViewContent(
   const near = far === pose.hands.left ? pose.hands.right : pose.hands.left;
   const farArt = renderHandArt({ width:ctx.palmWidth, anchor: far, grip: ctx.gripOf(far.side), skin: {fill:ctx.skin.leg,stroke:ctx.skin.stroke}, glove: ctx.glove, scale: pose.limbScale });
   const nearArt = renderHandArt({ width:ctx.palmWidth, anchor: near, grip: ctx.gripOf(near.side), skin: handSkin(ctx), glove: ctx.glove, scale: pose.limbScale });
+  // 48/56 号：侧视握方向盘时，两只真实手掌与轮圈收进同一个 data-gesture="steer" 标记组（掌心在轮圈下、手指压轮圈上），
+  // 不再把 far 手手指压到躯干下或让双手落在标记组外（整图仍恰好 2 只 layer-hand，不重复画手）。
+  if (gesture === 'steer' && far.arm.intent.action === 'steer' && near.arm.intent.action === 'steer') {
+    return `
+      ${bagLayers.backLayer}
+      ${renderSideCharacterInner(ctx, bodyType, dress, hairStyle, hairColor, hairShade, lipsColor, blushColor, uniform, crown, uid, prop, propItems, garments, bagLayers.sideStrapLayer ?? '', uniformOverlayMarkup)}
+      <g class="layer-gesture" data-gesture="steer">${farArt.back}${nearArt.back}${steerWheelPropSVG(pose)}${farArt.front}${nearArt.front}</g>
+      ${bagLayers.frontLayer}
+    `;
+  }
   return `
       ${farArt.back}
       ${far.arm.intent.action===gesture&&near.arm.intent.action!==gesture?gestureOverlaySVG(ctx,gesture):''}

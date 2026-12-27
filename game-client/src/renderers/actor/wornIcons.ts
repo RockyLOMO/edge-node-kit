@@ -75,10 +75,16 @@ const CROP: Record<WornKind, Crop> = {
 const TALL_CROP: Crop = [104, 296, 112, 94];
 /** 连裤袜和过膝袜从大腿裁起 */
 const LEG_CROP: Crop = [96, 268, 128, 122];
+/** 短裤 / 4 分裤图标：不要给大半截光腿留白，把裤腰、裤筒和平口裁进来 */
+const SHORTS_BOTTOM_CROP: Crop = [102, 262, 116, 104];
 
 function cropOf(kind: WornKind, item: ItemDef): Crop {
   if (kind === 'shoes') return item.footwearCut === 'boot' || item.footwearCut === 'high' || item.footwearCut === 'mid' ? TALL_CROP : CROP.shoes;
   if (kind === 'socks') return item.sockHeight === 'tights' || item.sockHeight === 'over_knee' ? LEG_CROP : item.sockHeight === 'knee' ? TALL_CROP : CROP.socks;
+  if (kind === 'bottom') {
+    const legs = garmentDesignOf(item.geometryId)?.legs ?? garmentDesignOf(splitPaletteSuffix(item.geometryId ?? item.id).baseId)?.legs;
+    if (legs === 'shorts' || legs === 'long_shorts' || legs === 'briefs') return SHORTS_BOTTOM_CROP;
+  }
   return CROP[kind];
 }
 
@@ -101,11 +107,12 @@ function mannequin(item: ItemDef, kind: WornKind): { look: Partial<Look>; conten
   }
   const hair = hairDesignOf('crop')!;
   const known = new Map<string, ItemDef>([
-    [item.id, item],
     [HAIR, { id: HAIR, ...BASE_FIELDS(), slot: 'hairStyle', hairStyle: hair.style as ItemDef['hairStyle'], color: '#D1D5DB', accent: '#D1D5DB', shade: '#9CA3AF', assetId: `item.${HAIR}` }],
     [HAIR_COLOR, { id: HAIR_COLOR, ...BASE_FIELDS(), slot: 'hairColor', color: '#D1D5DB', shade: '#9CA3AF', assetId: `item.${HAIR_COLOR}` }],
     [NEUTRAL_TOP, specItem(NEUTRAL_TOP)!],
     [NEUTRAL_BOTTOM, specItem(NEUTRAL_BOTTOM)!],
+    // 展示件本身放进 Map 的最后：即使它恰好是基础内搭（top_plain_star / bottom_sport_shorts）也不能被中性白内搭盖掉
+    [item.id, item],
   ]);
   for (const id of Object.values(EMPTY_SLOT_IDS)) {
     const empty = emptyItem(id)!;

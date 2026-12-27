@@ -65,8 +65,8 @@ export function registerBus(r) {
     ['wait-here', 'Please wait here.'],
     ['bus-coming', 'The bus is coming!'],
     ['bus-here', 'The bus is here!'],
-    ['doors-open', 'Doors opening.'],
-    ['doors-close', 'Doors closing. Please stand clear.'],
+    ['doors-open', 'The door is opening.', 'doors-opening'],
+    ['doors-close', 'The door is closing. Please stand clear.', 'doors-closing-please-stand-clear'],
     ['get-on', 'Please get on the bus.'],
     ['all-aboard', 'All aboard!'],
     ['pay-cash', 'Pay with cash.'],
@@ -92,11 +92,11 @@ export function registerBus(r) {
     // 司机半自动模式
     ['driver-start', 'Start the bus.'],
     ['driver-stop', 'Stop at the station.'],
-    ['driver-open', 'Open the doors.'],
-    ['driver-close', 'Close the doors.'],
+    ['driver-open', 'Open the door.', 'open-the-doors'],
+    ['driver-close', 'Close the door.', 'close-the-doors'],
     ['driver-go', 'Off we go!'],
     ['driver-late', 'Slowing down for you. I will stop at the station.'],
-    ['driver-door-block', 'Close the doors first.'],
+    ['driver-door-block', 'Close the door first.', 'close-the-doors-first'],
     ['driver-way-blocked', 'Wait for the road to be clear.'],
     ['driver-moving', 'The bus must stop first.'],
     ['driver-yield', 'Waiting for the road to be clear.'],
@@ -113,7 +113,7 @@ export function registerBus(r) {
     ['clerk-wage', 'Your pay is ready. Thank you!'],
     ['clerk-shift-done', 'All done for this shift. Great job!'],
   ];
-  for (const [key, text] of lines) bus.say(key, text, { category: CAT });
+  for (const [key, text, id] of lines) bus.say(key, text, { category: CAT, ...(id ? { id } : {}) });
 
   // ── 名词：站台的设施和公交公司室内的设施 ──
   const nouns = [

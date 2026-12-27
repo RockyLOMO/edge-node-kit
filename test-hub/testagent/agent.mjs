@@ -22,6 +22,7 @@ import { ensureSharedAudio } from './shared-audio.mjs';
 import { sanitizeLogTail, collectFailureEvidence } from '../evidence.mjs';
 import { createLeasePool } from './lease.mjs';
 import { detectGpuInfo } from './gpu-info.mjs';
+import { detectCameraInfo } from './camera-info.mjs';
 import { newTraceId, currentTraceId, runWithTrace, traceLogPrefix } from '../trace-context.mjs';
 import { createErrorLogger } from '../error-log.mjs';
 import { createWarmServerManager } from './warm-servers.mjs';
@@ -891,6 +892,24 @@ export async function runAgent(config,elevated,deps = {}) {
     .then((g) => { if (g && typeof g.model === 'string' && g.model) gpuInfoCache = g; return gpuInfoCache; })
     .catch(() => null);
 
+  // 摄像头硬件（物理/虚拟/无、交互会话标记）低频缓存：启动立即探测一次，之后每 60s 后台异步刷新，不阻塞心跳
+  let cameraInfoCache = null;
+  let cameraRefreshPromise = null;
+  let lastCameraRefreshAtMs = 0;
+  const CAMERA_REFRESH_INTERVAL_MS = 60_000;
+  const refreshCameraInfo = (force = false) => {
+    if (cameraRefreshPromise) return cameraRefreshPromise;
+    if (!force && cameraInfoCache && Date.now() - lastCameraRefreshAtMs < CAMERA_REFRESH_INTERVAL_MS) return Promise.resolve(cameraInfoCache);
+    lastCameraRefreshAtMs = Date.now();
+    cameraRefreshPromise = Promise.resolve()
+      .then(() => (typeof deps.detectCamera === 'function' ? deps.detectCamera() : detectCameraInfo()))
+      .then((c) => { if (c && typeof c.model === 'string' && c.model) cameraInfoCache = c; return cameraInfoCache; })
+      .catch(() => cameraInfoCache)
+      .finally(() => { cameraRefreshPromise = null; });
+    return cameraRefreshPromise;
+  };
+  const cameraFirstReady = refreshCameraInfo(true);
+
   let runner = null;
   let shuttingDown = false;
   let fatal = false;
@@ -993,6 +1012,9 @@ export async function runAgent(config,elevated,deps = {}) {
       } catch { /* statfsSync 失败不带磁盘字段 */ }
       if (!gpuInfoCache) { try { await gpuReady; } catch { /* GPU 读取失败不影响 health */ } }
       if (gpuInfoCache) body.gpu = gpuInfoCache;
+      if (!cameraInfoCache) { try { await Promise.race([cameraFirstReady, sleep(2000)]); } catch { /* 摄像头读取失败不影响 health */ } }
+      void refreshCameraInfo(false);
+      if (cameraInfoCache) body.camera = cameraInfoCache;
       lastHealthBody = body;
       try {
         await postApi('/v1/agent/health', body, { timeoutMs: HEALTH_TIMEOUT_MS, signal: healthAbort.signal });

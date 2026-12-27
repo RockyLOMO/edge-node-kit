@@ -11,7 +11,7 @@ import { NICKNAME_MAX } from '../../core/save/default';
 import { formatTime, h, mount } from '../../ui/dom';
 import type { Scene } from '../../ui/shell';
 import { requireParent } from '../../ui/shell';
-import { candyBtn, closeModal, openModal, toast } from '../../ui/feedback';
+import { candyBtn, closeModal, openModal, toast, type ModalHandle } from '../../ui/feedback';
 import { bustNode, sceneName, tabBar } from '../../ui/kit';
 import { openCharacterWithTakeover } from '../../auth/characterTakeover';
 import { openDeviceListModal } from '../../auth/deviceListModal';
@@ -20,6 +20,8 @@ import { performanceOverlay, type PerfOverlayMode } from '../../ui/scene/platfor
 import { clearClientErrorLogs, formatClientErrorLogs, getClientErrorLogs } from '../../ui/scene/platform/clientErrors';
 
 type Tab = 'account' | 'profiles' | 'report' | 'settings';
+type SettingsSection = 'audio' | 'parent';
+type ParentSubTab = 'curriculum' | 'report' | 'profiles' | 'account' | 'perf';
 
 const OUTCOME_LABEL: Record<string, string> = { independent: '独立完成', hinted: '提示后完成', skipped: '跳过' };
 
@@ -68,10 +70,67 @@ function cardHeader(title: string, badge?: HTMLElement | null): HTMLElement {
 }
 
 export function parentScene(game: Game): Scene {
+  const view = createSettingsPanelController(game, { modalMode: false });
+  let root: HTMLElement | null = null;
+  return {
+    mount(target) {
+      root = target;
+      mount(target, h('div', { class: 'parent' }, h('p', { class: 'muted center' }, '请家长验证后继续……')));
+      void view.unlockAndMount(target, () => game.go(game.s.profile.lastScene));
+    },
+    unmount() {
+      view.dispose();
+      root = null;
+      void root;
+      closeModal();
+    },
+  };
+}
+
+let activeSettingsModal: ModalHandle | null = null;
+
+function dispatchSettingsOverlay(open: boolean): void {
+  window.dispatchEvent(new CustomEvent('xw:overlay-toggle', { detail: { open, source: 'settings' } }));
+}
+
+/**
+ * 游戏内大设置弹框（右上角固定关闭、内部纵向滚动、无外层顶部家长导航栏）。
+ * - 「声音与界面」默认直接打开（声音总开关置于最顶部，免验证即点即用）；
+ * - 「家长中心」页签内一次性通过 PIN / 乘法题验证后解锁课程、报告、角色、账号与性能/日志。
+ */
+export function openSettingsModal(game: Game): ModalHandle | null {
+  if (!game.hasProfile) return null;
+  if (activeSettingsModal) {
+    activeSettingsModal.close();
+    activeSettingsModal = null;
+  }
+  const host = h('div', { class: 'settings-modal-root', 'data-settings-modal': 'true' });
+  const controller = createSettingsPanelController(game, { modalMode: true });
+  controller.mountModal(host);
+  dispatchSettingsOverlay(true);
+  const handle = openModal({
+    title: '⚙️ 设置 · Settings',
+    className: 'modal-settings',
+    closable: true,
+    content: host,
+    onClose: () => {
+      controller.dispose();
+      dispatchSettingsOverlay(false);
+      if (activeSettingsModal === handle) activeSettingsModal = null;
+    },
+  });
+  activeSettingsModal = handle;
+  return handle;
+}
+
+function createSettingsPanelController(game: Game, opts: { readonly modalMode: boolean }) {
   const c = () => game.content;
   let root: HTMLElement | null = null;
+  let section: SettingsSection = opts.modalMode ? 'audio' : 'parent';
+  let parentSubTab: ParentSubTab = 'curriculum';
   let tab: Tab = 'settings';
   let passed = false;
+  let disposed = false;
   const off = game.subscribe(() => draw());
   const set = (patch: Record<string, unknown>): void => void game.do({ type: 'setSettings', patch });
 
@@ -652,13 +711,381 @@ export function parentScene(game: Game): Scene {
     });
   };
 
+  // ───────────────────── 孩子可直达的「声音与界面」 ─────────────────────
+  const audioAndDisplayView = (): HTMLElement => {
+    const s = game.s;
+    const voices = game.content.voices();
+    const mainVoice = voices.find((v) => v.role === 'main') ?? voices[0];
+    const chosen = voices.find((v) => v.id === s.settings.voiceEn);
+    const switchVoice = (id: string) =>
+      void game.hooks.prepareVoice?.(id).then((ok) => {
+        if (ok !== false) set({ voiceEn: id });
+        else toast('新声音没有下载成功，先保留原来的声音。', 'info');
+      });
+    const voiceRows: HTMLElement[] = voices.length
+      ? [
+          choiceRow(
+            '英语朗读声音',
+            [...voices.map((v) => ({ value: v.id, text: v.label })), { value: SYSTEM_VOICE, text: '设备自带' }],
+            s.settings.voiceEn,
+            (v) => {
+              if (v === s.settings.voiceEn) return;
+              switchVoice(v);
+            },
+          ),
+          h(
+            'div',
+            { class: 'row wrap' },
+            candyBtn('🔊 试听', 'cream', () => game.previewVoice(s.settings.voiceEn), { class: 'btn-sm', 'aria-label': '试听选中的英语单词声音' }),
+            mainVoice ? h('span', { class: 'muted small' }, `默认离线语音包：${mainVoice.label}`) : null,
+          ),
+          chosen && mainVoice && chosen.id !== mainVoice.id
+            ? h(
+                'div',
+                { class: 'row wrap parent-upgrade-hint' },
+                h(
+                  'span',
+                  { class: 'muted small' },
+                  chosen.role === 'legacy'
+                    ? '这套是旧声音，不再补新句子，新句子会改用设备自带语音。'
+                    : `默认的朗读声音现在是「${mainVoice.label}」。`,
+                ),
+                candyBtn('换成新声音', 'pink', () => switchVoice(mainVoice.id), { class: 'btn-sm', 'aria-label': '把朗读声音换成新的默认声音' }),
+              )
+            : null,
+          toggle('缺句时用设备自带语音补读', s.settings.voiceFallback, (voiceFallback) => set({ voiceFallback })),
+        ].filter((row): row is HTMLElement => row !== null)
+      : [h('p', { class: 'muted small' }, '朗读使用设备自带语音，离线时不保证可用。')];
+
+    return h(
+      'div',
+      { class: 'settings-section-grid', 'data-settings-audio-pane': 'true' },
+      h(
+        'section',
+        { class: 'glass-card parent-card settings-sound-hero' },
+        h(
+          'div',
+          { class: 'settings-hero-row' },
+          h(
+            'div',
+            { class: 'settings-hero-copy' },
+            h('strong', null, s.settings.sound ? '🔊 声音已开启' : '🔇 声音已静音'),
+            h('span', { class: 'muted small' }, 'Sound effects, music & English voice'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `candy-btn ${s.settings.sound ? 'btn-mint' : 'btn-cream'} settings-sound-btn`,
+              'data-setting': 'sound',
+              'aria-pressed': s.settings.sound ? 'true' : 'false',
+              'aria-label': s.settings.sound ? '声音：开（点一下关掉）' : '声音：关（点一下打开）',
+              onclick: () => {
+                game.audio.click();
+                set({ sound: !s.settings.sound });
+              },
+            },
+            s.settings.sound ? '🔊 声音：开' : '🔇 声音：关',
+          ),
+        ),
+      ),
+      h(
+        'section',
+        { class: 'glass-card parent-card' },
+        cardHeader('🔊 音量与语音'),
+        toggle('音效', s.settings.sound, (v) => set({ sound: v })),
+        rangeRow('音效音量', s.settings.sfxVolume ?? 0.85, (v) => game.audio.setSfxVolume(v), (v) => set({ sfxVolume: v })),
+        toggle('背景音乐', s.settings.bgm, (v) => set({ bgm: v })),
+        rangeRow('音乐音量', s.settings.bgmVolume ?? 0.55, (v) => game.audio.setBgmVolume(v), (v) => set({ bgmVolume: v })),
+        toggle('天气环境音', game.audio.getWeatherAmbientEnabled(), (v) => game.audio.setWeatherAmbientEnabled(v)),
+        toggle('朗读', s.settings.voice, (v) => set({ voice: v })),
+        rangeRow('朗读音量', s.settings.voiceVolume ?? 1, () => undefined, (v) => set({ voiceVolume: v })),
+        toggle('英语互动朗读', s.settings.actionVoice, (actionVoice) => set({ actionVoice })),
+        ...voiceRows,
+      ),
+      h(
+        'section',
+        { class: 'glass-card parent-card' },
+        cardHeader('🎨 语言与画面'),
+        choiceRow(
+          '界面语言',
+          [
+            { value: 'en-zh', text: 'English + 中文' },
+            { value: 'en', text: 'English only' },
+            { value: 'zh-en', text: '中文 + English' },
+          ] as const,
+          s.settings.languageMode,
+          (languageMode) => set({ languageMode }),
+        ),
+        toggle('动画与粒子特效', s.settings.motion, (v) => set({ motion: v })),
+        toggle('镜头自动跟随主角', Boolean(s.settings.autoFollowCamera), (autoFollowCamera) => set({ autoFollowCamera })),
+      ),
+    );
+  };
+
+  // ───────────────────── 家长专区子视图 ─────────────────────
+  const parentCurriculumView = (): HTMLElement => {
+    const s = game.s;
+    const mastery = normalizeMastery(s.progress.mastery);
+    return h(
+      'div',
+      { class: 'parent-tab parent-grid' },
+      h(
+        'section',
+        { class: 'glass-card parent-card' },
+        cardHeader('📚 课程与动态难度'),
+        choiceRow(
+          '学习范围',
+          [
+            { value: 'g1', text: '一年级' },
+            { value: 'g2', text: '二年级' },
+            { value: 'both', text: '两个都练' },
+          ],
+          s.settings.curriculum,
+          (v) => set({ curriculum: v }),
+        ),
+        choiceRow(
+          '心愿板偏好',
+          [
+            { value: 'even', text: '英语数学均衡' },
+            { value: 'math', text: '偏数学' },
+            { value: 'english', text: '偏英语' },
+          ],
+          s.settings.subjectRatio,
+          (v) => set({ subjectRatio: v }),
+        ),
+        h('p', { class: 'muted small' }, '连续 5 关独立且快速过关自动升级，遇挫自动回落。'),
+        h(
+          'div',
+          { class: 'parent-mastery-box', 'data-mastery-panel': 'true' },
+          h(
+            'div',
+            { class: 'row between wrap' },
+            h('span', { class: 'setting-label' }, '各维度上限与重置'),
+            candyBtn('↺ 全部重置为 Lv.1', 'cream', () => void game.do({ type: 'setMasteryControl', op: 'reset' }), { class: 'btn-sm' }),
+          ),
+          ...DIFFICULTY_DIMENSIONS.map((dim) => {
+            const st = mastery[dim];
+            const meta = DIMENSION_META[dim];
+            return h(
+              'div',
+              { class: 'setting-row column mastery-dim-row', dataset: { dim } },
+              h(
+                'div',
+                { class: 'row between wrap' },
+                h(
+                  'span',
+                  null,
+                  h('b', null, `${meta.zh}（${meta.en}）`),
+                  ' ',
+                  h('span', { class: 'chip', 'data-mastery-level': String(st.level) }, `Lv.${st.level}`),
+                  ' ',
+                  h('span', { class: 'muted small' }, `连胜 ${st.streak}/5 · 累计 ${st.clears} 关`),
+                ),
+                candyBtn('重置', 'cream', () => void game.do({ type: 'setMasteryControl', op: 'reset', dimension: dim }), { class: 'btn-sm' }),
+              ),
+              h(
+                'div',
+                { class: 'row wrap' },
+                ...([1, 2, 3] as AdaptiveLevel[]).map((cap) =>
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: `mini-chip${st.maxLevel === cap ? ' active' : ''}`,
+                      'aria-pressed': st.maxLevel === cap ? 'true' : 'false',
+                      onclick: () => void game.do({ type: 'setMasteryControl', op: 'maxLevel', dimension: dim, maxLevel: cap }),
+                    },
+                    `最高 Lv.${cap}`,
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'parent-side-stack' },
+        h(
+          'section',
+          { class: 'glass-card parent-card' },
+          cardHeader('🌙 休息提醒'),
+          choiceRow(
+            '晚安提醒',
+            REST_OPTIONS.map(([value, text]) => ({ value: String(value), text })),
+            String(s.settings.restMinutes),
+            (v) => set({ restMinutes: Number(v) }),
+          ),
+        ),
+        h(
+          'section',
+          { class: 'glass-card parent-card' },
+          cardHeader(
+            '🔒 家长 PIN',
+            h('span', { class: `chip${s.settings.parentPin ? ' chip-active' : ' chip-idle'}` }, s.settings.parentPin ? '已设置' : '未设置'),
+          ),
+          h('p', { class: 'muted small' }, s.settings.parentPin ? 'PIN 随角色保存，用于防孩子误入家长中心。' : '未设置时使用乘法题验证。'),
+          h(
+            'div',
+            { class: 'row wrap' },
+            candyBtn(s.settings.parentPin ? '更换 PIN' : '设置 PIN', 'purple', pinModal, { class: 'btn-sm' }),
+            s.settings.parentPin ? candyBtn('取消 PIN', 'cream', () => void game.do({ type: 'setSettings', patch: { parentPin: '' } }), { class: 'btn-sm' }) : null,
+          ),
+        ),
+      ),
+    );
+  };
+
+  const parentPerfView = (): HTMLElement =>
+    h(
+      'div',
+      { class: 'parent-tab parent-grid' },
+      h(
+        'section',
+        { class: 'glass-card parent-card' },
+        cardHeader('🛠️ 性能监控'),
+        choiceRow(
+          '浮层模式',
+          [
+            { value: 'off', text: '关闭' },
+            { value: 'compact', text: '精简' },
+            { value: 'detail', text: '详细' },
+          ],
+          performanceOverlay.currentMode,
+          (next) => {
+            performanceOverlay.unlockFromParent();
+            performanceOverlay.setMode(next as PerfOverlayMode);
+            draw();
+          },
+        ),
+        h(
+          'div',
+          { class: 'row wrap' },
+          candyBtn('录制 30 秒', 'cream', () => {
+            performanceOverlay.unlockFromParent();
+            performanceOverlay.startRecording(30);
+            toast('已开始 30 秒性能录制', 'info', 1800);
+          }, { class: 'btn-sm' }),
+          candyBtn('录制 60 秒', 'cream', () => {
+            performanceOverlay.unlockFromParent();
+            performanceOverlay.startRecording(60);
+            toast('已开始 60 秒性能录制', 'info', 1800);
+          }, { class: 'btn-sm' }),
+        ),
+      ),
+      errorLogCard(),
+    );
+
+  const requestParentUnlock = (): void => {
+    void requireParent(game).then((ok) => {
+      if (disposed || !ok) return;
+      passed = true;
+      section = 'parent';
+      draw();
+    });
+  };
+
+  const drawModal = (): void => {
+    if (!root || !game.hasProfile) return;
+    const switchStrip = h(
+      'div',
+      { class: 'settings-primary-tabs', role: 'tablist' },
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: `settings-mode-tab${section === 'audio' ? ' is-active' : ''}`,
+          'aria-selected': section === 'audio' ? 'true' : 'false',
+          'data-settings-tab': 'audio',
+          onclick: () => {
+            section = 'audio';
+            draw();
+          },
+        },
+        '🔊 声音与界面',
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: `settings-mode-tab${section === 'parent' ? ' is-active' : ''}`,
+          'aria-selected': section === 'parent' ? 'true' : 'false',
+          'data-settings-tab': 'parent',
+          onclick: () => {
+            if (!passed) requestParentUnlock();
+            else {
+              section = 'parent';
+              draw();
+            }
+          },
+        },
+        passed ? '🔒 家长中心' : '🔒 家长中心（需验证）',
+      ),
+    );
+    const scroll = h('div', { class: 'settings-modal-scroll' });
+    if (section === 'audio') {
+      mount(scroll, audioAndDisplayView());
+    } else if (passed) {
+      const subTabs = tabBar<ParentSubTab>(
+        [
+          { id: 'curriculum', label: '📚 课程与安全' },
+          { id: 'report', label: '📊 练习报告' },
+          { id: 'profiles', label: '👥 角色' },
+          { id: 'account', label: '☁️ 账号' },
+          { id: 'perf', label: '🛠️ 性能与日志' },
+        ],
+        parentSubTab,
+        (id) => {
+          parentSubTab = id;
+          draw();
+        },
+        game,
+      );
+      const pane = h('div', { class: 'settings-parent-pane', 'data-parent-pane': 'true' });
+      if (parentSubTab === 'profiles') {
+        mount(pane, h('p', { class: 'muted center' }, '加载中…'));
+        void profilesTab().then((node) => {
+          if (!disposed && root && document.body.contains(pane)) mount(pane, node);
+        });
+      } else {
+        const content =
+          parentSubTab === 'curriculum'
+            ? parentCurriculumView()
+            : parentSubTab === 'report'
+              ? reportTab()
+              : parentSubTab === 'account'
+                ? accountTab()
+                : parentPerfView();
+        mount(pane, content);
+      }
+      mount(
+        scroll,
+        h(
+          'div',
+          { class: 'parent settings-parent-wrap' },
+          h('div', { class: 'settings-parent-subbar' }, subTabs, h('span', { class: 'chip parent-badge' }, `账号 ${game.account.user?.username ?? ''}`)),
+          pane,
+        ),
+      );
+    }
+    mount(root, switchStrip, scroll);
+  };
+
   const draw = (): void => {
-    if (!root || !passed || !game.hasProfile) return;
+    if (disposed || !root || !game.hasProfile) return;
+    if (opts.modalMode) {
+      drawModal();
+      return;
+    }
+    if (!passed) return;
     const body = h('div', { class: 'parent-body' });
     if (tab === 'profiles') {
       mount(body, h('p', { class: 'muted center' }, '加载中…'));
       void profilesTab().then((node) => {
-        if (root && document.body.contains(body)) mount(body, node);
+        if (!disposed && root && document.body.contains(body)) mount(body, node);
       });
     } else {
       mount(body, tab === 'account' ? accountTab() : tab === 'report' ? reportTab() : settingsTab());
@@ -693,23 +1120,26 @@ export function parentScene(game: Game): Scene {
   };
 
   return {
-    mount(view) {
-      root = view;
-      mount(view, h('div', { class: 'parent' }, h('p', { class: 'muted center' }, '请家长验证后继续……')));
-      void requireParent(game).then((ok) => {
-        if (!ok) {
-          game.go(game.s.profile.lastScene);
-          return;
-        }
-        passed = true;
-        draw();
-      });
+    mountModal(target: HTMLElement): void {
+      root = target;
+      draw();
     },
-    unmount() {
+    async unlockAndMount(target: HTMLElement, onCancel: () => void): Promise<void> {
+      root = target;
+      const ok = await requireParent(game);
+      if (disposed) return;
+      if (!ok) {
+        onCancel();
+        return;
+      }
+      passed = true;
+      draw();
+    },
+    dispose(): void {
+      disposed = true;
       off();
       passed = false;
       root = null;
-      closeModal();
     },
   };
 }

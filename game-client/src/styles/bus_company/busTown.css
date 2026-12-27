@@ -25,6 +25,8 @@
 .town-bus .town-bus-hit {
   fill: transparent;
 }
+.town-bus-art, .town-bus-halo { pointer-events: none; }
+.town-bus[data-tappable="true"] .town-bus-hit { pointer-events: all; }
 /* 可点提示：车底一圈很淡的暖光（复用的 radialGradient），静止不变色、不闪烁 */
 .town-bus .town-bus-halo {
   opacity: 0;
@@ -68,6 +70,129 @@
 .bus-hud[hidden] {
   display: none;
 }
+
+/* Viewed from the aisle. The same scene HUD, safe margins and subtitles stay available. */
+.bus-ride-hud[data-interior="true"]:not([hidden]) {
+  inset: var(--bus-hud-top, 64px) 0 0;
+  max-width: none;
+  width: auto;
+  transform: none;
+  align-items: stretch;
+  gap: 0;
+  background: #fff6df;
+  pointer-events: auto;
+}
+.town-2d-stage.in-transit > svg.town-2d-svg { visibility: hidden; content-visibility: hidden; }
+.town-2d-stage.in-transit .scene-zone-nav, .town-2d-stage.in-transit .offscreen-player-indicator,
+.bus-ride-hud .transit-stage[hidden], .bus-ride-hud .transit-route[hidden] { display: none; }
+.town-2d-stage.in-transit .bank-subtitle { z-index: 45; }
+.bus-ride-hud[data-interior="true"] .bus-hud-card {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: #194968;
+}
+.bus-ride-hud[data-interior="true"] .bus-hud-head {
+  padding: 5px 16px;
+  gap: 14px;
+  background: #fffcf4;
+}
+.bus-ride-hud[data-interior="true"] .bus-hud-badge { width: 40px; height: 40px; }
+.bus-ride-hud[data-interior="true"] .bus-hud-next,
+.bus-ride-hud[data-interior="true"] .bus-hud-route {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 850;
+  overflow: visible;
+  text-align: left;
+  border: none;
+}
+.bus-ride-hud[data-interior="true"] .bus-hud-next {
+  padding: 3px 16px;
+  border-radius: 16px;
+  color: #136355;
+  background: #e0f8ec;
+}
+.bus-ride-hud .bus-hud-head .bus-hud-actions {
+  margin-left: auto;
+  flex-direction: row;
+  gap: 8px;
+}
+.bus-ride-hud[data-interior="false"] { max-width: calc(100% - 276px); }
+.bus-ride-hud .bus-hud-actions button { min-width: 88px; min-height: 48px; }
+.bus-ride-hud .bus-hud-actions button[hidden] { display: none; }
+.bus-ride-hud .transit-request {
+  color: #116151;
+  background: #d8f2da;
+  padding: 4px 12px;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 16px;
+}
+.bus-ride-hud .transit-request[hidden],
+.bus-ride-hud[data-interior="false"] .transit-request { display: none; }
+.transit-stage { flex: 1; min-height: 0; display: flex; background: #446579; }
+.transit-map { flex: 1; width: 100%; height: 100%; min-height: 0; touch-action: manipulation; user-select: none; }
+.transit-map [data-window-weather] .weather-layer { position: static; }
+.transit-map [data-window-landmarks] .tw-win-lit { fill-opacity: .46; }
+.transit-map .transit-actor, .transit-map .transit-actor * { pointer-events: none; }
+.transit-map [role="button"] { cursor: pointer; outline: none; }
+.transit-map [role="button"][aria-disabled="true"] { cursor: default; }
+.transit-map [role="button"]:focus-visible .seat-outline,
+.transit-bell:focus-visible > rect, .transit-exit:focus-visible { stroke: #ffea62; stroke-width: 3; }
+.transit-map .seat-selection, .transit-map[data-door-open="true"] .transit-door-shut,
+.transit-map[data-door-open="false"] .transit-door-open { display: none; }
+.transit-seat[aria-pressed="true"] .seat-selection { display: block; }
+.transit-seat[aria-pressed="true"] .seat-outline { fill: #fff8caa8; stroke: #ffb74d; stroke-width: 2; }
+.transit-bell[aria-pressed="true"] .bell-idle,
+.transit-bell[aria-pressed="false"] .bell-requested { display: none; }
+.transit-bell[aria-pressed="true"] .bell-cap { fill: #11845e; }
+.transit-bell[aria-pressed="true"] > rect { fill: #0a6154; stroke: #ffd64c; }
+.transit-map .transit-exit { pointer-events: all; }
+.transit-route {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 59px;
+  padding: 3px 16px 5px;
+  gap: 8px;
+  background: #fff7e7;
+  border-top: 1px solid #eaded3;
+}
+.transit-route button {
+  flex: 1;
+  min-height: 49px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px solid transparent;
+  background: transparent;
+  border-radius: 18px;
+  font: inherit;
+  font-weight: 750;
+  font-size: 15px;
+  color: #305470;
+  cursor: pointer;
+}
+.transit-route button[aria-current="step"] { background: #deefe7; border-color: #85cdb8; }
+.transit-route button[data-next="true"] { background: #ffebae; color: #7f430e; }
+.transit-route button[data-destination="true"] { border-color: #e78283; }
+.transit-stop-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 3px solid #376077;
+  background: var(--line);
+}
+.transit-route button[data-destination="true"] .transit-stop-dot { background: #ff8991; }
+.transit-route button:focus-visible { outline: 3px solid #178493; }
 .bus-hud-card,
 .bus-chip {
   pointer-events: auto;
@@ -173,57 +298,19 @@
   font-weight: 700;
 }
 
-/* ── 车内小视图：一张静态插画 + 两个人物节点 ── */
-.bus-cabin {
-  position: relative;
-  flex: none;
-  width: 216px;
-  height: 90px;
-}
-.bus-cabin-art,
-.bus-cabin-art svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.bus-cabin-actor {
-  position: absolute;
-}
-.bus-cabin-actor svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-/* 乘车：主角坐在左边长椅上，宠物挨着 */
-.bus-cabin-player {
-  left: 8px;
-  top: 22px;
-  width: 38px;
-  height: 56px;
-}
-.bus-cabin-pet {
-  left: 50px;
-  top: 55px;
-  width: 23px;
-  height: 23px;
-}
-/* 司机：主角坐到驾驶座（最右，方向盘前），宠物挪到第一个客座 */
-.bus-cabin[data-driving="driver"] .bus-cabin-player {
-  left: 165px;
-  top: 12px;
-  width: 38px;
-  height: 62px;
-}
-.bus-cabin[data-driving="driver"] .bus-cabin-pet {
-  left: 91px;
-  top: 48px;
-}
-/* 司机卡要放五个按钮：车内小视图缩一点 */
+/* Keep a portrait of the actual driver and companion beside the driving controls. */
 .bus-driver-card .bus-cabin {
-  transform: scale(0.84);
-  transform-origin: 0 50%;
-  margin-right: -34px;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 8px;
+  background: #e2f6f8;
+  border-radius: 18px;
 }
+.bus-cabin-player { width: 82px; height: 102px; }
+.bus-cabin-pet { width: 42px; height: 42px; }
+.bus-cabin-actor svg { width: 100%; height: 100%; display: block; }
 
 /* ── 公交状态条（等车 / 留下的乘车 / 去哪儿等车）── */
 .bus-chips {

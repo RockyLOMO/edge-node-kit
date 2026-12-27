@@ -46,6 +46,7 @@ export function bindTownPicnic(game: Game, host: PicnicHost): () => void {
 export function openMyBagsPanel(game: Game, currentMapId = 'home'): ModalHandle {
   const lang = game.s.settings.languageMode;
   let selectedBagId: string | null = null;
+  let selectedStackId: string | null = null;
   let busy = false;
 
   const root = h('div', { class: 'my-bags-panel', 'data-my-bags-panel': 'true' });
@@ -96,11 +97,15 @@ export function openMyBagsPanel(game: Game, currentMapId = 'home'): ModalHandle 
     return h(
       'div',
       {
-        class: `mb-slot-card${isSel ? ' is-selected' : ''}${bag || handheldDef ? ' is-filled' : ' is-empty'}`,
+        class: `mb-slot-card mb-equip-card${isSel ? ' is-selected' : ''}${bag || handheldDef ? ' is-filled' : ' is-empty'}`,
         'data-mb-slot': slotKey,
+        role: bag ? 'button' : undefined,
+        tabindex: bag ? 0 : undefined,
+        'aria-pressed': bag ? String(isSel) : undefined,
         onclick: () => {
           if (bag) {
             selectedBagId = bag.instanceId;
+            selectedStackId = null;
             render();
           }
         },
@@ -132,6 +137,62 @@ export function openMyBagsPanel(game: Game, currentMapId = 'home'): ModalHandle 
     );
   };
 
+  const renderInspector = (stack: InventoryStack | null, emptyBag: boolean): HTMLElement => {
+    if (!stack) {
+      return h(
+        'div',
+        { class: 'mb-inspector is-empty' },
+        h(
+          'div',
+          { class: 'mb-empty-box' },
+          emptyBag
+            ? bilingual('This bag is empty.', '这个包目前空空的。', lang)
+            : bilingual('Tap an item slot to inspect it.', '点选左侧格子查看物品详情。', lang),
+        ),
+      );
+    }
+    const meta = displayNameOfItem(stack.itemKind, stack.sku);
+    const skuDef = stack.itemKind === 'pantry' ? resolveSupermarketSku(stack.sku) : undefined;
+    const isPetTreat = stack.itemKind === 'treat' && HOME_DISH_MAP.get(stack.sku)?.category === 'pet';
+    const canEat = stack.itemKind === 'treat' ? !isPetTreat : Boolean(skuDef?.readyToEat);
+    const isDrink = Boolean(skuDef?.isDrink);
+    return h(
+      'div',
+      { class: 'mb-inspector', 'data-mb-inspector': stack.stackId },
+      h(
+        'div',
+        { class: 'mb-inspector-meta' },
+        h('span', { class: 'mb-inspector-ico' }, meta.icon),
+        h(
+          'div',
+          { class: 'mb-inspector-text' },
+          h('div', { class: 'mb-inspector-name' }, bilingual(meta.en, meta.zh, lang)),
+          h('span', { class: 'mb-inspector-qty' }, `×${stack.quantity}`),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'mb-inspector-actions' },
+        canEat
+          ? candyBtn(
+              bilingual(isDrink ? 'Drink' : 'Eat', isDrink ? '喝一口' : '吃一口', lang),
+              'pink',
+              () => void consumeCarried(stack, false),
+              { class: 'btn-sm', disabled: busy },
+            )
+          : null,
+        isPetTreat
+          ? candyBtn(
+              bilingual('Feed Pet', '喂宠物', lang),
+              'gold',
+              () => void consumeCarried(stack, true),
+              { class: 'btn-sm', disabled: busy },
+            )
+          : null,
+      ),
+    );
+  };
+
   const render = () => {
     const phys = getPhysical();
     const equipped = getEquippedBags(phys);
@@ -144,15 +205,56 @@ export function openMyBagsPanel(game: Game, currentMapId = 'home'): ModalHandle 
 
     if (!selectedBagId || !equipped.some((b) => b.instanceId === selectedBagId)) {
       selectedBagId = equipped[0]?.instanceId ?? null;
+      selectedStackId = null;
     }
     const activeBag = equipped.find((b) => b.instanceId === selectedBagId) ?? null;
     const activeStacks = activeBag ? bagStacks(phys, activeBag.instanceId) : [];
+    if (!selectedStackId || !activeStacks.some((st) => st.stackId === selectedStackId)) {
+      selectedStackId = activeStacks[0]?.stackId ?? null;
+    }
+    const selectedStack = activeStacks.find((st) => st.stackId === selectedStackId) ?? null;
+    const activeUsed = activeBag ? bagUsedUnits(phys, activeBag.instanceId) : 0;
+    const activeCap = activeBag ? bagCapacityUnits(phys, activeBag.instanceId) : 0;
+    const slotCount = activeBag ? Math.max(activeCap, activeStacks.length) : 0;
+    const fillPct = activeCap > 0 ? Math.min(100, Math.round((activeUsed / activeCap) * 100)) : 0;
     const pickupItems = stacksAtPickupCounter(phys);
     const picnic = currentMapId === 'town' ? picnicHosts.get(game) : undefined;
     const showPicnic = activeBag && picnic?.canOpen() && activeStacks.some((stack) =>
       stack.itemKind === 'treat' && HOME_DISH_MAP.get(stack.sku)?.category !== 'pet');
     const showBackpackTip =
       !backBag && !phys.firstUseGuidesDone.includes('equip_bag') && currentMapId === 'home';
+
+    const slotCells: HTMLElement[] = [];
+    if (activeBag) {
+      for (let i = 0; i < slotCount; i++) {
+        const st = activeStacks[i];
+        if (st) {
+          const meta = displayNameOfItem(st.itemKind, st.sku);
+          const isSel = selectedStackId === st.stackId;
+          slotCells.push(
+            h(
+              'button',
+              {
+                type: 'button',
+                class: `mb-wow-slot is-filled${isSel ? ' is-selected' : ''}`,
+                'data-mb-stack': st.stackId,
+                'aria-pressed': String(isSel),
+                title: `${meta.en} ${meta.zh} ×${st.quantity}`,
+                onclick: () => {
+                  selectedStackId = st.stackId;
+                  render();
+                },
+              },
+              h('span', { class: 'mb-wow-ico' }, meta.icon),
+              h('span', { class: 'mb-wow-name' }, meta.en),
+              h('span', { class: 'mb-wow-qty' }, `×${st.quantity}`),
+            ),
+          );
+        } else {
+          slotCells.push(h('div', { class: 'mb-wow-slot is-empty', 'aria-hidden': 'true' }));
+        }
+      }
+    }
 
     mount(
       root,
@@ -182,14 +284,6 @@ export function openMyBagsPanel(game: Game, currentMapId = 'home'): ModalHandle 
             ),
           )
         : null,
-      // 三槽真实随身装备栏（背部 + 左手 + 右手；仅展示身上状态，不远程穿脱）
-      h(
-        'div',
-        { class: 'mb-slots-row' },
-        renderSlotCard('back', 'Back', '背部双肩包', backBag, null, twoHandBusy),
-        renderSlotCard('left_hand', 'Left Hand', '左手', leftBag, leftHandheld, twoHandBusy),
-        renderSlotCard('right_hand', 'Right Hand', '右手', rightBag, rightHandheld, twoHandBusy),
-      ),
       // 领取台未领取提醒（防止买完忘拿）
       pickupItems.length > 0
         ? h(
@@ -202,83 +296,87 @@ export function openMyBagsPanel(game: Game, currentMapId = 'home'): ModalHandle 
             ),
           )
         : null,
-      // 当前选中包内的真实物品
-      activeBag
-        ? h(
-            'section',
-            { class: 'mb-contents-sec' },
-            h(
-              'div',
-              { class: 'mb-sec-head' },
-              bilingual(
-                `${bagLabel(activeBag).en} Contents (${bagUsedUnits(phys, activeBag.instanceId)}/${bagCapacityUnits(phys, activeBag.instanceId)})`,
-                `${bagLabel(activeBag).zh} 里面的物品 (${bagUsedUnits(phys, activeBag.instanceId)}/${bagCapacityUnits(phys, activeBag.instanceId)} 格)`,
-                lang,
-              ),
-              showPicnic ? candyBtn(bilingual('Picnic', '野餐', lang), 'mint', () => {
-                handle.close();
-                picnic!.open(activeBag.instanceId);
-              }, { 'data-town-picnic': 'true' }) : null,
-              equipped.length >= 2
-                ? candyBtn(
-                    bilingual('Move Between Bags', '包之间整理', lang),
-                    'cream',
-                    () => {
-                      const other = equipped.find((b) => b.instanceId !== activeBag.instanceId)!;
-                      const otherLbl = bagLabel(other);
-                      openTransferView(game, {
-                        initialLeftEndpoint: { kind: 'bag', bagId: activeBag.instanceId },
-                        rightEndpoint: { kind: 'bag', bagId: other.instanceId },
-                        rightTitleEn: otherLbl.en,
-                        rightTitleZh: otherLbl.zh,
-                        onChanged: () => render(),
-                      });
-                    },
-                    { class: 'btn-xs' },
-                  )
-                : null,
-            ),
-            activeStacks.length === 0
-              ? h('div', { class: 'mb-empty-box' }, bilingual('This bag is empty.', '这个包目前空空的。', lang))
-              : h(
+      // WoW 风格双栏布局：左侧主背包格子 + 底部详情栏；右侧竖排背部/左手/右手随身槽位
+      h(
+        'div',
+        { class: 'mb-wow-layout' },
+        h(
+          'section',
+          { class: 'mb-vault-pane' },
+          activeBag
+            ? [
+                h(
                   'div',
-                  { class: 'mb-item-grid' },
-                  activeStacks.map((st) => {
-                    const meta = displayNameOfItem(st.itemKind, st.sku);
-                    const skuDef = st.itemKind === 'pantry' ? resolveSupermarketSku(st.sku) : undefined;
-                    const canEat = st.itemKind === 'treat' ? HOME_DISH_MAP.get(st.sku)?.category !== 'pet' : Boolean(skuDef?.readyToEat);
-                    const isDrink = Boolean(skuDef?.isDrink);
-                    return h(
+                  { class: 'mb-vault-head' },
+                  h(
+                    'div',
+                    { class: 'mb-vault-title' },
+                    svgNode(renderBagIconSVG(activeBag.defId, activeBag.skinId, 32, activeCap > 0 ? activeUsed / activeCap : 0)),
+                    h(
                       'div',
-                      { class: 'mb-item-card', 'data-mb-stack': st.stackId },
-                      h('span', { class: 'mb-item-ico' }, meta.icon),
-                      h('div', { class: 'mb-item-info' }, bilingual(meta.en, meta.zh, lang)),
-                      h('span', { class: 'mb-item-qty' }, `×${st.quantity}`),
-                      canEat
-                        ? candyBtn(
-                            bilingual(isDrink ? 'Drink' : 'Eat', isDrink ? '喝一口' : '吃一口', lang),
-                            'pink',
-                            () => void consumeCarried(st, false),
-                            { class: 'btn-xs', disabled: busy },
-                          )
-                        : null,
-                    );
-                  }),
+                      { class: 'mb-vault-title-text' },
+                      bilingual(bagLabel(activeBag).en, bagLabel(activeBag).zh, lang),
+                      h('span', { class: 'mb-cap-pill' }, `${activeUsed}/${activeCap}`),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { class: 'mb-vault-actions' },
+                    showPicnic ? candyBtn(bilingual('Picnic', '野餐', lang), 'mint', () => {
+                      handle.close();
+                      picnic!.open(activeBag.instanceId);
+                    }, { class: 'btn-xs', 'data-town-picnic': 'true' }) : null,
+                    equipped.length >= 2
+                      ? candyBtn(
+                          bilingual('Move Between Bags', '包之间整理', lang),
+                          'cream',
+                          () => {
+                            const other = equipped.find((b) => b.instanceId !== activeBag.instanceId)!;
+                            const otherLbl = bagLabel(other);
+                            openTransferView(game, {
+                              initialLeftEndpoint: { kind: 'bag', bagId: activeBag.instanceId },
+                              rightEndpoint: { kind: 'bag', bagId: other.instanceId },
+                              rightTitleEn: otherLbl.en,
+                              rightTitleZh: otherLbl.zh,
+                              onChanged: () => render(),
+                            });
+                          },
+                          { class: 'btn-xs' },
+                        )
+                      : null,
+                  ),
                 ),
-          )
-        : h(
-            'div',
-            { class: 'mb-empty-box', 'data-mb-empty-state': 'true' },
-            bilingual(
-              currentMapId === 'home'
-                ? 'Empty — Walk to the Entryway Bag Rack or Bedroom Wardrobe to pick up a bag.'
-                : 'Empty — You are not carrying any bags right now. Pick up a bag at home!',
-              currentMapId === 'home'
-                ? '空手状态 — 走到玄关挂包架或卧室衣柜，就可以拿起或背上包包哦。'
-                : '空手状态 — 你现在身上没有背包或手提包，回家在玄关或衣柜就能拿包哦。',
-              lang,
-            ),
-          ),
+                h(
+                  'div',
+                  { class: 'mb-cap-bar', role: 'progressbar', 'aria-valuenow': activeUsed, 'aria-valuemin': 0, 'aria-valuemax': activeCap },
+                  h('div', { class: 'mb-cap-fill', style: `width:${fillPct}%` }),
+                ),
+                h('div', { class: 'mb-wow-grid' }, ...slotCells),
+                renderInspector(selectedStack, activeStacks.length === 0),
+              ]
+            : h(
+                'div',
+                { class: 'mb-empty-box', 'data-mb-empty-state': 'true' },
+                bilingual(
+                  currentMapId === 'home'
+                    ? 'Empty — Walk to the Entryway Bag Rack or Bedroom Wardrobe to pick up a bag.'
+                    : 'Empty — You are not carrying any bags right now. Pick up a bag at home!',
+                  currentMapId === 'home'
+                    ? '空手状态 — 走到玄关挂包架或卧室衣柜，就可以拿起或背上包包哦。'
+                    : '空手状态 — 你现在身上没有背包或手提包，回家在玄关或衣柜就能拿包哦。',
+                  lang,
+                ),
+              ),
+        ),
+        h(
+          'aside',
+          { class: 'mb-equip-sidebar', 'aria-label': 'Carried slots 随身槽位' },
+          h('div', { class: 'mb-sidebar-head' }, bilingual('Carried', '随身槽位', lang)),
+          renderSlotCard('back', 'Back', '背部双肩包', backBag, null, twoHandBusy),
+          renderSlotCard('left_hand', 'Left Hand', '左手', leftBag, leftHandheld, twoHandBusy),
+          renderSlotCard('right_hand', 'Right Hand', '右手', rightBag, rightHandheld, twoHandBusy),
+        ),
+      ),
     );
   };
 

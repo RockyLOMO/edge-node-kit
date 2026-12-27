@@ -3,7 +3,10 @@ import type { Game } from '../../game';
 import type { ItemDef, Slot } from '../../core/types';
 import { wardrobeRemovalId } from '../../core/save/default';
 import { resolveVisibleOutfit } from '../../../../shared/actor/clothing';
-import { itemsForWardrobeTab, WARDROBE_CATS, WARDROBE_MENU_TOOLS, type WardrobeTabId } from '../../ui/actor/wardrobeCatalogView';
+import {
+  catalogItemId, catalogSwatches, groupCatalogByGeometry, itemsForWardrobeTab,
+  WARDROBE_CATS, WARDROBE_MENU_TOOLS, type WardrobeTabId,
+} from '../../ui/actor/wardrobeCatalogView';
 import {
   bagCapacityUnits,
   bagLabel,
@@ -384,6 +387,7 @@ export function buildWardrobePanelConfig(
 
   let items: EntityPanelItem[] = [];
   let itemSubmenu: EntityPanelItemSubmenu | null = null;
+  let bodyAdapter: ObjectMenuConfig['bodyAdapter'];
 
   if (activeCat === 'bags' && phys) {
     const bags = phys.bags;
@@ -466,10 +470,18 @@ export function buildWardrobePanelConfig(
     }
   } else {
     const visibleOutfit = resolveVisibleOutfit(game.s.profile.outfit);
-    items = ownedItems.map((item) => {
+    const byId = new Map(ownedItems.map(item => [item.id, item]));
+    const cards = groupCatalogByGeometry(ownedItems, game.s.inventory.ownedItems);
+    items = cards.map(card => {
+      const item = byId.get(catalogItemId(card, opts.selectedItemKey, visibleOutfit[card.slot as Slot]))!;
       const slot = item.slot as Slot;
       const isWorn = visibleOutfit[slot] === item.id;
       const isSelected = opts.selectedItemKey === item.id;
+      if (isSelected && card.swatches.length > 1) {
+        bodyAdapter = container => container.appendChild(catalogSwatches(card, item.id, id => {
+          if (id !== item.id) opts.onSelectItem(id);
+        }, 'wardrobe'));
+      }
       return {
         id: item.id,
         en: item.en,
@@ -481,6 +493,7 @@ export function buildWardrobePanelConfig(
         draggable: true,
         dataAttrs: {
           'data-bw-item': item.id,
+          'data-bw-geo': card.geometryId,
           'data-item-slot': item.slot,
         },
         onClick: () => {
@@ -517,6 +530,7 @@ export function buildWardrobePanelConfig(
     itemsEmptyEn: 'No owned items in this category yet.',
     itemsEmptyZh: '这个分类暂时还没有拥有的服饰',
     itemSubmenu,
+    bodyAdapter,
     actions: [],
     ...WARDROBE_MENU_TOOLS,
     onMore: () => {

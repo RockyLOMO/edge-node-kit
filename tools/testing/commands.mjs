@@ -4,8 +4,13 @@ import { parseArgs } from 'node:util';
 import { quarantine } from './registry.mjs';
 
 export function npmCommand(args) {
-  const cli = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  if (!existsSync(cli)) throw new Error('Could not find the installed npm CLI. Run this command through npm.');
+  const candidates = [
+    process.env.npm_execpath,
+    join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(dirname(dirname(process.execPath)), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ].filter(Boolean);
+  const cli = candidates.find((p) => existsSync(p));
+  if (!cli) throw new Error('Could not find the installed npm CLI. Run this command through npm.');
   return [cli, ...args];
 }
 

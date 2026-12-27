@@ -1,10 +1,11 @@
 import type { Game } from '../../game';
-import type { Look, Pose } from '../../core/types';
+import type { Pose } from '../../core/types';
 import { makeId } from '../../core/rng';
-import { resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
 import { InteractionLifecycle } from '../../core/interaction/lifecycle';
+import { observeObject } from '../../ui/scene/interaction/observeObject';
+import { residentQuestActions } from '../../ui/scene/interaction/residentQuestActions';
 import { SeatSessionController } from '../../core/interaction/seats';
-import { rackOf } from '../../core/interaction/tryOn';
+import { rackItems } from '../../core/interaction/tryOn';
 import { HOME_INDOOR_PROFILE as profile } from '../../core/scene/actor/indoorActorProfile';
 import { BOUTIQUE_STAFF } from '../../core/scene/actor/npcSchedules';
 import {
@@ -140,10 +141,8 @@ export function boutiqueScene(game:Game):Scene {
       const doorViews=new Map<string,(ratio:number)=>void>();
       const roomLights=new Map<string,SVGElement>();
       const looks=boutiqueWindowLooks(game.s,game.content);
-      const all=game.content.raw.items.items.filter(item=>!item.none);
       function insertFixture(p:BoutiqueStation,front=false) {
-        const row=p.kind==='gown'?'gowns':p.id;
-        const items=all.filter(item=>rackOf(item)===row);
+        const items=rackItems(game.content.raw.items.items,p);
         const choices=items.filter((item,i)=>!i||!item.geometryId||item.geometryId!==items[i-1].geometryId);
         const fragment=boutiqueStationSvg(p, p.id==='gown2'?choices.slice(3):choices, game.content,looks,front);
         const root=svgGroup(fragment,front?{'data-boutique-part':p.id,'aria-hidden':'true'}:{
@@ -218,7 +217,20 @@ export function boutiqueScene(game:Game):Scene {
         accessory:pose?shop.trial.petAccessory:game.s.pet.accessory,
       });
       let artKey=player.appearanceKey;
-      let pendingHanger:string|undefined;
+      // A culled actor may receive a new drawing only on re-entry. Bind once per committed drawing.
+      const boundHangers=new WeakSet<Element>();
+      function bindHanger(actorId:string,itemId?:string) {
+        if (!itemId) return;
+        const art=renderer.getArtNode(actorId), drawing=art?.firstElementChild;
+        if (!art || !drawing || boundHangers.has(drawing)) return;
+        const item=game.content.item(itemId);
+        if (!item) return;
+        for (const socket of art.querySelectorAll<SVGGElement>('[data-slot-item]')) {
+          if (socket.dataset.slotItem!==encodeURIComponent(item.id)) continue;
+          socket.replaceChildren(svgGroup(sampleHangerSvg(item)));
+          boundHangers.add(drawing);
+        }
+      }
       let twirlStart=0, visibleMs=0;
       renderer.addActor(actorPoseSnapshot({id:'player',...walker.pos,walking:false,facing:walker.facingDir,scale:profile.human.scale}),
         {assetId:'boutique.player',subparts:actorSubparts(player),neverCull:true});
@@ -226,17 +238,33 @@ export function boutiqueScene(game:Game):Scene {
         {assetId:'boutique.pet',subparts:actorSubparts(petNode)});
       const isVisible=(x:number,y:number)=>runtime.isWorldPointOnScreen(x,64,y);
       worldNpcs.prewarm(Object.values(BOUTIQUE_STAFF).map(staff=>staff.id));
-      let guestLook:Look|undefined;
       const npcLayer=new SceneNpcLayer({actorProfile:profile,renderer,mapId:venue,content:game.content,diagnostics:runtime.diagnostics,
         playerPos:()=>walker.pos,playerRoute:()=>walker.motion.path,footsteps:{layer:()=>footprints,visible:isVisible},
-        resolveResidentLook:(id,now)=>{
-          const npc=resolveEffectiveNpcLook(game.content,id,game.s,now);
-          return npc && guestLook && guests.guestId()===id ? {...npc,look:guestLook} : npc;
-        },
+        resolveResidentLook:(id,now)=>guests.fittings.appearance(id,now),
+        idleFacingFor:id=>guests.fittings.facing(id),
+        handItemsFor:id=>guests.fittings.hanger(id),
+        attrsFor:id=>guests.fittings.attrs(id),
         onTap:id=>{
           if (locks || !active()) return;
           const manager=id===BOUTIQUE_STAFF.manager.id;
-          if (manager) approach('checkout',()=>openWork(ctx));
+          if (manager) {
+            const work=()=>approach('checkout',()=>openWork(ctx));
+            if (!residentQuestActions(game,venue,id,{runtime,renderer}).length) return work();
+            seats.standUp();
+            npcLayer.approach(id,{
+              walkTo:(at,onArrive,onCancel)=>walker.walkToPoint(at,at.x,onArrive,{onCancel}),
+              onArrive:live=>{
+                if (!active() || locks || hasOpenModal() || Math.hypot(live.x-walker.pos.x,live.y-walker.pos.y)>76) return;
+                panel.activate({targetId:id,worldX:live.x,worldY:live.y,titleEn:live.nameEn,titleZh:live.nameZh,icon:'💬',
+                  languageMode:game.s.settings.languageMode,actions:[
+                    ...residentQuestActions(game,venue,id,{runtime,renderer}),
+                    {id:'work',icon:'🧵',en:'Work',zh:'开始打工',onClick:work},
+                  ]},runtime.panelProjection({worldX:live.x,worldY:live.y,targetW:76,targetH:124,
+                    actor:walker.pos,compact:viewport.current.compact,rotationDeg:viewport.current.rotationDeg}));
+              },
+              onUnreachable:()=>toast('Come a little closer · 靠近一点再打招呼吧','gentle'),
+            });
+          }
           else if (id===BOUTIQUE_STAFF.tailor.id) activate(BOUTIQUE_BY_ID.get('fabric')!);
           else {
             const npc=npcLayer.viewOf(id);
@@ -247,7 +275,7 @@ export function boutiqueScene(game:Game):Scene {
       const rooms=fittingRooms(scope,runtime.occupancy,partition,(id,busy)=>{
         roomLights.get(id)?.setAttribute('data-fitting-light',busy?'busy':'free');
       });
-      const guests=boutiqueGuests(scope,runtime,npcLayer,svg,rooms);
+      const guests=boutiqueGuests(scope,runtime,npcLayer,svg,rooms,game);
 
       function refresh() {
         if (!active()) return;
@@ -310,8 +338,7 @@ export function boutiqueScene(game:Game):Scene {
       const ctx:BoutiqueContext={game,runtime,scope,stage,host,stars:new Set(),get station(){return station;},
         preview:()=>shop.trial.look,setPreview:look=>shop.trial.replace(look),...guests,
         previewGear:()=>({equipment:shop.previewEquipment(),petAccessory:shop.trial.petAccessory,trial:shop.trial.missing.length>0}),
-        moveStockCart,guestPose:look=>{guestLook=look;},
-        releaseGuest:()=>{ guestLook=undefined;guests.releaseGuest(); },
+        moveStockCart,
         addItem:shop.addItem,addMaterial:shop.addMaterial,walk,closeup,active,refresh,
         parkPet:value=>{ parked=value; },
         pose:value=>{pose=value;syncPet();twirlStart=visibleMs;if (value && !walker.walking) walker.setFacingDir('down');},
@@ -367,7 +394,9 @@ export function boutiqueScene(game:Game):Scene {
           case 'window':
             action('👗','Today’s look','看搭配',()=>openFitting(ctx,shop,{window:true}));
             action('🎴','Memory','搭配记忆',()=>openMemory(ctx));
-            action('💌','Style wish','英语心愿',()=>openWish(ctx)); break;
+            action('💌','Style wish','英语心愿',()=>openWish(ctx));
+            action('🎀','Look at the bow','看蝴蝶结',()=>observeObject(game,voice,'ribbon',
+              (en,zh)=>toast(en+' · '+zh,'info'),venue)); break;
           case 'checkout':
             action('🛍️','Pay','结账',()=>openCheckout(ctx,shop));
             if (needsPickup(ctx)) action('🧺','Pick up','取材料',()=>openPickup(ctx));
@@ -419,7 +448,7 @@ export function boutiqueScene(game:Game):Scene {
         runtime.actions.cancelActor('player','cancel');
         seats.standUp();
         groundTap(walker,taps,indoorGroundTap(event,venue,viewport.current),
-          extra=>walker.walkToPoint(point,point.x,()=>undefined,extra),speakGait);
+          extra=>walker.moveTo(point,extra),speakGait);
       });
       scope.listen(svg,'keydown',e=>{
         const event=e as KeyboardEvent;
@@ -467,20 +496,18 @@ export function boutiqueScene(game:Game):Scene {
         }
         const docked=parked||seatedPet;
         pet.tick(dt,walker.pos,walker.facing,docked?{target:anchors.cushion}:undefined); paintPet();
-        npcLayer.sync(worldClock.now(),dt);
+        const worldNow=worldClock.now();
+        guests.advanceGuests(worldNow,dt);
+        npcLayer.sync(worldNow,dt);
+        for (const [id,visit] of guests.fittings.visits) {
+          if (visit.step==='carry') bindHanger(id,visit.sample.id);
+        }
         const art=playerArt();
         const key=humanActorArtKey(art,profile);
         if (key!==artKey) {
           artKey=key; mirrors.invalidate(); updateHumanArt(renderer,'player',game.content,art,key);
-          pendingHanger=art.handItems?.left??art.handItems?.right;
-        } else if (pendingHanger) {
-          // Appearance changes are applied at the preceding world commit. Bind all directions just once.
-          const item=game.content.item(pendingHanger);
-          if (item) for (const socket of player.root.querySelectorAll<SVGGElement>('[data-slot-item]')) {
-            if (socket.dataset.slotItem===encodeURIComponent(item.id)) socket.replaceChildren(svgGroup(sampleHangerSvg(item)));
-          }
-          pendingHanger=undefined;
         }
+        bindHanger('player',art.handItems?.left??art.handItems?.right);
         const sitting=!!seats.active;
         const petMoving=(pet.motion.frameTravel?.screen??0)>.01;
         footprints.track({key:'player',kind:humanFootprintKindOf(game.s.profile.outfit,game.content),...walker.pos,
@@ -489,7 +516,8 @@ export function boutiqueScene(game:Game):Scene {
         footprints.track({key:'pet',kind:game.s.pet.kind,x:pet.motion.x,y:pet.motion.y,moving:petMoving,attached:false,
           surface:'indoor_tile',gait:pet.motion.jogging?'run':'walk',actionAnim:pet.animation,
           visible:isVisible(pet.motion.x,pet.motion.y),trace:pet.motion.trace},now);
-        mirrors.sync(game,{...walker.pos,facingDir:walker.facingDir},footprints.gaitOf('player'));
+        mirrors.sync(game,{...walker.pos,facingDir:walker.facingDir},footprints.gaitOf('player'),
+          undefined,undefined,false,false,guests.mirrorGuests(worldNow));
         renderer.updateActor(actorPoseSnapshot({id:'player',...walker.pos,facing:walker.facingDir,walking:walker.walking,
           jogging:walker.jogging,skipping:walker.skipping,poseLocked:sitting,sortY:seats.active?.sortY,
           gait:footprints.gaitOf('player'),trace:walker.motion.trace,scale:profile.human.scale}));

@@ -1,5 +1,5 @@
 /**
- * 43 号 A4：19 位居民住进各自的住宅（§4.3 / §5.1–§5.6 / §11.3 / §11.4 / §14.2 / §14.4）。
+ * 43 号 A4：25 位居民住进各自的住宅（§4.3 / §5.1–§5.6 / §11.3 / §11.4 / §14.2 / §14.4）。
  *
  * 纯规则测试（无 DOM / 浏览器）：住宅来自 townHomes、出门回家落在自家门口、两遍编译排好公寓进屋的队、
  * 运行层的门闸先到先进、敲门冷却、在家 / 外出 / 在路上、只读定位。
@@ -45,9 +45,9 @@ const ptOf = (anchorId: string) => {
   return { x: p.x, y: p.y };
 };
 
-describe('43 号 A4 §4.3 / §5.1：19 位居民的家来自 townHomes，不再用地图边缘的离场点', () => {
-  it('每人的 homeExit = 自己那扇住宅门、homeUnitId = home_<npcId>，公寓八户共用一扇门并带单元号', () => {
-    expect(HOME_UNITS).toHaveLength(19);
+describe('43 号 A4 §4.3 / §5.1：25 位居民的家来自 townHomes，不再用地图边缘的离场点', () => {
+  it('每人的 homeExit = 自己那扇住宅门、homeUnitId = home_<npcId>，公寓十四户共用一扇门并带单元号', () => {
+    expect(HOME_UNITS).toHaveLength(25);
     for (const s of RESIDENT_SCHEDULES) {
       const unit = homeUnitOf(s.npcId);
       expect(unit, s.npcId).toBeDefined();
@@ -56,9 +56,9 @@ describe('43 号 A4 §4.3 / §5.1：19 位居民的家来自 townHomes，不再�
       expect(s.homeUnitNo, `${s.npcId} 的公寓单元号`).toBe(unit?.unitNo);
       expect(anchorPoint('town', s.homeExit), `${s.npcId} 门前锚点可解析`).not.toBeNull();
     }
-    // 公寓八户齐全、单元号是 §4.3 的八个；名册保持原顺序（§5.1「住户关系保持原名录」），这里按单元号排序后核对
-    expect(RESIDENT_SCHEDULES.filter((s) => s.homeExit === APARTMENT).map((s) => s.homeUnitNo).sort()).toEqual(['101', '102', '103', '201', '202', '203', '301', '302']);
-    expect(HOME_UNITS.filter((u) => u.doorAnchorId === APARTMENT).map((u) => u.unitNo)).toEqual(['101', '102', '103', '201', '202', '203', '301', '302']);
+    // 公寓十四户齐全、单元号齐全；名册保持原顺序（§5.1「住户关系保持原名录」），这里按单元号排序后核对
+    expect(RESIDENT_SCHEDULES.filter((s) => s.homeExit === APARTMENT).map((s) => s.homeUnitNo).sort()).toEqual(['101', '102', '103', '201', '202', '203', '301', '302', '401', '402', '403', '501', '502', '503']);
+    expect(HOME_UNITS.filter((u) => u.doorAnchorId === APARTMENT).map((u) => u.unitNo)).toEqual(['101', '102', '103', '201', '202', '203', '301', '302', '401', '402', '403', '501', '502', '503']);
     // §14.2：城外访客入口只剩真正抵边的两个；东 / 南旧离场点已删除，日程里也不再引用
     expect(anchorPoint('town', 't_home_e')).toBeNull();
     expect(anchorPoint('town', 't_home_s')).toBeNull();
@@ -84,6 +84,7 @@ describe('43 号 A4 §4.3 / §5.1：19 位居民的家来自 townHomes，不再�
       'door_supermarket', 'door_supermarket_exit', 'door_bank',
       'res_bench_n_approach', 'res_bench_e_approach', 'res_bench_apt_approach', 'res_bench_s_approach',
     ];
+    expect(targets.filter((id) => !graph.isStandable(ptOf(id)))).toEqual([]);
     for (const d of HOME_DOORS) {
       const from = { x: d.x, y: d.y };
       expect(graph.isStandable(from), `${d.id} 门前站位可站`).toBe(true);
@@ -99,11 +100,11 @@ describe('43 号 A4 §4.3 / §5.1：19 位居民的家来自 townHomes，不再�
     }
   });
 
-  it('门旁等候位：公寓八户各有一个真实可站的站位，在自家门外的人行道上，不占住宅门 64 宽的净空通道', () => {
+  it('门旁等候位：公寓十四户共用三个真实可站的站位，在自家门外的人行道上，不占住宅门 64 宽的净空通道', () => {
     for (const id of apartmentIds) {
       const s = scheduleOf(id)!;
       const anchorId = doorWaitAnchorIdOf(s);
-      expect(anchorId).toBe(`res_apartment_door_wait_${s.homeUnitNo}`);
+      expect(anchorId).toMatch(/^res_apartment_door_wait_[123]$/);
       const a = townAnchors().find((it) => it.id === anchorId);
       expect(a, `${id} 的门旁等候位`).toBeDefined();
       const spot = ptOf(anchorId);
@@ -115,15 +116,17 @@ describe('43 号 A4 §4.3 / §5.1：19 位居民的家来自 townHomes，不再�
       expect(Math.abs(spot.x - door.x), `${anchorId} 不站在门口正中`).toBeGreaterThanOrEqual(32);
       expect(worldRoutePlanner.plan('town', spot, door, 'npc_pedestrian'), `${anchorId} → 门口`).not.toBeNull();
     }
-    // 八个等候位互不重叠
-    const spots = apartmentIds.map((id) => ptOf(doorWaitAnchorIdOf(scheduleOf(id)!)));
+    // 三个等候位互不重叠
+    const spots = [...new Set(apartmentIds.map((id) => doorWaitAnchorIdOf(scheduleOf(id)!)))].map(ptOf);
+    expect(spots).toHaveLength(3);
     for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) expect(Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y)).toBeGreaterThan(0);
   });
 });
 
 describe('43 号 A4 §5 / §11.3：出门回家是真实的，时间线首尾相接', () => {
-  it('19 人两遍编译零告警；整天 [00:00,24:00) 首尾相接；单独预热同一位与整镇一起编译是同一份时间线', () => {
-    expect(timelines.size).toBe(19);
+  it('25 人两遍编译零告警；整天 [00:00,24:00) 首尾相接；单独预热同一位与整镇一起编译是同一份时间线', () => {
+    expect(timelines.size).toBe(25);
+    expect([...timelines.values()].flatMap((t) => t.warnings)).toEqual([]);
     for (const [npcId, timeline] of timelines) {
       expect(timeline.warnings, `${npcId}: ${timeline.warnings.join(' | ')}`).toEqual([]);
       expect(timeline.legs[0].start, `${npcId} day start`).toBe(0);
@@ -173,14 +176,14 @@ describe('43 号 A4 §5 / §11.3：出门回家是真实的，时间线首尾相
         }
       }
     }
-    // 11 位居民各回家 1 次 + Lin / Timmy / Nora 的午休或午饭各 1 次 + 8 位职员闭店各 1 次
-    expect(arrivals).toBe(22);
+    // 25 位居民各回家 1 次 + Lin / Timmy / Nora 的午休或午饭各 1 次
+    expect(arrivals).toBe(28);
   });
 
-  it('公寓出门错峰：同一时刻出门的各户按单元号 101→302 依次 +0/3/…/21 秒，第一站到达顺延同样秒数', () => {
+  it('公寓出门错峰：同一时刻出门的各户按单元号间隔一分钟，第一站到达顺延同样秒数', () => {
     const grace = scheduleOf('grace')!;
-    const compiled = (['101', '102', '103', '201', '202', '203', '301', '302'] as const).map((no) => ({ no, timeline: compileSchedule({ ...grace, homeUnitNo: no }) }));
-    const first = compiled[0].timeline;
+    const compiled = (['101', '102', '103', '201', '202', '203', '301', '302', '401', '402', '403', '501', '502', '503'] as const).map((no) => ({ no, timeline: compileSchedule({ ...grace, homeUnitNo: no }) }));
+    const first = compiled[1].timeline;
     const firstArrive = first.legs.find((l) => l.kind === 'act')!.start;
     for (const { no, timeline } of compiled) {
       expect(timeline.warnings, no).toEqual([]);
@@ -207,10 +210,10 @@ describe('43 号 A4 §5 / §11.3：出门回家是真实的，时间线首尾相
     expect(bank[2]).toBe('david');
     const david = timelines.get('david')!;
     const wait = david.legs.find((l): l is ActLeg => l.kind === 'act' && l.activity === 'wait');
-    expect(wait, 'David 要在门旁等一下').toBeTruthy();
+    expect(wait, `David 要在门旁等一下，实际进门段 ${JSON.stringify(david.legs.slice(-4).map(l => [l.kind, l.start, l.end]))}`).toBeTruthy();
     if (!wait) throw new Error('David 的时间线里没有门旁等候段');
     expect(wait.at.anchorId).toBe(doorWaitAnchorIdOf(scheduleOf('david')!));
-    expect(wait.at.anchorId).toBe('res_apartment_door_wait_103');
+    expect(wait.at.anchorId).toBe('res_apartment_door_wait_3');
     // 等的是真实的 2 秒（减去绕到等候位多走的那一点路），站在可站的站位上
     expect(wait.end - wait.start).toBeGreaterThan(0.5);
     expect(wait.end - wait.start).toBeLessThanOrEqual(APARTMENT_ENTER_COOLDOWN_SEC + 1e-6);

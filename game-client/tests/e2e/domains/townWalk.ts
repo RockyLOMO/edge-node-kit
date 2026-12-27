@@ -8,10 +8,12 @@
  */
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import type { Page } from '@playwright/test';
-import { expect } from '../helpers';
+import { expect, waitForSceneCameraSettled } from '../helpers';
+import { busStopAnchors48 } from '../../../src/core/scene/town/townProps';
 
 /** 魔法街站（只有 1 路经过）：站牌的选择器和等候点（世界坐标） */
-export const MAGIC = { sign: '[data-prop="bus_stop_magic"]', board: '[data-prop="bus_stop_magic_board"]', stopX: 790, waitY: 737 };
+const magicPlatform = busStopAnchors48().find(s => s.id === 'bus_magic')!;
+export const MAGIC = { sign: '[data-prop="bus_stop_magic"]', board: '[data-prop="bus_stop_magic_board"]', stopX: magicPlatform.wait.x, waitY: magicPlatform.wait.y };
 
 export async function playerWorld(page: Page): Promise<{ x: number; y: number }> {
   const tf = await page.locator('[data-town-player="true"]').getAttribute('transform');
@@ -109,17 +111,6 @@ interface Pt {
 const insideStage = (box: Box, p: Pt): boolean =>
   p.x > box.x + STAGE_PAD && p.x < box.x + box.width - STAGE_PAD && p.y > box.y + STAGE_TOP && p.y < box.y + box.height - STAGE_PAD;
 
-/** 镜头停稳：小镇画面的 viewBox 连续三次采样不变（最多等 5 秒） */
-async function cameraSettled(page: Page): Promise<void> {
-  let previous = '';
-  for (let i = 0; i < 25; i += 1) {
-    const now = (await page.locator('.town-2d-svg').getAttribute('viewBox')) ?? '';
-    await page.waitForTimeout(200);
-    if (now === previous && now === ((await page.locator('.town-2d-svg').getAttribute('viewBox')) ?? '')) return;
-    previous = now;
-  }
-}
-
 /** 拖镜头的起点候选（舞台内的比例位置）：中点常被路过的居民挡住，多试几个 */
 const PAN_STARTS: ReadonlyArray<readonly [number, number]> = [
   [0.5, 0.55], [0.4, 0.6], [0.6, 0.5], [0.35, 0.5], [0.5, 0.4], [0.65, 0.65], [0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7],
@@ -158,10 +149,10 @@ export async function panTownBy(page: Page, box: Box, by: Pt): Promise<void> {
   const limit = panLimit(box);
   for (let attempt = 0; attempt < 8 && Math.hypot(by.x, by.y) >= 8; attempt += 1) {
     const step = { x: Math.max(-limit.x, Math.min(limit.x, by.x)), y: Math.max(-limit.y, Math.min(limit.y, by.y)) };
-    const before = (await page.locator('.town-2d-svg').getAttribute('viewBox')) ?? '';
+    const before = await page.locator('.town-2d-svg').getAttribute('data-camera-rect');
     if (!(await dragTown(page, box, step))) return;
-    await cameraSettled(page);
-    if (((await page.locator('.town-2d-svg').getAttribute('viewBox')) ?? '') === before) return;
+    await waitForSceneCameraSettled(page, '.town-2d-svg', 'viewBox', { timeoutMs: 5_000 });
+    if (await page.locator('.town-2d-svg').getAttribute('data-camera-rect') === before) return;
     by = { x: by.x - step.x, y: by.y - step.y };
   }
 }
@@ -181,7 +172,7 @@ async function panForRoom(page: Page, box: Box, toward: Pt): Promise<void> {
   const by = { x: want.x - s.x, y: want.y - s.y };
   if (Math.hypot(by.x, by.y) < 60) return;
   if (!(await dragTown(page, box, by))) return;
-  await cameraSettled(page);
+  await waitForSceneCameraSettled(page, '.town-2d-svg', 'viewBox', { timeoutMs: 5_000 });
 }
 
 /** 点地面的落点候选：朝站牌方向由远到近（世界单位），每个距离上先试正前方，再试两侧（绕开树、路灯、居民的热区） */
@@ -251,7 +242,27 @@ export async function walkToMagicStreetStop(page: Page): Promise<void> {
   const box = await stageBox(page);
   const trace: string[] = [];
   for (let step = 0; step < 20; step += 1) {
-    if (await inViewport(page, MAGIC.sign)) return;
+    if (await inViewport(page, MAGIC.sign)) {
+      // 站牌入镜时可能仍站在行车带边缘，车辆会依法礼让，必须实际走到人行道候车。
+      // Last-in-line is the pet's waiting spot. Choose a visible registered stand, leaving
+      // the animal, the door and the alighting point alone even when a resident is waiting.
+      let pavement = magicPlatform.wait;
+      for (const stand of [magicPlatform.wait, magicPlatform.queue[0], magicPlatform.queue[1]]) {
+        const point = await worldToScreen(page, stand.x, stand.y);
+        if (!point || !insideStage(box, point) || !await isGround(page, point.x, point.y)) continue;
+        pavement = stand;
+        break;
+      }
+      await walkTownTo(page, pavement, { arriveWithin: 42 });
+      const at = await playerWorld(page);
+      if (at.y < MAGIC.waitY - 18) {
+        const curb = await worldToScreen(page, pavement.x, pavement.y);
+        if (!curb || !await isGround(page, curb.x, curb.y)) throw new Error('候车落点被遮挡');
+        await page.touchscreen.tap(curb.x, curb.y);
+        await expect.poll(async () => (await playerWorld(page)).y, { timeout: scaledTimeout('ACTOR_ARRIVED', 15_000) }).toBeGreaterThanOrEqual(MAGIC.waitY - 18);
+      }
+      return;
+    }
     const before = await playerWorld(page);
     const dx = MAGIC.stopX - before.x;
     const dy = MAGIC.waitY - before.y;

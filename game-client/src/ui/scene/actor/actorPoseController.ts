@@ -87,6 +87,8 @@ export class ActorPoseController {
     anchor: Vec2;
     exitAnchor: Vec2;
     facing: FacingDir;
+    /** 可选：由 resolveChairSeatPose 计算的显式视觉层序 */
+    sortY?: number;
     fx?: string;
   }): void {
     const isBath = opts.seatKind === 'bathtub' || opts.seatKind === 'pool';
@@ -99,7 +101,7 @@ export class ActorPoseController {
       facing: opts.facing,
       fx: opts.fx ?? null,
       bathSwimwearOverride: isBath,
-      visualSortY: seatedVisualSortY(opts.seatKind, opts.anchor.y, opts.facing),
+      visualSortY: opts.sortY ?? seatedVisualSortY(opts.seatKind, opts.anchor.y, opts.facing),
     };
   }
 

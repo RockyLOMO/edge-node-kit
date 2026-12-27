@@ -1,10 +1,12 @@
 /**
  * 48 号 §4.2 / §5 / §11：公交车辆状态机（busSim.ts）。
- * 全部跑在手搭路网上（./helpers/busSimFixture.ts），时钟用 nowMs 注入；不依赖真实小镇和 busRoutes.ts。
+ * 用手搭路网构造冲突、控制时钟；最后以真实小镇路网覆盖四辆车发车、到站和回库。
  */
 import { describe, expect, it } from 'vitest';
-import type { BusConflictZone, BusId, BusNetwork, BusSimActor, BusSimEvent, BusStopId, BusVehicleState } from '../../../src/core/scene/bus_company/busContracts';
-import { BUS_FLEET_SEEDS, BUS_MIN_HEADWAY_MS, BUS_SERVICE, BUS_VEHICLE } from '../../../src/core/scene/bus_company/busContracts';
+import type { BusConflictZone, BusId, BusSimActor, BusSimEvent, BusStopId, BusVehicleState } from '../../../src/core/scene/bus_company/busContracts';
+import { BUS_FLEET_SEEDS, BUS_MIN_HEADWAY_MS, BUS_SERVICE, BUS_VEHICLE, busBodyAt } from '../../../src/core/scene/bus_company/busContracts';
+import { overlaps } from '../../../src/core/scene/navigation/collision';
+import { compileBusNetwork } from '../../../src/core/scene/bus_company/busRoutes';
 import { createBusSim, type BusSimHandle } from '../../../src/core/scene/bus_company/busSim';
 import {
   EXIT_S1,
@@ -78,7 +80,7 @@ function local(v: BusVehicleState, x: number, y: number): { along: number; later
   return { along: dx * c + dy * s, lateral: -dx * s + dy * c };
 }
 
-/** 点到车身矩形（140×58，中心 v.x/v.y、朝向 v.heading）的最短距离；0 = 压在车身里 */
+/** 点到车身矩形（中心 v.x/v.y、朝向 v.heading）的最短距离；0 = 压在车身里 */
 function bodyGap(v: BusVehicleState, x: number, y: number): number {
   const p = local(v, x, y);
   const a = Math.max(0, Math.abs(p.along) - HALF);
@@ -389,8 +391,9 @@ describe('48 号 busSim：行人 / 宠物 / 居民的安全让行', () => {
     expect(a.vehicles.some((v, i) => Math.hypot(v.x - start[i].x, v.y - start[i].y) > 1)).toBe(true);
     // 直接看停站计时：一帧 400 毫秒只走 250 毫秒
     const s = makeSim();
-    expect(until(s, () => s.vehicles.some((v) => v.phase === 'boarding'), 60_000)).not.toBeNull();
-    const dwelling = s.vehicles.find((v) => v.phase === 'boarding')!;
+    const stillBoarding = (v: BusVehicleState) => v.phase === 'boarding' && v.dwellLeftMs > 400;
+    expect(until(s, () => s.vehicles.some(stillBoarding), 60_000)).not.toBeNull();
+    const dwelling = s.vehicles.find(stillBoarding)!;
     const left = dwelling.dwellLeftMs;
     s.step(400, []);
     expect(left - dwelling.dwellLeftMs).toBeCloseTo(250, 6);
@@ -398,16 +401,14 @@ describe('48 号 busSim：行人 / 宠物 / 居民的安全让行', () => {
   });
 });
 
-/** 两辆车的车身离得多远：把 a 的车身等分成 5 个点量到 b 的车身矩形（偏保守，最多多算 6） */
+/** 两车完整矩形的净距：相交即零，否则取双方四角到另一辆车矩形的最小距离。 */
 function busGap(a: BusVehicleState, b: BusVehicleState): number {
-  const c = Math.cos(a.heading);
-  const s = Math.sin(a.heading);
-  let best = Infinity;
-  for (const d of [-64, -32, 0, 32, 64]) {
-    const p = local(b, a.x + c * d, a.y + s * d);
-    best = Math.min(best, Math.hypot(Math.max(0, Math.abs(p.along) - HALF), Math.max(0, Math.abs(p.lateral) - WIDTH / 2)));
-  }
-  return best;
+  const first = busBodyAt(a), second = busBodyAt(b);
+  if (overlaps(first, second)) return 0;
+  let gap = Infinity;
+  for (const p of first.points) gap = Math.min(gap, bodyGap(b, p.x, p.y));
+  for (const p of second.points) gap = Math.min(gap, bodyGap(a, p.x, p.y));
+  return gap;
 }
 
 /** 等到有一辆车（或指定的车）停站开门，返回它的 id */
@@ -501,8 +502,11 @@ describe('48 号 busSim：前车、路口、车库', () => {
       }, 90_000),
     ).not.toBeNull();
     const b1 = s1 === 'bus_101' ? 'bus_102' : 'bus_101';
-    const lineActor = { x: 1000, y: 2330, kind: 'npc' as const };
-    expect(until(sim, () => south(bus(sim, s1), 2222, 2242) && bus(sim, s1).speed === 0, 30_000, [lineActor])).not.toBeNull();
+    const lineActor = { x: JUNCTION.x, y: JUNCTION.y - J.r, kind: 'npc' as const };
+    const lineOffset = J.r + HALF + BUS_VEHICLE.margin + 4;
+    const waitingY = JUNCTION.y - lineOffset;
+    const waitingX = JUNCTION.x + lineOffset;
+    expect(until(sim, () => south(bus(sim, s1), waitingY - 10, waitingY + 10) && bus(sim, s1).speed === 0, 30_000, [lineActor])).not.toBeNull();
     expect(inJ(s1)).toBe(false);
     // ② 同线另一辆（b1）排在它后面
     expect(
@@ -513,7 +517,7 @@ describe('48 号 busSim：前车、路口、车库', () => {
     ).not.toBeNull();
     // ③ bus_2 线先到的那辆（a，车号比 bus_1 线的大）来到路口东面的停车点等着（它已经停过 bus_company）
     const a = toJ2('bus_201') < toJ2('bus_202') ? 'bus_201' : 'bus_202';
-    const waited = until(sim, () => westbound(bus(sim, a), 1150, 1200) && bus(sim, a).speed === 0 && bus(sim, a).atStop === null, 120_000, [lineActor]);
+    const waited = until(sim, () => westbound(bus(sim, a), waitingX - 18, waitingX + 32) && bus(sim, a).speed === 0 && bus(sim, a).atStop === null, 120_000, [lineActor]);
     expect(waited).not.toBeNull();
     expect(atStop(waited!, a, 'yield')).toEqual([expect.objectContaining({ reason: 'junction' })]);
     const xA = bus(sim, a).x;
@@ -522,7 +526,7 @@ describe('48 号 busSim：前车、路口、车库', () => {
     expect(inJ(a)).toBe(false);
     expect(bus(sim, a).x).toBeCloseTo(xA, 6);
     // ⑤ 挡路的人站到路口里；北面停车线上的车开进去被挡住——从它压进路口起开始计时
-    const stuck = { x: JUNCTION.x - 128, y: JUNCTION.y, kind: 'npc' as const };
+    const stuck = { x: JUNCTION.x - HALF - WIDTH, y: JUNCTION.y, kind: 'npc' as const };
     let tOcc = -1; // s1 的车身第一次压进路口（占用从这里开始计时）
     let tStop = -1;
     let tB = -1;
@@ -541,7 +545,7 @@ describe('48 号 busSim：前车、路口、车库', () => {
         if (bus(sim, s1).phase === 'stopped') tStop = u;
       } else expect(bus(sim, s1).phase).toBe('stopped');
       expect(inJ(s1)).toBe(true);
-      if (tB < 0 && bus(sim, b1).speed === 0 && south(bus(sim, b1), 2222, 2242)) tB = u;
+      if (tB < 0 && bus(sim, b1).speed === 0 && south(bus(sim, b1), waitingY - 10, waitingY + 10)) tB = u;
       const A = bus(sim, a);
       if (tBIn < 0) {
         if (inJ(b1)) tBIn = u;
@@ -570,7 +574,9 @@ describe('48 号 busSim：前车、路口、车库', () => {
     for (let u = 16; u <= 60_000; u += 16) {
       sim.step(16, []);
       if (u % 3000 < 16) snap(`f${u}`);
-      if (westbound(bus(sim, s1), 550, 650) && westbound(bus(sim, b1), 740, 840) && westbound(bus(sim, a), 850, 960)) {
+      const pitch = BUS_VEHICLE.length + BUS_VEHICLE.margin;
+      if (westbound(bus(sim, s1), 550, 650) && westbound(bus(sim, b1), 576 + pitch, 676 + pitch) &&
+          westbound(bus(sim, a), 522 + 2 * pitch, 632 + 2 * pitch)) {
         passed = true;
         break;
       }
@@ -698,6 +704,81 @@ describe('48 号 busSim：停站、车门与乘客', () => {
     expect(bus(sim, id).atStop).toBe(later);
   });
 
+  it('满站时乘客和座位留在车内，先让下客，释放后在同一开门期重试，不延长停站', () => {
+    const sim = makeSim();
+    const id = waitBoarding(sim);
+    const v = bus(sim, id);
+    const order = fixtureNetwork().routes[v.routeId].stopOrder;
+    const next = order[(order.indexOf(v.atStop!) + 1) % order.length];
+    for (const name of ['npc', 'passenger']) {
+      expect(sim.board(id, name).ok).toBe(true);
+      expect(sim.setRiderDestination(id, name, next, name === 'npc' ? 'open' : 'dwell').ok).toBe(true);
+    }
+    const checks: string[] = [];
+    let free = false;
+    sim.setLandingGuard((vehicle, rider, commit, nearby) => {
+      expect(vehicle).toMatchObject({ doorOpen: true, speed: 0, phase: 'boarding', atStop: next });
+      checks.push([rider, commit, nearby].join('/'));
+      return free;
+    });
+    expect(until(sim, () => v.atStop === next && v.doorOpen, 90_000)).not.toBeNull();
+    expect(checks).toEqual(['passenger/false/false', 'npc/true/false']);
+    expect(v.riders).toEqual(['npc', 'passenger']);
+    expect(sim.board(id, 'other')).toEqual({ ok: false, reason: 'alighting' });
+    expect(sim.canBoard(id, next).ok).toBe(false);
+    run(sim, 200);
+    expect(checks).toHaveLength(2);
+    free = true;
+    const released = run(sim, 100);
+    expect(checks.slice(2)).toEqual(['passenger/false/true', 'npc/true/true']);
+    expect(released.filter(e => e.type === 'auto_alight')).toEqual([
+      { type: 'auto_alight', riderId: 'npc', busId: id, stopId: next },
+    ]);
+    expect(v.riders).toEqual(['passenger']);
+    expect(sim.canBoard(id, next).ok).toBe(true);
+    expect(v.dwellLeftMs).toBeLessThan(BUS_VEHICLE.dwellMinMs);
+    const events = run(sim, BUS_VEHICLE.dwellMinMs - 300);
+    expect(events.filter(e => e.type === 'auto_alight')).toEqual([
+      { type: 'auto_alight', riderId: 'passenger', busId: id, stopId: next },
+    ]);
+    expect(v.doorOpen).toBe(false);
+    expect(sim.riderBus('passenger')).toBeNull();
+  });
+
+  it.each([false, true])('关门前最后一刻被占不弹射，保留到下次合法停站，回库中=%s', returning => {
+    const sim = makeSim();
+    const id = waitBoarding(sim);
+    const v = bus(sim, id);
+    const order = fixtureNetwork().routes[v.routeId].stopOrder;
+    const nextIndex = (order.indexOf(v.atStop!) + 1) % order.length;
+    const next = order[nextIndex];
+    expect(sim.board(id, 'passenger').ok).toBe(true);
+    expect(sim.setRiderDestination(id, 'passenger', next).ok).toBe(true);
+    let free = true;
+    sim.setLandingGuard(() => free);
+    expect(until(sim, () => v.atStop === next && v.doorOpen, 90_000)).not.toBeNull();
+    free = false;
+    if (returning) expect(sim.requestDepotHandover(id).ok).toBe(true);
+    const closed = run(sim, BUS_VEHICLE.dwellMinMs);
+    expect(closed.some(e => e.type === 'auto_alight')).toBe(false);
+    expect(v.doorOpen).toBe(false);
+    expect(v.riders).toEqual(['passenger']);
+    expect(sim.riderBus('passenger')).toBe(id);
+    free = true;
+    const stop = returning ? order[(nextIndex + 1) % order.length] : next;
+    const departed = until(sim, () => !v.atStop, 20_000);
+    expect(departed?.some(e => e.type === 'depart' && e.busId === id && e.stopId === next)).toBe(true);
+    expect(sim.riderBus('passenger')).toBe(id);
+    const opened = until(sim, () => v.atStop === stop && v.doorOpen, 240_000);
+    expect(opened?.some(e => e.type === 'doors_open' && e.busId === id && e.stopId === stop)).toBe(true);
+    expect(sim.riderBus('passenger')).toBe(id);
+    const recovered = until(sim, () => sim.riderBus('passenger') === null, 240_000);
+    expect(recovered?.filter(e => e.type === 'auto_alight')).toEqual([
+      { type: 'auto_alight', riderId: 'passenger', busId: id, stopId: stop },
+    ]);
+    expect(v.atStop).toBe(stop);
+  });
+
   it('22:00 之后不能再上车；已经在车上的乘客在下一个实际停靠站安全下车', () => {
     const sim = makeSim({ nowMs: localAt(21, 59, 40) });
     const id = waitBoarding(sim);
@@ -721,6 +802,7 @@ describe('48 号 busSim：打烊回库与发车间隔', () => {
     const net = fixtureNetwork();
     const parks = new Map<string, number>();
     const returning = new Set<string>();
+    let bendGap = Infinity;
     for (let t = 0; t < 300_000 && parks.size < 4; t += 50) {
       for (const e of sim.step(50, [])) {
         if (e.type === 'park') {
@@ -728,6 +810,12 @@ describe('48 号 busSim：打烊回库与发车间隔', () => {
           parks.set(e.busId, e.slot);
         }
         if (e.type === 'handover_ready') throw new Error('没有交接要求时不该是交接回库');
+      }
+      // 底街西行接北行，转弯前后的车辆不能只剩中轴估算不到的 1 单位车侧间隙。
+      for (const a of sim.vehicles) for (const b of sim.vehicles) {
+        if (a.heading === Math.PI && b.heading === -Math.PI / 2 && a.y === JUNCTION.y && b.y <= a.y) {
+          bendGap = Math.min(bendGap, busGap(a, b));
+        }
       }
       for (const v of sim.vehicles) {
         if (v.phase !== 'returning') continue;
@@ -739,7 +827,9 @@ describe('48 号 busSim：打烊回库与发车间隔', () => {
         expect(v.speed).toBeLessThanOrEqual(BUS_VEHICLE.vDepot + 1e-6);
       }
     }
-    expect(parks.size).toBe(4);
+    expect(bendGap).toBeLessThan(Infinity);
+    expect(bendGap).toBeGreaterThanOrEqual(14);
+    expect(parks.size, JSON.stringify(sim.vehicles)).toBe(4);
     expect(returning.size).toBe(4);
     for (const seed of BUS_FLEET_SEEDS) {
       const v = bus(sim, seed.id);
@@ -774,7 +864,7 @@ describe('48 号 busSim：打烊回库与发车间隔', () => {
       }
     }
     for (const [routeId, list] of Object.entries(departures)) {
-      expect(list.length, routeId).toBeGreaterThanOrEqual(4);
+      expect(list.length, routeId + JSON.stringify(sim.vehicles)).toBeGreaterThanOrEqual(4);
       for (let i = 1; i < list.length; i++) expect(list[i] - list[i - 1], routeId).toBeGreaterThanOrEqual(BUS_MIN_HEADWAY_MS - 50);
     }
     // 营运中途按绝对时间重置：同线两辆车也不会叠在同一个首站发车时刻
@@ -1036,7 +1126,6 @@ describe('48 号 busSim：到站预计', () => {
   });
 
   it('停在首站等班次的车（门已关）不会再开门：它在这一站的到站预计是「发车间隔剩余 + 一整圈」，不是 0；开门期间才是 0', async () => {
-    const { compileBusNetwork } = await import('../../../src/core/scene/bus_company/busRoutes');
     const net = compileBusNetwork();
     const sim = createBusSim({ network: net, nowMs: localAt(10, 30) });
     // 10:30：两辆车正停在各自线路的首站等班次（门关着）
@@ -1068,35 +1157,91 @@ describe('48 号 busSim：到站预计', () => {
 });
 
 describe('48 号 busSim：真实小镇路网', () => {
-  it('busRoutes.ts 落地后：compileBusNetwork() 的路网上 4 辆车按时刻表 reset、连跑、打烊回库', async () => {
-    // 动态引入：模块还没写出来时这条用例直接通过，不算失败
-    const spec = ['../../src/core/scene/', 'busRoutes'].join('');
-    let compile: (() => BusNetwork) | undefined;
-    try {
-      compile = ((await import(/* @vite-ignore */ spec)) as { compileBusNetwork?: () => BusNetwork }).compileBusNetwork;
-    } catch {
-      compile = undefined;
+  it('急弯时车角扫到中线走廊以外的行人，整车在净距内停车，行人离开后再起步', () => {
+    const network = compileBusNetwork();
+    const sim = createBusSim({ network, nowMs: T0 });
+    const free = createBusSim({ network, nowMs: T0 });
+    const dt = BUS_VEHICLE.dtMaxMs;
+    const { margin, clearMs } = BUS_VEHICLE;
+    // 用同一时刻发车的空路对照车确定下一帧车角，避免写死某个路口或曲线上的浮点位置。
+    for (let t = 0; t < 5 * 60_000; t += dt) {
+      free.step(dt, []);
+      for (const next of free.vehicles) {
+        const v = sim.vehicle(next.id)!;
+        if (v.phase !== 'cruise' || next.phase !== 'cruise' || Math.abs(Math.sin(next.heading - v.heading)) < 0.07) continue;
+        const loop = network.routes[v.routeId].loop;
+        const point = busBodyAt(next, margin / 2).points.find((p) =>
+          bodyGap(v, p.x, p.y) > margin &&
+          loop.pts.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > WIDTH / 2 + margin + 3));
+        if (!point) continue;
+        expect(bodyGap(next, point.x, point.y)).toBeLessThan(20);
+        const { x, y, heading } = v;
+        const actor: BusSimActor = { ...point, kind: 'npc' };
+        const events = sim.step(dt, [actor]);
+        expect(events).toContainEqual({ type: 'yield', busId: v.id, reason: 'npc' });
+        expect(v).toMatchObject({ x, y, heading, speed: 0, phase: 'stopped' });
+        expect(bodyGap(v, point.x, point.y)).toBeGreaterThan(margin);
+        for (let u = 0; u < 2 * clearMs; u += dt) {
+          expect(sim.step(dt, [actor]).some((e) => (e.type === 'resume' || e.type === 'yield') && e.busId === v.id)).toBe(false);
+        }
+        expect(v).toMatchObject({ x, y, heading, speed: 0, phase: 'stopped' });
+        for (let u = dt; u < clearMs; u += dt) sim.step(dt, []);
+        expect(v.speed).toBe(0);
+        sim.step(dt, []);
+        expect(v.speed).toBeGreaterThan(0);
+        return;
+      }
+      sim.step(dt, []);
     }
-    if (!compile) return;
-    const net = compile();
+    throw new Error('未找到长车外摆超出中心线走廊的真实急弯');
+  });
+
+  it('真实路网四车按时刻表 reset、连跑、打烊回库', () => {
+    const net = compileBusNetwork();
     // 默认发车间隔：真实环线一圈 3 分多钟，每辆车会在首站等到自己的班次——这正是真实运行的情形
     const sim = createBusSim({ network: net, nowMs: localAt(10, 30) }) as unknown as Sim;
     expect(sim.vehicles).toHaveLength(4);
     const arrivals = new Map<string, number>();
+    const departures = new Set<string>();
+    const { bus_magic: magic, bus_home_s: homes } = net.stops;
+    const actors: BusSimActor[] = [
+      { x: magic.wait.x - 72, y: magic.wait.y, kind: 'player' },
+      { x: magic.wait.x - 42, y: magic.wait.y - 16, kind: 'pet' },
+      { ...magic.wait, kind: 'npc' }, { ...homes.wait, kind: 'npc' },
+    ];
+    const checkBodies = () => {
+      for (let i = 0; i < sim.vehicles.length; i++) for (let j = i + 1; j < sim.vehicles.length; j++) {
+        const a = sim.vehicles[i], b = sim.vehicles[j];
+        if (Math.hypot(a.x - b.x, a.y - b.y) > BUS_VEHICLE.length + BUS_VEHICLE.width) continue;
+        if (overlaps(busBodyAt(a), busBodyAt(b))) throw new Error('车身相交 ' + JSON.stringify([a, b]));
+      }
+    };
+    checkBodies();
     for (let t = 0; t < 8 * 60_000; t += 50) {
-      for (const e of sim.step(50, [])) if (e.type === 'arrive') arrivals.set(e.busId, (arrivals.get(e.busId) ?? 0) + 1);
+      for (const e of sim.step(50, actors)) {
+        if (e.type === 'arrive') arrivals.set(e.busId, (arrivals.get(e.busId) ?? 0) + 1);
+        if (e.type === 'depart' && t < BUS_MIN_HEADWAY_MS && (e.stopId === magic.id || e.stopId === homes.id)) {
+          departures.add(e.busId);
+        }
+      }
+      checkBodies();
       for (const v of sim.vehicles) expect(v.speed).toBeLessThanOrEqual(BUS_VEHICLE.vMax + 1e-6);
     }
+    // 10:30 闭门等首站发班的两辆车，至多等到各自的发车间隔届满；站台上的人和宠物不挡车。
+    expect(departures.has('bus_102')).toBe(true);
+    expect(departures.has('bus_202')).toBe(true);
     for (const v of sim.vehicles) expect(arrivals.get(v.id) ?? 0, v.id).toBeGreaterThanOrEqual(2);
     sim.setNow(localAt(21, 59, 50));
-    const parked = until(sim, () => sim.vehicles.every((v) => v.phase === 'parked'), 10 * 60_000);
-    expect(parked).not.toBeNull();
+    const parked = until(sim, () => {
+      checkBodies();
+      return sim.vehicles.every((v) => v.phase === 'parked');
+    }, 10 * 60_000);
+    expect(parked, JSON.stringify(sim.vehicles)).not.toBeNull();
     for (const seed of BUS_FLEET_SEEDS) {
       const end = net.depot.slotIn(seed.depotSlot);
       const p = end.pointAt(end.length);
       expect(Math.hypot(bus(sim, seed.id).x - p.x, bus(sim, seed.id).y - p.y)).toBeLessThan(1e-6);
     }
-    expect(parked).not.toBeNull();
   });
 });
 

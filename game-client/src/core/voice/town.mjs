@@ -3,8 +3,10 @@
  * 只导出 registerTown(registry)。
  */
 import { FLOWERS, TOWN_MIMI_DONE, TOWN_RESIDENTS } from './tables.mjs';
+import { registerStreetDialogue } from './streetDialogue.mjs';
 
 export function registerTown(r) {
+  registerStreetDialogue(r);
   const resident = r.scope('town', 'resident');
   for (const [key, en, line] of TOWN_RESIDENTS) {
     resident.name(key, en, { category: 'town' });

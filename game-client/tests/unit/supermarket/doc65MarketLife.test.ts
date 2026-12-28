@@ -13,16 +13,16 @@ import { findYieldRoute, routeBlockingDirection } from '../../../src/core/scene/
 import type { Vec2 } from '../../../src/core/home/roomNav';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
 import { MarketDoors } from '../../../src/core/scene/supermarket/marketDoors';
-import { MARKET_VISITORS, RESIDENT_SCHEDULES } from '../../../src/core/scene/actor/npcSchedules';
+import { RESIDENT_SCHEDULES } from '../../../src/core/scene/actor/npcSchedules';
+import { MARKET_MORNING as openWall, startShoppers, walkShopperUntil } from './marketShopperFixture';
 import { parseVisitorId, registerVenueNpcCollision, unregisterVenueNpcCollision, visitorId, WorldNpcService } from '../../../src/ui/scene/actor/worldNpcs';
 
 const OPEN = 8 * 60 * 60;
 const CLOSE = 21 * 60 * 60;
-const visitInput = { dayKey: '2026-12-21', seconds: 10 * 60 * 60, visitSeq: 1, salt: 42, presets: MARKET_VISITORS.presets };
-const openWall = Date.parse('2026-12-21T02:07:00Z');
+const visitInput = { dayKey: '2026-12-21', seconds: 10 * 60 * 60, visitSeq: 1, salt: 42, capacity: 3 };
 
-describe('65 号超市匿名来访', () => {
-  it('入店随机流可用固定盐回放，首人外观和路线与上一组不同，第二人从另一排开始', () => {
+describe('超市实名来访', () => {
+  it('入店随机流可用固定盐回放，首人路线与上一组不同，第二人从另一排开始', () => {
     const first = planMarketVisit(visitInput);
     expect(planMarketVisit(visitInput)).toEqual(first);
     let previous = first;
@@ -30,8 +30,7 @@ describe('65 号超市匿名来访', () => {
       const plan = planMarketVisit({ ...visitInput, visitSeq, previous });
       expect(plan.visitors.length).toBeGreaterThanOrEqual(1);
       expect(plan.visitors.length).toBeLessThanOrEqual(3);
-      expect(new Set(plan.visitors.map((v) => v.presetId)).size).toBe(plan.visitors.length);
-      expect(previous.visitors.map((v) => v.presetId)).not.toContain(plan.visitors[0].presetId);
+      expect(plan.visitors.map((v) => v.slot)).toEqual(plan.visitors.map((_, index) => index));
       expect(plan.visitors[0].routeId).not.toBe(previous.visitors[0].routeId);
       if (plan.visitors[1]) expect(plan.visitors[0].routeId === 'V2').not.toBe(plan.visitors[1].routeId === 'V2');
       for (const visitor of plan.visitors) {
@@ -49,8 +48,8 @@ describe('65 号超市匿名来访', () => {
     const closing = planMarketVisit({ ...visitInput, seconds: CLOSE - 61 });
     expect(closing.visitors).toHaveLength(1);
     expect(closing.visitors[0].stops).toHaveLength(1);
-    expect(planMarketVisit({ ...visitInput, presets: [] }).visitors).toEqual([]);
-    expect(planMarketVisit({ ...visitInput, presets: ['single', 'single'] }).visitors).toHaveLength(1);
+    expect(planMarketVisit({ ...visitInput, capacity: 0 }).visitors).toEqual([]);
+    expect(planMarketVisit({ ...visitInput, capacity: 1 }).visitors).toHaveLength(1);
   });
 
   it('普通访客需自己的放行许可，收银只允许向东过线', () => {
@@ -61,10 +60,8 @@ describe('65 号超市匿名来访', () => {
   });
 
   it('实际到店访客绕围栏走购物动线，仅在入口门打开后穿过门洞', () => {
-    const now = Date.parse('2026-12-21T00:00:00Z');
     const dt = 32;
     const entry = MARKET_GATE_OPENINGS.gate_one_way_entry;
-    const world = new WorldNpcService([]);
     const doors = new MarketDoors();
     const registry = buildMarketEntityRegistry();
     const wallIds = new Set(MARKET_DIVIDER_WALLS.map(wall => `supermarket:wall:${wall.id}`));
@@ -75,13 +72,15 @@ describe('65 号超市匿名来访', () => {
       expect(isSegmentClear({ x: wall.x - 30, y }, { x: wall.x + wall.width + 30, y }, NPC_FOOTPRINT, walls), wall.id).toBe(false);
     }
     registerVenueNpcCollision(MARKET_MAP_ID, registry, buildMarketEntityNav(registry).inflated);
+    const { world, end } = startShoppers();
     const unbind = world.bindMarketDoorMotion(doors, new OccupancyManager());
-    const end = world.beginMarketVisit(1, () => true, now, 42);
     const view = { mapId: MARKET_MAP_ID, player: { x: 100, y: 482 } };
     try {
-      world.tick(now, dt, view);
-      const id = world.visitorsNow(MARKET_MAP_ID, now).find(visitor => parseVisitorId(visitor)?.identity?.slot === 0);
-      expect(id).toBeDefined();
+      world.tick(openWall, dt, view);
+      const [id] = world.visitorsNow(MARKET_MAP_ID, openWall);
+      expect(id).toBe('rue');
+      expect(world.placement(id, openWall)?.mapId).toBe('town');
+      const now = walkShopperUntil(world, doors, openWall + dt, view, (at) => world.placement(id, at)?.mapId === MARKET_MAP_ID);
       const initial = world.placement(id!, now)!;
       expect(initial).toMatchObject(MARKET_NPC_STANDS.m_entry_in);
       expect(doors.openness('gate_one_way_entry')).toBe(0);
@@ -138,34 +137,41 @@ describe('65 号超市匿名来访', () => {
     }
   });
 
-  it('解析旧版银行 ID 和超市入店序号，拒绝缺值或越界 slot', () => {
+  it('只有注册匿名客流可解析与编排，超市只认识实名顾客', () => {
     expect(parseVisitorId(visitorId('bank', '2026-12-21', 630))).toEqual({ mapId: 'bank', dateKey: '2026-12-21', minute: 630 });
-    const identity = { visitSeq: 2, slot: 1, generation: 3 };
-    const id = visitorId('supermarket', '2026-12-21', 600, identity);
-    expect(parseVisitorId(id)).toEqual({ mapId: 'supermarket', dateKey: '2026-12-21', minute: 600, identity });
-    expect(parseVisitorId(id.replace(':1:3', ':3:3'))).toBeNull();
-    expect(parseVisitorId(id.replace(':1:3', '::3'))).toBeNull();
-    expect(marketVisitorTalk(id, 'queue')?.en).toBe('I’m in line.');
-    expect(marketVisitorTalk(id, 'browse', 'm_produce')?.en).toBe('I’m picking fruit.');
-    expect(marketVisitorTalk('lin', 'queue')).toBeNull();
+    const world = new WorldNpcService();
+    for (const id of ['visitor:supermarket:2026-12-21:600', 'visitor:supermarket:2026-12-21:600:2:1:3']) {
+      expect(parseVisitorId(id)).toBeNull();
+      expect(world.ensureVisitor(id)).toBeNull();
+    }
+    expect(marketVisitorTalk('queue').en).toBe('I’m in line.');
+    expect(marketVisitorTalk('browse', 'm_produce').en).toBe('I’m picking fruit.');
+    expect(marketVisitorTalk().en).toBe('I’m shopping.');
   });
 
-  it('切场清除实际访客和时间线，过期的离店回调不会清除同会话第二次来访', () => {
-    const world = new WorldNpcService([]);
+  it('重复进店轮换人选，旧回调不能清除新购物路线，离店保留同一居民的日程与位置', () => {
+    const { world, roster, end: leave } = startShoppers({ ids: ['lin', 'rue', 'finn'] });
     const point = { mapId: 'supermarket', player: { x: 100, y: 100 } };
-    const leave = world.beginMarketVisit(1, () => true, openWall, 42);
     world.tick(openWall, 16, point);
     const first = world.visitorsNow('supermarket', openWall);
     expect(first.length).toBeGreaterThan(0);
-    const leaveAgain = world.beginMarketVisit(1, () => true, openWall + 100, 42);
+    const original = world.timelineOf(first[0]);
+    const leaveAgain = world.beginMarketVisit(1, roster, openWall + 100);
     leave();
     world.tick(openWall + 100, 16, point);
     const second = world.visitorsNow('supermarket', openWall + 100);
     expect(second.length).toBeGreaterThan(0);
-    expect(second.every((id) => parseVisitorId(id)?.identity?.visitSeq === 2)).toBe(true);
-    expect(first.every((id) => world.timelineOf(id) === null)).toBe(true);
+    expect(first).not.toContain(second[0]);
+    expect(world.marketRouteOf(second[0])).toMatch(/^V[234]$/);
+    expect(world.marketRouteOf(first[0])).toBeUndefined();
+    expect(world.timelineOf(first[0])).toBe(original);
+    const position = world.placement(second[0], openWall + 100);
     leaveAgain();
-    expect(world.stats()).toMatchObject({ visitorsCached: 0, actuals: 0 });
+    expect(world.visitorsNow('supermarket', openWall + 100)).toEqual([]);
+    expect(world.placement(second[0], openWall + 100)).toMatchObject({ x: position!.x, y: position!.y, mapId: position!.mapId });
+    expect(world.stats().visitorsCached).toBe(0);
+    world.reset();
+    expect(world.stats().actuals).toBe(0);
   });
 });
 
@@ -187,32 +193,33 @@ describe('65 号超市实际动作与短预约', () => {
 
   it('同一毫秒重复推进同一停站不重复累加接触时间，下一帧时间戳前进后照常推进', () => {
     // 复用现有来访顾客实景 fixture：带车顾客到 m_produce 展柜停站，接触相位经 marketContactOf 可读
-    const salt = Array.from({ length: 64 }, (_, i) => i).find((candidate) =>
-      planMarketVisit({ ...visitInput, salt: candidate }).visitors[0]?.firstShelf === 'm_produce')!;
     const stock = createDisplayStock(marketShelfSkus('stand_produce'), MARKET_SHELF_CAPACITY, 20);
-    const world = new WorldNpcService([]);
-    const unbind = world.bindMarketDoorMotion(new MarketDoors(), new OccupancyManager());
+    const { world, end } = startShoppers();
+    const doors = new MarketDoors();
+    const unbind = world.bindMarketDoorMotion(doors, new OccupancyManager());
     const unbindStock = world.bindMarketStock({
       shelfStocks: stock.shelfStocks,
       warehouseStocks: stock.warehouseStocks,
       canRestock: () => true,
       onChanged: () => {},
     });
-    const end = world.beginMarketVisit(1, () => true, openWall, salt);
     const view = { mapId: 'supermarket', player: { x: 100, y: 482 } };
     try {
-      world.tick(openWall, 16, view);
-      const id = world.visitorsNow('supermarket', openWall).find((visitor) => parseVisitorId(visitor)?.identity?.slot === 0)!;
-      expect(id).toBeDefined();
+      const id = 'rue';
+      const now = walkShopperUntil(world, doors, openWall, view, (at) => {
+        const leg = world.placement(id, at)?.leg;
+        return leg?.kind === 'act' && leg.at.anchorId === 'm_produce' && world.marketContactOf(id)?.phase === 'reach';
+      });
+      expect(world.marketVisitorHasCart(id)).toBe(true);
       const first = world.marketContactOf(id);
       expect(first).toMatchObject({ elapsedMs: 0, phase: 'reach' });
 
       // 同一时间戳再推进一帧：stepNpcActual 已跳过移动，接触时间不能被重复累加
-      world.tick(openWall, 16, view);
+      world.tick(now, 16, view);
       expect(world.marketContactOf(id)).toMatchObject({ key: first!.key, elapsedMs: 0, phase: 'reach' });
 
       // 下一帧时间戳前进：恢复按 dt 推进
-      world.tick(openWall + 16, 16, view);
+      world.tick(now + 16, 16, view);
       expect(world.marketContactOf(id)).toMatchObject({ key: first!.key, elapsedMs: 16, phase: 'reach' });
     } finally {
       end();
@@ -248,18 +255,19 @@ describe('65 号超市实际动作与短预约', () => {
     expect(blocking({ x: x - 54, y })).toBeDefined();
     expect(blocking({ x, y: y - 54 })).toBeUndefined();
 
-    const salt = Array.from({ length: 64 }, (_, i) => i).find((candidate) =>
-      planMarketVisit({ ...visitInput, salt: candidate }).visitors[0]?.firstShelf === 'm_produce')!;
-    const world = new WorldNpcService([]);
-    const unbind = world.bindMarketDoorMotion(new MarketDoors(), new OccupancyManager());
-    const end = world.beginMarketVisit(1, () => true, openWall, salt);
+    const { world, end } = startShoppers();
+    const doors = new MarketDoors();
+    const unbind = world.bindMarketDoorMotion(doors, new OccupancyManager());
     const view = { mapId: 'supermarket', player, playerRoute: route };
     // 先记录未发出行走意图时的起点，再让玩家的前瞻路线进入该站。
-    world.tick(openWall, 16, { mapId: view.mapId, player });
-    const id = world.visitorsNow('supermarket', openWall).find((visitor) => parseVisitorId(visitor)?.identity?.slot === 0)!;
-    expect(world.placement(id, openWall)).toMatchObject(contact);
-    for (let t = 16; t <= 960; t += 16) world.tick(openWall + t, 16, view);
-    const sidestep = world.placement(id, openWall + 960)!;
+    const id = 'rue';
+    const now = walkShopperUntil(world, doors, openWall, { mapId: view.mapId, player }, (at) => {
+      const leg = world.placement(id, at)?.leg;
+      return leg?.kind === 'act' && leg.at.anchorId === 'm_produce';
+    });
+    expect(world.placement(id, now)).toMatchObject(contact);
+    for (let t = 16; t <= 960; t += 16) world.tick(now + t, 16, view);
+    const sidestep = world.placement(id, now + 960)!;
     expect(Math.abs(sidestep.y - contact.y)).toBeGreaterThanOrEqual(36);
     expect(blocking(sidestep)).toBeUndefined();
     expect(player).toEqual({ x: x + 69, y });
@@ -271,22 +279,24 @@ describe('65 号超市实际动作与短预约', () => {
     expect(marketShouldYield(100, 1599, true)).toBe(false);
     expect(marketShouldYield(100, 1600, false)).toBe(false);
     expect(marketShouldYield(100, 1600, true)).toBe(true);
-    const world = new WorldNpcService([]);
     const occupancy = new OccupancyManager();
-    const unbind = world.bindMarketDoorMotion(new MarketDoors(), occupancy);
-    const view = { mapId: 'supermarket', player: { x: 100, y: 100 } };
+    const view = { mapId: 'supermarket', player: { x: 100, y: 482 } };
     for (let cycle = 0; cycle < 20; cycle++) {
       const at = openWall + cycle * 500;
-      const end = world.beginMarketVisit(1, () => true, at, 42);
-      world.tick(at, 16, view);
-      world.tick(at + 16, 16, view);
-      expect(world.visitorsNow('supermarket', at).length).toBeGreaterThan(0);
+      const { world, end, pool } = startShoppers({ now: at });
+      const doors = new MarketDoors();
+      const unbind = world.bindMarketDoorMotion(doors, occupancy);
+      const now = walkShopperUntil(world, doors, at, view, () => occupancy.count() > 0 && pool.hasHeld('rue'));
+      expect(world.visitorsNow('supermarket', now)).toEqual(['rue']);
       expect(occupancy.count()).toBeGreaterThan(0);
       end();
       expect(occupancy.count()).toBe(0);
+      expect(pool.snapshot()).toMatchObject({ inUseCount: 0, returnCount: 1 });
+      expect(world.visitorsNow('supermarket', now)).toEqual([]);
+      unbind();
+      world.reset();
       expect(world.stats()).toMatchObject({ visitorsCached: 0, actuals: 0 });
     }
-    unbind();
   });
 });
 

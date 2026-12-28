@@ -1,5 +1,5 @@
 /**
- * 41 号 §5 / §10–§12：统一现实时钟、昼夜灯光、营业表与 19 位实名居民的全天日程。
+ * 41 号 §5 / §10–§12：统一现实时钟、昼夜灯光、营业表与 25 位实名居民的全天日程。
  * 全部用注入的时间（UTC 毫秒 → 小镇当地 Asia/Shanghai），不需要真的等到某个时刻。
  */
 import { describe, expect, it, beforeAll, vi } from 'vitest';
@@ -16,7 +16,7 @@ import {
 } from '../../../../shared/clock/worldSchedule';
 import { HUMAN_NPC_IDS } from '../../../src/core/actor/humanNpcs';
 import { APARTMENT_STAGGER_SEC, compileResidentTimelines, isAtHomeLeg, placementAt, PORTAL_FADE_SEC, type NpcPlacement, type NpcTimeline } from '../../../src/core/scene/actor/npcRuntime';
-import { BANK_VISITORS, DUTY_BANK, DUTY_MARKET, MARKET_VISITORS, RESIDENT_SCHEDULES, type VisitorTemplate } from '../../../src/core/scene/actor/npcSchedules';
+import { BANK_VISITORS, DUTY_BANK, DUTY_MARKET, RESIDENT_SCHEDULES, type VisitorTemplate } from '../../../src/core/scene/actor/npcSchedules';
 import { homeUnitOf } from '../../../src/core/scene/town/townHomes';
 import { NPC_PORTALS, anchorPoint } from '../../../src/core/scene/navigation/worldAnchors';
 import {
@@ -40,7 +40,7 @@ const hhmm = (tSec: number): string => {
   const s = Math.max(0, Math.floor(tSec));
   return `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
-// 43 号 A4：19 位居民两遍编译（同门进屋排队只取决于同门的日程；整镇一起编与单独预热同一位是同一份时间线）
+// 43 号 A4：25 位居民两遍编译（同门进屋排队只取决于同门的日程；整镇一起编与单独预热同一位是同一份时间线）
 const timelines: Map<string, NpcTimeline> = compileResidentTimelines(RESIDENT_SCHEDULES);
 const place = (npcId: string, tSec: number): NpcPlacement => placementAt(timelines.get(npcId)!, tSec);
 
@@ -195,10 +195,10 @@ function leaveHomeStagger(schedule: (typeof RESIDENT_SCHEDULES)[number], timelin
   return isAtHomeLeg(before) ? (APARTMENT_STAGGER_SEC[schedule.homeUnitNo ?? ''] ?? 0) : 0;
 }
 
-describe('41 号 §10–§12：19 位实名居民的全天日程', () => {
-  it('19 人与人类名录一致；全部能编译出无告警的时间线；整天 [00:00,24:00) 首尾相接没有空档', () => {
-    expect(RESIDENT_SCHEDULES).toHaveLength(19);
-    expect(new Set(RESIDENT_IDS).size).toBe(19);
+describe('41 号 §10–§12：25 位实名居民的全天日程', () => {
+  it('25 人与人类名录一致；全部能编译出无告警的时间线；整天 [00:00,24:00) 首尾相接没有空档', () => {
+    expect(RESIDENT_SCHEDULES).toHaveLength(25);
+    expect(new Set(RESIDENT_IDS).size).toBe(25);
     expect([...RESIDENT_IDS].sort()).toEqual([...HUMAN_NPC_IDS].sort());
     for (const [npcId, timeline] of timelines) {
       expect(timeline.warnings, `${npcId}: ${timeline.warnings.join(' | ')}`).toEqual([]);
@@ -245,6 +245,50 @@ describe('41 号 §10–§12：19 位实名居民的全天日程', () => {
         expect((target - legs[0].start) / 60, `${schedule.npcId}.${entry.id} 提前出发`).toBeLessThan(10);
       }
     }
+  });
+
+  it('74 A10：全部 25 人每个日程边界前后各 1 秒及全天每 5 分钟抽样，外层段互不重叠、腿归属一致且零未登记锚点引用', () => {
+    let checkedPoints = 0;
+    const sampleAt = (id: string, timeline: NpcTimeline, t: number): number => {
+      const p = place(id, t);
+      checkedPoints += 1;
+      expect(Number.isFinite(p.x) && Number.isFinite(p.y), `${id}@${t} 坐标有限`).toBe(true);
+      if (p.kind !== 'offstage') expect(p.mapId, `${id}@${t} 有地图归属`).not.toBeNull();
+      // 所属 leg 与 legIndex 指向同一条腿（idleCircuit 抽样时腿与索引来自子回路时间线）
+      const ownerLegs = p.circuitKey ? timeline.idleCircuit?.timeline.legs : timeline.legs;
+      expect(ownerLegs?.[p.legIndex], `${id}@${t} legIndex 与所属腿一致`).toBe(p.leg);
+      if (!p.circuitKey) {
+        expect(t, `${id}@${t} 落在所属腿时间范围内`).toBeGreaterThanOrEqual(p.leg.start - 1e-6);
+        expect(t, `${id}@${t} 不晚于所属腿结束`).toBeLessThanOrEqual(p.leg.end + 1e-6);
+      }
+      const anchorId = (p.leg as { at?: { anchorId?: string | null } }).at?.anchorId;
+      if (anchorId && p.mapId && p.kind === 'act') {
+        expect(anchorPoint(p.mapId, anchorId), `${id}@${t} 活动锚点 ${anchorId} 已登记`).not.toBeNull();
+      }
+      let outerIdx = 0;
+      for (let i = timeline.legs.length - 1; i >= 0; i--) {
+        if (timeline.legs[i]!.start <= t + 1e-6) { outerIdx = i; break; }
+      }
+      return outerIdx;
+    };
+    for (const id of RESIDENT_IDS) {
+      const timeline = timelines.get(id)!;
+      // 外层时间线段首尾相接、互不重叠：任一时刻至多处于一段，不存在双位置
+      for (let i = 0; i + 1 < timeline.legs.length; i++) {
+        expect(timeline.legs[i]!.end, `${id} 第 ${i} 段不与下一段重叠`).toBeLessThanOrEqual(timeline.legs[i + 1]!.start + 1e-6);
+      }
+      const boundaries = [...new Set(timeline.legs.flatMap((l) => [l.start, l.end]).filter((s) => s > 0 && s < 86400))].sort((a, b) => a - b);
+      expect(boundaries.length, `${id} 存在日程边界`).toBeGreaterThan(0);
+      for (const b of boundaries) {
+        const iMinus = sampleAt(id, timeline, Math.max(0, b - 1));
+        const iZero = sampleAt(id, timeline, b);
+        const iPlus = sampleAt(id, timeline, Math.min(86400, b + 1));
+        expect(iZero, `${id}@${b} 外层段索引单调`).toBeGreaterThanOrEqual(iMinus);
+        expect(iPlus, `${id}@${b} 外层段索引单调`).toBeGreaterThanOrEqual(iZero);
+      }
+      for (let t = 0; t < 86400; t += 300) sampleAt(id, timeline, t);
+    }
+    expect(checkedPoints).toBeGreaterThan(25 * 288);
   });
 
   it('实名居民任一时刻只在一张地图的一个位置；凌晨与深夜全部在家（不克隆、不重影）', () => {
@@ -355,7 +399,7 @@ describe('41 号 §10–§12：19 位实名居民的全天日程', () => {
 
   it('入座日程都绑定了同图可解析的非排他 fallback；座位被占时退到 fallback 而不是重叠', () => {
     let seated = 0;
-    for (const s of [...RESIDENT_SCHEDULES, { npcId: 'visitor', homeExit: '', walkSpeed: 96, entries: [{ id: 'v', start: 0, stops: [...MARKET_VISITORS.stops, ...BANK_VISITORS.stops], noteEn: '', noteZh: '' }] }]) {
+    for (const s of [...RESIDENT_SCHEDULES, { npcId: 'visitor', homeExit: '', walkSpeed: 96, entries: [{ id: 'v', start: 0, stops: BANK_VISITORS.stops, noteEn: '', noteZh: '' }] }]) {
       let mapId = 'town';
       for (const entry of s.entries) {
         for (const st of entry.stops) {
@@ -404,7 +448,7 @@ describe('41 号 §10–§12：19 位实名居民的全天日程', () => {
         for (const m of [from - 1, to]) expect(svc.visitorsNow(template.mapId, at(m))).not.toContain(visitorId(template.mapId, '2026-12-09', m));
       }
     };
-    expectVisitors(MARKET_VISITORS, 34);
+    expect(svc.visitorTemplateOf('supermarket')).toBeUndefined();
     expectVisitors(BANK_VISITORS, 19);
     expect(svc.visitorsNow('supermarket', at(12 * 60))).toEqual([]);
     expect(svc.visitorsNow('supermarket', at(21 * 60 + 30))).toEqual([]);
@@ -442,10 +486,10 @@ describe('41 号 §10–§12：19 位实名居民的全天日程', () => {
       }
     }
     // 9 位职员进店、出店（超市 3、银行 3、美容院 Anna、时尚馆 Iris / Zoe，每人各 1 次进 + 1 次出）
-    // + Brown 进银行 + Lin 进超市 + Chloe 进时尚馆（各 1 次来回）= 9×2 + 3×2 = 24 次
-    expect(crossings).toBe(24);
-    // 19 位居民各回家进屋 1 次（含新增的 Iris / Zoe）+ Lin / Timmy / Nora 的午休或午饭各 1 次 = 19 + 3 = 22 次
-    expect(homeArrivals).toBe(22);
+    // + Brown 进银行 + Lin / Tess 进超市 + Chloe / June / Rue 进时尚馆（各 1 次来回）= 9×2 + 6×2 = 30 次
+    expect(crossings).toBe(30);
+    // 25 位居民各回家进屋 1 次（含新增的 Iris / Zoe）+ Lin / Timmy / Nora 的午休或午饭各 1 次 = 25 + 3 = 28 次
+    expect(homeArrivals).toBe(28);
   });
 
   it('时间线是时间的确定函数：重复编译、重复查询、隔天同一时刻都得到同一个位置', () => {
@@ -577,7 +621,8 @@ describe('41 号 §5.4（43 号 R02 / R07 / R09 改写）：会话级居民运�
     expect(svc.timelineOf('sam')).toBeNull();
     expect(svc.compileWarnings).toEqual([]);
     expect(svc.ensureResident('nora')).not.toBeNull();
-    expect(svc.ensureTimeline(visitorId('supermarket', '2026-12-09', 600))?.npcId).toBe('visitor:supermarket:2026-12-09:600');
+    expect(svc.ensureTimeline(visitorId('supermarket', '2026-12-09', 600))).toBeNull();
+    expect(svc.ensureTimeline(visitorId('bank', '2026-12-09', 615))?.npcId).toBe('visitor:bank:2026-12-09:615');
   });
 
   it('退出 / 换角色：reset 清掉实际状态、借调与来客缓存；匿名来客按日期编号，隔天不串号', () => {
@@ -588,16 +633,16 @@ describe('41 号 §5.4（43 号 R02 / R07 / R09 改写）：会话级居民运�
     expect(svc.startLease('leo', lease, t0).ok).toBe(true);
     expect(svc.hasLease('leo', t0)).toBe(true);
     const openVisit = (now: number) => {
-      svc.beginMarketVisit(1, () => true, now, 42);
-      svc.tick(now, 16, { mapId: 'supermarket', player: { x: 116, y: 180 } });
-      return svc.visitorsNow('supermarket', now);
+      const ids = svc.visitorsNow('bank', now);
+      for (const id of ids) expect(svc.ensureTimeline(id)?.npcId).toBe(id);
+      return ids;
     };
     const today = openVisit(at(9 * 60 + 20));
     expect(today.length).toBeGreaterThan(0);
-    expect(parseVisitorId(today[0])).toMatchObject({ mapId: 'supermarket', dateKey: '2026-12-09' });
+    expect(parseVisitorId(today[0])).toMatchObject({ mapId: 'bank', dateKey: '2026-12-09' });
     const tomorrow = openVisit(at(9 * 60 + 20, 1));
     expect(tomorrow.length).toBeGreaterThan(0);
-    expect(parseVisitorId(tomorrow[0])).toMatchObject({ mapId: 'supermarket', dateKey: '2026-12-10' });
+    expect(parseVisitorId(tomorrow[0])).toMatchObject({ mapId: 'bank', dateKey: '2026-12-10' });
     expect(today.some((id) => tomorrow.includes(id))).toBe(false);
     expect(svc.stats().visitorsCached).toBe(tomorrow.length);
     svc.reset();
@@ -675,7 +720,7 @@ describe('41 号 §5.5：居民实时状态（居民手册 / 手机联系人共�
     const lin = residentStatus('lin', at(14 * 60))!;
     expect(lin.state).toBe('at_home');
     expect(lin.nextEn).toMatch(/^15:30 /);
-    // 19 位居民凌晨 03:00 全部在家
+    // 25 位居民凌晨 03:00 全部在家
     for (const id of RESIDENT_IDS) expect(residentStatus(id, at(3 * 60))!.state, `${id} 03:00`).toBe('at_home');
   });
 

@@ -25,7 +25,7 @@ const ALL_KINDS = new Set([...Object.keys(GROUP_CAPS), ...Object.keys(FIXED_TOKE
 // 只允许仓库内的 ASCII 安全路径段：排除 . / ..、反斜杠、绝对路径、驱动器、控制字符与正则元字符。
 const SEGMENT = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*';
 export const PATH_PATTERNS = Object.freeze({
-  tooling: new RegExp(`^tools/(?:agent|testing)/tests/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.mjs$`),
+  tooling: new RegExp(`^(?:tools/(?:agent|testing)|test-hub)/tests/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.mjs$`),
   'game-unit': new RegExp(`^game-client/tests/unit/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.ts$`),
   'server-unit': new RegExp(`^game-server/tests/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.ts$`),
   'game-e2e': new RegExp(`^game-client/tests/e2e/(?:${SEGMENT}/)*${SEGMENT}\\.spec\\.ts$`),

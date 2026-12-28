@@ -284,11 +284,13 @@ test('Hub 端到端：按机器 cpuBudget 设置与隔离、workDir 上报、统
   const histB = batchesAdmin.items.find((b) => b.id === 'hist-batch-001');
   assert.ok(histB && histB.historyOnly === true, '历史物理批次也进入统一批次列表');
 
-  // machineKind 过滤
+  // machineKind 过滤（按批次实际包含的物理 / GA 执行单元判定；纯物理或纯 GA 互不混入）
   const gaOnly = await (await http('GET', '/v1/batches?machineKind=ga&limit=100', adminToken)).json();
-  assert.ok(gaOnly.items.length >= 2 && gaOnly.items.every((b) => b.source === 'ga-ci'));
+  assert.ok(gaOnly.items.some((b) => b.id === gaBatchId), 'machineKind=ga 命中 GA 批次');
+  assert.ok(!gaOnly.items.some((b) => b.id === physJobId || b.id === 'hist-batch-001'), '纯物理批次不进 machineKind=ga');
   const physOnly = await (await http('GET', '/v1/batches?machineKind=physical&limit=100', adminToken)).json();
-  assert.ok(physOnly.items.length >= 2 && physOnly.items.every((b) => b.source !== 'ga-ci'));
+  assert.ok(physOnly.items.some((b) => b.id === physJobId) && physOnly.items.some((b) => b.id === 'hist-batch-001'));
+  assert.ok(!physOnly.items.some((b) => b.source === 'ga-ci'), '纯 GA 批次不进 machineKind=physical');
 
   // 按文件/错误关键字搜批次（原「测试执行记录搜索」能力并入批次列表）
   const kwBatches = await (await http('GET', '/v1/batches?q=unique-boom-keyword-123', adminToken)).json();

@@ -439,4 +439,45 @@ describe('55 号服务端经济：购买前的归属和衣柜容量校验、手�
     expect(latestProfile.appearance.bodyType).toBeUndefined();
     expect(latestInventory.ownedItems).not.toContain('top_sweater_heart');
   });
+
+  it('setOutfit 与 savePreset 与前端 isFreeToUse 口径一致：free_all 不在 ownedItems 时放行，未拥有付费与 service_only 仍拒收', async () => {
+    ctx = await createTestApp(WIDE);
+    const app = ctx.app;
+    const id = 'char_free_policy_1';
+    const { cookie, userId } = await registerAccount(app, 'doc55_free_policy');
+    expect((await createPlayCharacter(app, cookie, id)).created).toBe(true);
+    seedCharacterState(ctx.config.dbFile, userId, id, (profile) => {
+      const inventory = profile.inventory as { ownedItems: string[] };
+      inventory.ownedItems = inventory.ownedItems.filter(
+        (itemId) => itemId !== 'shoes_high_canvas' && itemId !== 'hair_textured',
+      );
+    });
+    const opened = await openPlaySession(app, cookie, id, 'sess_free_policy_a');
+    const batch = await send(
+      app,
+      'POST',
+      `/api/v1/characters/${id}/actions`,
+      {
+        sessionId: opened.sessionId,
+        writerEpoch: opened.writerEpoch,
+        dataEpoch: opened.dataEpoch,
+        version: opened.version,
+        batchId: 'batch_free_policy',
+        actions: [
+          { opId: 'op_free_shoes', sequence: 1, mapId: 'home', dependsOn: [], action: { type: 'setOutfit', subject: 'self', outfit: { shoes: 'shoes_high_canvas' } } },
+          { opId: 'op_paid_top', sequence: 2, mapId: 'home', dependsOn: [], action: { type: 'setOutfit', subject: 'self', outfit: { dress: 'dress_none', top: 'top_sweater_heart' } } },
+          { opId: 'op_service_hair_preset', sequence: 3, mapId: 'home', dependsOn: [], action: { type: 'savePreset', name: '未购发型', outfit: { hairStyle: 'hair_textured' } } },
+        ],
+      },
+      { cookie, headers: opened.headers },
+    );
+    expect(batch.statusCode, batch.body).toBe(200);
+    const result = batch.json<SubmitActionsResult>();
+    expect(result.version).toBe(opened.version + 1);
+    expect(result.results).toEqual([
+      { opId: 'op_free_shoes', status: 'applied', version: opened.version + 1 },
+      { opId: 'op_paid_top', status: 'rejected', reason: 'not_owned' },
+      { opId: 'op_service_hair_preset', status: 'rejected', reason: 'not_owned' },
+    ]);
+  });
 });

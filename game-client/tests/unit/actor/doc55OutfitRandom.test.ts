@@ -13,6 +13,9 @@ import { loadContent } from '../../helpers';
 const catalog = loadContent().raw.items.items;
 const byId = new Map(catalog.map((item) => [item.id, item]));
 const CLOTHING_SLOTS: readonly OutfitSlotKey[] = ['dress', 'top', 'bottom', 'outerwear', 'shoes', 'socks'];
+// 74 号新增免费色板外套 outerwear_pond_p19 / outerwear_kite_p19 带 rainy 标签后，雨天模板在免费池可满足；
+// 免费池仍锁定（点不亮的纯付费模板）为探险与睡衣。免费池产出的每件单品仍必须为 price===0。
+const FREE_POOL_LOCKED_TEMPLATES = ['explorer', 'pajama'];
 
 function slotItemsOf(result: OutfitPickResult): Array<{ key: OutfitSlotKey; id: string; item: OutfitPoolItem }> {
   const out: Array<{ key: OutfitSlotKey; id: string; item: OutfitPoolItem }> = [];
@@ -105,8 +108,8 @@ describe('55 号 §6 随机穿搭：模板与种子', () => {
         expect(pickOutfitWithSeed(seed, bodyType, catalog, { freeOnly: true })).toEqual(result);
         // 只产出穿搭槽位，不碰名字 / 主题 / 宠物
         expect(Object.keys(result.slots).every((k) => (OUTFIT_SLOT_KEYS as readonly string[]).includes(k))).toBe(true);
-        // 创建页只能用免费子集：付费模板（探险 / 雨天 / 睡衣）不出现
-        expect(['explorer', 'rainy', 'pajama']).not.toContain(result.templateId);
+        // 创建页只能用免费可满足模板：免费池锁定模板（探险 / 睡衣）不出现
+        expect(FREE_POOL_LOCKED_TEMPLATES).not.toContain(result.templateId);
         for (const item of slotItemsOf(result)) {
           if (!item.id.endsWith('_none')) expect(item.item.price).toBe(0);
         }
@@ -210,6 +213,7 @@ describe('55 号 U07：创建页推荐模板点选（templateId）与预览动�
       else locked.push(template.id);
     }
     expect(eligible.length).toBeGreaterThanOrEqual(4);
-    expect(locked).toEqual(['explorer', 'rainy', 'pajama']);
+    expect(eligible).toContain('rainy');
+    expect(locked).toEqual(FREE_POOL_LOCKED_TEMPLATES);
   });
 });

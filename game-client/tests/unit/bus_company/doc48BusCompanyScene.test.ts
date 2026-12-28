@@ -45,6 +45,7 @@ import {
   preparePortalTransition,
 } from '../../../src/core/scene/mapRegistry';
 import { busFleetDisplay } from '../../../src/core/scene/bus_company/busWork';
+import { BUS_DEPOT_SEED } from '../../../src/core/scene/bus_company/busContracts';
 import { BUS_LINE_KEYS, busSpeechId, busSpeechZh } from '../../../src/core/scene/bus_company/busSpeech';
 import { townBuildingById, buildingBaseY } from '../../../src/core/scene/town/townLayout';
 import { isPixelWalkable } from '../../../src/core/home/roomNav';
@@ -241,7 +242,9 @@ describe('48 号 M2：成对门户——大门回小镇、车库门通车库', (
     const depot = preparePortalTransition('char_bus_1', 'bus_company', BUS_COMPANY_PORTALS.depot.id);
     expect(depot?.targetMapId).toBe('town');
     expect(depot?.targetPortalId).toBe(BUS_COMPANY_PORTALS.depot.townPortalId);
-    expect(depot?.point).toEqual({ x: 4210, y: 3900 });
+    // 车库门落点 / 站位与 mapRegistry 的 TOWN_DEPOT_DOOR、实体 town:depot_gate 同源：均由 BUS_DEPOT_SEED.gate 派生（gate.y - 60）
+    const depotStand = { x: BUS_DEPOT_SEED.gate.x, y: BUS_DEPOT_SEED.gate.y - 60 };
+    expect(depot?.point).toEqual(depotStand);
     expect(depot?.facing).toBe('up');
     expect(depot?.zoneId).toBe('south_home');
     // 小镇车库 → 公交公司：从车库门进来，站在门内
@@ -256,7 +259,7 @@ describe('48 号 M2：成对门户——大门回小镇、车库门通车库', (
   it('小镇一侧的门前落点与建筑门同源；室内的 approach / threshold 就是 §3.1 的门内站位；门户图审计干净', () => {
     const building = townBuildingById('bus_company')!;
     expect(findPairedPortal('town', BUS_COMPANY_PORTALS.entry.townPortalId)?.approach).toEqual({ x: building.door.x, y: building.doorY });
-    expect(findPairedPortal('town', BUS_COMPANY_PORTALS.depot.townPortalId)?.approach).toEqual({ x: 4210, y: 3900 });
+    expect(findPairedPortal('town', BUS_COMPANY_PORTALS.depot.townPortalId)?.approach).toEqual({ x: BUS_DEPOT_SEED.gate.x, y: BUS_DEPOT_SEED.gate.y - 60 });
     const entry = findPairedPortal('bus_company', BUS_COMPANY_PORTALS.entry.id)!;
     expect(entry.approach).toEqual(BUS_COMPANY_PORTALS.entry.approach);
     expect(entry.approach).toEqual({ x: 140, y: 565 });

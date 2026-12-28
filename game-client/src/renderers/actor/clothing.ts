@@ -38,6 +38,7 @@ import {
   fashionOrnament,
   garmentDesignOf,
   headwearArt,
+  mixGarmentHex,
   skirtArt,
   strapsBibArt,
   torsoArt,
@@ -314,6 +315,8 @@ export interface LegTubeSpec {
   readonly gather?: boolean;
   /** 拼布：这一节的下半段换色（拼布短裤） */
   readonly colorblock?: string;
+  /** 裤片外轮廓线色（比主色深一档，双腿交叠处不会切出白痕） */
+  readonly edge?: string;
 }
 
 /** 腰臀片：盖住两条裤筒的顶端（骨盆不随腿转） */
@@ -462,19 +465,21 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   if (d.legs === 'none' || d.legs === 'skirt') return null;
   const shorts = d.legs === 'shorts' || d.legs === 'long_shorts' || d.legs === 'briefs';
   const relaxed = d.fit === 'relaxed';
-  const padX = relaxed ? 6.5 : d.fit === 'wide' ? 5 : d.fit === 'slim' ? 1 : d.fit === 'bubble' ? 4.5 : 2;
+  // 裤筒只比皮肤腿略宽一圈：直筒/贴身款贴合腿型，宽松款留松量但不宽成灯笼或裙摆（doc66 要求 relaxed 宽于对应 fitted 且比 wide 宽）
+  const padX = relaxed ? 3.5 : d.fit === 'wide' ? 2.5 : d.fit === 'slim' ? 1.2 : d.fit === 'bubble' ? 3 : d.fit === 'jogger' ? 2.2 : d.fit === 'cuffed' ? 1.8 : 1.6;
   const outline = d.fit === 'slim' ? c.shade : WHITE;
-  const strokeWidth = d.fit === 'slim' ? 1.2 : 2;
+  const strokeWidth = d.fit === 'slim' ? 1.2 : 1.4;
   const cover = shortsCoverOf(d);
   const opening = relaxed ? { opening: c.shade } : {};
-  const edge = d.fashion?.edge;
-  const customHem = edge ? { cuff:{ fill:edge === 5 ? c.shade : c.accent, height:edge === 1 ? 2 : 4 },
-    ...(edge === 3 ? {gather:true} : {}) } : {};
+  const edgeW = { edge: c.shade };
+  const fashionEdge = d.fashion?.edge;
+  const customHem = fashionEdge ? { cuff:{ fill:fashionEdge === 5 ? c.shade : c.accent, height:fashionEdge === 1 ? 2 : 4 },
+    ...(fashionEdge === 3 ? {gather:true} : {}) } : {};
 
   /** 腰头：口袋、抽绳、搭襻按款式来；打底裤（hip = none）没有腰头和纽扣 */
   const hipOf = (): HipSpec => ({
     ...(d.fashion?.ornament ? { ornament: fashionOrnament(d.fashion, d.fashion.ornament === 2 ? 160 : 145, 288) } : {}),
-    fill: c.primary, stroke: WHITE, strokeWidth: 2,
+    fill: c.primary, stroke: WHITE, strokeWidth: 1.6,
     ...(d.hip === 'none' ? {} : { waistband: c.shade, button: GOLD }),
     ...(d.hip === 'drawstring' ? { drawstring: true } : {}),
     ...(d.hip === 'tab' ? { tab: c.accent } : {}),
@@ -510,7 +515,8 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
       overBoot: false,
       thigh: {
         fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 0, cover,
-        ...(d.fit === 'cuffed' ? { cuff: { fill: c.accent, height: 6 } } : {}),
+        ...edgeW,
+        ...(d.fit === 'cuffed' ? { cuff: { fill: mixGarmentHex(c.primary, c.shade, 0.38), height: 4.5 } } : {}),
         ...(d.fit === 'bubble' ? { gather: true } : {}),
         ...opening,
         ...deco('thigh'),
@@ -524,10 +530,11 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   return {
     garmentId,
     overBoot: !tuck,
-    thigh: { fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 2, cover: 1, ...deco('thigh') },
+    thigh: { fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 2, cover: 1, ...edgeW, ...deco('thigh') },
     shin: {
-      fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 2, padBottom: 8, topAboveKnee: 2,
+      fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 2, padBottom: 5.5, topAboveKnee: 2,
       cover: tuck ? 0.78 : 1,
+      ...edgeW,
       ...(d.fit === 'cuffed' ? { cuff: { fill: c.accent, height: 9 } } : {}),
       ...(d.fit === 'jogger' ? { cuff: { fill: c.shade, height: 6 } } : {}),
       ...opening,
@@ -538,12 +545,12 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   };
 }
 
-/** 短裤盖到大腿的多少：长裤款的短裤长一些，运动短裤最短 */
+/** 短裤盖到大腿的多少：4 分 / 中长短裤到膝上留出一截大腿，普通短裤盖大腿中上段（不短成三角内裤） */
 function shortsCoverOf(d: GarmentDesignEntry): number {
-  if (d.legs === 'briefs') return 0.3;
-  if (d.legs === 'long_shorts') return d.fit === 'wide' ? 0.74 : 0.66;
-  if (d.fit === 'bubble') return 0.5;
-  return d.length === 'short' ? 0.46 : d.length === 'long' ? 0.62 : 0.52;
+  if (d.legs === 'briefs') return 0.38;
+  if (d.legs === 'long_shorts') return d.fit === 'wide' ? 0.61 : 0.65;
+  if (d.fit === 'bubble') return 0.52;
+  return d.length === 'short' ? 0.53 : d.length === 'long' ? 0.64 : 0.63;
 }
 
 /**

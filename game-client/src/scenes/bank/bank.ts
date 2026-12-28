@@ -57,6 +57,7 @@ import {
   BANK_DIRECTED_GATES,
   BANK_WORLD_W,
   BANK_ZONES,
+  bankBenchInstanceOf,
   bankEntityBuild,
   buildBankEntityNav,
   precheckBankWithdraw,
@@ -555,7 +556,8 @@ export function bankScene(game: Game): Scene {
       walker.setFacingDir(arrival?.facing ?? BANK_ENTRY_ARRIVAL.facing);
       // 57 号 M1 §3.3：玩家和小屋是同一个身位（PLAYER_FOOTPRINT，半径 11），不在场景里写 4 那种过渡值；
       // 57-B：actorId 把主角登记进注册表的动态层（角色之间的软碰撞 / 窄道让行靠它）
-      walker.setCollisionContext({ registry: bankGeometry, mapId: BANK_MAP_ID, footprint: PLAYER_FOOTPRINT, actorId: 'player' });
+      const playerCollision = { registry: bankGeometry, mapId: BANK_MAP_ID, footprint: PLAYER_FOOTPRINT, actorId: 'player' };
+      walker.setCollisionContext(playerCollision);
       let lastPlayerKey = '';
       const playerNode = createHumanActorNode(game.content, playerLook(), {
         content: game.content,
@@ -609,6 +611,7 @@ export function bankScene(game: Game): Scene {
         content: game.content,
         diagnostics: runtimeInst.diagnostics,
         playerPos: () => walker.pos,
+        seatAccess: { collision: playerCollision, grid: () => navGrid, instanceOf: bankBenchInstanceOf },
         footsteps: { layer: () => footprints, visible: (x, y) => runtimeInst.isWorldPointOnScreen(x, 64, y) },
         resolveResidentLook: (id, nowMs) => resolveEffectiveNpcLook(game.content, id, game.hasProfile ? game.s : null, nowMs),
         attrsFor: (id) => BANK_STAFF_ATTR[id] ?? { 'data-bank-actor': 'visitor' },

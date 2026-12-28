@@ -22,19 +22,6 @@ export const CHIBI_LEG_EXCURSION_SCALE = 0.78;
  */
 export const FRONT_BACK_ARM_ELEVATION_SIN = 0.38;
 
-/**
- * 2.5D 俯仰镜头下正/背面脚步前后支撑与迈步投射到屏幕纵轴的比例：迈向镜头的脚在屏幕上下沉、蹬地后撤的脚上收，
- * 幅度控制在角色脚下阴影椭圆的纵向半径（12 画布单位）以内，脚看起来仍踩在同一片阴影里。
- */
-export const FRONT_BACK_FOOT_DEPTH_SIN = 0.28;
-
-/**
- * 正/背面解腿时，前后位移折算进矢状面的比例。前后方向在正/背面是景深而不是屏幕位移，
- * 按全步距解算会让髋为了够到「前方的脚」下沉 14 画布单位（裙摆盖住鞋子）；折半后只沉约 3，
- * 其余的纵深由 FRONT_BACK_FOOT_DEPTH_SIN 在解算之后以屏幕纵向位移补足。
- */
-export const FRONT_BACK_SAGITTAL_SCALE = 0.5;
-
 /** 四足正/背面：抬脚高度画到屏幕上的比例（抬脚主要是离地，正/背面只露一点） */
 export const QUADRUPED_FRONT_BACK_LIFT_SCALE = 0.3;
 

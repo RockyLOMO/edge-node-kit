@@ -9,14 +9,21 @@ import { startJob } from '../jobs.mjs';
 import { createPlan } from '../impact.mjs';
 import { buildRunSpec } from '../run-spec.mjs';
 import { estimateTaskBudget, pendingBatch, pendingRegressions } from '../task-budget.mjs';
+import { repoContext } from '../../agent/state.mjs';
 import { discard } from './support/discard.mjs';
 
 function fixture(t, seconds) {
   const parent = join(tmpdir(), 'ai', 'task-budget-fixtures');
   mkdirSync(parent, { recursive: true });
   const root = mkdtempSync(join(parent, 'case-'));
-  t.after(() => discard(root));
-  const runtime = join(root, '.git', 'agent-runtime');
+  t.after(() => {
+    if (previousMachineRuntime === undefined) delete process.env.XIAOWANG_AGENT_RUNTIME; else process.env.XIAOWANG_AGENT_RUNTIME = previousMachineRuntime;
+    discard(root);
+  });
+  const runtime = repoContext(root).runtime;
+  assert.ok(!runtime.replace(/\\/g, '/').includes('/.git/'), 'task runtime state must not live inside .git');
+  const previousMachineRuntime = process.env.XIAOWANG_AGENT_RUNTIME;
+  process.env.XIAOWANG_AGENT_RUNTIME = join(root, 'machine-runtime');
   const report = join(runtime, 'reports', 'sample');
   const docs = join(root, 'docs');
   git(root, ['init', '-qb', 'main']);

@@ -3,7 +3,7 @@
  * WF03/WF04：持久化受管测试任务控制器。
  *
  * 复现 `npm run verify` 的现有参数和退出语义，但把长时间执行交给独立、持久的 supervisor：
- * - 状态与日志落在 Git 公共目录的 `agent-runtime/jobs/<jobId>/`（`.git` 内，持久、天然被 Git 忽略，不在 RAMDISK）；
+ * - 状态与日志落在本机机器运行时 repos/<hash>/jobs/<jobId>/（`%LOCALAPPDATA%\xiaowang-agent` 下，持久、不在 `.git` 内、不在 RAMDISK）；
  * - supervisor 是 detached 子进程，使用进程树守护运行 verify（Windows Job Object 收尾）；仅测试服调度不占本机重任务租约；
  * - 观察者（CLI `wait` / 宿主后台任务）退出不会取消测试；重新打开 CLI 用同一个 jobId 可查状态、等待或读结果；
  * - 事件先持久化到 `events.jsonl` 再提供消费，终态只写一次；最终报告仍是权威。
@@ -67,7 +67,7 @@ const short = (text, max = 300) => {
   return clean.length > max ? clean.slice(0, max - 1) + '…' : clean;
 };
 
-/** 当前仓库的 jobs 根目录：Git 公共目录下 agent-runtime/jobs（持久、非 RAMDISK、在 .git 内天然忽略）。 */
+/** 当前仓库的 jobs 根目录：本机机器运行时 repos/<hash>/jobs（持久、非 RAMDISK、不写 .git）。 */
 export function jobsRootFor(root = process.cwd()) {
   const ctx = repoContext(root);
   return join(ctx.runtime, 'jobs');

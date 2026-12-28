@@ -242,6 +242,12 @@ export function zoneForCamera(
   return zoneForX(left + metrics.viewW * 0.5);
 }
 
+/** The camera and resident location labels use the same inclusive district boundaries. */
+export function zoneForPoint(zones: readonly SceneZoneDef[], point: { x: number; y: number }, horizontal = false): SceneZoneDef | undefined {
+  return zones.find((z) => point.x >= z.minX && point.x <= z.maxX &&
+    (horizontal || z.minY === undefined || z.maxY === undefined || (point.y >= z.minY && point.y <= z.maxY)));
+}
+
 /** 通用一维/二维镜头浏览分区判定（仅依据镜头焦点，绝不因主角移动切换导航） */
 export function zoneForCamera2D(
   camX: number,
@@ -266,16 +272,8 @@ export function zoneForCamera2D(
     }
   }
 
-  // 首先检查镜头中心落在哪个分区矩形内
-  for (const z of zones) {
-    const inX = cx >= z.minX && cx <= z.maxX;
-    const inY =
-      metrics.cameraAxes === 'x' ||
-      z.minY === undefined ||
-      z.maxY === undefined ||
-      (cy >= z.minY && cy <= z.maxY);
-    if (inX && inY) return z.id;
-  }
+  const zone = zoneForPoint(zones, { x: cx, y: cy }, metrics.cameraAxes === 'x');
+  if (zone) return zone.id;
 
   // 兜底：取焦点距离最近的分区
   let best = zones[0];

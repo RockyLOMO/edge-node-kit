@@ -38,12 +38,25 @@ test('57 号 H-07：新迁场景（面包房 / 超市 / 公交公司）走途取
   // 超市：经右下到收银区 → 餐饮区，点饮水机后立刻点另一侧地面取消，不触发 "Refreshing free water!"
   await gotoScene(page, 'supermarket');
   await expect(page.locator('[data-market-scene="v5-2d"]')).toBeVisible();
-  const checkoutNav = page.locator('[data-zone-nav-target="checkout"]');
-  if (await checkoutNav.isVisible()) {
-    await checkoutNav.tap();
-    await expect(page.locator('[data-zone-nav-target="dining"]')).toBeVisible({ timeout: scaledTimeout('UI_READY', 12_000) });
-  }
-  await page.locator('[data-zone-nav-target="dining"]').tap();
+  // 超市分区导航是 linear 四区（entrance → market → checkout → dining），只渲染当前区的相邻按钮：
+  // 初始在 entrance 时相邻按钮只有 market，没有 checkout / dining。沿真实边缘导航逐跳点到餐饮区；
+  // 镜头移动中按钮会被 mount 重建，短超时重试重新解析当前按钮，最终以饮水机真实入镜确认到达餐饮区。
+  const tapZoneNav = async (id: string): Promise<void> => {
+    const btn = page.locator(`[data-zone-nav-target="${id}"]`).first();
+    await expect.poll(async () => {
+      if (!(await btn.isVisible().catch(() => false))) return false;
+      try {
+        await btn.tap({ timeout: 2000 });
+        return true;
+      } catch {
+        return false;
+      }
+    }, { timeout: scaledTimeout('UI_READY', 15_000), intervals: [100, 250, 500] }).toBe(true);
+  };
+  await expect(page.locator('[data-zone-nav-target]').first()).toBeVisible({ timeout: scaledTimeout('UI_READY', 12_000) });
+  if (await page.locator('[data-zone-nav-target="market"]').isVisible().catch(() => false)) await tapZoneNav('market');
+  await tapZoneNav('checkout');
+  await tapZoneNav('dining');
   const water = page.locator('[data-market-station="water_dispenser"]');
   await expect(water).toBeInViewport({ timeout: scaledTimeout('ACTOR_ARRIVED', 20_000) });
   await whenSettled(water);

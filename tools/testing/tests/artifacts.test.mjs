@@ -7,6 +7,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { auditArtifacts, formatReport, inspectRunRoot, measureDir } from '../artifacts.mjs';
+import { pruneReports, reportRoot } from '../evidence.mjs';
 import { discard } from './support/discard.mjs';
 
 function put(path, text = 'x') {
@@ -58,13 +59,14 @@ test('auditArtifacts lists worktree temp dirs, evidence retention and human-conf
   put(join(root, 'game-client', '.tmp-logs', 'run.log'), 'log');
   put(join(root, 'game-client', 'dist', 'index.html'), 'dist');
   put(join(root, 'game-client', 'test-results', 'case', 'shot.png'), 'png');
-  put(join(gitDir, 'agent-runtime', 'reports', 'run-1', 'report.json'), '{}');
-  put(join(gitDir, 'agent-runtime', 'reports', 'evidence', 'abc.json'), '{"reportPath":"x"}');
+  const reportsDir = join(base, 'machine-runtime', 'reports');
+  put(join(reportsDir, 'run-1', 'report.json'), '{}');
+  put(join(reportsDir, 'evidence', 'abc.json'), '{"reportPath":"x"}');
   const runDir = join(scratch, 'dreamtown-e2e-abc');
   put(join(runDir, 'owner'), '11111111-1111-1111-1111-111111111111');
   put(join(runDir, 'holder.json'), JSON.stringify({ pid: process.pid, host: hostname(), processStartedAt: Math.round(performance.timeOrigin) }));
 
-  const report = auditArtifacts({ root, scratch, gitDir, now: Date.now() });
+  const report = auditArtifacts({ root, scratch, gitDir, reportsDir, now: Date.now() });
   assert.equal(report.readOnly, true);
   assert.equal(report.runSummary.total, 1);
   assert.equal(report.runSummary.active, 1);
@@ -92,4 +94,32 @@ test('measureDir does not follow symlinks/junctions and handles missing dirs', (
   put(join(base, 'real', 'f.txt'), '1234');
   assert.equal(measureDir(join(base, 'real')).bytes, 4);
   assert.deepEqual(measureDir(join(base, 'missing')), { bytes: 0, files: 0, truncated: false });
+});
+
+test('pruneReports keeps recent and active report dirs and never touches .git or evidence index', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'xw-prune-reports-'));
+  t.after(() => discard(base));
+  const now = Date.now();
+  const old = now - 3 * 24 * 3600 * 1000;
+  const names = [];
+  for (let i = 0; i < 35; i++) {
+    const name = `run-${String(i).padStart(2, '0')}`;
+    names.push(name);
+    put(join(base, name, 'report.json'), '{}');
+    const sec = (old - (34 - i) * 1000) / 1000;
+    utimesSync(join(base, name), sec, sec);
+  }
+  put(join(base, 'evidence', 'abc.json'), '{}');
+  // 最新一个刚改过的超龄豁免：即使序号最老但 mtime 很新也不删（这里把 run-00 设为现在，它会挤进前 30 且受 minAge 保护）
+  utimesSync(join(base, 'run-00'), now / 1000, now / 1000);
+  const removed = pruneReports(base, { keep: 10, minAgeMs: 24 * 3600 * 1000, now, exclude: ['run-01'] });
+  assert.ok(removed.length > 0);
+  assert.ok(!removed.includes('run-00'), 'freshly modified report dir is never pruned');
+  assert.ok(!removed.includes('run-01'), 'explicitly excluded run dir is never pruned');
+  assert.ok(!removed.includes('evidence'));
+  assert.ok(existsSync(join(base, 'evidence', 'abc.json')));
+  const remainingRuns = names.filter(n => existsSync(join(base, n, 'report.json')));
+  assert.equal(remainingRuns.length, 11, `keep=10 keeps 10 non-excluded dirs plus excluded run-01 (11 total), got ${remainingRuns.length}`);
+  assert.ok(remainingRuns.includes('run-01') && remainingRuns.includes('run-00'));
+  assert.ok(reportRoot({ repoId: base }).replace(/\\/g, '/').includes('/reports'));
 });

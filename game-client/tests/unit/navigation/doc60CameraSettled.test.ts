@@ -28,6 +28,40 @@ describe('T01：waitForSceneCameraSettled 核心探测逻辑', () => {
     vi.unstubAllGlobals();
   });
 
+  it('基准 viewBox 未动且真实视口仍在平移时不报稳定，复位后重新数满三帧', async () => {
+    const step = setupFakeRaf();
+    let base = '0 0 518 360', actual = '1 0 518 360';
+    const node: FakeElement = {
+      isConnected: true,
+      getAttribute: key => key === 'viewBox' ? base : key === 'data-camera-rect' ? actual : null,
+      style: { transform: '' },
+    };
+    vi.stubGlobal('document', { querySelector: () => node });
+    let result: boolean | undefined;
+    void probeCameraSettledOnce({ sel: 'svg', attr: 'viewBox', windowFrames: 20 }).then(v => { result = v; });
+    await step(4, i => { actual = `${i * 20} 0 518 360`; });
+    await step(4);
+    expect(result).toBeUndefined();
+    base = actual;
+    await step(3);
+    expect(result).toBeUndefined();
+    await step(1);
+    expect(result).toBe(true);
+  });
+
+  it('未声明 data-camera-rect 的普通 SVG 仍只看 viewBox', async () => {
+    const step = setupFakeRaf();
+    const node: FakeElement = {
+      isConnected: true,
+      getAttribute: key => key === 'viewBox' ? '0 0 518 360' : null,
+      style: { transform: '' },
+    };
+    vi.stubGlobal('document', { querySelector: () => node });
+    const result = probeCameraSettledOnce({ sel: 'svg', attr: 'viewBox', windowFrames: 3 });
+    await step(3, i => { node.style.transform = `translateX(${i}px)`; });
+    expect(await result).toBe(true);
+  });
+
   it('正常镜头停止：同一 connected 节点在连续 3 帧稳定后返回 true（viewBox 与 transform）', async () => {
     const step = setupFakeRaf();
     let viewBox = '0 0 1180 820';

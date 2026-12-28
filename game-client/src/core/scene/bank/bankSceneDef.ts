@@ -223,7 +223,14 @@ function bankInstance(instanceId: string, defId: string, at: Vec2, source: strin
 }
 
 /** 三张等候长椅在 BANK_ANCHORS 里的锚点，按 1 / 2 / 3 号的顺序 */
-const BANK_BENCH_ANCHORS = [BANK_ANCHORS.bench1, BANK_ANCHORS.bench2, BANK_ANCHORS.bench3] as const;
+const BANK_BENCHES = [BANK_ANCHORS.bench1, BANK_ANCHORS.bench2, BANK_ANCHORS.bench3].map(anchor => ({
+  anchor, benchId: `b_${anchor.id}`, instanceId: `bank:${anchor.id}`,
+}));
+
+/** 日程座位和实体接近点共用同一份长椅登记。 */
+export function bankBenchInstanceOf({ benchId }: { readonly benchId: string }): string | undefined {
+  return BANK_BENCHES.find(bench => bench.benchId === benchId)?.instanceId;
+}
 /** 两个柜台在 BANK_ANCHORS 里的锚点，按 1 / 2 号的顺序 */
 const BANK_COUNTER_ANCHORS = [BANK_ANCHORS.counter1, BANK_ANCHORS.counter2] as const;
 /** 柜员在柜台后面的工位（worldAnchors 的 BANK_NPC_ANCHORS，按 1 / 2 号柜台） */
@@ -236,8 +243,8 @@ const BANK_TELLER_WORK = [BANK_NPC_ANCHORS.b_teller_work_1, BANK_NPC_ANCHORS.b_t
  */
 export function bankBenchSolidRects(): readonly NavRect2D[] {
   const benches = BANK_SOLID_RECTS[1];
-  const width = benches.width / BANK_BENCH_ANCHORS.length;
-  return BANK_BENCH_ANCHORS.map((_, i) => ({ id: `bench_${i + 1}`, x: benches.x + i * width, y: benches.y, width, height: benches.height }));
+  const width = benches.width / BANK_BENCHES.length;
+  return BANK_BENCHES.map(({ anchor }, i) => ({ id: anchor.id, x: benches.x + i * width, y: benches.y, width, height: benches.height }));
 }
 
 /**
@@ -281,9 +288,9 @@ function buildBankManifest(): EntityBuildManifest {
 
   // 三张等候长椅：实例原点 = BANK_ANCHORS.benchN（渲染 translate 的那一点）
   bankBenchSolidRects().forEach((rect, i) => {
-    const b = BANK_BENCH_ANCHORS[i];
+    const { anchor: b, benchId, instanceId } = BANK_BENCHES[i];
     const approach = { x: b.approachX, y: b.approachY };
-    const seats = [1, 2].map((k) => BANK_BENCH_SEATS[`b_bench_${i + 1}_seat_${k}`].seat);
+    const seats = [1, 2].map((k) => BANK_BENCH_SEATS[`${benchId}_seat_${k}`].seat);
     defs.push(
       bankDef(
         `bank_waiting_bench_${i + 1}`,
@@ -295,7 +302,7 @@ function buildBankManifest(): EntityBuildManifest {
         ],
       ),
     );
-    instances.push(bankInstance(`bank:bench_${i + 1}`, `bank_waiting_bench_${i + 1}`, b, 'BANK_SOLID_RECTS.waiting_benches（三等分）+ BANK_ANCHORS.benchN + BANK_BENCH_SEATS'));
+    instances.push(bankInstance(instanceId, `bank_waiting_bench_${i + 1}`, b, 'BANK_SOLID_RECTS.waiting_benches（三等分）+ BANK_ANCHORS.benchN + BANK_BENCH_SEATS'));
   });
 
   // 两个柜台：实例原点 = BANK_ANCHORS.counterN；顾客站台前，柜员站台后的后台通道里

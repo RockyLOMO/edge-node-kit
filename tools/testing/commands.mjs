@@ -4,8 +4,13 @@ import { parseArgs } from 'node:util';
 import { quarantine } from './registry.mjs';
 
 export function npmCommand(args) {
-  const cli = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  if (!existsSync(cli)) throw new Error('Could not find the installed npm CLI. Run this command through npm.');
+  const candidates = [
+    process.env.npm_execpath,
+    join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(dirname(dirname(process.execPath)), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ].filter(Boolean);
+  const cli = candidates.find((p) => existsSync(p));
+  if (!cli) throw new Error('Could not find the installed npm CLI. Run this command through npm.');
   return [cli, ...args];
 }
 
@@ -126,14 +131,25 @@ export function earlyExitArgs({ keepGoing = false, includeQuarantined = false } 
 /**
  * 默认门禁不执行隔离清单里的用例（按 deferred 记录）。命令行的 --grep-invert 会覆盖项目配置里的
  * @frozen-device 过滤，所以两个表达式要写在一起。
+ * files 传 null 表示包含清单里全部条目（用于 command.mjs 按文件/正则选择器跑批时不漏掉同文件内隔离用例）。
  */
 export function quarantineArgs(files, include = false, quarantineData = quarantine) {
   if (include) return [];
   const source = quarantineData?.tests ? quarantineData : quarantine;
   const tags = source.tests
-    .filter((entry) => files.includes(entry.file))
+    .filter((entry) => !files || files.includes(entry.file))
     .map((entry) => '(?:^|\\s)' + escapeRegex(entry.tag) + '(?=\\s|$)');
   return ['--grep-invert=' + ['@frozen-device\\b', ...tags].join('|')];
+}
+
+export const DEFAULT_UNIT_MAX_WORKERS = 2;
+
+/** 单元测试 worker 上限参数（TestHub 多 slot 与本地 verify 共用规则）：调用方未显式传 --maxWorkers/--max-workers 时注入默认值（放用户参数前，显式参数优先生效） */
+export function unitWorkerArgs(args = [], defaultMaxWorkers = DEFAULT_UNIT_MAX_WORKERS) {
+  const list = Array.isArray(args) ? args : [];
+  const hasExplicit = list.some((a) => /^--max(?:W|w)orkers(?:=|$)/.test(String(a)));
+  if (hasExplicit || defaultMaxWorkers === null || defaultMaxWorkers === undefined) return [...list];
+  return [`--maxWorkers=${defaultMaxWorkers}`, ...list];
 }
 
 /**

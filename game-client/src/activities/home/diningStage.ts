@@ -100,6 +100,11 @@ function openMealStage(game: Game, hostScope: SceneScope, opts: MealStageOptions
         return;
       }
       game.audio.pop();
+      // The guest eats in the room. Show that actual person as soon as the gift is confirmed.
+      if (action === 'gift') {
+        handle.close();
+        return;
+      }
       game.speakAction('Yummy!');
       if (action === 'feed') opts.dining?.onPetFed?.();
       if (opts.onTick && motionOn()) {

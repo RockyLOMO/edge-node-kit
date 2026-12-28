@@ -10,7 +10,7 @@ import { BOUTIQUE_BY_ID } from '../../core/scene/boutique/boutiqueMap';
 import { decomposeCoinsToWallet } from '../../core/economy/currency';
 import { subjectLook } from '../../core/education/quests';
 import { sampleRequest, pickSample } from '../../core/interaction/fashionOrder';
-import { trialLook } from '../../core/interaction/tryOn';
+import { trialSelection } from '../../core/interaction/tryOn';
 import type { ItemDef } from '../../core/types';
 import { economyGateway } from '../../storage/economyGateway';
 import type { BoutiqueContext } from '../../scenes/boutique/context';
@@ -111,7 +111,6 @@ function trackOrder(ctx:BoutiqueContext,visit:Visit,job:FashionJob) {
 function clearVisit(ctx:BoutiqueContext,visit:Visit) {
   visit.order=undefined;
   if (visit.ownedGuest && (!ctx.guestId() || ctx.guestId()===visit.ownedGuest)) {
-    ctx.guestPose();
     ctx.releaseGuest();
   }
   visit.ownedGuest=undefined;
@@ -388,10 +387,8 @@ async function route(ctx:BoutiqueContext,job:FashionJob) {
     if (!current(ctx,job) || !arrived || ctx.station!==at) return;
   }
   const look=subjectLook(ctx.game.s,job.customerId,ctx.game.content);
-  const styled=(job.progress.selectedItemIds ?? []).reduce((worn,id)=>{
-    const item=ctx.game.content.item(id);
-    return item ? trialLook(worn,item):worn;
-  },look);
+  const samples=(job.progress.selectedItemIds ?? []).flatMap(id=>ctx.game.content.item(id)??[]);
+  const styled=trialSelection(look,samples);
   openWorkBench(ctx,job,styled,order.signal,async evidence=>{
     if (!current(ctx,job)) return;
     if (step.id==='receive_cart' || step.id==='return_cart') {
@@ -400,7 +397,7 @@ async function route(ctx:BoutiqueContext,job:FashionJob) {
     }
     const next=await advance(ctx,job,evidence);
     if (!next) return;
-    if (step.id==='try_on_customer') ctx.guestPose(styled);
+    if (step.id==='try_on_customer') ctx.guestPose(samples);
     if (next.stage==='ready') {
       if (r.kind==='stylist') {
         const unlock=ctx.closeup();

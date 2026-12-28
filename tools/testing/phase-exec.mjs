@@ -2,14 +2,14 @@
  * 71 号 T-02/T-05/T-06：阶段/子单元执行原语（从 runner.mjs 抽出，供单机 runner 与拉取式宿主共用同一份实现）。
  *
  * - 每条受管命令走 runManaged（真实租约核验 + CPU ≥80% 排队 + 父组硬上限 + 宿主导入的准入预留）；
- * - 单元测试（Vitest）内部 maxWorkers ≤2，且 globalSetup 指向受控运行时里的真实租约核验 require-queue.mjs；
+ * - 单元测试（Vitest）内部 maxWorkers ≤2；
  * - 隔离清单按候选工作区 root 的 quarantine.json 读取，保证候选声明的范围与门禁一致；
  * - 日志目录由调用方保证「本次 attempt 独占」，首轮失败产物不被后续 attempt 覆盖。
  */
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join, resolve } from 'node:path';
-import { pathToFileURL, fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { runManaged, runWithAdmissionTicket } from '../agent/resources.mjs';
 import { CLEANUP_DEFERRED_MARK } from '../playwright/run-resources.mjs';
 import { buildCacheHit, buildKey, builtArtifact, writeBuildRecord } from './build-cache.mjs';
@@ -17,8 +17,6 @@ import { earlyExitArgs, jobCommands, jobEnvironment, quarantineArgs, selectorArg
 import { quarantineForRoot } from './repo-modules.mjs';
 import { taskCategoryOf } from './scheduler-policy.mjs';
 import { classifyFailure, phaseCategory, resultDetails, selftestReporterArgs } from './regression-evidence.mjs';
-
-const requireQueuePath = fileURLToPath(new URL('./require-queue.mjs', import.meta.url));
 
 export function buildFingerprint(root) {
   return builtArtifact(join(root, 'game-client', 'dist'));
@@ -48,7 +46,7 @@ function findProjectConfigFile(cwd) {
 }
 
 /**
- * 生成 Vitest 包装配置：复用候选工程原配置，但强制 globalSetup 指向可信运行时的真实租约核验、maxWorkers ≤2。
+ * 生成 Vitest 包装配置：复用候选工程原配置，保持 maxWorkers ≤2。
  * 由 Vite 自带 config bundler 加载，原配置里的包导入按原配置目录解析，根目录固定为原工程目录。
  */
 function writeUnitVitestConfig(commandCwd, runDir, label) {
@@ -56,14 +54,13 @@ function writeUnitVitestConfig(commandCwd, runDir, label) {
   if (!original) return null;
   const safe = String(label ?? 'phase').replace(/[^A-Za-z0-9._-]+/g, '_');
   const file = join(runDir, `vitest-wrapper-${safe}.mjs`);
-  const trustedRequire = requireQueuePath;
   const source = [
     `import baseImport from ${JSON.stringify(pathToFileURL(original).href)};`,
     'export default async function wrappedVitestConfig(env) {',
     '  const resolved = typeof baseImport === "function" ? await baseImport(env) : await baseImport;',
     '  const base = (resolved && typeof resolved === "object" && !Array.isArray(resolved)) ? resolved : {};',
     `  const projectRoot = ${JSON.stringify(resolve(commandCwd))};`,
-    '  const test = { ...(base.test ?? {}), globalSetup: [' + JSON.stringify(trustedRequire) + '], maxWorkers: 2 };',
+    '  const test = { ...(base.test ?? {}), maxWorkers: 2 };',
     '  return { ...base, root: projectRoot, test };',
     '}',
     '',

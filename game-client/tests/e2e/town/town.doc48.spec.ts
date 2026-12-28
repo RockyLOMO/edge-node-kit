@@ -4,29 +4,169 @@
  * 点停稳开门的车 = 走到车门直接进入「选目的站 + 现金 / 刷卡」、现金乘车到站自动安全下车、
  * 进小镇读公交卡不把没上传的进度标成「已同步」，以及 §9 的帧脚本对照（同一页面里关掉公交运行时量无车基线）。
  *
- * 用例里的固定等待只有两类「真实时间语义」：车辆时刻表的等车窗口（最长按 4 分钟计）、
- * 性能采样的 10 秒走动窗口（每一步停多久就统计多久）。其余都等真实业务状态。
+ * 真实时间窗口包含车辆时刻表、同一按钮的连点保护及性能采样（走动、站台静止、行驶）。
+ * 其余都等真实业务状态。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import type { Page, Response } from '@playwright/test';
+import { DIRECT_REPEAT_GUARD_MS } from '../../../src/core/interaction/activation';
 import { buildTownRoadNetwork } from '../../../src/core/scene/town/townRoadNetwork';
-import { createCharacter, dismissGuide, expect, gotoScene, openApp, readEconomy, readSave, SUB, tapWhenClear, test, waitCloudSaved } from '../helpers';
+import { BUS_FLEET_SEEDS, BUS_VEHICLE, busDoorAt } from '../../../src/core/scene/bus_company/busContracts';
+import { busStopAnchors48 } from '../../../src/core/scene/town/townProps';
+import { BUS_WINDOW_LAYOUT } from '../../../src/core/scene/bus_company/busCabinMap';
+import { injectWeather, weatherDto } from '../weatherFixture';
+import { createCharacter, dismissGuide, expect, gotoScene, openApp, readEconomy, readSave, SUB, tapWhenClear, test, waitCloudSaved, waitForSceneCameraSettled } from '../helpers';
 import { openScene } from '../domains/fixture';
+import { checkTownCamera, startTownFrames, stopTownFrames, townDiagnostics, townGraphics } from './townPerformance';
 import { MAGIC as MAGIC_STOP, playerWorld, waitPlayerStill, walkToMagicStreetStop } from '../domains/townWalk';
 
 const roads = buildTownRoadNetwork();
 const BUS = '.town-bus';
 /** 排错用：PLAN48_SHOTS=<目录> 时在流程的几个节点截图（平时不截，不影响用例） */
 const shots = process.env.PLAN48_SHOTS ?? '';
+const ridePerfOut = process.env.PLAN48_PERF_OUT ?? '';
+
+async function rideSample(page: Page, phase: 'walk' | 'idle' | 'cabin' | 'outside', busId?: string, action?: () => Promise<void>) {
+  const diagnostics = phase === 'outside' ? await townDiagnostics(page) : undefined;
+  let stats, cdp;
+  try {
+    await Promise.all([startTownFrames(page, phase, busId), diagnostics?.begin()]);
+    if (action) await action();
+    else await page.waitForTimeout(phase === 'idle' ? 2200 : 1800); // 站台自然等候，车内 / 车外仍各 1.8 秒
+    [stats] = await Promise.all([stopTownFrames(page), diagnostics?.end()]);
+  } finally {
+    cdp = await diagnostics?.finish();
+  }
+  const report = { phase, busId, graphics: await townGraphics(page), cdp, ...stats };
+  mkdirSync(ridePerfOut, { recursive: true });
+  writeFileSync(join(ridePerfOut, `plan48-ride-${phase}.json`), JSON.stringify(report, null, 2) + '\n');
+  expect(stats.busCount, phase + ' 采样期间公交车应保持挂载').toBe(4);
+  if (phase === 'idle') {
+    expect(stats.frames).toBeGreaterThan(0);
+    expect(stats.movingFrames, '站台静止采样期间主角没有移动').toBe(0);
+    expect(stats.cameraChanges, '站台静止采样期间镜头没有移动').toBe(0);
+    expect(stats.projectionChanges).toBe(0);
+    expect(stats.weatherChanges).toBe(0);
+    return;
+  }
+  expect(stats.movingFrames, phase + ' 必须在真实移动中采样').toBeGreaterThan(0);
+  if (phase === 'cabin') {
+    expect(stats.cameraChanges).toBe(0);
+    expect(stats.projectionChanges).toBe(0);
+    expect(stats.weatherChanges).toBe(0);
+  } else if (phase === 'outside') {
+    expect(stats.cameraChanges).toBeGreaterThan(0);
+    expect(stats.projectionChanges).toBeGreaterThan(0);
+    expect(stats.staleFrames).toBe(0);
+    expect(stats.weatherChanges).toBeGreaterThan(0);
+  }
+}
 async function shot(page: Page, name: string): Promise<void> {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
-/** 魔法街站牌、上车点（后门正南的人行道）、这一站的下车点（超市站，世界坐标，取停靠几何） */
-const MAGIC = { sign: MAGIC_STOP.sign, board: MAGIC_STOP.board, boarding: { x: 752, y: 720 }, alight: { x: 3270, y: 720 } };
+
+/** Read both views in one animation frame. The projected road must put this bus at the sill. */
+async function readWindowView(page: Page, busId: string) {
+  const frame = await page.locator('[data-transit-map]').evaluate((el, id) => {
+    const town = document.querySelector<SVGSVGElement>('svg.town-2d-svg')!;
+    const bus = town.querySelector<SVGGElement>(`[data-bus-id="${id}"]`)!;
+    const x = Number(bus.dataset.busX), y = Number(bus.dataset.busY);
+    const road = el.querySelector<SVGUseElement>('[data-window-ground]')!;
+    const matrix = road.transform.baseVal.getItem(0).matrix;
+    const ground = document.getElementById(road.getAttribute('href')!.slice(1));
+    const views = [...el.querySelectorAll<SVGGElement>('[data-window-source^="bld_"]')];
+    const materials = ['--ov-sky-top', '--tw-dark', '--tw-wet-road', '--tw-snow-grass'];
+    return {
+      x, y, doorOpen: bus.dataset.doorOpen === 'true', viewX: matrix.a * x + matrix.c * y + matrix.e, viewY: matrix.b * x + matrix.d * y + matrix.f,
+      matchesGround: ground === town.querySelector('[data-layer="environment"]') && !!ground?.querySelector('[data-town-ground]'),
+      facades: views.map(view => {
+        const source = view.dataset.windowSource!;
+        const building = source.slice('bld_'.length);
+        const use = view.querySelector<SVGUseElement>('use')!;
+        const href = use.getAttribute('href');
+        if (!href?.startsWith('#') || href.length < 2) throw new Error('车窗缺少同文档立面引用 ' + source);
+        const matches = document.querySelectorAll('#' + CSS.escape(href.slice(1)));
+        const art = matches[0];
+        const roots = town.querySelectorAll(`.tw-bld[data-town-building="${CSS.escape(building)}"]`);
+        const root = roots[0];
+        const store = art?.closest('svg[data-scene-art-store] > defs')?.parentElement;
+        const bounds = use.getBBox();
+        if (matches.length !== 1 || !art.matches('.tw-bld-art') || art.getAttribute('data-art-owner') !== source ||
+            document.querySelectorAll(`.tw-bld-art[data-art-owner="${CSS.escape(source)}"]`).length !== 1 ||
+            roots.length !== 1 || !root.querySelector('.tw-bld-hit') ||
+            !(root.contains(art) || (store && store.parentElement === town.parentElement && !town.contains(store))) ||
+            !(bounds.width > 0 && bounds.height > 0)) {
+          throw new Error('车窗引用未匹配可绘制的原立面和交互根 ' + source);
+        }
+        return root.getAttribute('data-town-building');
+      }),
+      materials: materials.every(key => town.style.getPropertyValue(key) !== '' &&
+        town.style.getPropertyValue(key) === (el as SVGSVGElement).style.getPropertyValue(key)),
+      phase: town.dataset.townPhase,
+    };
+  }, busId);
+  expect(frame.matchesGround).toBe(true);
+  expect(frame.materials).toBe(true);
+  expect(Math.abs(frame.viewX - BUS_WINDOW_LAYOUT.centerX)).toBeLessThan(.25);
+  expect(Math.abs(frame.viewY - BUS_WINDOW_LAYOUT.baseY)).toBeLessThan(.25);
+  expect(frame.facades).not.toContain(null);
+  expect(frame.facades.length).toBeGreaterThan(0);
+  return frame;
+}
+/** 上下客都走右前方的同一扇门，落点用各站实际编译的人行道锚点。 */
+const platforms = busStopAnchors48();
+const MAGIC = { ...MAGIC_STOP, ...platforms.find(s => s.id === 'bus_magic')! };
+const MARKET = platforms.find(s => s.id === 'bus_market')!;
+
+/** Observe the rendered actor, including intermediate contacts before an instant local server reply. */
+async function observeThreshold(page: Page, busId: string) {
+  return page.locator('[data-town-player="true"]').evaluateHandle((el, id) => {
+    const bus = document.querySelector<SVGGElement>('.town-bus[data-bus-id="' + id + '"]')!;
+    const points: { x: number; y: number; open: boolean; exclusive: boolean; walkingToDoor: boolean }[] = [];
+    const observer = new MutationObserver(() => {
+      const match = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(el.getAttribute('transform') ?? '');
+      if (!match || getComputedStyle(el).display === 'none') return;
+      const back = el.querySelector('.dir-up');
+      points.push({ x: Number(match[1]), y: Number(match[2]),
+        walkingToDoor: el.classList.contains('is-walking') && el.getAttribute('data-facing') === 'up' &&
+          !!back && getComputedStyle(back).display !== 'none',
+        open: bus.dataset.busPhase === 'boarding' && bus.dataset.doorOpen === 'true' && bus.dataset.busStop === 'bus_magic',
+        exclusive: !document.querySelector('[data-transit-player], [data-window][data-occupant="player"]') });
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ['transform'] });
+    return { points, stop: () => observer.disconnect() };
+  }, busId);
+}
+
+/** Optional evidence. Only photograph moving vehicles already in the player's viewport. */
+async function captureApproach(page: Page, signal: AbortSignal): Promise<void> {
+  const captured = new Set<string>();
+  const last = new Map<string, string>();
+  while (!signal.aborted && captured.size < 2) {
+    const visible = await page.locator(BUS).evaluateAll(nodes => nodes.flatMap(node => {
+      const bus = node as SVGGElement;
+      const box = bus.querySelector('.town-bus-hit')!.getBoundingClientRect();
+      const { busId, busX, busY, busView, doorOpen } = bus.dataset;
+      if (doorOpen !== 'false' || box.width < 44 || box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight) return [];
+      return [{ busId: busId!, point: busX + '/' + busY, turn: busView?.length === 2 }];
+    }));
+    for (const bus of visible) {
+      const name = bus.turn ? '03a-bus-turn' : '03b-bus-on-road';
+      const prior = last.get(bus.busId);
+      last.set(bus.busId, bus.point);
+      if (prior && prior !== bus.point && !captured.has(name) && !signal.aborted) {
+        await shot(page, name);
+        captured.add(name);
+        break;
+      }
+    }
+    if (!signal.aborted) await page.waitForTimeout(170);
+  }
+}
 
 interface BusState {
   busId: string;
@@ -180,18 +320,61 @@ test('48 公交：进小镇时读公交卡只是读——「到访小镇」照�
 test('48 公交：点停稳开门的车 → 选目的站 → 现金上车 → 到站自动安全下车，钱只少 3 币 @town', async ({ page }) => {
   // 车辆时刻表是真实时间：走到站牌约 1 分多钟，最坏情况要等一整轮（3 分多钟）才有 1 路在魔法街停稳开门，再坐一段车
   test.setTimeout(scaledTimeout('TEST_TOTAL', 480_000));
+  const rain = process.env.PLAN48_WEATHER === 'rain';
+  if (rain) await injectWeather(page, weatherDto('rain', 2, 18, '上海'), { wet: 55, puddle: 40, snow: 0, ageMin: 0 });
   await openScene(page, 'town');
-  await walkToMagicStreetStop(page);
-  const before = await readEconomy(page);
-  expect(before.coins).toBeGreaterThanOrEqual(3);
-
+  await expect(page.locator(BUS), '小镇必须已挂载四辆公交车，含屏外车辆').toHaveCount(4);
+  expect((await busStates(page)).map(b => b.busId).sort()).toEqual(BUS_FLEET_SEEDS.map(b => b.id).sort());
+  const watching = new AbortController();
+  const approachShots = shots && !ridePerfOut ? captureApproach(page, watching.signal) : undefined;
   // 等一辆 1 路在魔法街停稳开门、可以点。车辆时刻表是真实时间（同线两班错开 3 分钟），最长要等一整轮：
   // 这是「定时事件的观察窗口」，用 START_GATE 那一类（写 UI_READY 会被它的硬上限 40 秒截断）
   const bus = page.locator(`${BUS}[data-bus-route="bus_1"][data-bus-stop="bus_magic"][data-door-open="true"][data-tappable="true"]`);
-  await expect(bus, '4 分钟内没有 1 路在魔法街停稳开门').toBeVisible({ timeout: scaledTimeout('START_GATE', 240_000) });
+  let before: Awaited<ReturnType<typeof readEconomy>>;
+  try {
+    if (ridePerfOut) await rideSample(page, 'walk', undefined, () => walkToMagicStreetStop(page));
+    else await walkToMagicStreetStop(page);
+    if (ridePerfOut && !shots) {
+      await waitPlayerStill(page);
+      await waitForSceneCameraSettled(page, 'svg.town-2d-svg', 'viewBox');
+      await checkTownCamera(page, MARKET.stopS, true);
+      await rideSample(page, 'idle');
+      await checkTownCamera(page, MARKET.stopS, true);
+    }
+    before = await readEconomy(page);
+    expect(before.coins).toBeGreaterThanOrEqual(3);
+    await expect(bus, '4 分钟内没有 1 路在魔法街停稳开门').toBeVisible({ timeout: scaledTimeout('START_GATE', 240_000) });
+  } finally {
+    watching.abort();
+    await approachShots;
+  }
   const busId = await bus.getAttribute('data-bus-id');
+  const door = bus.locator('[data-bus-part="door"]');
+  const hit = bus.locator('polygon.town-bus-hit');
+  const exteriorParts = ['roof', 'wheel-arches', 'wheels', 'street-shadow', 'windshield', 'underbody',
+    'wraparound-glass', 'front-display', 'mirrors', 'bumper', 'steering-column'];
+  // The service keeps real dwell times while assertions run, so inspect this one arrival together.
+  const [actor, opening] = await Promise.all([
+    page.locator('[data-town-player] .actor-hit').boundingBox(),
+    door.locator('[data-opening]').boundingBox(),
+    checkTownCamera(page, MARKET.stopS),
+    expect(bus).toHaveAttribute('data-bus-view', 'E'),
+    expect(hit).toBeVisible(),
+    expect(hit).toHaveCount(1),
+    expect(door).toHaveCount(1),
+    expect(door.locator('[data-bus-leaf]')).toHaveCount(2),
+    expect(door.locator('[data-opening]')).toHaveAttribute('height', String(BUS_VEHICLE.door.height)),
+    expect(door.locator('[data-opening]')).toHaveAttribute('width', String(BUS_VEHICLE.door.width)),
+    expect(door.locator('[data-bus-part="steps"]')).toHaveAttribute('opacity', '1'),
+    expect(bus.locator('[data-window="driver"]')).toHaveAttribute('data-facing', 'right'),
+    expect(bus.locator('[data-window="driver"] .is-seated-side').first()).toBeVisible(),
+    expect(bus.locator('[data-window="driver"] [data-gesture-prop="steering_wheel"]')).toHaveCount(1),
+    ...exteriorParts.map(item => expect(bus.locator('[data-bus-part="' + item + '"]')).toBeVisible()),
+  ]);
+  expect(opening!.height).toBeGreaterThanOrEqual(actor!.height);
+  expect(opening!.width).toBeGreaterThanOrEqual(actor!.width);
   await shot(page, '04-bus-at-stop');
-  await tapWhenClear(page, bus.locator('.town-bus-hit'), { message: '停着的公交车一直点不到' });
+  await tapWhenClear(page, hit, { message: '停着的公交车一直点不到' });
 
   // 点车 = 走到车门，直接进入「选目的站」（单线站不选线路）。
   // 必须真的走到车门下面（上车点在车门正南的人行道上）：寻路会在候选点里挑最近的，不能「本来就站在排队位旁边」就算到了
@@ -199,7 +382,7 @@ test('48 公交：点停稳开门的车 → 选目的站 → 现金上车 → �
   await expect(panel).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 15_000) });
   await waitPlayerStill(page);
   const atDoor = await playerWorld(page);
-  expect(Math.hypot(atDoor.x - MAGIC.boarding.x, atDoor.y - MAGIC.boarding.y), `点车之后人应该站在车门下面，实际在 (${atDoor.x},${atDoor.y})`).toBeLessThan(40);
+  expect(Math.hypot(atDoor.x - MAGIC.boarding.x, atDoor.y - MAGIC.boarding.y), `点车之后人应该站在车门下面，实际在 (${atDoor.x},${atDoor.y})`).toBeLessThanOrEqual(BUS_VEHICLE.stopTolerance);
   await expect(panel).toHaveAttribute('data-bus-stop-panel', 'destinations');
   await panel.locator('[data-oam-action="to_bus_market"]').tap();
 
@@ -214,11 +397,27 @@ test('48 公交：点停稳开门的车 → 选目的站 → 现金上车 → �
   await expect(panel.locator('[data-oam-action="next_bus"]')).toHaveCount(0);
   await expect(panel.locator('[data-oam-action="pay_cash"]')).toContainText('3 coins');
   await shot(page, '05-boarding-pay');
+  const threshold = busDoorAt({ ...MAGIC.stopS, heading: 0 });
+  const track = await observeThreshold(page, busId!);
   await panel.locator('[data-oam-action="pay_cash"]').tap();
+  if (shots) {
+    await page.waitForFunction(({ track, y }) => track.points.some(p => p.walkingToDoor && p.y < y),
+      { track, y: MAGIC.boarding.y + (threshold.y - MAGIC.boarding.y) / 3 }, { timeout: scaledTimeout('SAVE_CLOUD', 30_000) });
+    await shot(page, '05a-walk-to-threshold');
+  }
 
   // 上车：乘车 HUD 出现，跟车视角默认开（司机面板上也有同名的跟车按钮，只在乘车卡里找）
   const hud = page.locator('[data-bus-ride-hud]');
   await expect(hud).toHaveAttribute('data-ride-state', 'aboard', { timeout: scaledTimeout('SAVE_CLOUD', 30_000) });
+  const steps = await track.evaluate(t => { t.stop(); return t.points; });
+  await track.dispose();
+  const approaching = steps.filter(p => p.y < MAGIC.boarding.y - BUS_VEHICLE.stopTolerance &&
+    p.y > threshold.y + BUS_VEHICLE.stopTolerance);
+  expect(approaching.length, '人行道至车门必须有连续可见的脚步').toBeGreaterThan(1);
+  expect(approaching.every(p => p.walkingToDoor), '付款完成后要收起钱，转身朝门走').toBe(true);
+  expect(steps.every(p => p.open && p.exclusive && p.y >= threshold.y - BUS_VEHICLE.stopTolerance)).toBe(true);
+  const last = steps.at(-1)!;
+  expect(Math.hypot(last.x - threshold.x, last.y - threshold.y), '离地前须走到当前车辆的真实门槛').toBeLessThanOrEqual(BUS_VEHICLE.stopTolerance);
   // 「下车结算」只持续一次服务端往返（本机服务端几十毫秒就回了）：断言的轮询去抓这一个瞬时状态会漏
   // （本机复跑时轮到 18 次「在车上」之后直接读到「已收起」）。所以趁人在车上，先在页面里记下乘车卡状态的
   // 每一次变化（只读 DOM，不碰业务），到站后核对完整顺序
@@ -228,24 +427,166 @@ test('48 公交：点停稳开门的车 → 选目的站 → 现金上车 → �
     new MutationObserver(() => log.push(node.dataset.rideState!)).observe(node, { attributes: true, attributeFilter: ['data-ride-state'] });
     node.__rideStates = log;
   });
-  await expect(hud.locator('[data-bus-follow-camera="on"]')).toBeVisible();
-  // 车内小视图里真的画出了坐着的主角和宠物（整段 <svg> 在节点里，尺寸不为 0）
-  await expect(hud.locator('.bus-cabin-player > svg')).toBeVisible();
-  await expect(hud.locator('.bus-cabin-pet > svg')).toBeVisible();
-  await expect
-    .poll(async () => (await hud.innerText()).replace(/\s+/g, ' '), { timeout: scaledTimeout('UI_READY', 5_000), message: '上车后乘车卡上的下一站' })
-    .toMatch(/Next: Supermarket/);
-  await expect.poll(async () => (await readEconomy(page)).coins, { timeout: scaledTimeout('SAVE_CLOUD', 20_000) }).toBe(before.coins - 3);
+  const cabin = hud.locator('[data-transit-map]');
+  await expect(cabin).toBeVisible();
+  const firstView = await readWindowView(page, busId!);
+  expect(firstView.facades).toContain('home');
+  expect(firstView.facades).not.toContain('boutique');
+  const weather = cabin.locator('[data-window-weather] .weather-layer');
+  const driver = cabin.locator('[data-transit-occupant="crew"]');
+  const bell = cabin.locator('.transit-bell');
+  const market = hud.locator('[data-route-stop="bus_market"]');
+  // Inspect the same live departure in parallel. Serial cross-process reads can outlast the ride.
+  await Promise.all([
+    expect(hud.locator('[data-bus-follow-camera="on"]')).toBeVisible(),
+    expect(weather).toHaveCount(1),
+    expect(cabin.locator('[data-transit-player]')).toBeVisible(),
+    expect(cabin.locator('[data-transit-pet]')).toBeVisible(),
+    expect(driver).toHaveAttribute('data-facing', 'right'),
+    expect(driver.locator('.is-seated-side').first()).toBeVisible(),
+    expect(driver.locator('[data-gesture-prop="steering_wheel"]')).toBeVisible(),
+    expect(page.locator('[data-town-player]')).toBeHidden(),
+    expect(page.locator('[data-town-pet]')).toBeHidden(),
+    expect(cabin.locator('[data-transit-seat]')).toHaveCount(8),
+    expect(hud.locator('[data-route-stop]')).toHaveCount(5),
+    expect(hud.locator('[data-bus-get-off]')).toBeDisabled(),
+    expect.poll(async () => (await hud.innerText()).replace(/\s+/g, ' '),
+      { timeout: scaledTimeout('UI_READY', 5_000), message: '上车后乘车卡上的下一站' }).toMatch(/Next: Supermarket/),
+    expect.poll(async () => (await readEconomy(page)).coins, { timeout: scaledTimeout('SAVE_CLOUD', 20_000) }).toBe(before.coins - 3),
+    expect(bell).toHaveAttribute('aria-pressed', 'false'),
+    expect(bell.locator('.bell-idle text').first()).toHaveText('Get off next'),
+    expect(bell.locator('.bell-idle text').last()).toBeVisible(),
+    ...[bell, market, cabin.locator('.transit-exit'), cabin.locator('[data-transit-seat="A4"]')].map(async button => {
+      const bounds = await button.boundingBox();
+      expect(Math.min(bounds!.width, bounds!.height)).toBeGreaterThanOrEqual(44);
+    }),
+    shot(page, '05a-magic-street'),
+  ]);
+  if (rain) {
+    await expect(weather).toHaveAttribute('data-weather', 'rain');
+    await expect(weather.locator('.wl-rain.is-on .wl-drop').first()).toBeAttached();
+    if (process.env.E2E_CLOCK === '18:30') expect(firstView.phase).toBe('dusk');
+  }
   const riding = await readEconomy(page);
   expect(riding.busRide?.status).toBe('aboard');
   expect(riding.busRide?.busId).toBe(busId);
-  await shot(page, '06-aboard');
+
+  // Ring and cancel on the same leg, before walking to seats. Once the doors open a request
+  // is consumed and a second press correctly requests the following stop instead of cancelling.
+  await bell.tap();
+  await expect(bell).toHaveAttribute('aria-pressed', 'true');
+  await Promise.all([
+    // Ring and Cancel target the same physical button. Start the shared repeat
+    // interval from the confirmed press, independent of tracing or screenshots.
+    page.waitForTimeout(DIRECT_REPEAT_GUARD_MS),
+    expect(cabin).toHaveAttribute('data-requested-stop', 'bus_market'),
+    expect(bell.locator('.bell-requested text').first()).toBeVisible(),
+    expect(bell.locator('.bell-requested text').last()).toContainText('取消'),
+    expect(bell.locator('.bell-idle text').first()).toBeHidden(),
+    shot(page, '05b-stop-request'),
+  ]);
+  await bell.tap();
+  await Promise.all([
+    expect(cabin).toHaveAttribute('data-requested-stop', ''),
+    expect(bell).toHaveAttribute('aria-pressed', 'false'),
+    expect(bell.locator('.bell-idle text').first()).toBeVisible(),
+  ]);
+  const exterior = page.locator('svg.town-2d-svg');
+  const movingBus = page.locator(`${BUS}[data-bus-id="${busId}"]`);
+  if (ridePerfOut) {
+    // Both windows belong to the first uninterrupted segment, before walking to seats.
+    await expect.poll(async () => Number(await movingBus.getAttribute('data-bus-x')),
+      { timeout: scaledTimeout('START_GATE', 120_000) }).toBeGreaterThan(firstView.x + 35);
+    await rideSample(page, 'cabin', busId!);
+    await hud.locator('.transit-view-toggle').tap();
+    await expect(cabin).toBeHidden();
+    await expect(movingBus).toBeInViewport();
+    const beforeCamera = await checkTownCamera(page, MARKET.stopS);
+    await rideSample(page, 'outside', busId!);
+    const afterCamera = await checkTownCamera(page, MARKET.stopS);
+    expect(afterCamera.x).toBeGreaterThan(beforeCamera.x);
+    if (shots) {
+      const x = Number(await movingBus.getAttribute('data-bus-x'));
+      await shot(page, '05c-exterior-moving');
+      await expect(movingBus).toHaveAttribute('data-door-open', 'false');
+      expect(Number(await movingBus.getAttribute('data-bus-x'))).toBeGreaterThan(x);
+    }
+    await hud.locator('.transit-view-toggle').tap();
+    await expect(cabin).toBeVisible();
+  }
+  const [coveredCamera, coveredWeather, coveredRect] = await Promise.all([
+    exterior.getAttribute('viewBox'), weather.getAttribute('viewBox'), exterior.getAttribute('data-camera-rect'),
+  ]);
+  // Observe the real approach while the child walks inside. Waiting for both seat changes and
+  // the exterior toggle first can miss the entire moving leg on a busy browser.
+  const observeMarket = async () => {
+    await expect(cabin.locator('[data-window-source="bld_supermarket"]')).toBeAttached({ timeout: scaledTimeout('START_GATE', 120_000) });
+    await expect.poll(async () => Number(await movingBus.getAttribute('data-bus-x')),
+      { timeout: scaledTimeout('START_GATE', 120_000) }).toBeGreaterThan(1970);
+    const approach = await readWindowView(page, busId!);
+    expect(approach.facades).toContain('supermarket');
+    expect(approach.x).toBeGreaterThan(firstView.x);
+    expect(approach.x).toBeLessThan(MARKET.stopS.x - BUS_VEHICLE.stopTolerance);
+    expect(approach.doorOpen).toBe(false);
+    await shot(page, '06b-market-approach');
+    await expect.poll(async () => Number(await movingBus.getAttribute('data-bus-x')),
+      { timeout: scaledTimeout('START_GATE', 120_000) }).toBeGreaterThan(approach.x);
+  };
+  const walkToFirstSeat = async () => {
+    await market.tap();
+    const bounds = (await cabin.boundingBox())!;
+    await cabin.tap({ position: { x: bounds.width * 338 / 560, y: bounds.height * 186 / 300 } });
+    await expect.poll(() => cabin.locator('[data-transit-player]').evaluate(el => {
+      const pose = (el as SVGGElement).transform.baseVal.getItem(0).matrix;
+      return Math.hypot(pose.e - 338, pose.f - 186);
+    }), { timeout: scaledTimeout('ACTOR_ARRIVED', 5_000) }).toBeLessThan(10);
+    await cabin.locator('[data-transit-seat="A4"]').tap();
+    await expect(cabin).toHaveAttribute('data-seated', 'A4', { timeout: scaledTimeout('ACTOR_ARRIVED', 5_000) });
+    await Promise.all([
+      expect(cabin.locator('[data-transit-player]')).toHaveAttribute('data-facing', 'right'),
+      expect(cabin.locator('[data-transit-player] .is-seated-side').first()).toBeVisible(),
+      expect(cabin.locator('[data-transit-occupant]:not([data-facing="right"])')).toHaveCount(0),
+      expect(cabin.locator('[data-transit-seat="A4"]')).toHaveAttribute('data-occupant', 'player'),
+      shot(page, '06-aboard'),
+    ]);
+  };
+  await Promise.all([observeMarket(), walkToFirstSeat()]);
+  await cabin.locator('[data-transit-seat="B4"]').tap();
+  await expect(cabin).toHaveAttribute('data-seated', 'B4', { timeout: scaledTimeout('ACTOR_ARRIVED', 5_000) });
+  await Promise.all([
+    expect(cabin.locator('[data-transit-player]')).toHaveAttribute('data-facing', 'right'),
+    expect(cabin.locator('[data-transit-seat="A4"]')).toHaveAttribute('data-occupant', ''),
+    expect(exterior).toHaveAttribute('viewBox', coveredCamera!),
+    expect(exterior).toHaveAttribute('data-camera-rect', coveredRect!),
+    expect(weather).toHaveAttribute('viewBox', coveredWeather!),
+  ]);
+  await hud.locator('.transit-view-toggle').tap();
+  await expect(cabin).toBeHidden();
+  const riderWindow = movingBus.locator('[data-window][data-occupant="player"]');
+  await Promise.all([
+    expect(movingBus).toBeInViewport(),
+    checkTownCamera(page, MARKET.stopS),
+    expect(page.locator('.town-2d-stage > .weather-layer')).toHaveCount(1),
+    expect(riderWindow).toHaveCount(1),
+    expect(riderWindow.locator('[data-window-pet]')).toBeVisible(),
+    expect(riderWindow).toHaveAttribute('data-facing', 'right'),
+    expect(riderWindow.locator('.is-seated-side').first()).toBeVisible(),
+    shot(page, '06a-exterior-riding'),
+  ]);
+  await hud.locator('.transit-view-toggle').tap();
+  await expect(cabin).toBeVisible();
+  await expect(cabin).toHaveAttribute('data-seated', 'B4');
+  await expect(weather).toHaveCount(1);
 
   // 到站：目的站到了，车停稳开门后自动安全下车（不需要孩子记得点「下车」）。
   // 魔法街 → 超市是一段真实的车程，按最长 2 分钟的观察窗口等（START_GATE 一类）
   await expect(page.locator(`${BUS}[data-bus-id="${busId}"][data-bus-stop="bus_market"][data-door-open="true"]`), '车没有在 2 分钟内开到超市站').toHaveAttribute('data-door-open', 'true', {
     timeout: scaledTimeout('START_GATE', 120_000),
   });
+  const arrived = await readWindowView(page, busId!);
+  expect(arrived.facades).toContain('bakery');
+  expect(arrived.facades).not.toContain('home');
+  await shot(page, '06c-market-arrival');
   // 停站 8 秒是真实时间语义（48 号 §12.2 的车辆数据：没人上下车停满 8 秒就关门、送客下车）：门开后要等满这一段，
   // 所以按定时事件的观察窗口等（基础值 20 秒 = 停站 8 秒 + 关门 + 结算）
   await expect(hud, '到目的站停满 8 秒后没有自动下车').toHaveAttribute('data-ride-state', 'none', { timeout: scaledTimeout('START_GATE', 20_000) });
@@ -254,11 +595,17 @@ test('48 公交：点停稳开门的车 → 选目的站 → 现金上车 → �
   const path = states.filter((s, i) => i === 0 || s !== states[i - 1]);
   expect(path.slice(0, -2).every((s) => s === 'aboard'), `乘车卡的状态变化：${path.join(' → ')}`).toBe(true);
   expect(path.slice(-2), `乘车卡的状态变化：${path.join(' → ')}`).toEqual(['alighting', 'none']);
+  await expect(cabin).toHaveCount(0);
+  await expect(page.locator('.town-2d-stage > .weather-layer')).toHaveCount(1);
+  await expect(page.locator('[data-town-player]')).toBeVisible();
+  await expect(page.locator('[data-town-player]')).toBeInViewport();
+  await expect(page.locator('[data-town-pet]')).toBeVisible();
+  await expect(page.locator('[data-window][data-occupant="player"]')).toHaveCount(0);
   // 人落在超市站的下车点（人行道上），车继续跑
   await waitPlayerStill(page);
   const me = await playerWorld(page);
   await shot(page, '07-after-ride');
-  expect(Math.hypot(me.x - MAGIC.alight.x, me.y - MAGIC.alight.y), `下车后人在 (${me.x},${me.y})`).toBeLessThan(30);
+  expect(Math.hypot(me.x - MARKET.alight.x, me.y - MARKET.alight.y), `下车后人在 (${me.x},${me.y})`).toBeLessThan(30);
   await expect.poll(async () => (await readEconomy(page)).busRide ?? null, { timeout: scaledTimeout('SAVE_CLOUD', 20_000) }).toBeNull();
   const after = await readEconomy(page);
   expect(after.coins).toBe(before.coins - 3);

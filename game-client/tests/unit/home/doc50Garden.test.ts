@@ -3,6 +3,7 @@
  * 摆放禁区（49↔50 联动）、室内外家具、院子里的表面、整屋渲染里有院子的全部设施。
  */
 import { describe, expect, it } from 'vitest';
+import { resolveChairSeatPose } from '../../../src/core/interaction/seats';
 import { loadContent, freshSave } from '../../helpers';
 import { parseFakeSvg } from '../../fakeSvg';
 import { roomOf } from '../../../src/core/rules';
@@ -99,7 +100,7 @@ describe('50 号 §4 / 62 号 V3：六区 2560 宽，扩建后六区坐标', () 
     for (const l of GARDEN.lamps) expect(BUILT_IN_HOME_OBJECT_MAP.get(l.id)?.fn, l.id).toBe('garden_deco');
     expect(GARDEN.trees).toHaveLength(5);
     expect(GARDEN.lamps).toHaveLength(4);
-    expect(GARDEN.flowers).toHaveLength(4);
+    expect(GARDEN.flowers).toHaveLength(7);
     expect(GARDEN.mats).toHaveLength(2);
     // 树干只挡自己那一格
     for (const t of GARDEN.trees) {
@@ -243,9 +244,9 @@ describe('50 号 §4 / 49↔50 联动：摆放禁区', () => {
     // 院子里别的地方可以摆户外适用的东西
     for (const [col, row] of [
       [39, 4],
-      [44, 4],
-      [36, 0],
-      [38, 0],
+      [34, 4],
+      [34, 0],
+      [40, 0],
       [47, 3],
     ] as const) {
       expect(canPlace(defs, [], petbed, col, row, 0, undefined, bounds), `${col},${row}`).toBe(true);
@@ -260,6 +261,7 @@ describe('50 号 §4 / 49↔50 联动：摆放禁区', () => {
       'keep:pet-house-door',
       'keep:fountain',
       'keep:bench',
+      'keep:swing',
     ]);
   });
 
@@ -338,7 +340,7 @@ describe('50 号 §4–5：整屋渲染', () => {
     expect(count(svg, 'class="garden-tree')).toBe(5);
     expect(count(svg, 'class="garden-tree is-blossom"')).toBe(2);
     expect(count(svg, 'class="garden-lamp"')).toBe(4);
-    expect(count(svg, 'class="garden-flower-bed"')).toBe(4);
+    expect(count(svg, 'class="garden-flower-bed"')).toBe(7);
     expect(count(svg, 'class="garden-pool"')).toBe(1);
     expect(count(svg, 'class="garden-pool-front"')).toBe(1);
     expect(count(svg, 'data-home-prop="garden_pet_house"')).toBe(1);
@@ -493,11 +495,21 @@ describe('50 号 §4–5：整屋渲染', () => {
     expect(pose.current.anchor, '已经解锁：不挪').toBeNull();
   });
 
-  it('坐在长椅上：普通座位，正面朝观众', () => {
-    const seat = { id: 'garden_bench', x: GARDEN.bench.seats[0].x, y: 290, facing: 'down' as const, kind: 'chair' as const };
+  it('坐在长椅上：正朝南，人物画在长椅靠背之前（sortY 大于长椅）', () => {
+    const pose = resolveChairSeatPose({
+      chairFacing: GARDEN.bench.facing,
+      seatX: GARDEN.bench.seats[0].x,
+      seatY: GARDEN.bench.seats[0].y,
+      chairSortY: GARDEN.bench.sortY,
+      seatKind: 'chair',
+    });
+    const seat = { id: 'garden_bench', x: pose.x, y: pose.y, facing: pose.facing, kind: 'chair' as const, sortY: pose.sortY };
     const svg = render({ seat });
     expect(svg).toContain('char-seat-chair');
+    expect(svg).toContain('data-facing="down"');
     expect(svg).not.toContain('data-bath-mode="true"');
+    expect(pose.sortY).toBeGreaterThan(GARDEN.bench.sortY);
+    expect(svg.indexOf('char-seat-chair')).toBeGreaterThan(svg.indexOf('class="garden-bench'));
   });
 
   it('所有院子里的可点对象都有中英单词，而且都登记在语音目录里', () => {
@@ -596,8 +608,8 @@ describe('57 号 T04：院子里的真实形状（树干圆 / 泳池八边形 / 
     expect(canOccupy({ x: 1504, y: 290 - 11 - 0.5 }, PLAYER_FOOTPRINT, [body]), '靠背后一个身位').toBe(true);
     expect(canOccupy({ x: 1520, y: 336 }, PLAYER_FOOTPRINT, colliders), '椅子前面接近点').toBe(true);
     expect(bench.anchors.map((a) => [a.id, a.kind, a.point.x, a.point.y])).toEqual([
-      ['seat_1', 'seat', 1504, 295],
-      ['seat_2', 'seat', 1538, 295],
+      ['seat_1', 'seat', 1504, 313.8],
+      ['seat_2', 'seat', 1538, 313.8],
       ['approach', 'approach', 1520, 336],
     ]);
     expect(BUILT_IN_HOME_OBJECT_MAP.get('garden_bench')).toMatchObject({ standX: 1520, standY: 336 });

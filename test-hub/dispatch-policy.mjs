@@ -2,11 +2,12 @@
  * TestHub 服务端统一调度策略（纯函数，零 IO、零外部网络依赖）。
  *
  * 所有“走哪个执行池（物理机 / GA 原生 CI）、派多少、怎么分组、GA 状态如何归一”的判断只收口在 Hub server 侧本模块；
- * 调用方只能给测试选择与可选的 prefer（'ga' | 'physical'，优先非必须），不能指定机器或通道。
+ * 调用方只能给测试选择与可选的 prefer（'ga'|'physical'，physical 在物理池可用时全进物理池），不能指定机器或通道。
  */
 import { createHash } from 'node:crypto';
 import { PATH_PATTERNS, FIXED_TOKENS, groupPlan } from './domain.mjs';
 import { isFpsGpuUnit } from './gpu-perf.mjs';
+import { isCameraUnit } from './camera.mjs';
 import { GA_MAX_PARALLEL_LIMIT } from './gh-ci-runs.mjs';
 
 export const PREFER_VALUES = Object.freeze(['ga', 'physical']);
@@ -30,6 +31,8 @@ export function gaSuiteForItem(item, profile) {
   if (!item || typeof item !== 'object' || profile !== 'xiaowang') return null;
   // 固有红线：FPS / 渲染性能测试只走物理机，绝不派 GA。
   if (isFpsGpuUnit(item)) return null;
+  // 固有规则：物理摄像头专项测试只走物理机（GA 云 runner 没有物理摄像头），Hub 再优先派到有摄像头的机器。
+  if (isCameraUnit(item)) return null;
   // 动态视觉分片依赖 Hub 分片计划与 60 号视觉证据链，GA test.yml 无对应协议，走物理机。
   if (item.visual) return null;
   const files = Array.isArray(item.files) && item.files.length ? item.files : [item.file];
@@ -38,7 +41,7 @@ export function gaSuiteForItem(item, profile) {
   if (item.kind === 'server-unit' && files.every((f) => PATH_PATTERNS['server-unit'].test(f))) return 'server-unit';
   if (item.kind === 'tooling' && files.every((f) => PATH_PATTERNS.tooling.test(f))) return 'test-hub';
   if (item.kind === 'game-e2e' && files.every((f) => PATH_PATTERNS['game-e2e'].test(f))) return 'playwright';
-  // 其余（@docs/@game-build 等固定检查、非白名单路径）GA 无对应执行入口，物理兜底（优先非必须）。
+  // 其余（@docs/@game-build 等固定检查、非白名单路径）GA 无对应执行入口，固定走物理机。
   return null;
 }
 
@@ -59,7 +62,8 @@ export function physicalWeightSumFromNodes(nodes) {
 
 /**
  * 按权重在 GA 与物理机两个执行池之间分配单元。
- * - prefer（'ga' | 'physical'）只是倾向：把偏好一侧的有效权重乘以 PREFER_WEIGHT_FACTOR，另一侧仍按权重分到任务（非必须）。
+ * - prefer: 'physical' 表示物理机优先：物理池有在线权重时，GA 可执行单元也全部进入物理池排队（不把偏好物理的单分给 GA）；
+ *   仅当物理池无在线权重（全离线）且 GA 可用时回退 GA。prefer: 'ga' 仍是权重倾向（GA 有效权重乘 PREFER_WEIGHT_FACTOR，非强制）。
  * - 偏好一侧不可用（GA 未配置 token / weight=0，或物理机全部离线）时该侧有效权重为 0，自动落到另一侧可用池，绝不卡死。
  * - FPS/性能与 GA 无法表达的单元恒入物理池；GA 可执行单元用平滑加权轮询（确定性、交错均匀、比例精确）分配。
  */
@@ -79,7 +83,8 @@ export function allocateExecutionTargets({
   let wGa = gaBase;
   let wPhys = physBase;
   if (prefer === 'ga' && wGa > 0) wGa = Math.min(MAX_WEIGHT * PREFER_WEIGHT_FACTOR, wGa * PREFER_WEIGHT_FACTOR);
-  if (prefer === 'physical' && wPhys > 0) wPhys = wPhys * PREFER_WEIGHT_FACTOR;
+  // prefer physical：物理池可用则 GA 可执行项也排物理池，不再按 4x 权重把大头漏去 GA
+  if (prefer === 'physical' && wPhys > 0) wGa = 0;
 
   const forcedPhysical = [];
   const eligible = [];
@@ -217,6 +222,11 @@ export function isGaDispatchBlockingNewTrigger(other, runEntry, nowMs = Date.now
     return nowMs - (Number(other.requestedAtMs) || 0) < 5 * 60_000;
   }
   if (other.state === 'linked' && other.runId) {
+    // gh-ci-runs 会把已完成且日志已回收、掉出最近窗口的 run 从 runsById 清除（getRun 返回 null）：
+    // 查不到 runEntry 代表它早已完成释放锁（或不在跟踪缓存里），绝不能当成“仍在排队占锁”永久死锁所有 GA 触发。
+    if (!runEntry || !runEntry.run) return false;
+    // 兜底上限：一条 run 排队超过 15 分钟仍未拿到并发锁（如外部 runner 故障），也不再阻塞后续触发。
+    if (nowMs - (Number(other.requestedAtMs) || 0) >= 15 * 60_000) return false;
     return !gaRunOccupiesConcurrencyLock(runEntry);
   }
   return false;
@@ -240,6 +250,37 @@ export function canRequeueGaPreStartCancellation(runEntry, dispatch) {
   return isGaPreStartCancellation(runEntry, dispatch) && (Number(dispatch.supersededRetries) || 0) < GA_MAX_PRESTART_REQUEUE;
 }
 
+/** GA run 整体已结束但部分 matrix 分片被跳过（无结果行且未开跑）时判为基础设施未执行，不当作产品测试失败。 */
+export function isGaNoResultInfraBlockedUnit(u) {
+  return u?.state === 'blocked' && u.started === false
+    && String(u.error || '').includes('未回收到该文件的测试结果');
+}
+
+/**
+ * 计算 GA dispatch 中“未执行（分片被跳过/无结果）”文件的重排拆分计划：
+ * - 只在全部文件都已落终态（passed / 真实 failed / infra blocked 未执行）且没有任何 pending/running 文件时拆分，绝不碰正在跑的测试；
+ * - 已执行的 passed / failed 保留在原 dispatch（d.runId 不变，成绩不受影响），仅把未执行文件拆到兄弟 dispatch 重跑；
+ * - 达到自动重派上限后返回 null，由投影如实给出 blocked（避免外部持续跳过导致死循环）。
+ */
+export function planGaUnexecutedRequeue(d, projectedUnits) {
+  if (!d || d.cancelled === true || !d.runId || d.state !== 'linked' || !Array.isArray(d.files) || d.files.length === 0) return null;
+  const requeues = Number(d.infraRequeues) || 0;
+  if (requeues >= GA_MAX_PRESTART_REQUEUE) return null;
+  const list = Array.isArray(projectedUnits) ? projectedUnits : [];
+  const unexecutedSet = new Set(
+    list.filter((u) => isGaNoResultInfraBlockedUnit(u) && typeof u.file === 'string').map((u) => u.file),
+  );
+  if (unexecutedSet.size === 0) return null;
+  for (const f of d.files) {
+    if (unexecutedSet.has(f)) continue;
+    const fileUnits = list.filter((u) => u?.file === f);
+    if (!fileUnits.length || fileUnits.some((u) => u.state !== 'passed' && u.state !== 'failed')) return null;
+  }
+  const unexecuted = d.files.filter((f) => unexecutedSet.has(f));
+  const kept = d.files.filter((f) => !unexecutedSet.has(f));
+  return { kept, unexecuted };
+}
+
 /** 判断统一单元是否终态（供 server 汇总 counts/done/status 复用）。 */
 export function isTerminalUnitState(state) {
   return RUN_TERMINAL.has(state);
@@ -251,7 +292,14 @@ export function isTerminalUnitState(state) {
  * - state / error / durationMs / startedAt / finishedAt / progress 与物理单元同一语义；
  * - 不携带任何 GitHub runId、URL、连接信息或内部 dispatch 字段。
  */
-export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
+/**
+ * 矩阵 Job 全部在 GitHub 侧完成后，等待 Hub 日志回收落库的最长宽限：
+ * MAX_LOG_FETCH_PER_CYCLE=6 串行温和拉日志，10+ 矩阵 Job 多批次并发时需多轮才能拉完（45s 曾把仍在正常回收的 15 个文件误判 blocked）。
+ */
+export const GA_MATRIX_LOG_HARVEST_GRACE_MS = 180_000;
+
+export function projectGaDispatchUnits(dispatch, runEntry, runRows, options = {}) {
+  const deferUnexecutedRequeue = options?.deferUnexecutedRequeue === true;
   const jobs = Array.isArray(runEntry?.jobs) ? runEntry.jobs : [];
   const jobsById = new Map(jobs.map((j) => [Number(j.id), j]));
   const rowsByFile = new Map();
@@ -302,10 +350,10 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
   const allJobEndMs = Math.max(0, ...jobs.map((j) => Date.parse(j?.completedAt || '') || 0));
   // GA 结束时间兜底：Job completed_at → Run updated_at（GitHub 运行结束时会更新）；终态单元必须带出真实结束时间供已历时计算
   const gaEndMs = allJobEndMs || matrixEndMs || (runDone && runUpdatedMs ? runUpdatedMs : null);
-  const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > 45_000);
+  const matrixSettled = matrixHarvested || (matrixDone && matrixEndMs > 0 && Date.now() - matrixEndMs > GA_MATRIX_LOG_HARVEST_GRACE_MS);
   const failedMatrixNames = matrixJobs.filter((j) => j.conclusion === 'failure' || j.conclusion === 'timed_out').map((j) => String(j.name));
 
-  return (dispatch.files ?? []).map((file) => {
+  const units = (dispatch.files ?? []).map((file) => {
     const rows = rowsByFile.get(file) ?? [];
     const failedRows = rows.filter((r) => r.status === 'failed');
     const base = {
@@ -316,7 +364,8 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
       branch: dispatch.branch ?? null,
       sha: dispatch.sha ?? null,
       machineId: dispatch.runId ? 'ga-ci' : null,
-      machineKind: dispatch.runId ? 'ga' : null,
+      // 池归属从 Hub 决定派给 GA 起就是 'ga'（即使尚未关联 runId）：看板与调用方据此立即标出 GA，不必等 runner 开跑
+      machineKind: 'ga',
       attempt: 1,
       ...hwOf(rows),
       prepareMs: null,
@@ -329,7 +378,7 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     if (dispatch.state === 'failed') {
       return { ...base, state: 'blocked', error: dispatch.lastError || 'GA 任务派发失败', started: false, durationMs: null, startedAt: null, finishedAt: null };
     }
-    if (!dispatch.runId || !run) {
+    if (!dispatch.runId) {
       return { ...base, state: 'pending', error: null, started: false, durationMs: null, startedAt: null, finishedAt: null };
     }
 
@@ -369,15 +418,26 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
       return out;
     }
 
+    // 已关联 run 掉出 gh-ci-runs 内存缓存且该文件在 SQLite 中无结果行：保守回退 pending，绝不伪造 failed/blocked。
+    // 放在 failedRows / rows.length 之后，保证 run 被挤出缓存时已落库的真实成绩仍照常投影（不再把已完成的批次永远卡在 queued）。
+    if (!run) {
+      return { ...base, state: 'pending', error: null, started: false, durationMs: null, startedAt: null, finishedAt: null };
+    }
+
     if (run.conclusion === 'cancelled') {
       if (canRequeueGaPreStartCancellation(runEntry, dispatch)) {
         return { ...base, state: 'pending', error: null, started: false, durationMs: null, startedAt: null, finishedAt: null };
       }
       return { ...base, state: 'cancelled', error: 'GitHub Actions 运行已取消', started: false, durationMs: gaEndMs !== null && run ? Math.max(0, gaEndMs - (toMsOrNull(run.createdAt) ?? gaEndMs)) : null, startedAt: run ? toMsOrNull(run.createdAt) : null, finishedAt: gaEndMs };
     }
-    if ((prepareJob && prepareJob.conclusion !== 'success') || (buildJob && ['failure', 'timed_out', 'cancelled'].includes(buildJob.conclusion))) {
-      const stage = prepareJob && prepareJob.conclusion !== 'success' ? 'prepare' : 'game-build';
-      return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${prepareJob?.conclusion ?? buildJob?.conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
+    // conclusion 为 null 表示 Job 仍在 queued/in_progress（GitHub 只在 completed 后写 conclusion）：
+    // 绝不能用 conclusion !== 'success' 把正在跑的 prepare 误判 blocked，否则批次假死终态 blocked、提前唤醒 wait 调用方后又回退 running/passed。
+    const prepareFailed = Boolean(prepareJob && prepareJob.conclusion != null && prepareJob.conclusion !== 'success');
+    const buildFailed = Boolean(buildJob && ['failure', 'timed_out', 'cancelled', 'startup_failure'].includes(buildJob.conclusion));
+    if (prepareFailed || buildFailed) {
+      const stage = prepareFailed ? 'prepare' : 'game-build';
+      const conclusion = prepareFailed ? prepareJob.conclusion : buildJob.conclusion;
+      return { ...base, state: 'blocked', error: `GitHub Actions 前置任务 ${stage} 未通过（${conclusion ?? 'unknown'}），测试未执行`, started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
     }
     if (!matrixSettled) {
       const st = runDone ? 'running' : (['queued', 'requested', 'waiting', 'pending'].includes(runStatus) ? 'pending' : 'running');
@@ -388,6 +448,20 @@ export function projectGaDispatchUnits(dispatch, runEntry, runRows) {
     }
     return { ...base, state: 'blocked', error: 'GitHub Actions 未回收到该文件的测试结果（任务被跳过或无结果输出）', started: false, durationMs: null, startedAt: null, finishedAt: gaEndMs };
   });
+
+  // 对外摘要投影（deferUnexecutedRequeue=true）：可被 Hub 内部补跑的未执行文件先折叠成 pending，
+  // 避免在 runGaDispatchTick 拆批补跑之前 readSummary / /wait 先把批次暴露为 blocked 终态唤醒 Agent（与取消预重排同理）。
+  // runGaDispatchTick 内部规划补跑时不传该选项，读取真实投影状态执行拆批。
+  if (deferUnexecutedRequeue) {
+    const plan = planGaUnexecutedRequeue(dispatch, units);
+    if (plan) {
+      const pendingFiles = new Set(plan.unexecuted);
+      return units.map((u) => (pendingFiles.has(u.file) && isGaNoResultInfraBlockedUnit(u))
+        ? { ...u, state: 'pending', error: null, started: false, finishedAt: null }
+        : u);
+    }
+  }
+  return units;
 }
 
 function toMsOrNull(v) {

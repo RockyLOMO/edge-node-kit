@@ -1,8 +1,9 @@
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
+import { isHumanNpcId } from '../../../src/core/actor/humanNpcs';
 import { closeAllDialogs, createCharacter, dismissGuide, expect, openApp, readEconomy, test } from '../helpers';
 import { testWithClock } from '../clock/fixture';
 import { enterTownBuilding, leaveHome } from '../domains/portals';
-import { dismissRouteSticker, focusMarketSku, focusMarketStation, panMarketTo, tapMarketStation } from '../domains/shopping';
+import { dismissRouteSticker, focusMarketSku, focusMarketStation, panMarketTo, tapMarketGround, tapMarketStation } from '../domains/shopping';
 
 const clockTest = testWithClock('10:07');
 
@@ -12,11 +13,33 @@ clockTest('65 号超市真实入店轮换访客，离店回收，同店员工保
   await createCharacter(page);
   await dismissGuide(page);
   await leaveHome(page);
-  const visitors = page.locator('[data-npc-id^="visitor:supermarket:"]');
+  const visitors = page.locator('[data-market-npc="shopper"]');
   const read = () => visitors.evaluateAll((nodes) => nodes.map(node => ({
     id: node.getAttribute('data-npc-id')!,
     preset: node.getAttribute('data-npc-preset')!,
+    kind: node.getAttribute('data-npc-kind'),
+    route: node.getAttribute('data-market-route'),
   })));
+  const enterAndMeet = async () => {
+    await enterTownBuilding(page, 'supermarket');
+    await dismissRouteSticker(page);
+    // Move clear of the shared portal so people can walk in from town.
+    await panMarketTo(page, 270, 266);
+    await tapMarketGround(page, 197, 399);
+    await expect.poll(() => visitors.count(), { timeout: scaledTimeout('ACTOR_ARRIVED', 90_000) }).toBeGreaterThanOrEqual(1);
+    const group = await read();
+    expect(group.length).toBeGreaterThan(0);
+    expect(group.length).toBeLessThanOrEqual(3);
+    await expect(page.locator('[data-npc-id^="visitor:"]')).toHaveCount(0);
+    for (const { id, preset, kind, route } of group) {
+      expect(isHumanNpcId(id)).toBe(true);
+      expect(kind).toBe('resident');
+      expect(preset).toBe(`npc:${id}`);
+      expect(route).toMatch(/^V[1-4]$/);
+      await expect(page.locator(`[data-npc-id="${id}"]`)).toHaveCount(1);
+    }
+    return group;
+  };
   const visibleVisitor = () => visitors.evaluateAll((nodes) => nodes.some(node => {
     const box = node.getBoundingClientRect();
     return node.hasAttribute('transform') && box.width > 0 && box.height > 0 &&
@@ -43,25 +66,14 @@ clockTest('65 号超市真实入店轮换访客，离店回收，同店员工保
     await expect.poll(visibleVisitor, { timeout: scaledTimeout('UI_READY') }).toBe(true);
     await page.screenshot({ path: info.outputPath(file) });
   };
-  await enterTownBuilding(page, 'supermarket');
-  await dismissRouteSticker(page);
-  await expect.poll(async () => (await read()).length).toBeGreaterThanOrEqual(1);
-  const first = await read();
-  expect(first.length).toBeLessThanOrEqual(3);
-  expect(first.every(({ id }) => id.split(':')[4] === '1')).toBe(true);
+  const first = await enterAndMeet();
   for (const id of ['leo', 'sam', 'mia']) await expect(page.locator(`[data-npc-id="${id}"]`)).toHaveCount(1);
   await captureVisitor('market-visit-1.png');
   await focusMarketStation(page, 'entrance_door');
-  // 主角刚进店就站在门洞中间，直接点设施的中心会点在自己身上：用公共助手找门上真正可点的位置
   await tapMarketStation(page, 'entrance_door');
   await expect(page).toHaveURL(/#\/town$/, { timeout: scaledTimeout('ACTOR_ARRIVED', 60_000) });
   await expect(visitors).toHaveCount(0);
-  await enterTownBuilding(page, 'supermarket');
-  await dismissRouteSticker(page);
-  await expect.poll(async () => (await read()).length).toBeGreaterThanOrEqual(1);
-  const second = await read();
-  expect(second.length).toBeLessThanOrEqual(3);
-  expect(second.every(({ id }) => id.split(':')[4] === '2')).toBe(true);
+  const second = await enterAndMeet();
   expect(second.some(({ preset }) => first.every((visitor) => visitor.preset !== preset))).toBe(true);
   await info.attach('visit-instances', { body: JSON.stringify({ first, second }), contentType: 'application/json' });
   await captureVisitor('market-visit-2.png');

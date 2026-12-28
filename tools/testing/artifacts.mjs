@@ -2,7 +2,7 @@
 //
 // 统一口径（详见 docs/game/reports/PLAN-57-ARTIFACTS.md）：
 // - 一次 E2E 运行独占 <scratch>/dreamtown-e2e-<hash>/（owner / holder.json 归属、有界清理、孤儿扫描只回收超过 24h 且进程确认退出的）；
-// - 官方 verify 的 Playwright 失败产物与日志写在 <git-common-dir>/agent-runtime/reports/<runId>/（按 runId 独立、长期保留）；
+// - 人类本机 verify 的 Playwright 失败产物与日志写在机器运行时 repos/<hash>/reports/<runId>/（runner 启动时自动回收超过 24h 且超额的旧目录）；
 // - game-client/dist、game-client/dist-lab 是构建产物不是临时目录，只能走官方构建入口更新；
 // - 工作区里的 .tmp-moved / game-client/.tmp-logs / test-results 等手工兜底目录不由工具删除，列出来交给人工确认。
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { hostname } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ownerStatus } from '../agent/state.mjs';
+import { ownerStatus, repoRuntimeForGitDir } from '../agent/state.mjs';
 import { DEFAULT_ORPHAN_AGE_MS, RUN_PREFIX, scratchRoot } from '../playwright/run-resources.mjs';
 
 /** 目录体积 / 文件数（不跟随符号链接 / junction；有上限，避免扫到超大目录卡住） */
@@ -121,10 +121,9 @@ function gitCommonDir(root) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-/** 证据保留区：长期保留，不自动清理；只统计体量供人工决定是否归档 */
-function inspectEvidence(gitDir, now) {
-  if (!gitDir) return null;
-  const reports = join(gitDir, 'agent-runtime', 'reports');
+/** 本机 verify 证据区：由 runner 启动时按保留策略自动清理，审计只统计体量供人工查看 */
+function inspectEvidence(reports, now) {
+  if (!reports) return null;
   if (!existsSync(reports)) return { path: reports, runs: 0, evidenceIndex: 0, ...measureDir(reports) };
   const entries = readdirSync(reports, { withFileTypes: true });
   const runs = entries.filter((e) => e.isDirectory() && e.name !== 'evidence').length;
@@ -137,6 +136,7 @@ export function auditArtifacts({
   root = process.cwd(),
   scratch = scratchRoot(),
   gitDir = gitCommonDir(root),
+  reportsDir = gitDir ? join(repoRuntimeForGitDir(gitDir), 'reports') : null,
   now = Date.now(),
   olderThanMs = DEFAULT_ORPHAN_AGE_MS,
 } = {}) {
@@ -149,7 +149,7 @@ export function auditArtifacts({
     /* scratch 目录还不存在 */
   }
   const repoDirs = inspectRepoDirs(root, now);
-  const evidence = inspectEvidence(gitDir, now);
+  const evidence = inspectEvidence(reportsDir, now);
   const needsConfirmation = repoDirs.filter((entry) => entry.kind === 'ad-hoc-moved' || entry.kind === 'ad-hoc-logs' || entry.kind === 'playwright-default');
   return {
     schemaVersion: 1,
@@ -169,7 +169,7 @@ export function auditArtifacts({
     needsConfirmation,
     policy: {
       liveRuns: '<scratch>/dreamtown-e2e-<hash>/，owner + holder.json 归属；官方 verify 拿重任务租约后扫描并只回收超过 24h 且进程确认退出的目录',
-      evidence: '<git-common-dir>/agent-runtime/reports/<runId>/（report.json、各阶段日志/JSON、playwright 失败产物、dynamic 采集）长期保留，不自动清理',
+      evidence: '<machine-runtime>/repos/<hash>/reports/<runId>/（report.json、各阶段日志/JSON、playwright 失败产物、dynamic 采集）由 runner 启动时保留最近 30 次且清理超 24h 的旧目录',
       humanOnly: needsConfirmation.map((entry) => entry.path),
     },
   };

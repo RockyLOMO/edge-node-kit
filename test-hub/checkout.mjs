@@ -558,6 +558,16 @@ export function branchHead(config, repo, branch) {
   return resolveBranchSha(parseServerRepo(config, repo), branch);
 }
 
+/** 列出指定分支提交的全部仓库相对文件路径（排序数组；供服务端 --suite full 枚举） */
+export async function listFilesForBranch(config, repo, branch) {
+  if (typeof branch !== 'string' || !isValidBranch(branch)) throw new Error('invalid branch');
+  const info = parseServerRepo(config, repo);
+  await ensureGitRepo(info.path);
+  const sha = await resolveBranchSha(info, branch);
+  const files = await listCommitFiles(info.path, sha);
+  return [...files].sort();
+}
+
 /* ────────────────────────── server: plan ────────────────────────── */
 
 export async function plan(config, { repo, branches, tests } = {}) {
@@ -573,8 +583,8 @@ export async function plan(config, { repo, branches, tests } = {}) {
     seenBranches.add(branch);
     branchList.push(branch);
   }
-  if (!Array.isArray(tests) || tests.length < 1 || tests.length > 512) {
-    throw new Error('tests must contain 1 to 512 test selectors');
+  if (!Array.isArray(tests) || tests.length < 1 || tests.length > 4096) {
+    throw new Error('tests must contain 1 to 4096 test selectors');
   }
   const testEntries = [];
   const seenTests = new Set();
@@ -1491,6 +1501,20 @@ export async function prepare({ config, offer, signal, slotKey, audioTreeDir = n
   return materializeCheckout({
     cfg, offer: validated, seedPath, seed, bundle, finalPath, signal: checkedSignal, audioTreeDir,
   });
+}
+
+/**
+ * 在 root 内部删除 target（要求 target 严格位于 root 内且不是 root 本身）：
+ * 复用 removeOwnedTree 逐层 lstat，只 unlink 符号链接/junction 本身、绝不穿透到目标目录（如种子 node_modules）。
+ * 不存在返回 false；删除成功返回 true。
+ */
+export function removeTreeWithinRoot(root, target) {
+  if (typeof root !== 'string' || typeof target !== 'string' || !root || !target) throw new Error('invalid root/target');
+  const r = resolve(root), t = resolve(target);
+  if (t === r || !isWithin(r, t)) throw new Error('refusing to remove root itself or path outside root');
+  try { lstatSync(t); } catch (error) { if (error?.code === 'ENOENT') return false; throw error; }
+  removeOwnedTree(t, r);
+  return true;
 }
 
 /** 删除共享租约下的单个槽位检出目录；先解除 symlink/junction 再递归删除，绝不穿透到种子 node_modules。 */

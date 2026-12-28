@@ -7,17 +7,18 @@ import { assets } from './viewer.mjs';
 import { timingSafeEqual, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, renameSync, statfsSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve, dirname } from 'node:path';
 import { cpus as osCpus, totalmem as osTotalmem, freemem as osFreemem } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acquireCoordinator } from '../tools/testing/scheduler-ledger.mjs';
-import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, branchHead, makeBundle, plan } from './checkout.mjs';
+import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, branchHead, listFilesForBranch, makeBundle, plan } from './checkout.mjs';
 import { createBranchSync } from './branch-sync.mjs';
+import { createAgentReleaseStore } from './agent-release.mjs';
 import { createGaWorkspaceSync } from './ga-workspace-sync.mjs';
 import { GIT_TOOLCHAIN, ensureWindowsGitToolchain, activateInstalledToolchain, getActiveToolchain } from './toolchain.mjs';
 import { splitVisualItems } from './visual.mjs';
 import { isDynamicVisualSpec } from '../game-client/tests/dynamic-visual/selection.mjs';
-import { groupPlan, domainCommand } from './domain.mjs';
+import { groupPlan, domainCommand, fullSuiteSelectorsFromFiles } from './domain.mjs';
 import { HubHistory } from './history.mjs';
 import { attachSocket } from './socket.mjs';
 import { HubEngine } from './engine.mjs';
@@ -34,6 +35,7 @@ import {
   writeEvidenceFile,
 } from './evidence.mjs';
 import { normalizeCpuBudget, readCpuBudgetFile, writeJsonAtomic } from './cpu-budget.mjs';
+import { DEFAULT_RETENTION_DAYS, DEFAULT_TEMP_MIN_AGE_MS, MIN_RETENTION_DAYS, MAX_RETENTION_DAYS, RETENTION_SWEEP_INTERVAL_MS, createRetentionStore, sweepHubTestData, testhubTempRoot, validateWorkDirInput } from './retention.mjs';
 import { isFpsGpuUnit, mergeMachineCpuBudget, validateMachineCpuBudgetPatch } from './gpu-perf.mjs';
 import { createDeployStatusReader, createGameReleaseReader } from './deploy-status.mjs';
 import { createGhCiReader, normalizeGaCiConfig, GA_WEIGHT_MAX, GA_MAX_PARALLEL_LIMIT } from './gh-ci-runs.mjs';
@@ -47,6 +49,7 @@ import {
   estimateExecutionDuration,
   isGaDispatchBlockingNewTrigger,
   canRequeueGaPreStartCancellation,
+  planGaUnexecutedRequeue,
 } from './dispatch-policy.mjs';
 import { currentTraceId, newTraceId, normalizeTraceId, runWithTrace, traceLogPrefix } from './trace-context.mjs';
 import { createErrorLogger } from './error-log.mjs';
@@ -72,7 +75,7 @@ const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MACHINE_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const TOKEN_RE = /^[\x21-\x7e]{16,256}$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const JOB_FIELDS = new Set(['repo', 'branches', 'tests', 'id', 'afterJob', 'domains', 'visualShards', 'visualCases', 'retryFailedFrom', 'balanceVisual', 'warmServer', 'prefer']);
+const JOB_FIELDS = new Set(['repo', 'branches', 'tests', 'id', 'afterJob', 'domains', 'visualShards', 'visualCases', 'retryFailedFrom', 'balanceVisual', 'warmServer', 'prefer', 'suite']);
 const AGENT_OPS = new Set(['health', 'pull', 'accept', 'started', 'renew', 'done']);
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
 const MACHINE_LABELS_FILE = 'machine-labels.json';
@@ -460,7 +463,13 @@ function validateJobRequest(body, repos) {
   for (const branch of body.branches) validateBranchName(branch);
   let tests = [];
   const hasRetry = hasOwn(body, 'retryFailedFrom');
-  if (hasRetry && (body.tests === undefined || (Array.isArray(body.tests) && body.tests.length === 0))) {
+  const suiteFull = hasOwn(body, 'suite');
+  if (suiteFull && body.suite !== 'full') throw new HttpError(400, 'INVALID_REQUEST', "suite must be 'full'");
+  if (suiteFull && hasRetry) throw new HttpError(400, 'INVALID_REQUEST', 'suite full cannot be combined with retryFailedFrom');
+  if (suiteFull && !(body.tests === undefined || (Array.isArray(body.tests) && body.tests.length === 0))) {
+    throw new HttpError(400, 'INVALID_REQUEST', 'suite full enumerates tests on the server; omit tests or pass []');
+  }
+  if ((hasRetry || suiteFull) && (body.tests === undefined || (Array.isArray(body.tests) && body.tests.length === 0))) {
     tests = [];
   } else {
     if (!Array.isArray(body.tests) || body.tests.length < 1 || body.tests.length > 512) {
@@ -505,6 +514,7 @@ function validateJobRequest(body, repos) {
     ...(body.prefer ? { prefer: body.prefer } : {}),
     ...(hasOwn(body, 'balanceVisual') ? { balanceVisual: body.balanceVisual } : {}),
     ...(hasOwn(body, 'warmServer') ? { warmServer: body.warmServer } : {}),
+    ...(suiteFull ? { suite: 'full' } : {}),
   };
 }
 
@@ -760,6 +770,45 @@ export async function start(inputConfig, deps = {}) {
       return { version: typeof raw?.version === 'string' ? raw.version.slice(0, 64) : null, deployedAt: typeof raw?.deployedAt === 'string' ? raw.deployedAt : null };
     } catch { return { version: null, deployedAt: null }; }
   })();
+  const agentReleaseStore = deps.agentReleaseStore ?? (() => {
+    const hubModuleDir = dirname(fileURLToPath(import.meta.url));
+    const releasesDir = resolve(hubModuleDir, '..', '..');
+    const relOpt = isPlainObject(deps.agentRelease) ? deps.agentRelease : {};
+    const version = 'version' in relOpt ? relOpt.version : hubBuildInfo.version;
+    const defaultArchive = version ? join(releasesDir, `agent-${version}.tgz`) : join(cfg.dir, 'no-agent-release.tgz');
+    return createAgentReleaseStore({ version, archiveFile: typeof relOpt.archiveFile === 'string' ? relOpt.archiveFile : defaultArchive });
+  })();
+  const retentionStore = deps.retentionStore ?? createRetentionStore({ dir: cfg.dir });
+  let retentionTimer = null;
+  let retentionBootTimer = null;
+  let hubRetentionSweepInFlight = false;
+  async function runHubDataSweep() {
+    if (hubRetentionSweepInFlight) return { skipped: true };
+    hubRetentionSweepInFlight = true;
+    try {
+      const fn = deps.sweepHubTestDataImpl ?? sweepHubTestData;
+      return await Promise.resolve(fn({
+        dir: cfg.dir,
+        retentionDays: retentionStore.get().retentionDays,
+        tempRoots: [testhubTempRoot(process.env)],
+        tempMinAgeMs: DEFAULT_TEMP_MIN_AGE_MS,
+        isUnitActive: (unitId) => {
+          try {
+            const u = engine.ledger.getUnit(unitId);
+            return Boolean(u && !TERMINAL_JOB_STATUS.has(u.state));
+          } catch { return true; }
+        },
+      }));
+    } catch { return { error: true }; }
+    finally { hubRetentionSweepInFlight = false; }
+  }
+  if (deps.disableRetentionTimer !== true) {
+    retentionTimer = setInterval(() => { void runHubDataSweep(); }, RETENTION_SWEEP_INTERVAL_MS);
+    retentionTimer.unref?.();
+    // Hub 启动 20 秒后先做一次自清理（bundles/旧证据/临时目录立即按默认保留策略收口）
+    retentionBootTimer = setTimeout(() => { retentionBootTimer = null; void runHubDataSweep(); }, 20_000);
+    retentionBootTimer.unref?.();
+  }
   let ghCiReader = null;
   let branchSync = null;
   let gaWorkspaceSync = null;
@@ -837,6 +886,10 @@ export async function start(inputConfig, deps = {}) {
           runId: Number.isInteger(d.runId) && d.runId > 0 ? d.runId : null,
           lastError: typeof d.lastError === 'string' ? d.lastError : null,
           ...(d.cancelled === true ? { cancelled: true } : {}),
+          ...(d.checkoutRef ? { checkoutRef: d.checkoutRef } : {}),
+          ...(Array.isArray(d.retiredRunIds) ? { retiredRunIds: d.retiredRunIds.map(Number).filter(Number.isFinite).slice(-10) } : {}),
+          ...(Number.isFinite(Number(d.supersededRetries)) ? { supersededRetries: Number(d.supersededRetries) } : {}),
+          ...(Number.isFinite(Number(d.infraRequeues)) ? { infraRequeues: Number(d.infraRequeues) } : {}),
         })).filter((d) => d.files.length > 0);
         if (dispatches.length) entry.ga = { dispatches };
       }
@@ -977,7 +1030,7 @@ export async function start(inputConfig, deps = {}) {
         // GA Run 的 updated_at（GitHub 运行最后更新时间，completed 时即结束时间）作为 GA 结束时间的可靠兜底
         const ru = runEntry?.run?.updatedAt ? Date.parse(String(runEntry.run.updatedAt)) : NaN;
         if (runEntry?.run?.status === 'completed' && Number.isFinite(ru) && ru > 0) gaRunEndCandidates.push(ru);
-        units.push(...projectGaDispatchUnits(d, runEntry, gaRows));
+        units.push(...projectGaDispatchUnits(d, runEntry, gaRows, { deferUnexecutedRequeue: true }));
       }
     }
 
@@ -1035,6 +1088,8 @@ export async function start(inputConfig, deps = {}) {
       safeToWait: !paused && !done && (counts.running > 0 || !!waitingFor || nonTerminalGa) && !alerts.length,
       etaSeconds,
     };
+    const pref = entry?.prefer ?? phys?.prefer;
+    if (pref === 'ga' || pref === 'physical') out.prefer = pref;
     if (paused) out.paused = true;
     if (afterJobId) { out.afterJob = afterJobId; out.waitingFor = waitingFor; }
     if (entry?.parentId) out.parentId = entry.parentId;
@@ -1585,9 +1640,32 @@ export async function start(inputConfig, deps = {}) {
       try { kwBatchIds = history?.searchBatchIdsByKeyword(q) ?? new Set(); } catch { kwBatchIds = new Set(); }
     }
     const qLower = q.toLowerCase();
+    // 与实际执行池标签同一判定：混合批次同时属于 physical 与 ga（两边筛选都能搜到）
+    const poolsOfBatch = (b) => {
+      if (b.source === 'ga-ci') return { ga: true, phys: false };
+      let ga = false;
+      let phys = false;
+      for (const u of b.units ?? []) {
+        if (!u || typeof u !== 'object') continue;
+        if (u.machineKind === 'ga' || u.machineId === 'ga-ci' || String(u.machineId ?? '').startsWith('ga-ci:')) ga = true;
+        else if (u.machineKind === 'physical' || u.machineId) phys = true;
+      }
+      for (const n of b.nodes ?? []) {
+        if (n?.machineKind === 'ga') ga = true;
+        else if (n?.machineKind === 'physical' && n.machineId !== 'ga-ci') phys = true;
+      }
+      if (!ga && Array.isArray(b.ciJobs) && b.ciJobs.length > 0) ga = true;
+      if (!ga && !phys && b.source === 'testhub') {
+        if (b.prefer === 'ga') ga = true; else phys = true;
+      }
+      return { ga, phys };
+    };
     const all = [...byId.values()].filter((b) => {
-      if (machineKind === 'physical' && b.source !== 'testhub') return false;
-      if (machineKind === 'ga' && b.source !== 'ga-ci') return false;
+      if (machineKind === 'physical' || machineKind === 'ga') {
+        const pools = poolsOfBatch(b);
+        if (machineKind === 'physical' && !pools.phys) return false;
+        if (machineKind === 'ga' && !pools.ga) return false;
+      }
       if (status && status !== 'all') {
         if (status === '__active') { if (!['running', 'queued'].includes(b.status)) return false; }
         else if (b.status !== status) return false;
@@ -1806,11 +1884,20 @@ export async function start(inputConfig, deps = {}) {
     waiters.add(waiter);
   }
 
+  // --suite full：服务端按 checkoutCfg 已同步的分支 ref 枚举全部测试文件并去重合并（多分支枚举合并成同一选择器集，plan 再按各分支 sha 展开）
+  async function resolveSuiteFullTests(checkoutCfg, repo, branches) {
+    const merged = new Set();
+    for (const branch of branches) {
+      const files = await listFilesForBranch(checkoutCfg, repo, branch);
+      for (const f of fullSuiteSelectorsFromFiles(files)) merged.add(f);
+    }
+    return [...merged].sort();
+  }
+
   async function executeSubmission(id, request, fingerprint) {
     let items, inputs, profile;
     try {
       profile = cfg.checkoutConfig.repos[request.repo].profile;
-      const tests = [...new Set(request.tests)];
       const branches = [...new Set(request.branches)];
       let checkoutCfg = cfg.checkoutConfig;
       // 服务端收口分支同步：配置了 branchRemotes 时由 Hub 主动从私有远端拉取分支到 seed 的 fetched 命名空间
@@ -1818,6 +1905,7 @@ export async function start(inputConfig, deps = {}) {
         await branchSync.ensureBranches(request.repo, branches);
         checkoutCfg = branchSync.scopedCheckoutConfig(cfg.checkoutConfig, request.repo);
       }
+      const tests = request.suite === 'full' ? await resolveSuiteFullTests(checkoutCfg, request.repo, branches) : [...new Set(request.tests)];
       const resolvedAll = await plan(checkoutCfg, {repo: request.repo, branches, tests});
       inputs = branches.map(branch => ({branch, sha:resolvedAll.find(item => item.branch === branch)?.sha}));
       if (inputs.some(item => !item.sha || (request.expected && request.expected !== item.sha))) throw new Error('head changed during planning');
@@ -1866,7 +1954,7 @@ export async function start(inputConfig, deps = {}) {
       throw new HttpError(409, 'ID_CONFLICT', 'job id already used with a different request');
     }
 
-    // 执行池选择只由 Hub server 按权重 + prefer（优先非必须）+ 固有规则决定；调用方不参与选池。
+    // 执行池选择只由 Hub server 按权重 + prefer（physical 时物理池可用即全进物理池）+ 固有规则决定；调用方不参与选池。
     const gaCfg = ghConfig();
     const gaAvailable = Boolean(ghCiReader && gaCfg.configured && gaCfg.weight > 0);
     let physWeight = 0;
@@ -1931,6 +2019,29 @@ export async function start(inputConfig, deps = {}) {
     return map;
   }
 
+  // 只把仍非终态批次的 run 钉在 gh-ci 每轮优先/补拉名单里（历史终态批次不再永久钉住：
+  // 否则 ownerMapForRuns 累积上百个历史 runId，doRefresh 每轮串行拉上百个 /runs/{id} 拖垮日志回收）。
+  // 终态批次若仍有未回收日志的 job，由 gh-ci-runs 内存桶按 unharvested 自动保留补拉直至完成。
+  function activePinnedRunIds() {
+    const ids = new Set();
+    for (const [jobId, job] of Object.entries(state.jobs)) {
+      const dispatches = Array.isArray(job?.ga?.dispatches) ? job.ga.dispatches : [];
+      if (!dispatches.length) continue;
+      let terminal = false;
+      try {
+        const s = readSummary(jobId);
+        terminal = Boolean(s && TERMINAL_JOB_STATUS.has(String(s.status || '')));
+      } catch {
+        terminal = false;
+      }
+      if (terminal) continue;
+      for (const d of dispatches) {
+        if (Number.isInteger(d.runId) && d.runId > 0) ids.add(Number(d.runId));
+      }
+    }
+    return [...ids];
+  }
+
   function scheduleGaTick(delayMs = 200) {
     if (closing || gaKickTimer) return;
     gaKickTimer = setTimeout(() => {
@@ -1968,6 +2079,55 @@ export async function start(inputConfig, deps = {}) {
             d.requestedAtMs = 0;
             d.nextAttemptAtMs = now + 1000;
             d.lastError = null;
+            stateDirty = true;
+            runOwnerCache.at = 0;
+            unitBatchSummaryCache.at = 0;
+            lastGaLinkFetchAt = 0;
+          }
+        }
+        // GA run 整体跑完但部分 matrix 分片被跳过（未执行文件投影为 infra blocked）时：
+        // 不等批次落到 blocked 终态唤醒 Agent，直接在 Hub 内部把未执行文件拆出自动重派（有上限防死循环）。
+        for (const [jobKey, job] of Object.entries(state.jobs)) {
+          if (!isPlainObject(job) || job.cancelled === true || job.paused === true) continue;
+          const snapshot = Array.isArray(job.ga?.dispatches) ? [...job.ga.dispatches] : [];
+          let gaRows = null;
+          for (const d of snapshot) {
+            if (!d || d.cancelled === true || d.state !== 'linked' || !d.runId) continue;
+            const runEntry = ghCiReader.getRun(d.runId);
+            if (!runEntry?.run || runEntry.run.status !== 'completed') continue;
+            if (gaRows === null) {
+              try { gaRows = queryGaRowsForJob(jobKey); } catch { gaRows = []; }
+            }
+            let projected = [];
+            try { projected = projectGaDispatchUnits(d, runEntry, gaRows); } catch { continue; }
+            const plan = planGaUnexecutedRequeue(d, projected);
+            if (!plan) continue;
+            const nowMs = Date.now();
+            if (plan.kept.length === 0) {
+              d.retiredRunIds = [...(Array.isArray(d.retiredRunIds) ? d.retiredRunIds : []), Number(d.runId)].slice(-10);
+              d.infraRequeues = (Number(d.infraRequeues) || 0) + 1;
+              d.runId = null;
+              d.state = 'planned';
+              d.requestedAtMs = 0;
+              d.nextAttemptAtMs = nowMs + 1000;
+              d.lastError = null;
+            } else {
+              const oldShards = Math.max(1, Number(d.shards) || 1);
+              d.files = [...plan.kept];
+              d.filesInput = plan.kept.join(' ');
+              d.shards = String(Math.min(oldShards, plan.kept.length));
+              job.ga.dispatches.push({
+                id: randomBytes(12).toString('hex'),
+                suite: d.suite, kind: d.kind, branch: d.branch, sha: d.sha,
+                files: [...plan.unexecuted], filesInput: plan.unexecuted.join(' '),
+                shards: String(Math.min(oldShards, plan.unexecuted.length)),
+                ref: d.ref || 'main', checkoutRef: d.checkoutRef ?? null,
+                state: d.checkoutRef || !gaWorkspaceSync ? 'planned' : 'preparing',
+                attempts: 0, prepareAttempts: 0, nextAttemptAtMs: nowMs + 1000,
+                requestedAtMs: null, runId: null, lastError: null,
+                infraRequeues: (Number(d.infraRequeues) || 0) + 1,
+              });
+            }
             stateDirty = true;
             runOwnerCache.at = 0;
             unitBatchSummaryCache.at = 0;
@@ -2275,6 +2435,7 @@ export async function start(inputConfig, deps = {}) {
       ...(request.balanceVisual === false ? { balanceVisual: false } : {}),
       ...(request.warmServer === false ? { warmServer: false } : {}),
       ...(request.prefer ? { prefer: request.prefer } : {}),
+      ...(request.suite ? { suite: request.suite } : {}),
     };
     const fingerprint = sha256Hex(canonicalJson(fpPayload));
     let id = request.id;
@@ -2412,6 +2573,12 @@ export async function start(inputConfig, deps = {}) {
               : (hasOwn(result, 'error') || hasOwn(result, 'code')) ? { ok: false, ...result } : { ok: true, ...result }));
         if (payload.ok === false) logSocketResult('rejected', payload.code);
         else logSocketResult('ok');
+        // health ACK 顺带下发 Hub 当前发布版本描述与测试数据保留策略（纯附加字段，旧 TestAgent 忽略），TestAgent 据此自拉自更新并触发本地清理
+        if (op === 'health' && payload.ok !== false) {
+          const rel = await agentReleaseStore.manifest();
+          const base = rel ? { ...payload, agentRelease: rel } : payload;
+          return { ...base, dataRetention: retentionStore.directive() };
+        }
         return payload;
       } catch (error) {
         const rawCode = error instanceof HttpError && typeof error.code === 'string' ? error.code : (typeof error?.code === 'string' ? error.code : 'ENGINE_ERROR');
@@ -2563,18 +2730,52 @@ export async function start(inputConfig, deps = {}) {
       const body = await parseJsonBody(req);
       if (!isPlainObject(body)) throw new HttpError(400, 'INVALID_REQUEST', 'expected JSON object body');
       for (const key of Object.keys(body)) {
-        if (!['repo', 'tests', 'prefer'].includes(key)) throw new HttpError(400, 'INVALID_REQUEST', `unknown estimate field: ${key}`);
+        if (!['repo', 'tests', 'prefer', 'suite', 'branch', 'branches'].includes(key)) throw new HttpError(400, 'INVALID_REQUEST', `unknown estimate field: ${key}`);
       }
       if (typeof body.repo !== 'string' || !REPO_RE.test(body.repo) || !hasOwn(cfg.checkoutConfig.repos, body.repo)) {
         throw new HttpError(400, 'INVALID_REQUEST', 'unknown repo');
       }
-      if (!Array.isArray(body.tests) || body.tests.length < 1 || body.tests.length > 512) {
+      const estSuiteFull = hasOwn(body, 'suite');
+      if (estSuiteFull && body.suite !== 'full') throw new HttpError(400, 'INVALID_REQUEST', "suite must be 'full'");
+      if (!estSuiteFull && (hasOwn(body, 'branch') || hasOwn(body, 'branches'))) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'branch/branches is only valid with suite full');
+      }
+      if (estSuiteFull && !(body.tests === undefined || (Array.isArray(body.tests) && body.tests.length === 0))) {
+        throw new HttpError(400, 'INVALID_REQUEST', 'suite full estimates enumerate tests on the server; omit tests or pass []');
+      }
+      if (!estSuiteFull && (!Array.isArray(body.tests) || body.tests.length < 1 || body.tests.length > 512)) {
         throw new HttpError(400, 'INVALID_REQUEST', 'tests must be a bounded non-empty array (1..512)');
       }
       if (hasOwn(body, 'prefer') && body.prefer !== 'ga' && body.prefer !== 'physical') {
         throw new HttpError(400, 'INVALID_REQUEST', "prefer must be 'ga' or 'physical'");
       }
-      const tests = [...new Set(body.tests.map(validateTestSelector))];
+      let tests;
+      if (estSuiteFull) {
+        let estBranches = ['main'];
+        if (hasOwn(body, 'branch')) {
+          validateBranchName(body.branch);
+          estBranches = [body.branch];
+        } else if (hasOwn(body, 'branches')) {
+          if (!Array.isArray(body.branches) || body.branches.length < 1 || body.branches.length > 8) {
+            throw new HttpError(400, 'INVALID_REQUEST', 'branches must contain 1 to 8 branch names');
+          }
+          for (const b of body.branches) validateBranchName(b);
+          estBranches = [...new Set(body.branches)];
+        }
+        let checkoutCfg = cfg.checkoutConfig;
+        try {
+          if (branchSync && branchSync.enabledFor(body.repo)) {
+            await branchSync.ensureBranches(body.repo, estBranches);
+            checkoutCfg = branchSync.scopedCheckoutConfig(cfg.checkoutConfig, body.repo);
+          }
+          tests = await resolveSuiteFullTests(checkoutCfg, body.repo, estBranches);
+        } catch (error) {
+          throw new HttpError(400, 'INVALID_REQUEST', `unable to enumerate suite full files: ${String(error?.message || error).slice(0, 180)}`);
+        }
+        if (!tests.length) throw new HttpError(400, 'INVALID_REQUEST', 'suite full found no test files');
+      } else {
+        tests = [...new Set(body.tests.map(validateTestSelector))];
+      }
       const profile = cfg.checkoutConfig.repos[body.repo].profile;
       let rawItems;
       try { rawItems = classifySelectorsForEstimate(profile, tests); }
@@ -2649,6 +2850,41 @@ export async function start(inputConfig, deps = {}) {
       safeNotify();
       return sendJson(res, 200, { ok: true, config: githubSummary() });
     }
+    if (pathname === '/v1/data-retention') {
+      requireAdmin(req, cfg.credentials);
+      if (method === 'GET') return sendJson(res, 200, { ok: true, ...retentionStore.get() });
+      if (method !== 'POST' && method !== 'PUT') return methodNotAllowed('GET, POST');
+      const body = await parseJsonBody(req);
+      if (!isPlainObject(body) || !Object.keys(body).length) throw new HttpError(400, 'INVALID_REQUEST', 'expected non-empty data-retention body');
+      for (const key of Object.keys(body)) {
+        if (key === 'retentionDays') {
+          if (!Number.isInteger(body.retentionDays) || body.retentionDays < MIN_RETENTION_DAYS || body.retentionDays > MAX_RETENTION_DAYS) {
+            throw new HttpError(400, 'INVALID_REQUEST', `retentionDays must be an integer ${MIN_RETENTION_DAYS}..${MAX_RETENTION_DAYS}`);
+          }
+        } else if (key === 'workDir') {
+          if (body.workDir !== null && body.workDir !== '' && typeof body.workDir !== 'string') throw new HttpError(400, 'INVALID_REQUEST', 'workDir must be string or null');
+          if (typeof body.workDir === 'string' && body.workDir.trim()) {
+            try { validateWorkDirInput(body.workDir.trim()); } catch (error) { throw new HttpError(400, 'INVALID_REQUEST', error.message); }
+          }
+        } else if (key === 'runNow') {
+          if (typeof body.runNow !== 'boolean') throw new HttpError(400, 'INVALID_REQUEST', 'runNow must be boolean');
+        } else {
+          throw new HttpError(400, 'INVALID_REQUEST', `unknown data-retention field: ${key}`);
+        }
+      }
+      const prev = retentionStore.get();
+      let next;
+      try { next = retentionStore.update({
+        ...(body.retentionDays !== undefined ? { retentionDays: body.retentionDays } : {}),
+        ...(Object.hasOwn(body, 'workDir') ? { workDir: body.workDir } : {}),
+        ...(body.runNow !== undefined ? { runNow: body.runNow } : {}),
+      }); }
+      catch (error) { throw new HttpError(400, 'INVALID_REQUEST', error.message); }
+      if (body.runNow === true || next.retentionDays !== prev.retentionDays) void runHubDataSweep();
+      safeNotify();
+      return sendJson(res, 200, { ok: true, ...next });
+    }
+
     if (pathname === '/v1/cpu-budget') {
       requireAdmin(req, cfg.credentials);
       if (method === 'GET') return sendJson(res, 200, { ok: true, budget: cpuBudgetOf() });
@@ -2912,6 +3148,31 @@ export async function start(inputConfig, deps = {}) {
       return;
     }
 
+    // TestAgent 自更新发布包分发（agent Bearer 或 admin Bearer；与工具链一致的 HTTPS 文件下载通道）
+    if (pathname === '/v1/agent-release/manifest' || pathname === '/v1/agent-release/package') {
+      if (method !== 'GET' && method !== 'HEAD') return methodNotAllowed('GET, HEAD');
+      try { requireAgent(req, cfg.credentials); } catch { requireAdmin(req, cfg.credentials); }
+      if (pathname === '/v1/agent-release/manifest') {
+        const manifest = await agentReleaseStore.manifest();
+        return sendJson(res, 200, manifest ? { ok: true, ...manifest } : { ok: true, version: null });
+      }
+      const rel = await agentReleaseStore.resolveArchive();
+      if (!rel) return notFound();
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': String(rel.sizeBytes),
+        'x-agent-release-sha256': rel.sha256,
+        'x-agent-release-version': rel.version,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      if (method === 'HEAD') { res.end(); return; }
+      const stream = createReadStream(rel.file);
+      stream.on('error', () => { try { if (!res.writableEnded) res.destroy(); } catch { /* ignore */ } });
+      stream.pipe(res);
+      return;
+    }
+
     // 看板页面报错自动上报（与 game 匿名启动错误上报同理：无需 admin token，服务端限流 + 白名单清洗，仅存 24h）
     if (pathname === '/v1/error-logs') {
       if (method !== 'POST') return methodNotAllowed('POST');
@@ -3056,7 +3317,7 @@ export async function start(inputConfig, deps = {}) {
         fetchImpl: typeof deps.fetchImpl === 'function' ? deps.fetchImpl : globalThis.fetch,
         ...(deps.runsTtlMs !== undefined ? { runsTtlMs: deps.runsTtlMs } : {}),
         ...(deps.idleTtlMs !== undefined ? { idleTtlMs: deps.idleTtlMs } : {}),
-        pinnedRunIds: () => [...ownerMapForRuns().keys()],
+        pinnedRunIds: () => activePinnedRunIds(),
         jobIdForRun: (runId) => ownerMapForRuns().get(Number(runId)) ?? null,
         onUpdate: () => {
           try { safeNotify(); } catch { /* ignore */ }
@@ -3187,6 +3448,8 @@ export async function start(inputConfig, deps = {}) {
       hubHttpErrorSink = null;
       sockets?.close();
       if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (retentionTimer) { clearInterval(retentionTimer); retentionTimer = null; }
+      if (retentionBootTimer) { clearTimeout(retentionBootTimer); retentionBootTimer = null; }
       if (gaKickTimer) { clearTimeout(gaKickTimer); gaKickTimer = null; }
       for (const waiter of [...waiters]) {
         finishWaiter(waiter, 503, { ok: false, code: 'SERVER_CLOSING', error: 'server closing' });

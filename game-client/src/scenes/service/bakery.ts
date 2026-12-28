@@ -19,7 +19,7 @@ import { Rng, hashSeed, makeId } from '../../core/rng';
 import { orderSignature, pickFreshOrder } from '../../core/service/walkInOrders';
 import { adaptiveLevelOf } from '../../core/education/difficulty';
 import { rewardText, tierLabel, tierLevel, tierOf, tierPool, tierReward } from '../../core/education/tiers';
-import { resolveHumanNpcId } from '../../core/actor/humanNpcs';
+import { canJoinResidentPool, resolveHumanNpcId } from '../../core/actor/humanNpcs';
 import type { Scene } from '../../ui/shell';
 import { h, mount, type Child } from '../../ui/dom';
 import { candyBtn, flyCoinsFrom, openModal, toast } from '../../ui/feedback';
@@ -254,7 +254,7 @@ export function bakeryScene(game: Game): Scene {
       default:
         items = one(rng.pick(menu));
     }
-    const npc = rng.pick([...c().npcs.keys()].filter((id) => id !== c().guide().id));
+    const npc = rng.pick([...c().npcs.keys()].filter((id) => id !== c().guide().id && canJoinResidentPool(id)));
     return { items, templateId, npc };
   };
 

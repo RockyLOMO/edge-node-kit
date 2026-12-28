@@ -872,9 +872,9 @@ describe('43 号 H21：四个数学模板和英语屋', () => {
 describe('43 号 H17 / H19 / H09：居民故事、旧句型、宠物饮水', () => {
   it('居民都有两段自我介绍和一句偏好，中文对照和英文条数一样多；问候故事没有奖励、不去没开放的地方', () => {
     const residents = content.raw.npcs.npcs.filter((npc) => npc.story?.length || npc.preference);
-    expect(residents.length).toBeGreaterThanOrEqual(17);
+    expect(residents).toHaveLength(25);
     for (const npc of residents) {
-      expect(npc.story?.length, npc.id).toBe(2);
+      expect(npc.story?.length, npc.id).toBe(3);
       for (const line of npc.story ?? []) {
         expect(line.en.trim(), npc.id).not.toBe('');
         expect(line.zh.trim(), npc.id).not.toBe('');

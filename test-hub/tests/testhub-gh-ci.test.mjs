@@ -371,3 +371,262 @@ test('gh-ci-runs：Hub 钉住的 run 优先回收日志不被新 push 挤占，s
   const skipped = snapRun.jobs.find((j) => j.id === 91011);
   assert.equal(skipped.harvested, true, 'skipped job 直接标记已处理');
 });
+
+test('GA 日志回收：已完成 Job 日志短暂 404 或空正文不置 harvested，下轮拿到真实归档后再入库', async () => {
+  const ghToken = key();
+  let logAttempts = 0;
+  const recorded = [];
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://objects.githubusercontent.test/')) {
+      return new Response(formatMarkerLines('RESULT', {
+        suite: 'game-unit', kind: 'game-unit',
+        items: [{ file: 'game-client/tests/unit/retry404.test.ts', kind: 'game-unit', status: 'passed', totalCount: 3, passedCount: 3, failedCount: 0, durationMs: 1200 }],
+      }), { status: 200 });
+    }
+    assert.equal(opts.headers?.authorization, `Bearer ${ghToken}`);
+    if (u.includes('/actions/workflows/test.yml/runs')) {
+      return new Response(JSON.stringify({
+        workflow_runs: [{
+          id: 9201, run_number: 1, run_attempt: 1, status: 'completed', conclusion: 'success',
+          event: 'workflow_dispatch', display_title: 'Tests game-unit', head_branch: 'main',
+          head_sha: 'a'.repeat(40), created_at: '2026-12-26T03:00:00Z', updated_at: '2026-12-26T03:04:00Z',
+          html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/9201',
+        }],
+      }), { status: 200 });
+    }
+    if (u.includes('/actions/runs/9201/jobs')) {
+      return new Response(JSON.stringify({
+        jobs: [{
+          id: 92010, run_attempt: 1, name: 'game-unit-1-of-1', status: 'completed', conclusion: 'success',
+          started_at: '2026-12-26T03:00:05Z', completed_at: '2026-12-26T03:03:00Z',
+          html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/9201/job/92010', runner_name: 'GitHub Actions 1',
+        }],
+      }), { status: 200 });
+    }
+    const logMatch = /\/actions\/jobs\/(\d+)\/logs/.exec(u);
+    if (logMatch) {
+      logAttempts += 1;
+      // 第 1 次：GitHub 日志归档未就绪 transient 404；第 2 次：302 但正文为空；第 3 次：真实日志归档
+      if (logAttempts === 1) return new Response('{"message":"Not Found"}', { status: 404 });
+      if (logAttempts === 2) return new Response('', { status: 200 });
+      return new Response(null, { status: 302, headers: { location: `https://objects.githubusercontent.test/log/${logMatch[1]}-${logAttempts}` } });
+    }
+    throw new Error(`unexpected fetch ${opts.method} ${u}`);
+  };
+
+  const reader = createGhCiReader({
+    config: () => ({ token: ghToken, owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', apiBase: 'https://api.github.test' }),
+    fetchImpl,
+    history: () => ({ recordUnitRuns: (rows) => { recorded.push(...rows); } }),
+    runsTtlMs: 0,
+    pinnedRunIds: () => [9201],
+  });
+
+  await reader.refresh();
+  assert.equal(logAttempts, 1);
+  assert.equal(reader.getSnapshot().runs[0].jobs[0].harvested, false, '404 后绝不置 harvested');
+  assert.equal(recorded.length, 0);
+
+  await reader.refresh();
+  assert.equal(logAttempts, 2);
+  assert.equal(reader.getSnapshot().runs[0].jobs[0].harvested, false, '空正文 200 同样不置 harvested');
+  assert.equal(recorded.length, 0);
+
+  await reader.refresh();
+  assert.equal(logAttempts, 3);
+  const job = reader.getSnapshot().runs[0].jobs[0];
+  assert.equal(job.harvested, true, '拿到真实日志后正常置 harvested');
+  assert.equal(job.importedFiles, 1);
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].file, 'game-client/tests/unit/retry404.test.ts');
+});
+
+test('gh-ci-runs：已钉 run 掉出最近列表后未回收桶仍保留补拉；已完成 run 元数据只拉一次不每轮重复串行请求', async () => {
+  const ghToken = key();
+  let logAttempts = 0;
+  let singleRunFetches = 0;
+  let pinnedIds = [9401];
+  const recorded = [];
+  const otherRuns = Array.from({ length: 20 }, (_, i) => ({
+    id: 9501 + i, run_number: 100 + i, run_attempt: 1, status: 'in_progress', conclusion: null,
+    event: 'push', display_title: 'Tests unit', head_branch: 'main', head_sha: 'b'.repeat(40),
+    created_at: '2026-12-26T03:00:00Z', updated_at: '2026-12-26T03:05:00Z',
+    html_url: `https://github.com/RockyLOMO/edge-node-kit/actions/runs/${9501 + i}`,
+  }));
+  const mkOtherJobs = (id) => ([{
+    id: id * 10, run_attempt: 1, name: 'prepare', status: 'completed', conclusion: 'skipped',
+    started_at: null, completed_at: '2026-12-26T03:04:00Z',
+    html_url: `https://github.com/RockyLOMO/edge-node-kit/actions/runs/${id}/job/${id * 10}`, runner_name: 'GitHub Actions 1',
+  }]);
+
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://objects.githubusercontent.test/')) {
+      return new Response(formatMarkerLines('RESULT', {
+        suite: 'game-unit', kind: 'game-unit',
+        items: [{ file: 'game-client/tests/unit/pinned-old.test.ts', kind: 'game-unit', status: 'passed', totalCount: 2, passedCount: 2, failedCount: 0, durationMs: 800 }],
+      }), { status: 200 });
+    }
+    assert.equal(opts.headers?.authorization, `Bearer ${ghToken}`);
+    if (u.includes('/actions/workflows/test.yml/runs')) {
+      return new Response(JSON.stringify({ workflow_runs: otherRuns }), { status: 200 });
+    }
+    if (/\/actions\/runs\/9401$/.test(u)) {
+      singleRunFetches += 1;
+      return new Response(JSON.stringify({
+        id: 9401, run_number: 1, run_attempt: 1, status: 'completed', conclusion: 'success',
+        event: 'workflow_dispatch', display_title: 'Tests game-unit', head_branch: 'main', head_sha: 'c'.repeat(40),
+        created_at: '2026-12-26T02:00:00Z', updated_at: '2026-12-26T02:05:00Z',
+        html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/9401',
+      }), { status: 200 });
+    }
+    if (/\/actions\/runs\/9401\/jobs/.test(u)) {
+      return new Response(JSON.stringify({
+        jobs: [{
+          id: 94010, run_attempt: 1, name: 'game-unit-1-of-1', status: 'completed', conclusion: 'success',
+          started_at: '2026-12-26T02:00:05Z', completed_at: '2026-12-26T02:04:00Z',
+          html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/9401/job/94010', runner_name: 'GitHub Actions 1',
+        }],
+      }), { status: 200 });
+    }
+    const otherJobs = /\/actions\/runs\/(\d+)\/jobs/.exec(u);
+    if (otherJobs) return new Response(JSON.stringify({ jobs: mkOtherJobs(Number(otherJobs[1])) }), { status: 200 });
+    if (/\/actions\/jobs\/\d+\/logs/.test(u)) {
+      const jobMatch = /\/actions\/jobs\/(\d+)\/logs/.exec(u);
+      if (jobMatch[1] === '94010') {
+        logAttempts += 1;
+        if (logAttempts === 1) return new Response('', { status: 404 });
+      }
+      return new Response(null, { status: 302, headers: { location: `https://objects.githubusercontent.test/log/${jobMatch[1]}` } });
+    }
+    throw new Error(`unexpected fetch ${opts.method} ${u}`);
+  };
+
+  const reader = createGhCiReader({
+    config: () => ({ token: ghToken, owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', apiBase: 'https://api.github.test' }),
+    fetchImpl,
+    history: () => ({ recordUnitRuns: (rows) => { recorded.push(...rows); } }),
+    runsTtlMs: 0,
+    pinnedRunIds: () => pinnedIds,
+  });
+
+  // Cycle 1：9401 不在最近 20 条 list 里，单独拉 1 次元数据；job 日志 404 未回收
+  await reader.refresh();
+  assert.equal(singleRunFetches, 1);
+  assert.equal(logAttempts, 1);
+  assert.equal(recorded.length, 0);
+
+  // Cycle 2：批次已终态从 pinned 列表移除，但未回收桶必须保留并补拉成功
+  pinnedIds = [];
+  await reader.refresh();
+  assert.equal(logAttempts, 2);
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].file, 'game-client/tests/unit/pinned-old.test.ts');
+  const r9401 = reader.getSnapshot().runs.find((r) => r.id === 9401);
+  assert.ok(r9401, '补拉完成前桶不被清除');
+  assert.equal(r9401.jobs.find((j) => j.id === 94010).harvested, true);
+
+  // Cycle 3：再次 pinned 一个已知 completed 的 run，元数据缓存不重拉（避免每轮串行几十次 /runs/{id}）
+  pinnedIds = [9401];
+  await reader.refresh();
+  assert.equal(singleRunFetches, 1, '已知 completed run 不重复请求 /runs/{id} 元数据');
+});
+
+test('gh-ci-runs：run 列表 304 Not Modified 时仍刷新 jobs 并补拉未回收日志，全部回收后才空转', async () => {
+  const ghToken = 'ghp_' + key();
+  const hostInfo = { cpuModel: 'AMD EPYC 7763', cpus: 4, memTotalMb: 16384, platform: 'linux', gpu: null };
+  const summary = {
+    suite: 'unit', kind: 'game-unit', shard: '1/1', host: hostInfo, durationMs: 10000,
+    items: [{ file: 'game-client/tests/unit/steady304.test.ts', kind: 'game-unit', status: 'passed', totalCount: 5, passedCount: 5, failedCount: 0, durationMs: 8000 }],
+  };
+  const logText = [formatMarkerLines('HOST', hostInfo), formatMarkerLines('RESULT', summary)].join('\n');
+  const runningLogText = formatMarkerLines('HOST', hostInfo);
+
+  let jobStatus = 'in_progress';
+  let logReady = false;
+  let list200Count = 0;
+  let list304Count = 0;
+  let jobsFetchCount = 0;
+  let logDownloadCount = 0;
+  const recorded = [];
+  const rowsByKey = new Map();
+
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://objects.githubusercontent.test/')) {
+      assert.equal(opts.headers?.authorization, undefined);
+      return new Response(u.endsWith('running-log') ? runningLogText : logText, { status: 200 });
+    }
+    assert.equal(opts.headers?.authorization, `Bearer ${ghToken}`);
+    if (u.includes('/actions/workflows/test.yml/runs')) {
+      if (opts.headers?.['if-none-match'] === '"steady-304"') {
+        list304Count += 1;
+        return new Response(null, { status: 304 });
+      }
+      list200Count += 1;
+      return new Response(JSON.stringify({
+        workflow_runs: [{
+          id: 9501, run_number: 5, run_attempt: 1, status: jobStatus, conclusion: jobStatus === 'completed' ? 'success' : null,
+          event: 'workflow_dispatch', display_title: 'Tests game-unit', head_branch: 'feat/x',
+          head_sha: 'd'.repeat(40), created_at: '2026-12-27T02:00:00Z', updated_at: '2026-12-27T02:05:00Z',
+          html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/9501',
+        }],
+      }), { status: 200, headers: { etag: '"steady-304"' } });
+    }
+    if (u.includes('/actions/runs/9501/jobs')) {
+      jobsFetchCount += 1;
+      return new Response(JSON.stringify({
+        jobs: [{
+          id: 95010, run_attempt: 1, name: 'game-unit-1-of-1', status: jobStatus,
+          conclusion: jobStatus === 'completed' ? 'success' : null,
+          started_at: '2026-12-27T02:00:05Z', completed_at: jobStatus === 'completed' ? '2026-12-27T02:04:00Z' : null,
+          html_url: 'https://github.com/RockyLOMO/edge-node-kit/actions/runs/9501/job/95010', runner_name: 'GitHub Actions 1',
+        }],
+      }), { status: 200 });
+    }
+    if (u.includes('/actions/jobs/95010/logs')) {
+      logDownloadCount += 1;
+      return new Response(null, { status: 302, headers: { location: `https://objects.githubusercontent.test/${logReady ? 'steady-304-log' : 'running-log'}` } });
+    }
+    throw new Error(`unexpected fetch ${opts.method} ${u}`);
+  };
+
+  const reader = createGhCiReader({
+    config: () => ({ token: ghToken, owner: 'RockyLOMO', repo: 'edge-node-kit', workflowId: 'test.yml', apiBase: 'https://api.github.test' }),
+    fetchImpl,
+    history: () => ({ recordUnitRuns: (rows) => { for (const r of rows) rowsByKey.set(r.runKey, r); recorded.push(...rows); } }),
+    runsTtlMs: 0,
+    nowImpl: (() => { let t = 1_000_000; return () => (t += 30_000); })(),
+  });
+
+  // Cycle 1（200 + etag）：job 仍在跑，仅为 HOST 硬件标记拉一次运行中日志，不写结果行、不置 harvested
+  await reader.refresh();
+  assert.equal(list200Count, 1);
+  assert.equal(logDownloadCount, 1);
+  assert.equal(recorded.length, 0);
+  assert.equal(reader.getSnapshot().runs[0].jobs[0].harvested, false);
+
+  // GitHub 侧 job 随后完成、日志就绪，但 run 列表内容未变（updated_at 不变 → ETag 不变 → 304）
+  jobStatus = 'completed';
+  logReady = true;
+
+  // Cycle 2（304）：必须继续拉 jobs 并下载日志入库（304 提前 return 的回归点）
+  await reader.refresh();
+  assert.equal(list304Count, 1);
+  assert.ok(jobsFetchCount >= 2, '304 时仍应刷新 jobs 状态');
+  assert.equal(logDownloadCount, 2, '304 时仍应下载未回收 job 的终态日志');
+  assert.equal(recorded.length, 1);
+  assert.equal(rowsByKey.size, 1);
+  const jobAfter = reader.getSnapshot().runs[0].jobs[0];
+  assert.equal(jobAfter.harvested, true);
+  assert.equal(jobAfter.importedFiles, 1);
+  assert.equal(jobAfter.host.cpus, 4);
+  assert.ok(jobAfter.completedAt);
+
+  // Cycle 3（304）：全部回收完成后空转，不重复下载日志、不重复写 history
+  await reader.refresh();
+  assert.equal(list304Count, 2);
+  assert.equal(logDownloadCount, 2);
+  assert.equal(recorded.length, 1);
+});

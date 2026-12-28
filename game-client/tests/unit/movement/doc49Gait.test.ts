@@ -3,7 +3,7 @@
  *
  * - 相位只由走过的位移推进：脚印（步距 21 / 30 / 25）和腿脚画面读同一个相位，落脚与印一一对应；
  * - 支撑脚在世界里不动（不滑步）：从 rig 输出的 transform 反算脚底位置来核对，膝只向前弯；
- * - 正 / 背面在矢状面里解算后投影：左右位置不变，只有高度和伸缩；
+ * - 正 / 背面有界矢状面关节迈步：小横向交替偏移、膝踝随关节转动、投影骨长比有界；
  * - 手臂由对侧脚的轨迹驱动，跑步屈肘；减少动态效果只降画面幅度；
  * - 人物美术在站立姿态里输出稳定的 rig 节点（腿 / 脚 / 躯干 / 手臂），坐姿、洗澡没有。
  */
@@ -21,6 +21,7 @@ import {
   footGrounded,
   footOffset,
   footPitchOf,
+  frontBackLegPoseOf,
   gaitViewOf,
   hipDropOf,
   hipLiftOf,
@@ -282,22 +283,68 @@ describe('49 M1 — 两段式腿：支撑脚不滑步、膝向前弯', () => {
     expect(frame(0.0).hipRise).toBeLessThan(frame(0.4).hipRise - 1);
   });
 
-  it('正面 / 背面：脚的左右位置不变，支撑时贴地，摆动时抬起，前后摆动只表现为伸缩', () => {
+  it('正面 / 背面：有界矢状迈步（svx 不恒 0、横向偏移小）、透视骨比包络与膝朝行进方向、支撑不陷地、摆动脚离地抬起', () => {
+    // 75 号 P0-B：旧契约锁死 svx=0、sole.y 不动、shin 不旋转（前后滑动全靠纵向拉压骨长），已改为关节屈曲迈步；
+    // 2026-12 膝朝向修正：前后迈步的膝盖朝行进方向（front 屏幕下方 / back 屏幕上方）前顶而非垂直弦外踢 30+px（旧侧踢为保 [85,115] 骨比所致），
+    // 因此正/背面改为透视缩短包络 [45,160] + 大腿/小腿均衡比 + 脚在膝下、膝在髋下、膝内角不锐折 + 摆动期膝朝行进方向前顶 ≥95% 的实测几何不变量。
     const spec = GAIT_SPECS.walk;
-    const stance = leg(FRONT_A, 'walk', 0.4 * spec.stance, 1, 'front');
-    const sole = soleAfter(stance, FRONT_A);
-    close(sole.x, FRONT_A.soleX, 0.05);
-    close(sole.y, FRONT_A.soleY, 0.05);
-    const mid = spec.stance + (1 - spec.stance) / 2;
-    const swing = leg(FRONT_A, 'walk', 0.5 + mid, 0, 'front');
-    const swingSole = soleAfter(swing, FRONT_A);
-    close(swingSole.x, FRONT_A.soleX, 0.05);
-    expect(FRONT_A.soleY - swingSole.y).toBeGreaterThan(spec.lift * PX * 0.6);
-    // 抬起的脚：膝抬高、小腿缩短，而不是在画面里左右转
-    expect(swing.shin).toContain('scale(1 ');
-    expect(swing.shin).not.toContain('rotate(');
-    // 朝上走用背面几何，结论相同
-    close(soleAfter(leg(FRONT_A, 'walk', 0.5 + mid, 0, 'back'), FRONT_A).x, FRONT_A.soleX, 0.05);
+    const viewDir = [['front', 'down'], ['back', 'up']] as const;
+    for (const [view, facing] of viewDir) {
+      const sxStance: number[][] = [[], []], syAll: number[][] = [[], []];
+      let supLiftMax = 0, swingLiftMax = 0, shinRotations = 0, swingFrames = 0, swingTravelBow = 0;
+      const dirSign = view === 'front' ? 1 : -1;
+      for (let k = 0; k < 32; k++) {
+        const phase = k / 32;
+        const frame = solveGaitFrame(
+          { kind: 'walk', spec, phase, blend: 1, facing, pxPerUnit: PX, motionScale: 1 },
+          { a: FRONT_A, b: { hipX: 179, hipY: 300, kneeX: 179, kneeY: 339, soleX: 179, soleY: 378 } },
+        );
+        for (const l of [0, 1] as const) {
+          const r = l === 0 ? FRONT_A : { hipX: 179, hipY: 300, kneeX: 179, kneeY: 339, soleX: 179, soleY: 378 };
+          const t = frame.legs[l]!;
+          const H = applyTransform(t.thigh, { x: r.hipX, y: r.hipY });
+          const K = applyTransform(t.shin, { x: r.kneeX, y: r.kneeY });
+          const S = applyTransform(t.shin, { x: r.soleX, y: r.soleY });
+          const l1 = Math.hypot(r.kneeX - r.hipX, r.kneeY - r.hipY), l2 = Math.hypot(r.soleX - r.kneeX, r.soleY - r.kneeY);
+          const thR = (Math.hypot(K.x - H.x, K.y - H.y) / l1) * 100;
+          const shR = (Math.hypot(S.x - K.x, S.y - K.y) / l2) * 100;
+          expect(thR, `${view} phase=${phase} thigh ratio`).toBeGreaterThanOrEqual(45);
+          expect(thR, `${view} phase=${phase} thigh ratio`).toBeLessThanOrEqual(160);
+          expect(shR, `${view} phase=${phase} shin ratio`).toBeGreaterThanOrEqual(45);
+          expect(shR, `${view} phase=${phase} shin ratio`).toBeLessThanOrEqual(160);
+          expect(thR / shR, `${view} phase=${phase} 大腿/小腿投影比均衡`).toBeGreaterThanOrEqual(0.58);
+          expect(thR / shR, `${view} phase=${phase} 大腿/小腿投影比均衡`).toBeLessThanOrEqual(1.75);
+          expect(Math.abs(K.x - H.x), `${view} phase=${phase} 膝横向偏移小`).toBeLessThan(14);
+          expect(S.y - K.y, `${view} phase=${phase} 脚在膝下方`).toBeGreaterThan(12);
+          expect(K.y - H.y, `${view} phase=${phase} 膝在髋下方`).toBeGreaterThan(10);
+          const ux = H.x - K.x, uy = H.y - K.y, vx = S.x - K.x, vy = S.y - K.y;
+          const kneeAngle = (Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / ((Math.hypot(ux, uy) * Math.hypot(vx, vy)) || 1e-9)))) * 180) / Math.PI;
+          expect(kneeAngle, `${view} phase=${phase} 膝不锐角折叠`).toBeGreaterThan(115);
+          if (t.shin.includes('rotate(')) shinRotations++;
+          const q = footCyclePhase(spec, phase, l);
+          const pose = frontBackLegPoseOf(r, spec, q, view, 1, 1, PX, 'walk', undefined, { phase, limb: l });
+          syAll[l]!.push(S.y);
+          if (footGrounded(spec, q)) {
+            sxStance[l]!.push(S.x);
+            supLiftMax = Math.max(supLiftMax, pose.footLift);
+          } else {
+            swingLiftMax = Math.max(swingLiftMax, pose.footLift);
+            swingFrames++;
+            if ((K.y - (H.y + S.y) / 2) * dirSign > 0) swingTravelBow++;
+          }
+        }
+      }
+      expect(swingTravelBow / swingFrames, `${view} 摆动期膝沿行进方向前顶比例`).toBeGreaterThanOrEqual(0.95);
+      for (let l = 0; l < 2; l++) {
+        const sxSpan = Math.max(...sxStance[l]!) - Math.min(...sxStance[l]!);
+        expect(sxSpan, `${view} limb ${l} svx 横向不恒 0 且偏移很小`).toBeGreaterThan(0.5);
+        expect(sxSpan, `${view} limb ${l} svx 横向不恒 0 且偏移很小`).toBeLessThan(6);
+        expect(Math.max(...syAll[l]!) - Math.min(...syAll[l]!), `${view} limb ${l} 矢状屏幕纵向行程`).toBeGreaterThan(40);
+      }
+      expect(supLiftMax).toBe(0);
+      expect(swingLiftMax).toBeGreaterThan(spec.lift);
+      expect(shinRotations).toBeGreaterThan(0);
+    }
   });
 
   it('减少动态效果：摆幅变小，支撑脚照样贴地', () => {
@@ -324,12 +371,46 @@ describe('49 M1 — 两段式腿：支撑脚不滑步、膝向前弯', () => {
     const scaled = solveGaitFrame({ ...input, pxPerUnit: PX / HUMAN_BODY_PROFILES.adult_man.heightScale }, { a: SIDE_B, b: SIDE_B });
     expect(scaled.legs[1].shin).not.toBe(frame.legs[1].shin);
     expect(solveGaitFrame({ ...input, facing: 'down' }, { a: SIDE_B, b: SIDE_B }).view).toBe('front');
-    const run = (phase: number) => solveGaitFrame({ ...input, kind: 'run', phase }, { a: FRONT_A, b: FRONT_A });
-    expect(run(0.44).hipRise).toBeGreaterThan(0);
-    expect(run(0.44).torso).toContain(`translate(0 ${f1(-run(0.44).hipRise)})`);
-    expect(run(0.1).hipRise).toBeLessThan(0);
-    // 支撑相：正面的腿不会绷直到把脚拽离地面
-    close(soleAfter(run(0.1).legs[1], FRONT_A).y, FRONT_A.soleY, 0.05);
+    const runSpec = GAIT_SPECS.run;
+    const run = (phase: number) => solveGaitFrame({ ...input, kind: 'run', spec: runSpec, phase, facing: 'down' }, { a: FRONT_A, b: { hipX: 179, hipY: 300, kneeX: 179, kneeY: 339, soleX: 179, soleY: 378 } });
+    // 75 号 P1：跑步髋部有清晰弧线起伏，且腾空窗内双脚确实离地、支撑窗内不陷地（替代旧相位点 hipRise 正负号与脚底死钉 restY 的滑动契约）
+    const hipRises: number[] = [];
+    let flightPhases = 0, flightBothOffGround = 0, supportSinkMax = 0;
+    let swingFrames = 0, swingTravelBow = 0;
+    for (let k = 0; k < 64; k++) {
+      const ph = k / 64;
+      const f = run(ph);
+      hipRises.push(f.hipRise);
+      if (Math.abs(f.hipRise) >= 0.05) expect(f.torso).toContain(`translate(0 ${f1(-f.hipRise)})`);
+      const qa = footCyclePhase(runSpec, ph, 0), qb = footCyclePhase(runSpec, ph, 1);
+      const pa = frontBackLegPoseOf(FRONT_A, runSpec, qa, 'front', 1, 1, PX, 'run', undefined, { phase: ph, limb: 0 });
+      const pb = frontBackLegPoseOf({ hipX: 179, hipY: 300, kneeX: 179, kneeY: 339, soleX: 179, soleY: 378 }, runSpec, qb, 'front', 1, 1, PX, 'run', undefined, { phase: ph, limb: 1 });
+      for (const [p, q] of [[pa, qa], [pb, qb]] as const) {
+        // 2026-12 膝朝向：跑步正/背面透视缩短包络（实测 thigh [0.43,1.74]、shin [0.33,1.53]）+ 膝朝行进方向前顶、脚在膝下且不横向外踢
+        expect(p.thighScale).toBeGreaterThanOrEqual(0.35);
+        expect(p.thighScale).toBeLessThanOrEqual(1.8);
+        expect(p.shinScale).toBeGreaterThanOrEqual(0.28);
+        expect(p.shinScale).toBeLessThanOrEqual(1.65);
+        expect(p.soleY - p.kneeY).toBeGreaterThan(8);
+        expect(p.kneeY - p.hipY).toBeGreaterThan(10);
+        expect(Math.abs(p.kneeX - p.hipX)).toBeLessThan(15);
+        if (!footGrounded(runSpec, q)) {
+          swingFrames++;
+          if (p.kneeY - (p.hipY + p.soleY) / 2 > 0) swingTravelBow++;
+        }
+      }
+      if (!footGrounded(runSpec, qa) && !footGrounded(runSpec, qb)) {
+        flightPhases++;
+        if (pa.footLift > 0 && pb.footLift > 0) flightBothOffGround++;
+      }
+      if (footGrounded(runSpec, qa)) supportSinkMax = Math.max(supportSinkMax, Math.max(0, -pa.footLift));
+      if (footGrounded(runSpec, qb)) supportSinkMax = Math.max(supportSinkMax, Math.max(0, -pb.footLift));
+    }
+    expect(Math.max(...hipRises) - Math.min(...hipRises)).toBeGreaterThan(8);
+    expect(swingTravelBow / swingFrames).toBeGreaterThanOrEqual(0.95);
+    expect(flightPhases).toBeGreaterThan(12);
+    expect(flightBothOffGround).toBe(flightPhases);
+    expect(supportSinkMax).toBe(0);
   });
 });
 

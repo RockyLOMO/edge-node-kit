@@ -19,6 +19,8 @@ import {
   type PlayViewDto,
 } from '../../../shared/save/playProtocol.ts';
 import { SAVE_SCHEMA_VERSION } from '../../../shared/save/save-schema.ts';
+import { normalizeLoadedQuestRecords } from '../../../shared/education/questRules.ts';
+import { gameContent } from './progress/content.ts';
 import {
   DOMAIN_FORMAT_VERSION,
   assertPlayBundle,
@@ -234,7 +236,13 @@ export function loadBundle(db: Db, userId: string, characterId: string): PlayBun
     // 旧服务端留下的角色必须先经过 T15 离线拆分；不能把不明数据自动升级成空档。
     throw new AppError('DATA_EPOCH_STALE', 409, '角色数据尚未完成服务端存储升级，请刷新后重试', { characterId });
   }
-  return assertPlayBundle(mergeDomainsToBundle(characterId, readDomainRows(db, userId, characterId)), characterId);
+  const bundle = assertPlayBundle(mergeDomainsToBundle(characterId, readDomainRows(db, userId, characterId)), characterId);
+  // 74 号 §2C 唯一授权迁移：旧 active 任务缺 stepId 时按模板原顺序 stepIndex 映射一次；保留原进度、不信任不一致的客户端 stepId。
+  const profileBundle = bundle.profiles[0];
+  if (profileBundle && Array.isArray(profileBundle.quests)) {
+    normalizeLoadedQuestRecords(profileBundle.quests, gameContent().templates);
+  }
+  return bundle;
 }
 
 function writeDomainsInTx(
@@ -558,6 +566,7 @@ export function buildMapView(
   };
   domains[registration.domainKey] = targetRow.content;
   const projected = buildPlayViewFromDomains(domains, mapId, albumPage, characterId);
+  normalizeLoadedQuestRecords(projected.quests, gameContent().templates);
   // 70 号：只在权威鉴权/归属/域校验通过后的返回边界补时尚库存投影，不写入域内容。
   const view = withFashionInventoryProjection(db, userId, characterId, nowMs, projected);
   return { view, head, domainVersion: targetRow.domainVersion };

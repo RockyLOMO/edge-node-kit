@@ -1,7 +1,7 @@
 /**
- * 薄共享外层受管租约执行池（纯执行机制，无 CPU 准入、扩路或目标负载算法）：
- * - 并发 run() 共享同一次外层 withHeavyLease 会话，把外层 leaseInfo.env 传给 fn；
- * - 会话内引用计数（含等待租约就绪的任务）归零后给 idleMs 宽限再释放外层租约，期间新任务取消释放并复用；
+ * 薄共享 CPU 组执行池（纯执行机制，无 CPU 准入、扩路、槽位排队或目标负载算法）：
+ * - 并发 run() 共享同一次外层 withCpuGroup 会话（Windows Job Object CPU 组），把 { XW_TESTHUB_CPU_GROUP } 传给 fn；
+ * - 会话内引用计数（含等待会话就绪的任务）归零后给 idleMs 宽限再释放外层会话，期间新任务取消释放并复用；
  * - 外层会话异常退出时拒绝尚未就绪的等待者并重置会话，已开始执行的 fn 只由 fn 自身 Promise 决定。
  */
 export function createLeasePool({
@@ -69,13 +69,12 @@ export function createLeasePool({
     s.settledPromise = (async () => {
       try {
         const mod = await loadResources();
-        const withHeavyLease = mod?.withHeavyLease ?? mod?.default?.withHeavyLease;
-        if (typeof withHeavyLease !== 'function') throw new Error('withHeavyLease is unavailable');
-        await withHeavyLease(async (leaseInfo) => {
-          const env = leaseInfo?.env;
-          s.leaseEnv = env && typeof env === 'object'
-            ? env
-            : (leaseInfo?.token ? { XIAOWANG_HEAVY_LEASE: leaseInfo.token } : {});
+        const withCpuGroup = mod?.withCpuGroup ?? mod?.default?.withCpuGroup;
+        if (typeof withCpuGroup !== 'function') throw new Error('withCpuGroup is unavailable');
+        await withCpuGroup(async (groupInfo) => {
+          s.leaseEnv = typeof groupInfo?.groupName === 'string' && groupInfo.groupName
+            ? { XW_TESTHUB_CPU_GROUP: groupInfo.groupName }
+            : {};
           s.ready = true;
           s.resolveReady(s.leaseEnv);
           await new Promise((resolve) => {
@@ -83,7 +82,6 @@ export function createLeasePool({
             if (s.ending || s.closing || closed) resolve();
           });
         }, {
-          taskId: 'testhub-multi-instance',
           ...(Number.isFinite(hardCapPercent) ? { hardCapPercent } : {}),
         });
       } catch (error) {
@@ -101,7 +99,7 @@ export function createLeasePool({
   };
 
   async function run(fn, { hardCapPercent, signal } = {}) {
-    void signal; // abort 语义由调用方 fn 自己处理，run 只保证租约生命周期覆盖 fn。
+    void signal; // abort 语义由调用方 fn 自己处理，run 只保证外层会话生命周期覆盖 fn。
     if (typeof fn !== 'function') throw new TypeError('leasePool.run requires a function');
     if (closed) throw new Error('lease pool is closed');
     let s = active;

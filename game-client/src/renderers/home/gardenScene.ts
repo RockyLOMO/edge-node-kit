@@ -67,7 +67,7 @@ const PUDDLE_SPOTS: readonly (readonly [number, number, number, number])[] = [
   [1860, 300, 12, 4],
 ];
 
-export function renderGardenBackdrop(tag: string, surface: GardenSurface = NO_GARDEN_SURFACE, butterflies = false): { defs: string; markup: string } {
+export function renderGardenBackdrop(tag: string, surface: GardenSurface = NO_GARDEN_SURFACE, _butterflies = false): { defs: string; markup: string } {
   const x0 = g.minX;
   const visX0 = gardenWallCenterX(g.floorTop);
   const skyX0 = gardenWallCenterX(0);
@@ -274,37 +274,6 @@ export function renderGardenBackdrop(tag: string, surface: GardenSurface = NO_GA
       ${rightFence.join('')}
       <rect x="${x1 - 16}" y="${top - 30}" width="16" height="${bottom - top + 30}" fill="none" stroke="#DFBA8A" stroke-width="1.5"/>
       ${bottomHedge.join('')}
-      ${butterflies ? (() => {
-        const bflies: ReadonlyArray<readonly [number, number, string, string, number, number]> = [
-          [1318, 286, HOME_STYLE.pink.mid, HOME_STYLE.pink.stroke, 5.8, 0],
-          [1432, 294, HOME_STYLE.lavender.mid, HOME_STYLE.lavender.stroke, 6.6, -1.6],
-          [1644, 292, HOME_STYLE.sky.fill, HOME_STYLE.sky.stroke, 7.2, -3.1],
-          [1790, 212, HOME_STYLE.gold.fill, HOME_STYLE.gold.stroke, 6.2, -2.3],
-          [1862, 298, HOME_STYLE.pink.fill, HOME_STYLE.pink.stroke, 7.5, -4.2],
-        ];
-        const bees: ReadonlyArray<readonly [number, number, number, number]> = [
-          [1336, 304, 4.8, -0.7],
-          [1456, 306, 5.4, -2.2],
-          [1624, 302, 5.1, -3.5],
-          [1848, 308, 4.6, -1.4],
-        ];
-        const bfMarkup = bflies.map(([bx, by, fill, stroke, dur, delay], i) => `<g class="garden-butterfly" data-garden-butterfly="${i}" style="--fly-dur:${dur}s;--fly-delay:${delay}s" transform="translate(${bx} ${by})">
-          <g class="garden-bf-drift"><g class="garden-bf-wing">
-            <path d="M0 1 C-13 -14 -14 3 -5 2 Q-6 10 0 3 Q6 10 5 2 C14 3 13 -14 0 1 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
-            <path d="M0 -2 V4 M-1 -2 L-3.5 -5.5 M1 -2 L3.5 -5.5" stroke="#6E4458" stroke-linecap="round" stroke-width="1.2"/>
-          </g></g>
-        </g>`).join('');
-        const beeMarkup = bees.map(([bx, by, dur, delay], i) => `<g class="garden-bee" data-garden-bee="${i}" style="--fly-dur:${dur}s;--fly-delay:${delay}s" transform="translate(${bx} ${by})">
-          <g class="garden-bee-drift">
-            <ellipse class="garden-bee-wing" cx="-2" cy="-5" rx="3.4" ry="2.2" fill="rgba(255,255,255,0.88)" stroke="#93C5FD" stroke-width="0.9"/>
-            <ellipse class="garden-bee-wing" cx="2" cy="-5" rx="3.4" ry="2.2" fill="rgba(255,255,255,0.88)" stroke="#93C5FD" stroke-width="0.9"/>
-            <ellipse cx="0" cy="0" rx="5.6" ry="3.8" fill="#FDE047" stroke="#78350F" stroke-width="1.2"/>
-            <path d="M-2 -3.3 V3.3 M1 -3.6 V3.6" stroke="#78350F" stroke-width="1.5"/>
-            <circle cx="-3.6" cy="-0.8" r="0.7" fill="#451A03"/>
-          </g>
-        </g>`).join('');
-        return bfMarkup + beeMarkup;
-      })() : ''}
     </g>
   </g>`;
   return { defs, markup };
@@ -577,22 +546,40 @@ function petHouse(surface: GardenSurface = NO_GARDEN_SURFACE): Array<{ sortY: nu
   ];
 }
 
-/** 长椅：暖蜜木椅条 + 薄荷粉彩扶手腿（去除粗白贴纸边框；保留 snowCap） */
+/** 长椅：明确正朝南（down）——后背高靠背立柱与斜木条在后、深色坐面投影、向前突出的圆润坐垫前沿、弧形薄荷扶手与前腿稳落前缘 */
 function bench(surface: GardenSurface = NO_GARDEN_SURFACE): { sortY: number; markup: string } {
   const b = g.bench;
   const w = b.maxX - b.minX;
+  const sy = b.sortY;
   return {
-    sortY: 318,
-    markup: `<g class="garden-bench room-prop home-zone-prop" data-home-prop="garden_bench" data-word-en="Bench" data-word-zh="长椅" data-sort-y="318" tabindex="0" role="button" aria-label="Bench 长椅">
-      ${groundShadow((b.minX + b.maxX) / 2, 317, w * 0.52, 5, 'rgba(60,110,65,0.18)')}
-      <path d="M${b.minX + 6} 290 V317 M${b.maxX - 6} 290 V317" stroke="${HOME_STYLE.mint.aqua}" stroke-width="5.2" stroke-linecap="round"/>
-      <path d="M${b.minX + 6} 290 V317 M${b.maxX - 6} 290 V317" stroke="${HOME_STYLE.mint.fill}" stroke-width="2.4" stroke-linecap="round"/>
-      <rect x="${b.minX}" y="262" width="${w}" height="26" rx="7" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.deep}" stroke-width="2"/>
-      <path d="M${b.minX + 4} 270 H${b.maxX - 4} M${b.minX + 4} 279 H${b.maxX - 4}" stroke="${HOME_STYLE.wood.mid}" stroke-width="2.2" stroke-linecap="round"/>
-      <rect x="${b.minX - 2}" y="291" width="${w + 4}" height="15" rx="6" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="2"/>
-      <line x1="${b.minX + 5}" y1="295.5" x2="${b.maxX - 5}" y2="295.5" stroke="${HOME_STYLE.cream}" stroke-width="1.6" stroke-linecap="round" opacity="0.72"/>
-      <rect x="${b.minX + 12}" y="286" width="22" height="10" rx="4.5" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.3"/>
-      ${surface.snow >= 2 ? `<g class="garden-snow-cap" data-snow-cap="bench" opacity="${snowOf(surface).toFixed(2)}"><rect x="${b.minX + 3}" y="262" width="${w - 6}" height="7" rx="3.5" fill="#FFFFFF"/><rect x="${b.minX + 1}" y="292" width="${w - 2}" height="4.5" rx="2.25" fill="#FFFFFF"/></g>` : ''}
+    sortY: sy,
+    markup: `<g class="garden-bench room-prop home-zone-prop" data-home-prop="garden_bench" data-facing="${b.facing}" data-surface-anchor="garden_bench:top" data-word-en="Bench" data-word-zh="长椅" data-sort-y="${sy}" tabindex="0" role="button" aria-label="Bench 长椅">
+      ${groundShadow((b.minX + b.maxX) / 2, sy, w * 0.54, 5.5, 'rgba(60,110,65,0.2)')}
+      <!-- 后排深色支撑腿（在坐面后方，略高形成透视纵深） -->
+      <path d="M${b.minX + 10} 299 V311 M${b.maxX - 10} 299 V311" stroke="${HOME_STYLE.mint.stroke}" stroke-width="4.4" stroke-linecap="round"/>
+      <!-- 靠背两侧高木立柱 -->
+      <rect x="${b.minX + 3}" y="256" width="6" height="36" rx="3" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.6"/>
+      <rect x="${b.maxX - 9}" y="256" width="6" height="36" rx="3" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.6"/>
+      <!-- 正朝南靠背双横木条 -->
+      <rect x="${b.minX}" y="259" width="${w}" height="12" rx="5.5" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.9"/>
+      <line x1="${b.minX + 6}" y1="262.5" x2="${b.maxX - 6}" y2="262.5" stroke="${HOME_STYLE.cream}" stroke-width="1.5" stroke-linecap="round" opacity="0.82"/>
+      <rect x="${b.minX}" y="274" width="${w}" height="11.5" rx="5" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.9"/>
+      <line x1="${b.minX + 6}" y1="277.5" x2="${b.maxX - 6}" y2="277.5" stroke="${HOME_STYLE.cream}" stroke-width="1.4" stroke-linecap="round" opacity="0.72"/>
+      <!-- 坐面（明显向前突出 + 靠背根部阴影带 + 圆润前唇厚度） -->
+      <rect x="${b.minX - 3}" y="287" width="${w + 6}" height="17" rx="6" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="2"/>
+      <rect x="${b.minX - 1}" y="287.5" width="${w + 2}" height="5" rx="2.5" fill="${HOME_STYLE.wood.deep}" opacity="0.16"/>
+      <rect x="${b.minX - 3}" y="299" width="${w + 6}" height="6" rx="3" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.6"/>
+      <line x1="${b.minX + 5}" y1="292.5" x2="${b.maxX - 5}" y2="292.5" stroke="${HOME_STYLE.cream}" stroke-width="1.6" stroke-linecap="round" opacity="0.74"/>
+      <!-- 粉彩小靠枕（紧靠靠背前侧，坐落在座面上） -->
+      <rect x="${b.minX + 10}" y="278" width="22" height="12" rx="5.5" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.4"/>
+      <path d="M${b.minX + 15} 282 H${b.minX + 27}" stroke="${HOME_STYLE.white}" stroke-width="1.4" stroke-linecap="round" opacity="0.72"/>
+      <!-- 两侧薄荷弧形扶手（由后柱向前连至前腿） -->
+      <path d="M${b.minX + 3} 281 Q${b.minX - 3} 282 ${b.minX + 1} 296" fill="none" stroke="${HOME_STYLE.mint.aqua}" stroke-width="4.4" stroke-linecap="round"/>
+      <path d="M${b.maxX - 3} 281 Q${b.maxX + 3} 282 ${b.maxX - 1} 296" fill="none" stroke="${HOME_STYLE.mint.aqua}" stroke-width="4.4" stroke-linecap="round"/>
+      <!-- 前排薄荷椅腿（稳稳承接坐垫前沿下方，绝不穿插到靠背后面） -->
+      <path d="M${b.minX + 4} 303 V316 M${b.maxX - 4} 303 V316" stroke="${HOME_STYLE.mint.aqua}" stroke-width="5.2" stroke-linecap="round"/>
+      <path d="M${b.minX + 4} 303 V316 M${b.maxX - 4} 303 V316" stroke="${HOME_STYLE.mint.fill}" stroke-width="2.2" stroke-linecap="round"/>
+      ${surface.snow >= 2 ? `<g class="garden-snow-cap" data-snow-cap="bench" opacity="${snowOf(surface).toFixed(2)}"><rect x="${b.minX + 3}" y="259" width="${w - 6}" height="6" rx="3" fill="#FFFFFF"/><rect x="${b.minX - 1}" y="288" width="${w + 2}" height="4.5" rx="2.25" fill="#FFFFFF"/></g>` : ''}
     </g>`,
   };
 }
@@ -666,7 +653,44 @@ function poolFront(): { sortY: number; markup: string } {
 /** 泳池前片的排序高度：下水的人（泳池座位的锚点）和小伙伴（水面上的点）都排在它后面 */
 export const GARDEN_POOL_FRONT_SORT_Y = 236;
 
+/** 花园木质秋千：糖果 A 字框架 + 缠绕小花藤 + [data-swing-pendulum] 绕横梁 (0, -98) 平滑摆动 */
+function swing(surface: GardenSurface = NO_GARDEN_SURFACE): { sortY: number; markup: string } {
+  const s = g.swing;
+  const ropeLen = s.seatSurfaceY - s.pivotY; // 78
+  const pivotLocalY = s.pivotY - s.y; // -98
+  return {
+    sortY: s.y,
+    markup: `<g class="garden-swing room-prop home-zone-prop" data-home-prop="garden_swing" data-facing="${s.facing}" data-word-en="Swing" data-word-zh="秋千" data-sort-y="${s.y}" tabindex="0" role="button" aria-label="Swing 秋千" transform="translate(${s.x} ${s.y})">
+      ${groundShadow(0, -1, 38, 6, 'rgba(60,110,65,0.2)')}
+      <!-- 后排支撑斜腿 -->
+      <path d="M-28 ${pivotLocalY + 2} L-36 -10 M28 ${pivotLocalY + 2} L36 -10" stroke="${HOME_STYLE.wood.mid}" stroke-width="5.2" stroke-linecap="round"/>
+      <!-- 顶部横梁（粉彩小花点缀） -->
+      <rect x="-36" y="${pivotLocalY - 4}" width="72" height="9" rx="4.5" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.9"/>
+      <line x1="-29" y1="${pivotLocalY - 1}" x2="29" y2="${pivotLocalY - 1}" stroke="${HOME_STYLE.cream}" stroke-width="1.4" stroke-linecap="round" opacity="0.78"/>
+      <!-- 摆动吊绳与木座板：绕横梁中心 (0, pivotLocalY) 旋转 -->
+      <g class="garden-swing-pendulum" data-swing-pendulum="true" transform="translate(0 ${pivotLocalY})">
+        <line x1="-15" y1="3" x2="-15" y2="${ropeLen}" stroke="#D9A36B" stroke-width="2.4" stroke-linecap="round"/>
+        <line x1="15" y1="3" x2="15" y2="${ropeLen}" stroke="#D9A36B" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="-15" cy="3" r="2.6" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="1.2"/>
+        <circle cx="15" cy="3" r="2.6" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="1.2"/>
+        <!-- 小花结装饰 -->
+        ${petalBlossom(-15, 18, 3.4, HOME_STYLE.pink.fill, HOME_STYLE.pink.stroke)}
+        ${petalBlossom(15, 18, 3.4, HOME_STYLE.pink.fill, HOME_STYLE.pink.stroke)}
+        <!-- 甜粉软垫木座板 -->
+        <rect x="-21" y="${ropeLen - 2}" width="42" height="8" rx="4" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.8"/>
+        <line x1="-15" y1="${ropeLen + 1}" x2="15" y2="${ropeLen + 1}" stroke="${HOME_STYLE.white}" stroke-width="1.4" stroke-linecap="round" opacity="0.72"/>
+      </g>
+      <!-- 前排主支撑斜腿（画在吊绳两侧稳稳落地） -->
+      <path d="M-26 ${pivotLocalY + 2} L-31 0 M26 ${pivotLocalY + 2} L31 0" stroke="${HOME_STYLE.wood.shade}" stroke-width="5.6" stroke-linecap="round"/>
+      <path d="M-26 ${pivotLocalY + 2} L-31 0 M26 ${pivotLocalY + 2} L31 0" stroke="${HOME_STYLE.wood.light}" stroke-width="2" stroke-linecap="round"/>
+      ${petalBlossom(-28, pivotLocalY + 18, 4, HOME_STYLE.pink.mid, HOME_STYLE.pink.stroke)}
+      ${petalBlossom(28, pivotLocalY + 18, 4, HOME_STYLE.gold.fill, HOME_STYLE.gold.stroke)}
+      ${surface.snow >= 2 ? `<rect class="garden-snow-cap" data-snow-cap="swing" x="-34" y="${pivotLocalY - 4.5}" width="68" height="4.8" rx="2.4" fill="#FFFFFF" opacity="${snowOf(surface).toFixed(2)}"/>` : ''}
+    </g>`,
+  };
+}
+
 /** 按脚底高度参与排序的设施（人物、小伙伴和它们有前后） */
 export function renderGardenProps(tag: string, surface: GardenSurface = NO_GARDEN_SURFACE): Array<{ sortY: number; markup: string }> {
-  return [...g.trees.map((t) => tree(t, tag, surface)), ...g.lamps.map((l) => lamp(l, surface)), ...petHouse(surface), bench(surface), fountain(tag), ...g.mats.map((m, i) => mat(m, i)), poolFront()];
+  return [...g.trees.map((t) => tree(t, tag, surface)), ...g.lamps.map((l) => lamp(l, surface)), ...petHouse(surface), bench(surface), swing(surface), fountain(tag), ...g.mats.map((m, i) => mat(m, i)), poolFront()];
 }

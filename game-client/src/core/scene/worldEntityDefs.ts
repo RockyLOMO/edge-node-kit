@@ -123,6 +123,12 @@ export interface BenchDefOptions {
   readonly depthOffset?: number;
 }
 
+/** Centres on the usable plank, excluding the end posts. */
+export function benchSeatOffsets(length: number, count: number, endInset = 0): number[] {
+  const span = length - endInset * 2;
+  return Array.from({ length: count }, (_, i) => -span / 2 + ((i + .5) * span) / count);
+}
+
 /**
  * 共用长椅模板（57 号 §3.3「长椅：共享bench模板，尺寸变体；每个实例独立，不把三张椅连成一个障碍」）：
  * 一条 solid 座面 + 每个座位一个 seat 锚点（id seat_1..n， reservation 用）+ 一个 approach 锚点（在敞开的那一侧：
@@ -142,8 +148,7 @@ export function createBenchDef(opts: BenchDefOptions): GeometryDef {
   const topY = cy - depth / 2;
   const bottomY = cy + depth / 2;
   const anchors: LocalAnchor[] = [];
-  for (let i = 0; i < seats; i++) {
-    const x = -length / 2 + ((i + 0.5) * length) / seats;
+  for (const [i, x] of benchSeatOffsets(length, seats).entries()) {
     anchors.push({ id: `seat_${i + 1}`, kind: 'seat', point: { x, y: cy }, facing: seatFacing });
   }
   const approach = { x: 0, y: cy };

@@ -301,8 +301,14 @@ describe('supermarket.ts 场景接线钉子（图1/2/3/5/6/8/10 + 男女分卫�
     expect(src).toContain('canPlayerBorrowShoppingCart');
     expect(src).toContain('canPlayerPushShoppingCart');
     expect(src).toContain('canPlayerUseRestockTrolley');
-    expect(src).toContain('cartPool.staffPickFromReturn(id)');
-    expect(src).toContain('cartPool.staffDepositOneToRack(id)');
+    // 场景只绑定一份真实车池，实名居民动作到达后才在世界执行器内逐辆取还。
+    const actors = source('src/ui/scene/actor/worldNpcs.ts');
+    expect(src).toContain('worldNpcs.bindMarketCarts({ pool: cartPool, onChanged: draw })');
+    expect(actors).toContain('const carts = this.marketCarts;');
+    expect(actors).toContain('progress.firstContact && carts.pool.staffPickFromReturn(id)');
+    expect(actors).toContain('if (carts.pool.staffDepositOneToRack(id)) carts.onChanged()');
+    expect(actors).not.toContain('staffDepositToRack');
+    expect(actors).not.toContain("staffPickFromReturn('player'");
     expect(src).toContain('marketSeatSpecForStation');
     expect(src).toContain('setExternalWalkStandUpHandler(');
     expect(src).toContain('stepRackSlotPositions(');

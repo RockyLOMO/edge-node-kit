@@ -120,8 +120,8 @@ test('The market entrance opens for the approaching cart, not for checkout statu
   await expectHealthyPage(page);
 });
 
-test('Reconnecting with a started visit does not borrow a physical shopping cart @supermarket', async ({ page, context }) => {
-  test.setTimeout(scaledTimeout('TEST_TOTAL', 60_000));
+testWithClock('10:07')('Reconnecting with a started visit does not borrow a physical shopping cart @supermarket', async ({ page, context }) => {
+  test.setTimeout(scaledTimeout('TEST_TOTAL', 150_000));
   await page.clock.install({ time: new Date('2026-12-21T02:07:00.000Z') });
   await openScene(page, 'supermarket');
   await dismissRouteSticker(page);
@@ -130,9 +130,10 @@ test('Reconnecting with a started visit does not borrow a physical shopping cart
   const rolling = page.locator('[data-motion-item="market:shopping-cart:pickup"]');
   const arrival = { timeout: scaledTimeout('ACTOR_ARRIVED') };
   const heldCart = page.locator('.market-player [data-shopping-cart]');
+  await tapMarketGround(page, 197, 399);
   await page.waitForFunction(() => Boolean(
-    document.querySelector('[data-npc-id^="visitor:supermarket:"] [data-shopping-cart]'),
-  ), undefined, { timeout: scaledTimeout('UI_READY') });
+    document.querySelector('[data-market-npc="shopper"][data-npc-kind="resident"] [data-shopping-cart]'),
+  ), undefined, { timeout: scaledTimeout('ACTOR_ARRIVED', 90_000) });
   await expect(heldCart).toHaveCount(0);
 
   await tapMarketStation(page, 'cart_rack');

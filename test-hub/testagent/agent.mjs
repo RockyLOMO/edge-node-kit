@@ -6,7 +6,7 @@
  * - Hub 给几个 offer 就跑几个（单实例机器 Hub 仍只发单个 offer）；accept 确认后才 prepare，spawn 成功才发 started；
  * - 运行中每 5s 独立 renew，拒绝或连续失败 45s 终止本次子进程树；
  * - done 只回传脱敏有界摘要，失败附脱敏多行 outputTail 并在 done 前尽力上传失败证据（总预算 20s）；
- * - 多实例共享租约（offer.sharedLease）复用外层受管租约与 slot 隔离检出；CPU 准入与槽位数量完全由 Hub 决定；
+ * - 多实例共享 CPU 组（offer.sharedLease）复用外层 withCpuGroup Job Object 会话与 slot 隔离检出；槽位数量、预算排队与 CPU 准入完全由 Hub 决定；
  * - 所有请求带 Bearer 配置 token，只访问回环 http/https，不跟随重定向；
  * - 仅终止自己 spawn 的子进程树（POSIX 进程组 / Windows taskkill /T），绝不按名称或无关 PID 杀进程。
  */
@@ -22,6 +22,7 @@ import { ensureSharedAudio } from './shared-audio.mjs';
 import { sanitizeLogTail, collectFailureEvidence } from '../evidence.mjs';
 import { createLeasePool } from './lease.mjs';
 import { detectGpuInfo } from './gpu-info.mjs';
+import { detectCameraInfo } from './camera-info.mjs';
 import { newTraceId, currentTraceId, runWithTrace, traceLogPrefix } from '../trace-context.mjs';
 import { createErrorLogger } from '../error-log.mjs';
 import { createWarmServerManager } from './warm-servers.mjs';
@@ -335,7 +336,7 @@ async function stopChild(child, exitState, exitPromise) {
 
 /**
  * 单元执行器：只按给定 offer 执行 accept → prepare → commandFor → spawn → started/renew → done，
- * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享租约内跑子进程，并在退出后清理 slot 检出。
+ * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享 CPU 组会话（withCpuGroup）内跑子进程，并在退出后清理 slot 检出。
  */
 export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {}, log = () => {}, toolchainPromise = null }) {
   const tcReady = toolchainPromise ?? (deps.toolchainPromise ?? null);
@@ -891,6 +892,24 @@ export async function runAgent(config,elevated,deps = {}) {
     .then((g) => { if (g && typeof g.model === 'string' && g.model) gpuInfoCache = g; return gpuInfoCache; })
     .catch(() => null);
 
+  // 摄像头硬件（物理/虚拟/无、交互会话标记）低频缓存：启动立即探测一次，之后每 60s 后台异步刷新，不阻塞心跳
+  let cameraInfoCache = null;
+  let cameraRefreshPromise = null;
+  let lastCameraRefreshAtMs = 0;
+  const CAMERA_REFRESH_INTERVAL_MS = 60_000;
+  const refreshCameraInfo = (force = false) => {
+    if (cameraRefreshPromise) return cameraRefreshPromise;
+    if (!force && cameraInfoCache && Date.now() - lastCameraRefreshAtMs < CAMERA_REFRESH_INTERVAL_MS) return Promise.resolve(cameraInfoCache);
+    lastCameraRefreshAtMs = Date.now();
+    cameraRefreshPromise = Promise.resolve()
+      .then(() => (typeof deps.detectCamera === 'function' ? deps.detectCamera() : detectCameraInfo()))
+      .then((c) => { if (c && typeof c.model === 'string' && c.model) cameraInfoCache = c; return cameraInfoCache; })
+      .catch(() => cameraInfoCache)
+      .finally(() => { cameraRefreshPromise = null; });
+    return cameraRefreshPromise;
+  };
+  const cameraFirstReady = refreshCameraInfo(true);
+
   let runner = null;
   let shuttingDown = false;
   let fatal = false;
@@ -993,6 +1012,9 @@ export async function runAgent(config,elevated,deps = {}) {
       } catch { /* statfsSync 失败不带磁盘字段 */ }
       if (!gpuInfoCache) { try { await gpuReady; } catch { /* GPU 读取失败不影响 health */ } }
       if (gpuInfoCache) body.gpu = gpuInfoCache;
+      if (!cameraInfoCache) { try { await Promise.race([cameraFirstReady, sleep(2000)]); } catch { /* 摄像头读取失败不影响 health */ } }
+      void refreshCameraInfo(false);
+      if (cameraInfoCache) body.camera = cameraInfoCache;
       lastHealthBody = body;
       try {
         await postApi('/v1/agent/health', body, { timeoutMs: HEALTH_TIMEOUT_MS, signal: healthAbort.signal });

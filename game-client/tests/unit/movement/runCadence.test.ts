@@ -17,7 +17,7 @@ const unit = (dx: number, dy: number): { x: number; y: number } => {
 };
 
 describe('66 号：人物方向有效步距与步频', () => {
-  it('基准 25 / 44 和位移速度不改；有效步距 walk 水平 26 / 垂直 24、run 水平 48 / 垂直 40，斜向连续插值', () => {
+  it('基准 25 / 44 和位移速度不改；有效步距四向统一 walk 26 / run 48（消除上下步频偏差），斜向插值连续恒定', () => {
     expect(GAIT_SPECS.walk.stride).toBe(25);
     expect(GAIT_SPECS.run.stride).toBe(44);
     expect(GAIT_SPECS.skip.stride).toBe(27);
@@ -25,23 +25,24 @@ describe('66 号：人物方向有效步距与步频', () => {
     expect(ACTOR_JOG_SPEED).toBeGreaterThan(184);
     expect(ACTOR_JOG_SPEED).toBeLessThanOrEqual(184 * 1.06);
 
+    // 75 号 P0-A：旧垂直 24 / 40 叠加 2.5D 地面路程折算使上下走步频偏快约 8%、上下跑偏快约 20%；改为四向统一 26 / 48
     expect(HUMAN_DIRECTIONAL_STRIDE).toEqual({
-      walk: { horizontal: 26, vertical: 24 },
-      run: { horizontal: 48, vertical: 40 },
+      walk: { horizontal: 26, vertical: 26 },
+      run: { horizontal: 48, vertical: 48 },
     });
     expect(directionalHumanStride('walk', 1, 0)).toBeCloseTo(26, 9);
     expect(directionalHumanStride('walk', -1, 0)).toBeCloseTo(26, 9);
-    expect(directionalHumanStride('walk', 0, 1)).toBeCloseTo(24, 9);
-    expect(directionalHumanStride('walk', 0, -1)).toBeCloseTo(24, 9);
+    expect(directionalHumanStride('walk', 0, 1)).toBeCloseTo(26, 9);
+    expect(directionalHumanStride('walk', 0, -1)).toBeCloseTo(26, 9);
     expect(directionalHumanStride('run', 1, 0)).toBeCloseTo(48, 9);
     expect(directionalHumanStride('run', -1, 0)).toBeCloseTo(48, 9);
-    expect(directionalHumanStride('run', 0, 1)).toBeCloseTo(40, 9);
-    expect(directionalHumanStride('run', 0, -1)).toBeCloseTo(40, 9);
-    // 斜向连续插值：按单位方向的水平分量 |dx| / hypot(dx, dy) 在线性两端之间插值（0 垂直、1 水平）
-    expect(directionalHumanStride('walk', 1, 1)).toBeCloseTo(24 + 2 * Math.SQRT1_2, 9);
-    expect(directionalHumanStride('run', 1, 1)).toBeCloseTo(40 + 8 * Math.SQRT1_2, 9);
-    expect(directionalHumanStride('walk', 3, 4)).toBeCloseTo(24 + 2 * 0.6, 9);
-    expect(directionalHumanStride('run', 3, 4)).toBeCloseTo(40 + 8 * 0.6, 9);
+    expect(directionalHumanStride('run', 0, 1)).toBeCloseTo(48, 9);
+    expect(directionalHumanStride('run', 0, -1)).toBeCloseTo(48, 9);
+    // 斜向连续插值：两端同为 26 / 48，任意方向插值结果恒定（四向步频严格一致）
+    expect(directionalHumanStride('walk', 1, 1)).toBeCloseTo(26, 9);
+    expect(directionalHumanStride('run', 1, 1)).toBeCloseTo(48, 9);
+    expect(directionalHumanStride('walk', 3, 4)).toBeCloseTo(26, 9);
+    expect(directionalHumanStride('run', 3, 4)).toBeCloseTo(48, 9);
     expect(directionalHumanStride('skip', 1, 0)).toBe(27);
     expect(directionalHumanStride('walk', 0, 0)).toBe(25);
     expect(directionalHumanStride('run', 0, 0)).toBe(44);
@@ -51,8 +52,8 @@ describe('66 号：人物方向有效步距与步频', () => {
     for (let i = 1; i <= 360; i++) {
       const angle = (i * Math.PI) / 360;
       const cur = directionalHumanStride('run', Math.cos(angle), Math.sin(angle));
-      expect(cur).toBeGreaterThanOrEqual(40 - 1e-9);
-      expect(cur).toBeLessThanOrEqual(48 + 1e-9);
+      expect(cur).toBeCloseTo(48, 9);
+      expect(directionalHumanStride('walk', Math.cos(angle), Math.sin(angle))).toBeCloseTo(26, 9);
       expect(Math.abs(cur - prev)).toBeLessThan(0.15);
       prev = cur;
     }
@@ -67,8 +68,8 @@ describe('66 号：人物方向有效步距与步频', () => {
   });
 
   it.each([
-    ['walk', 60, 26, 24],
-    ['run', 192, 48, 40],
+    ['walk', 60, 26, 26],
+    ['run', 192, 48, 48],
   ] as const)('%s：四向 + 斜向的相位推进、落脚点与 IK 规格共用同一个方向有效步距', (gait, speed, horizontal, vertical) => {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [3, 4], [-3, 4], [1, 1]] as const) {
       const u = unit(dx, dy);
@@ -96,6 +97,7 @@ describe('66 号：人物方向有效步距与步频', () => {
       const groundLen = gait === 'walk' ? perspectiveGroundDistance(endX, endY) : screenLen;
       expect(groundLen / seconds).toBeCloseTo(speed, 6);
       if (gait === 'run') expect(screenLen / seconds).toBeCloseTo(speed, 6);
+      expect(vertical).toBe(horizontal); // 四向同有效步距
       const effective = vertical + (horizontal - vertical) * Math.abs(u.x);
       expect(controller.state.profile, '默认人物不装自定义 profile').toBeUndefined();
       // IK 读的 state.spec 必须是同一个有效步距（前端直接用 gait.spec ?? GAIT_SPECS[kind]）

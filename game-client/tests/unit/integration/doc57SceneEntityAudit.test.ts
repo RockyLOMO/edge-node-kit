@@ -57,6 +57,7 @@ import {
 import { marketAccessSegments } from '../../../src/core/scene/supermarket/marketLayout';
 import { renderMarketStationArtSVG } from '../../../src/renderers/supermarket/marketScene';
 import {
+  TOWN_ACTIVITY_ANCHORS,
   TOWN_NAV_CELL,
   TOWN_TREE_TRUNK_DEF_ID,
   TOWN_WORLD_W,
@@ -565,12 +566,27 @@ describe('57 T05: scene entity registries live with the scene definition', () =>
     expect(buildings).toHaveLength(26);
     for (const b of buildings) expect(anchors(b, 'portal').length, b.instanceId).toBeGreaterThan(0);
     expect(buildNavGridCellSize()).toBe(TOWN_NAV_CELL);
-    // 锚点来自现有锚点表（townAnchors 的 owner）：长椅 2 座 + 接近点，公园长椅多一个活动点，喷泉有两个活动 / 观赏点，站牌有等候点和 3 个排队位
+    // 长椅保留 2 座与公共接近点。居民活动和玩家观察有自己在实体上的站位。
     const byId = (id: string) => a.rows.find((r) => r.instanceId === id)!;
     expect(anchors(byId('town:prop_res_bench_n'), 'seat').map((x) => x.id)).toEqual(['seat_1', 'seat_2']);
     expect(anchors(byId('town:prop_res_bench_n'), 'approach').map((x) => x.id)).toEqual(['approach']);
-    expect(anchors(byId('town:prop_park_bench'), 'approach').map((x) => x.id)).toEqual(['approach', 'approach_2']);
-    expect(anchors(byId('town:prop_fountain'), 'approach').map((x) => x.id)).toEqual(['approach', 'approach_2']);
+    const activityAt = (owner: string, ids: readonly string[]) => {
+      const spots = TOWN_ACTIVITY_ANCHORS.filter(a => a.owner === owner);
+      expect(spots.map(a => a.id)).toEqual(ids);
+      return spots.map(({ x, y }) => ({ x, y }));
+    };
+    const standsAt = (id: string) => anchors(byId('town:prop_' + id), 'approach')
+      .map(a => ({ id: a.id, world: a.world }));
+    const publicBench = benchSeatAnchors().find(a => a.id === 'park_bench_approach')!;
+    expect(standsAt('park_bench')).toEqual([
+      { x: publicBench.x, y: publicBench.y },
+      ...activityAt('park_bench', ['t_park_bench', 't_picnic', 't_patchwork']),
+    ].map((world, i) => ({ id: i ? 'approach_' + (i + 1) : 'approach', world })));
+    expect(standsAt('fountain')).toEqual([
+      ...activityAt('fountain', ['t_mayor', 't_fountain_view', 't_sketch_view', 't_clock_view', 't_plaza_guide', 't_plaza_kite'])
+        .map((world, i) => ({ id: i ? 'approach_' + (i + 1) : 'approach', world })),
+      { id: 'inspect', world: { x: 1900, y: 1502 } },
+    ]);
     const busStop = a.rows.find((r) => r.instanceId.startsWith('town:prop_bus_stop_') && !r.instanceId.includes('_bench') && !r.instanceId.includes('_shelter') && !r.instanceId.includes('_board'))!;
     expect(anchors(busStop, 'approach').map((x) => x.id).sort()).toEqual(['approach', 'queue_1', 'queue_2', 'queue_3']);
     // 座位是真实坐标：benchSeatAnchors 的世界点就是解析出来的世界点

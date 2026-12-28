@@ -12,7 +12,7 @@ import { mandatoryRegressionTests, phaseFor, readRegressionManifest } from './re
 import { sha256 } from './regression-evidence.mjs';
 
 // 60 号 §8.1 / §8.2：动态视觉用例的选择规则和清单都只有一份（纯 .mjs，工具链不能 import .ts），
-// 由 game-client/tests/unit/rendering/dynamicVisualSelection.test.ts 生成并逐字核对，TS 侧（core/planner.ts）和它逐条对拍。
+// 由 game-client/tests/dynamic-visual/manifest-source.ts 生成（node tools/testing/update-baselines.mjs dynamic-manifest），dynamicVisualSelection.test.ts 逐字核对，TS 侧（core/planner.ts）和它逐条对拍。
 // 按需加载：夹具仓库 / 老分支没有 dynamic-visual 目录，计划里也不出现 dynamicVisual 这一段（证据键和以前一字不差）
 let dvSelection = null;
 try {
@@ -781,7 +781,7 @@ export async function createPlan({
       ...blocked,
       ...(regression?.problems ?? []),
       // 60 号 §8.2：清单过期（场景 / adapter / 协议源文件改了没重新生成）或声明的依赖消失了，这一轮挡住，
-      // 重新生成清单（UPDATE_DYNAMIC_VISUAL_MANIFEST=1，见 game-client/tests/unit/rendering/dynamicVisualSelection.test.ts 头注）再跑
+      // 重新生成清单（node tools/testing/update-baselines.mjs dynamic-manifest，见 manifest-source.ts 头注）再跑
       ...(dynamic?.stale ? dynamic.problems : []),
       ...(dynamic && !dynamic.stale ? dynamic.problems : []),
     ],

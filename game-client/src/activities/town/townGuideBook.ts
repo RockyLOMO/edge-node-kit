@@ -7,6 +7,7 @@
  * - 严禁任何一键传送按钮（绝不调用 game.go / game.goScene）。
  */
 import type { Game } from '../../game';
+import { resolveResidentProfile } from '../../core/actor/residentProfile';
 import { HUMAN_NPC_IDS } from '../../core/actor/humanNpcs';
 import { storyDone } from '../../core/education/progress';
 import { bilingual } from '../../ui/education/bilingual';
@@ -15,6 +16,7 @@ import { candyBtn, openModal, type ModalHandle } from '../../ui/feedback';
 import { npcAvatar } from '../../ui/kit';
 import { residentStatus, residentStatusLines } from '../../ui/scene/actor/residentStatus';
 import { worldNpcs } from '../../ui/scene/actor/worldNpcs';
+import { residentStoryPage } from '../../ui/scene/actor/residentStoryPage';
 
 type GuideChapterId = 'guide' | 'residents' | 'shopping' | 'bank' | 'milestones' | 'stories' | 'discoveries';
 
@@ -38,6 +40,11 @@ const STORY_IDS = [
   'story_p2_flower_show',
   'story_p2_open_day',
 ] as const;
+
+export function guideStoryIds(content: Game['content']): readonly string[] {
+  const chains = [...content.questCatalog.byChain.values()].flat().filter((t) => t.kind === 'story');
+  return [...new Set([...STORY_IDS, ...chains.map((t) => t.id)])];
+}
 
 export function openTownGuideBook(game: Game): ModalHandle {
   const lang = () => game.s.settings.languageMode;
@@ -82,7 +89,7 @@ export function openTownGuideBook(game: Game): ModalHandle {
         speakCard(
           'Welcome to Starry Town!',
           '欢迎来到星语小镇！',
-          'Walk through your front door to explore Dream Town. Visit the Supermarket, Starlight Bank, Bakery, and Magic Garden on foot!',
+          'Walk through your front door to explore Starry Town. Visit the Supermarket, Starlight Bank, Bakery, and Magic Garden on foot!',
           '从玄关家门走出去就能逛星语小镇啦！可以自己步行去星光超市、星光银行、面包房和魔法花园。',
           '🏡',
         ),
@@ -104,9 +111,9 @@ export function openTownGuideBook(game: Game): ModalHandle {
     }
 
     if (chapter === 'residents') {
-      // 显式预热：打开居民手册时把 17 位的时间线一次编好（查询本身不触发编译）
+      // 短预算预热，名单不等待路线编译，余下位置由同一世界服务补齐。
       worldNpcs.prewarm(HUMAN_NPC_IDS);
-      // 17 位实名居民：名字、职业、此刻在哪、在做什么、下一时段、营业时间（只读，不能传送）
+      // 25 位实名居民：名字、职业、此刻在哪、在做什么、下一时段、营业时间（只读，不能传送）
       return h(
         'div',
         { class: 'tgb-page', 'data-tgb-chapter': 'residents' },
@@ -119,22 +126,25 @@ export function openTownGuideBook(game: Game): ModalHandle {
           'ul',
           { class: 'tgb-resident-list' },
           ...HUMAN_NPC_IDS.map((id) => {
-            const def = c.npcs.get(id);
+            const profile = resolveResidentProfile(c, id);
+            if (!profile) return null;
+            const def = profile.definition;
+            const { line, memories } = residentStoryPage(game, profile);
             const status = residentStatus(id);
-            if (!def || !status) return null;
             return h(
               'li',
-              { class: `tgb-resident is-${status.state}`, 'data-tgb-resident': id },
+              { class: `tgb-resident is-${status?.state ?? 'pending'}`, 'data-tgb-resident': id },
               npcAvatar(game, id, 46, true),
               h(
                 'div',
                 { class: 'tgb-resident-copy' },
                 h('strong', null, label(def.en, def.name)),
                 def.titleEn || def.titleZh ? h('p', { class: 'muted small' }, label(def.titleEn ?? '', def.titleZh ?? '')) : null,
-                // 43 号 H17：每位居民一句偏好 + 两句自我介绍（中英文对照，来自内容）
+                // 三段故事与主动交谈读取同一人物档案。
                 def.preference ? h('p', { class: 'tgb-resident-pref' }, '💛 ', label(def.preference.en, def.preference.zh)) : null,
-                ...(def.story ?? []).map((entry) => h('p', { class: 'tgb-resident-story' }, label(entry.en, entry.zh))),
-                ...residentStatusLines(status, lang()),
+                h('p', { class: 'tgb-resident-story', 'data-beat-id': line.beatId }, label(line.en, line.zh)),
+                memories,
+                h('div', { 'data-resident-presence': id }, ...(status ? residentStatusLines(status, lang()) : [])),
               ),
             );
           }),
@@ -222,17 +232,20 @@ export function openTownGuideBook(game: Game): ModalHandle {
     }
 
     if (chapter === 'stories') {
-      const doneCount = STORY_IDS.filter((id) => storyDone(s.progress, id)).length;
+      const stories = guideStoryIds(c);
+      const confirmed = game.play?.confirmedProgress;
+      const completed = (id: string) => !!confirmed && storyDone(confirmed, id);
+      const doneCount = stories.filter(completed).length;
       return h(
         'div',
         { class: 'tgb-page', 'data-tgb-chapter': 'stories' },
-        h('p', { class: 'tgb-summary' }, label(`Completed ${doneCount} / ${STORY_IDS.length} stories`, `已完成 ${doneCount} / ${STORY_IDS.length} 个小镇故事`)),
+        h('p', { class: 'tgb-summary' }, label(`Completed ${doneCount} / ${stories.length} stories`, `已完成 ${doneCount} / ${stories.length} 个小镇故事`)),
         h(
           'ul',
           { class: 'tgb-story-list' },
-          ...STORY_IDS.map((id) => {
+          ...stories.map((id) => {
             const t = c.templates.get(id);
-            const done = storyDone(s.progress, id);
+            const done = completed(id);
             return h(
               'li',
               { class: `tgb-story-row${done ? ' is-done' : ''}` },
@@ -321,8 +334,23 @@ export function openTownGuideBook(game: Game): ModalHandle {
     actions: [],
     onClose: () => {
       offSub();
+      offPresence();
       game.voice.stop();
     },
+  });
+  const rendered = new WeakMap<HTMLElement, string>();
+  const offPresence = worldNpcs.onPresenceUpdate(() => {
+    if (chapter !== 'residents' || !root.isConnected) return;
+    for (const node of root.querySelectorAll<HTMLElement>('[data-resident-presence]')) {
+      const status = residentStatus(node.dataset.residentPresence!);
+      if (!status) continue;
+      const key = JSON.stringify(status);
+      if (key === rendered.get(node)) continue;
+      rendered.set(node, key);
+      node.replaceChildren(...residentStatusLines(status, lang()));
+      const row = node.closest('[data-tgb-resident]');
+      if (row) row.className = `tgb-resident is-${status.state}`;
+    }
   });
   const offSub = game.subscribe(() => {
     if (document.body.contains(root)) render();

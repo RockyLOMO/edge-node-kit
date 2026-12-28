@@ -21,13 +21,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 const jobsCli = resolve(here, '..', 'jobs.mjs');
 const repoRoot = resolve(here, '..', '..', '..');
 
+const stateModuleUrl = new URL('../../agent/state.mjs', import.meta.url).href;
+
 const FIXTURE = `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { repoContext } from ${JSON.stringify(stateModuleUrl)};
 const root = process.cwd();
+const runtimeRoot = repoContext(root).runtime;
 const runId = process.env.XW_VERIFY_RUN_ID;
 const jobId = process.env.XW_JOBS_JOB_ID;
 const scenario = process.env.XW_TEST_SCENARIO || 'pass';
-const jobDir = join(root, '.git', 'agent-runtime', 'jobs', jobId);
+const jobDir = join(runtimeRoot, 'jobs', jobId);
 const state = JSON.parse(readFileSync(join(jobDir, 'state.json'), 'utf8'));
 const argv = process.argv.slice(2);
 const scopeIndex = argv.indexOf('--scope');
@@ -55,7 +59,7 @@ if (scope === 'slow' && slowRelease) {
   }
   if (!existsSync(slowRelease)) throw new Error('slow fixture was never released');
 }
-const reportDir = join(root, '.git', 'agent-runtime', 'reports', runId);
+const reportDir = join(runtimeRoot, 'reports', runId);
 mkdirSync(reportDir, { recursive: true });
 const reportPath = join(reportDir, 'report.json');
 const baseReport = {
@@ -147,10 +151,10 @@ function makeFixture(t, extra = {}) {
     XW_JOBS_VERIFY_ENTRY: fixture,
     ...extra,
   });
-  const jobsRoot = jobsRootFor(repo);
   const savedRuntime = process.env.XIAOWANG_AGENT_RUNTIME;
   const savedLease = process.env.XIAOWANG_HEAVY_LEASE;
   process.env.XIAOWANG_AGENT_RUNTIME = runtime;
+  const jobsRoot = jobsRootFor(repo);
   delete process.env.XIAOWANG_HEAVY_LEASE;
   t.after(() => {
     if (savedRuntime === undefined) delete process.env.XIAOWANG_AGENT_RUNTIME; else process.env.XIAOWANG_AGENT_RUNTIME = savedRuntime;
@@ -201,7 +205,8 @@ test('J01 start 快速返回（<5s），真实报告与退出码一致，事件�
   const { info, elapsedMs } = await startViaCli(fx, ['--scope', 'fast']);
   assert.ok(elapsedMs < 5000, `start took ${elapsedMs} ms`);
   assert.equal(info.status, 'QUEUED');
-  assert.match(info.paths.state, /agent-runtime[\\/]jobs/);
+  assert.ok(info.paths.state.startsWith(fx.jobsRoot), `job state must live under isolated jobsRoot: ${info.paths.state}`);
+  assert.ok(!info.paths.state.includes(`${fx.repo}\\.git`), 'job state must not be written inside .git');
   assert.ok(existsSync(info.paths.stdout));
   assert.ok(existsSync(info.paths.events));
   const result = runCli(['result', info.jobId, '--json'], { cwd: fx.repo, env: fx.env });

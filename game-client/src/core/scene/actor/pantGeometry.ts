@@ -19,6 +19,10 @@ export interface PantGeomSpec {
   readonly hemPathT: number;
   /** 裤筒宽度（fill 描边宽度） */
   readonly width: number;
+  /** 裤片外轮廓顶端（大腿根）宽度，缺省等于 width */
+  readonly topWidth?: number;
+  /** 裤片外轮廓裤脚平口宽度，缺省等于 width */
+  readonly hemWidth?: number;
 }
 
 export interface LegLocalRest {

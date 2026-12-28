@@ -30,15 +30,17 @@ import { kitchenCategory, kitchenSteps } from '../../../../shared/kitchen/kitche
 import { SpeechChunker, englishPrefixOf, splitBilingualReply } from '../../../../shared/phone/phoneChat';
 import { sumCash } from '../../core/economy/currency';
 import { cleanText } from '../../core/save/default';
+import { resolveResidentProfile } from '../../core/actor/residentProfile';
+import { residentStoryPage } from '../../ui/scene/actor/residentStoryPage';
 import { HUMAN_NPC_IDS, resolveHumanNpcId, type HumanNpcId } from '../../core/actor/humanNpcs';
 import { physicalOfSave } from '../../core/inventory/inventory';
 import { stickerUnlockHint as stickerUnlockHintText } from '../../core/education/progress';
-import { canStart, offerWishes, offeredStories, questStepScene, stepText } from '../../core/education/quests';
+import { canStart, draftOf, offerWishes, offeredStories, questStepScene, stepText } from '../../core/education/quests';
 import { hashSeed, makeId } from '../../core/rng';
 import { HOME_DISHES } from '../../core/inventory/shopCatalog';
 import { recipeCards, recipeFilters, filterRecipes, type RecipeFilter } from '../../ui/kitchen/recipeBook';
 import { homeRecipeChoices, recipeShoppingList, renderRecipeShoppingRows } from '../kitchen/recipeShoppingView';
-import { inviteMeal } from '../home/mealVisit';
+import { cancelMealInvitation, inviteMeal, mealInvitationStatus } from '../home/mealVisit';
 import { tierLabel, tierOf } from '../../core/education/tiers';
 import { ApiError, NetworkError } from '../../auth/api';
 import { renderFoodSVG, renderIngredientSVG } from '../../renderers/kitchen/food';
@@ -54,10 +56,11 @@ import {
 import { bilingual } from '../../ui/education/bilingual';
 import { presentAppointments } from '../../core/scene/boutique/appointments';
 import { cardFor, exportPhoto, photoActions } from './photoActions';
+import { createPhoneCameraBooth, type CameraBoothHandle } from './cameraBooth';
 import { h, mount, svgNode } from '../../ui/dom';
 import { candyBtn, celebrate, flyCoinsFrom, motionOn, openModal, showSuccessToast, toast, type ModalHandle } from '../../ui/feedback';
 import { npcAvatar, pendingStoryChoice, residentName, sceneName, stickerNode } from '../../ui/kit';
-import { residentStatus, residentStatusLines } from '../../ui/scene/actor/residentStatus';
+import { residentMeetingHint, residentStatus, residentStatusLines } from '../../ui/scene/actor/residentStatus';
 import { worldNpcs } from '../../ui/scene/actor/worldNpcs';
 import { requestLocateResident } from '../../ui/scene/actor/residentLocate';
 import { setHudPhoneUnreadCount } from '../../ui/shell';
@@ -100,7 +103,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'photos', icon: '🖼️', en: 'Photos', zh: '相册', accent: '#F43F5E' },
   { id: 'recipes', icon: '📖', en: 'Recipes', zh: '食谱', accent: '#14B8A6' },
   { id: 'kidsTv', icon: '📺', en: 'Kids TV', zh: '儿童频道', accent: '#F97316', placeholder: true },
-  { id: 'camera', icon: '📷', en: 'Camera', zh: '相机', accent: '#8B5CF6', placeholder: true },
+  { id: 'camera', icon: '📷', en: 'Camera', zh: '相机', accent: '#8B5CF6' },
   { id: 'browser', icon: '🌐', en: 'Browser', zh: '浏览器', accent: '#64748B', placeholder: true },
 ];
 
@@ -159,7 +162,7 @@ export const STAR_PHONE_CONTACTS: readonly StarPhoneContact[] = [
     greetingEn: 'Welcome to Magic Bakery! What sweet treat would you like?',
     greetingZh: '欢迎来魔法面包房！甜甜圈、蛋糕和奶茶刚刚烤好哦。',
     whereEn: 'Walk to Market Square (NE) → Magic Bakery.',
-    whereZh: '去小镇东北角「超市与甜品街」的甜甜圈魔法屋找我吧。',
+    whereZh: '去小镇东北角「超市与甜品街」的魔法面包房找我吧。',
     accent: '#F59E0B',
   },
   {
@@ -178,7 +181,7 @@ export const STAR_PHONE_CONTACTS: readonly StarPhoneContact[] = [
     npcId: 'lily',
     nameEn: 'Miss Lily',
     nameZh: '莉莉姐姐',
-    roleEn: 'Fashion designer',
+    roleEn: 'Fashion Designer',
     roleZh: '星光时尚馆设计师',
     greetingEn: 'Welcome to Starry Fashion House! Try any dress at the Magic Mirror.',
     greetingZh: '欢迎来星光时尚馆！在魔镜前可以免费试穿所有漂亮衣服哦。',
@@ -231,6 +234,26 @@ for (const c of STAR_PHONE_CONTACTS) {
   }
 }
 
+// Only these existing contacts have a messaging/calling persona. Knowing a resident does not grant SMS access.
+export function residentContacts(content: Game['content']): readonly StarPhoneContact[] {
+  const contacts = [...STAR_PHONE_CONTACTS];
+  for (const id of HUMAN_NPC_IDS) {
+    if (STAR_PHONE_CONTACTS.some((c) => c.npcId === id)) continue;
+    const profile = resolveResidentProfile(content, id);
+    if (!profile) continue;
+    const { definition, home, story } = profile;
+    contacts.push({
+      npcId: id, nameEn: definition.en, nameZh: definition.name,
+      roleEn: definition.titleEn ?? 'Neighbour', roleZh: definition.titleZh ?? '邻居',
+      greetingEn: story.intro.en, greetingZh: story.intro.zh,
+      whereEn: home.unitNo ? `Apartment ${home.unitNo}` : home.doorLabelEn,
+      whereZh: home.unitNo ? `星光公寓 ${home.unitNo} 室` : home.doorLabelZh,
+      accent: '#0F766E',
+    });
+  }
+  return contacts;
+}
+
 export function isStarPhoneRinging(game: Game): boolean {
   if (!game.hasProfile) return false;
   return !game.s.progress.storyFlags['star_phone_welcomed'];
@@ -254,7 +277,7 @@ function walkingRouteHint(sceneId: string, sceneLabelZh: string): { en: string; 
   const routes: Record<string, { en: string; zh: string }> = {
     home: { en: 'Walk to Home & Magic Lane (NW) → My Secret House.', zh: '步行去小镇西北角 → 我的秘密小屋。' },
     supermarket: { en: 'Walk to Market Square (NE) → Star Supermarket.', zh: '步行去小镇东北角 → 星光超市。' },
-    bakery: { en: 'Walk to Market Square (NE) → Magic Bakery.', zh: '步行去小镇东北角 → 甜甜圈魔法屋。' },
+    bakery: { en: 'Walk to Market Square (NE) → Magic Bakery.', zh: '步行去小镇东北角 → 魔法面包房。' },
     boutique: { en: 'Walk to Market Square (NE) → Starry Fashion House.', zh: '步行去小镇东北角 → 星光时尚馆。' },
     shop: { en: 'Walk to Market Square (NE) → Home & Living.', zh: '步行去小镇东北角 → 家居生活馆。' },
     hair_salon: { en: 'Walk to Home & Magic Lane (NW) → Starlight Beauty Salon.', zh: '步行去小镇西北角 → 星光美容院。' },
@@ -404,11 +427,17 @@ export function openStarPhone(
   let workDraft: string | null = null;
   let workMessage: HTMLElement | null = null;
   let invitePending = false;
+  const contacts = residentContacts(game.content);
   const recipeScroll = new Map<string, number>();
   const photoUrls: string[] = [];
   let dialingContact: StarPhoneContact | null = null;
   let dialState: 'idle' | 'dialing' | 'failed' = 'idle';
   let dialTimer: number | null = null;
+  let cameraBooth: CameraBoothHandle | null = null;
+  const disposeCameraBooth = () => {
+    cameraBooth?.dispose();
+    cameraBooth = null;
+  };
   // M3 `6.2 / T19：短信会话滚动锚点稳定状态
   let threadScrollInitializedFor: string | null = null;
   let lastRenderedThreadKey = '';
@@ -801,6 +830,7 @@ export function openStarPhone(
     history.push(from);
     if (history.length > 24) history.shift();
     applyView(to);
+    if (to.app !== 'camera') disposeCameraBooth();
     leaveThreadIfNeeded(from, to);
     render();
   };
@@ -811,6 +841,7 @@ export function openStarPhone(
     dialState = 'idle';
     const to: PhoneView = { app: 'home', sender: null, contact: null, sticker: null, photo: null, dish: null };
     applyView(to);
+    disposeCameraBooth();
     leaveThreadIfNeeded(from, to);
     render();
   };
@@ -826,6 +857,7 @@ export function openStarPhone(
     if (history.length) {
       const to = history.pop()!;
       applyView(to);
+      if (to.app !== 'camera') disposeCameraBooth();
       leaveThreadIfNeeded(from, to);
       render();
       return;
@@ -854,7 +886,7 @@ export function openStarPhone(
     render();
     try {
       if (!(await ensureServerRevision())) {
-        chatError = '存档同步中，请稍点重试。';
+        chatError = '存档同步中，请稍后重试。';
         return;
       }
       const res = await game.account.api.getPhoneChatHistory(game.s.profile.characterId, npcId);
@@ -1029,12 +1061,35 @@ export function openStarPhone(
     else if (appId === 'weather' && !weatherData && !weatherLoading) void loadWeather();
   };
 
+  const updateMeeting = (line: HTMLElement, now = worldClock.now()) => {
+    const { spStoryMeeting: id, spMeetingMap: map } = line.dataset;
+    if (!id || !map) return;
+    const person = game.content.npcs.get(id);
+    const hint = residentMeetingHint(id, map, now);
+    if (person && hint) line.replaceChildren(label(`${person.en} · ${hint.en}`, `${person.name} · ${hint.zh}`));
+  };
   const phoneTime = (): string => formatMinuteOfDay(localMinuteOfDay(worldClock.now()));
   const refreshPhoneTime = () => {
     const clock = root.querySelector('.sp-clock');
     const time = phoneTime();
     if (clock && clock.textContent !== time) clock.textContent = time;
     const now = worldClock.now();
+    for (const line of root.querySelectorAll<HTMLElement>('[data-sp-story-meeting]')) updateMeeting(line, now);
+    const live = root.querySelector<HTMLElement>('[data-sp-live-presence]');
+    if (live && selectedContactId) {
+      const current = residentStatus(selectedContactId, now);
+      if (current) live.replaceChildren(...residentStatusLines(current, lang()));
+    }
+    const status = root.querySelector<HTMLElement>('[data-sp-meal-state]');
+    if (status && selectedContactId && currentApp === 'contacts' && !invitePending) {
+      const meal = mealInvitationStatus(game, selectedContactId);
+      if (status.dataset.spMealState !== meal.state) {
+        const scroll = status.closest('.sp-app-body')?.scrollTop ?? 0;
+        render();
+        const body = root.querySelector<HTMLElement>('.sp-contact-detail-view');
+        if (body) body.scrollTop = scroll;
+      } else if (meal.state === 'coming') status.replaceChildren(label(meal.en, meal.zh));
+    }
     for (const row of root.querySelectorAll<HTMLElement>('[data-sp-appointment-until]')) {
       if (now >= Number(row.dataset.spAppointmentUntil)) row.remove();
     }
@@ -1131,8 +1186,13 @@ export function openStarPhone(
 
     // M3 `6.3 / T20 + `16.2：联系人详情页（整合原朋友好感度与喜好信息，清晰无重叠，严禁传送）
     if (selectedContactId) {
-      const c = STAR_PHONE_CONTACTS.find((x) => x.npcId === selectedContactId) ?? STAR_PHONE_CONTACTS[0];
+      const c = contacts.find((x) => x.npcId === selectedContactId) ?? contacts[0];
+      const canCall = STAR_PHONE_CONTACTS.some((x) => x.npcId === c.npcId);
+      const meal = parseHash().parts[0] === 'home' ? mealInvitationStatus(game, c.npcId) : null;
       const npcDef = game.content.npcs.get(c.npcId);
+      worldNpcs.prewarm([c.npcId]);
+      const profile = resolveResidentProfile(game.content, c.npcId);
+      const story = profile && residentStoryPage(game, profile);
       const card = cardFor(game, c.npcId);
       const affinity = game.s.npcs.friendship[c.npcId] ?? 0;
       const hearts = Math.min(5, Math.max(1, Math.ceil(affinity / 2)));
@@ -1147,18 +1207,29 @@ export function openStarPhone(
           h('p', { class: 'sp-detail-role' }, label(c.roleEn, c.roleZh)),
           h('div', { class: 'sp-detail-hearts', 'aria-label': `Friendship ${affinity}` }, '❤️'.repeat(hearts), ` ${affinity}`),
         ),
+        h(
+          'div',
+          { class: 'sp-detail-actions sp-contact-quick-actions' },
+          canCall ? candyBtn(['💬 ', label('Message', '发短信')], 'mint', () => {
+            navigate({ app: 'messages', sender: c.npcId, contact: null });
+            void loadThread(c.npcId, false);
+          }, { class: 'btn-sm', 'data-sp-msg': c.npcId }) : null,
+          canCall ? candyBtn(['📞 ', label('Call', '打电话')], 'cream', () => startSimulatedCall(c), {
+            class: 'btn-sm',
+            'data-sp-call': c.npcId,
+          }) : null,
+        ),
         card ? candyBtn(label('A memory for you ♡','给你的一张纪念卡'),'cream',
           () => navigate({ app:'photos', photo:card, contact:null }), { 'data-sp-contact-card':c.npcId }) : null,
         (() => {
           // 此刻在哪、在做什么、下一时段（只读：不能从这里传送或领奖）；显式预热这一位的时间线
-          worldNpcs.prewarm([c.npcId]);
           const status = residentStatus(c.npcId);
           if (!status) return null;
           return h(
             'div',
             { class: 'sp-detail-card', 'data-sp-contact-now': c.npcId },
             h('strong', null, label('Right Now', '此刻')),
-            ...residentStatusLines(status, lang()),
+            h('div', { 'data-sp-live-presence': c.npcId }, ...residentStatusLines(status, lang())),
             // 43 号 `14.4：「在哪儿」只把镜头平滑移到这位居民此刻的真实位置，不传送、不加速、不改日程；
             // 居民在另一张地图或在自己家里时只提示一句话，不移镜头
             candyBtn(label('📍 Where?', '📍 在哪儿'), 'cream', () => {
@@ -1213,38 +1284,40 @@ export function openStarPhone(
                 h('p', { class: 'sp-sms-zh' }, npcDef.likes.map((liked) => game.content.word(liked)?.zh ?? game.content.item(liked)?.zh ?? liked).join(' · ')),
               )
             : null,
-        npcDef?.story?.length
+        story
           ? h(
               'div',
               { class: 'sp-detail-card', 'data-sp-contact-story': c.npcId },
               h('strong', null, label('About', 'TA 的自我介绍')),
-              ...npcDef.story.map((entry) => h('p', { class: 'sp-story-line' }, h('span', { class: 'sp-sms-en', lang: 'en' }, entry.en), h('span', { class: 'sp-sms-zh' }, entry.zh))),
+              h('p', { class: 'sp-story-line', 'data-beat-id': story.line.beatId },
+                h('span', { class: 'sp-sms-en', lang: 'en' }, story.line.en), h('span', { class: 'sp-sms-zh' }, story.line.zh)),
+              story.memories,
             )
           : null,
+        meal ? h('p', { class: 'sp-detail-card', role: 'status', 'data-sp-meal-state': meal.state }, label(meal.en, meal.zh)) : null,
         h(
           'div',
           { class: 'sp-detail-actions' },
-          candyBtn(label('Message', '💬 发短信'), 'mint', () => {
-            navigate({ app: 'messages', sender: c.npcId, contact: null });
-            void loadThread(c.npcId, false);
-          }, { class: 'btn-sm', 'data-sp-msg': c.npcId }),
-          candyBtn(label('Call', '📞 打电话'), 'cream', () => startSimulatedCall(c), {
-            class: 'btn-sm',
-            'data-sp-call': c.npcId,
-          }),
-          parseHash().parts[0] === 'home' && affinity > 0
-            ? candyBtn(label('Invite for a meal', '邀请来吃饭'), 'cream', async () => {
+          meal && meal.state !== 'seated' && meal.state !== 'served'
+            ? candyBtn(meal.state === 'coming' ? label('Cancel invitation', '取消邀请') : label('Invite for a meal', '邀请来吃饭'), 'cream', async () => {
               if (invitePending) return;
               invitePending = true;
               render();
               try {
-                const sent = await inviteMeal(game, c.npcId);
-                if (sent) toast(label('Invitation sent', '已送出用餐邀请'), 'info');
+                if (meal.state === 'coming') {
+                  if (await cancelMealInvitation(game, c.npcId)) toast(label('Invitation cancelled', '已取消邀请'), 'info');
+                } else if (await inviteMeal(game, c.npcId)) {
+                  const status = mealInvitationStatus(game, c.npcId);
+                  toast(label(status.en, status.zh), 'info');
+                }
               } finally {
                 invitePending = false;
                 render();
               }
-            }, { disabled: invitePending, 'data-sp-meal-invite': c.npcId })
+            }, {
+              disabled: invitePending || (meal.state !== 'ready' && meal.state !== 'coming'),
+              [meal.state === 'coming' ? 'data-sp-meal-cancel' : 'data-sp-meal-invite']: c.npcId,
+            })
             : null,
         ),
       );
@@ -1254,8 +1327,14 @@ export function openStarPhone(
     return h(
       'div',
       { class: 'sp-app-body sp-contacts-list', 'data-sp-screen': 'contacts' },
-      ...STAR_PHONE_CONTACTS.map((c) =>
-        h(
+      ...contacts.map((c) => {
+        const transit = worldNpcs.presence(c.npcId)?.transit;
+        const activeMeal = game.save?.inventory.physical?.kitchenV1?.visit;
+        const role = activeMeal?.npcId === c.npcId
+          ? mealInvitationStatus(game, c.npcId)
+          : transit?.state === 'riding' ? { en: 'On the bus', zh: '正在坐公交' }
+          : transit?.state === 'waiting' ? { en: 'Waiting for the bus', zh: '正在等公交' } : null;
+        return h(
           'button',
           {
             type: 'button',
@@ -1271,11 +1350,11 @@ export function openStarPhone(
             'div',
             { class: 'sp-contact-info' },
             h('strong', { class: 'sp-contact-name' }, label(c.nameEn, c.nameZh)),
-            h('span', { class: 'sp-contact-role' }, label(c.roleEn, c.roleZh)),
+            h('span', { class: 'sp-contact-role' }, label(role?.en ?? c.roleEn, role?.zh ?? c.roleZh)),
           ),
           h('span', { class: 'sp-row-chevron', 'aria-hidden': 'true' }, '›'),
-        ),
-      ),
+        );
+      }),
     );
   };
 
@@ -1392,7 +1471,7 @@ export function openStarPhone(
       },
       h('p', { class: 'sp-sms-en', lang: 'en' }, m.en),
       m.zh ? h('p', { class: 'sp-sms-zh' }, m.zh) : null,
-      h('div', { class: 'sp-sms-foot' }, h('span', { class: 'muted small' }, '🔊 点此再听一遍')),
+      h('div', { class: 'sp-sms-foot' }, h('span', { class: 'muted small' }, label('🔊 Tap to listen again', '🔊 点此再听一遍'))),
     );
   };
 
@@ -1476,8 +1555,8 @@ export function openStarPhone(
           { class: 'sp-bubble-list', 'data-sp-bubble-list': activeThreadSender },
           ...(bubbles.length
             ? bubbles.map((b) => b.node)
-            : [h('p', { class: 'muted small' }, smsLoading ? '正在加载短信…' : '还没有来自这位联系人的短信哦。')]),
-          chatLoading ? h('p', { class: 'muted small' }, '正在加载聊天记录…') : null,
+            : [h('p', { class: 'muted small' }, smsLoading ? label('Loading messages…', '正在加载短信…') : label('No messages from this contact yet.', '还没有来自这位联系人的短信哦。'))]),
+          chatLoading ? h('p', { class: 'muted small' }, label('Loading chat…', '正在加载聊天记录…')) : null,
           chatError
             ? h(
                 'div',
@@ -1569,11 +1648,17 @@ export function openStarPhone(
             );
           })
         : appointments.length ? [] : [
-            h(
-              'p',
-              { class: 'muted small' },
-              smsLoading ? '正在同步短信…' : '暂无短信，点下方刷新检查镇长来信。',
-            ),
+        h(
+          'div',
+          { class: 'sp-empty-hint', 'data-sp-screen': 'messages-empty' },
+          h(
+            'p',
+            { class: 'muted small' },
+            smsLoading
+              ? label('Syncing messages…', '正在同步短信…')
+              : label('No messages yet. Tap refresh above!', '暂无短信，点右上角刷新查看来信。'),
+          ),
+        ),
           ]),
     );
   };
@@ -1602,7 +1687,6 @@ export function openStarPhone(
           try {
             const ok = await game.do({
               type: 'startQuest', templateId: t.id,
-              ...(prefix ? { doneSteps: prefix.steps.length } : {}),
             });
             if (ok && root.isConnected) {
               const route = walkingRouteHint(t.scene, sceneName(game, t.scene));
@@ -1636,16 +1720,20 @@ export function openStarPhone(
             'div',
             { class: 'sp-wish-sec' },
             h('h4', null, label('Active Stories', '📖 进行中的故事')),
-            ...activeStories.map((q) =>
-              card(
-                q.npc || 'claire',
-                q.title,
-                stepText(q, s, content),
-                questStepScene(q, s, content),
-                [],
-                tierOf(content, q.templateId),
-              ),
-            ),
+            ...activeStories.map((q) => {
+              const scene = questStepScene(q, s, content);
+              const talk = draftOf(q, s, content)?.steps.slice(q.stepIndex)
+                .find(step => step.type === 'talk' && step.mapId === scene);
+              const who = talk?.type === 'talk' ? resolveHumanNpcId(talk.npc) : null;
+              const description = h('span', null, stepText(q, s, content));
+              if (who) {
+                worldNpcs.prewarm([who]);
+                const meeting = h('span', { class: 'sp-where-hint', 'data-sp-story-meeting': who, 'data-sp-meeting-map': scene });
+                updateMeeting(meeting);
+                description.append(h('br'), meeting);
+              }
+              return card(who ?? (q.npc || content.guide().id), q.title, description, scene, [], tierOf(content, q.templateId));
+            }),
           )
         : null,
       h(
@@ -1987,7 +2075,7 @@ export function openStarPhone(
                 candyBtn(label('Download', '下载'), 'gold', async () => {
                   if (!await exportPhoto(game, p, url)) toast(label('Try exporting again.', '请重试导出。'),'gentle');
                 }, { class:'btn-sm' }),
-                candyBtn(label('Delete', '🗑️ 删除'), 'cream', () => {
+                candyBtn(['🗑️ ', label('Delete', '删除')], 'cream', () => {
                   confirmDeletePhotoId = p.photoId;
                   render();
                 }, { class: 'btn-sm', 'data-sp-photo-delete': 'true' }),
@@ -2008,8 +2096,8 @@ export function openStarPhone(
           { class: 'sp-where-hint' },
           '🚶 ',
           label(
-            'Walk to Starry Fashion House (NE) to take photos with backgrounds & stickers!',
-            '步行去小镇东北角的「星光时尚馆」拍照，就能存进手机相册啦！',
+            'Take a selfie in Star Phone Camera or visit Starry Fashion House!',
+            '用星光手机「相机」拍一张创意头像，或步行去「星光时尚馆」拍照，就能存进相册啦！',
           ),
         ),
       );
@@ -2018,7 +2106,7 @@ export function openStarPhone(
     return h(
       'div',
       { class: 'sp-app-body sp-photos-view', 'data-sp-screen': 'photos' },
-      h('p', { class: 'muted small' }, label(`${photos.length} photo(s)`, `已加载 ${photos.length} 张照片`)),
+      h('p', { class: 'muted small' }, label(`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`, `共 ${photos.length} 张照片`)),
       play?.albumCursor ? candyBtn(label('More photos', '更多照片'), 'cream', () => void play.loadAlbum(true).then(render)) : null,
       h(
         'div',
@@ -2031,7 +2119,7 @@ export function openStarPhone(
             'aria-label': 'View photo 查看照片',
           });
           const url = makePhotoUrl(p);
-          if (url) cell.appendChild(h('img', { src: url, alt: 'My Photo', loading: 'lazy', decoding: 'async' }));
+          if (url) cell.appendChild(h('img', { src: url, alt: 'My Photo', decoding: 'async' }));
           else {
             const snap = h('div', { class: 'sp-photo-snap' });
             snap.innerHTML = photoPreview(game, p);
@@ -2362,25 +2450,19 @@ export function openStarPhone(
         : works.length ? null : h('p', { class: 'recipe-book-note' }, label('Your saved dishes will appear here.', '收藏的料理会出现在这里。')),
     );
   };
-  const renderPlaceholderApp = (appId: 'camera' | 'browser' | 'kidsTv'): HTMLElement => {
+  const renderPlaceholderApp = (appId: 'browser' | 'kidsTv'): HTMLElement => {
     const info =
-      appId === 'camera'
+      appId === 'kidsTv'
         ? {
-            icon: '📷',
-            en: 'Camera is coming soon!',
-            zh: '星光手机相机功能正在筹备中（不会请求设备摄像头权限）。',
+            icon: '📺',
+            en: 'Kids TV is coming soon!',
+            zh: '儿童频道正在筹备中：先占个位置，以后这里会放适合小朋友看的内容。',
           }
-        : appId === 'kidsTv'
-          ? {
-              icon: '📺',
-              en: 'Kids TV is coming soon!',
-              zh: '儿童频道正在筹备中：先占个位置，以后这里会放适合小朋友看的内容。',
-            }
-          : {
-              icon: '🌐',
-              en: 'Browser is not available yet.',
-              zh: '星光浏览器暂未开放（为保护小朋友安全，不打开外部网页）。',
-            };
+        : {
+            icon: '🌐',
+            en: 'Browser is not available yet.',
+            zh: '星光浏览器暂未开放（为保护小朋友安全，不打开外部网页）。',
+          };
     return h(
       'div',
       { class: 'sp-app-body sp-placeholder-view', 'data-sp-screen': appId, 'data-sp-placeholder': 'true' },
@@ -2417,7 +2499,7 @@ export function openStarPhone(
         h('span', { class: 'sp-topbar-name' }, label(c.nameEn, c.nameZh)),
       );
     } else if (currentApp === 'contacts' && selectedContactId) {
-      const c = contactOf(selectedContactId);
+      const c = contacts.find((x) => x.npcId === selectedContactId) ?? contacts[0];
       title = h('div', { class: 'sp-topbar-title' }, label(c.nameEn, c.nameZh));
     } else {
       const app = PHONE_APPS.find((a) => a.id === currentApp);
@@ -2434,6 +2516,13 @@ export function openStarPhone(
         'data-sp-refresh': 'true',
         'aria-label': 'Refresh 刷新',
         disabled: weatherLoading,
+      });
+    } else if (currentApp === 'messages' && !activeThreadSender) {
+      action = candyBtn(svgNode(renderPhoneGlyphSVG('refresh')), 'cream', () => void loadInbox(), {
+        class: 'btn-sm sp-topbar-action',
+        'data-sp-refresh': 'true',
+        'aria-label': 'Refresh 刷新短信',
+        disabled: smsLoading,
       });
     }
     return h(
@@ -2512,7 +2601,17 @@ export function openStarPhone(
     else if (currentApp === 'stickers') bodyNode = renderStickersApp();
     else if (currentApp === 'photos') bodyNode = renderPhotosApp();
     else if (currentApp === 'recipes') bodyNode = renderRecipesApp();
-    else bodyNode = renderPlaceholderApp(currentApp);
+    else if (currentApp === 'camera') {
+      if (!cameraBooth) {
+        cameraBooth = createPhoneCameraBooth(game, {
+          onSaved: () => {
+            if (game.play) void game.play.loadAlbum();
+          },
+          onOpenAlbum: () => navigate({ app: 'photos', photo: null }),
+        });
+      }
+      bodyNode = cameraBooth.el;
+    } else bodyNode = renderPlaceholderApp(currentApp);
 
     mount(root, renderWallpaper(), renderStatusBar(), renderTopBar(), bodyNode, renderSystemNav());
     const scrollKey = bodyNode.dataset.recipeScroll;
@@ -2598,6 +2697,7 @@ export function openStarPhone(
       streamAbort?.abort();
       stopTyping();
       speech.stop();
+      disposeCameraBooth();
       revokePhotoUrls();
       offSub();
       offClock();

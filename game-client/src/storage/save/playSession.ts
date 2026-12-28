@@ -180,6 +180,8 @@ export class PlaySession {
   }
 
   get model(): SaveData { return this.visible; }
+  /** Read only the server projection when presenting a completed story, never a queued preview. */
+  get confirmedProgress(): Readonly<SaveData['progress']> { return this.confirmed.progress; }
   get version(): number { return this.confirmed.profile.revision; }
   get mapId(): SceneId { return this.projection.mapId; }
   get writable(): boolean { return this.active && !this.pump.frozen && !this.pendingTransition; }

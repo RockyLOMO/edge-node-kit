@@ -3,7 +3,7 @@
  * applyAction 是同步纯函数——存储层在同一个事务里调用它，成功才落盘，抛错整体回滚。
  */
 import { SYSTEM_VOICE, type Content } from './content';
-import { isPlayerGrantable } from '../../../shared/actor/clothing';
+import { isFreeToUse, isPlayerGrantable } from '../../../shared/actor/clothing';
 import { resolveFashionReference } from '../../../shared/actor/fashionDesign';
 import { MAX_OWNED_ITEMS } from '../../../shared/save/save-schema';
 import { validStudioDraft } from './interaction/fashionSteps';
@@ -104,6 +104,7 @@ import { buildHomeStarterLayout, recommendHome, validateHomeStarterLayout } from
 import { HOME_MAX_COL, HOME_MIN_COL, canPlace, normalizeRotation, roomKey } from './home/room';
 import { reconcileSceneItemsWithHands, relocateItemsOnFurnitureRemoved, validateAndRepairSceneItems } from './interaction/location';
 import { isSafeSvg } from './save/sanitize';
+import { commitQuestCursor, completedBranchPrefixSteps, interactFactRegistration, storyDoneInFlags } from '../../../shared/education/questRules';
 import { advanceQuest, canStart, draftOf, instantiate, makeQuestRecord, orderQuests, resolveParams, subjectOf, subjectOutfit } from './education/quests';
 import { defaultGarden, flowerCounts, HARVEST_YIELD, MAX_FLOWERS } from './home/garden';
 import { englishTopic } from './education/englishTopics';
@@ -310,7 +311,7 @@ function assertOwnedItem(save: SaveData, content: Content, itemId: string, slot:
   if (item.fashionPet && item.fashionPet !== save.pet.kind) throw new RuleError('UNKNOWN_ITEM');
   const owned = item.fashionDesign
     ? resolveFashionReference(itemId, save.inventory.fashionPieces ?? [], { ownerId: save.profile.characterId, slot })
-    : item.none || save.inventory.ownedItems.includes(itemId);
+    : item.none || isFreeToUse(item) || save.inventory.ownedItems.includes(itemId);
   if (!owned) throw new RuleError('NOT_OWNED', '还没有这件物品哦');
 }
 
@@ -621,6 +622,7 @@ function startQuestInternal(
     if (!allOwned) break;
     if (q.stepIndex < draft.steps.length) q.stepIndex++;
   }
+  commitQuestCursor(q, draft.steps);
   advanceQuest(q, save, content);
 }
 
@@ -775,6 +777,9 @@ export function applyAction(save: SaveData, action: Action, content: Content, ct
   switch (action.type) {
     case 'event':
       if (action.event.type === 'activity') throw new RuleError('ACTIVITY_PROOF_REQUIRED');
+      if (action.event.type === 'interact' && interactFactRegistration(action.event.key)?.target === 'light') {
+        throw new RuleError('LIGHT_SWITCH_REQUIRED');
+      }
       applyEvent(save, action.event, content, ctx);
       break;
 
@@ -895,9 +900,15 @@ export function applyAction(save: SaveData, action: Action, content: Content, ct
       if (!template) throw new RuleError('UNKNOWN_QUEST');
       const check = canStart(template, save, content);
       if (!check.ok) throw new RuleError('QUEST_BLOCKED', check.reason);
-      const starterBranch = template.id === 'story_new_home_cook' || template.id === 'story_new_home_dress';
-      if (action.doneSteps && !starterBranch) throw new RuleError('INVALID_QUEST_STEP');
-      startQuestInternal(save, template, action.seed ?? makeId('s', ctx.now), starterBranch && action.doneSteps === 3 ? 3 : 0, content, ctx);
+      const parents = content.questCatalog.choiceParents.get(template.id) ?? [];
+      const prefix = completedBranchPrefixSteps(
+        template, parents.map(id => content.templates.get(id)!),
+        id => storyDoneInFlags(save.progress.storyFlags, id),
+      );
+      if (action.doneSteps !== undefined && action.doneSteps !== 0 && action.doneSteps !== prefix) {
+        throw new RuleError('INVALID_QUEST_STEP');
+      }
+      startQuestInternal(save, template, action.seed ?? makeId('s', ctx.now), prefix, content, ctx);
       break;
     }
 
@@ -914,7 +925,9 @@ export function applyAction(save: SaveData, action: Action, content: Content, ct
       if (!q || !template) throw new RuleError('UNKNOWN_QUEST');
       if (!template.skippable) throw new RuleError('NOT_SKIPPABLE', '这一步不能跳过哦');
       if (q.stepIndex < template.steps.length) {
+        if (q.stepId !== template.steps[q.stepIndex]?.stepId) throw new RuleError('INVALID_QUEST_STEP');
         q.stepIndex++;
+        commitQuestCursor(q, template.steps);
         q.stepState = { done: [], flag: false };
         bump(save.progress, 'skippedSteps');
       }
@@ -1061,10 +1074,16 @@ export function applyAction(save: SaveData, action: Action, content: Content, ct
       const room = roomOf(save, action.room);
       const placed = room.furniture.find((p) => p.instanceId === action.instanceId);
       if (!placed) throw new RuleError('NOT_FOUND', '这件家具不在这里');
+      const wasOn = placed.state.on === true;
       for (const [key, value] of Object.entries(action.state)) {
         if (key.length > 24) continue;
         if (typeof value === 'boolean') placed.state[key] = value;
         else if (typeof value === 'string') placed.state[key] = value.slice(0, 24);
+      }
+      const on = action.state.on;
+      if (action.room === 'home' && typeof on === 'boolean' && wasOn !== on &&
+          content.furniture.get(placed.furnitureId)?.interactive?.includes('light')) {
+        applyEvent(save, { type: 'interact', key: on ? 'light:on' : 'light:off' }, content, ctx);
       }
       break;
     }
@@ -1968,7 +1987,7 @@ export function applyAction(save: SaveData, action: Action, content: Content, ct
       if (typeof action.patch.curtainsOpen === 'boolean' || typeof action.patch.curtainRatio === 'number') {
         applyEvent(save, { type: 'interact', key: next.curtainsOpen ? 'curtains:open' : 'curtains:close' }, content, ctx);
       }
-      if (typeof action.patch.lightOn === 'boolean') {
+      if (action.room === 'home' && typeof action.patch.lightOn === 'boolean' && Boolean(cur.lightOn) !== next.lightOn) {
         applyEvent(save, { type: 'interact', key: next.lightOn ? 'light:on' : 'light:off' }, content, ctx);
       }
       break;
@@ -2274,7 +2293,7 @@ export function applyAction(save: SaveData, action: Action, content: Content, ct
       );
       const res = equipHandheldInState(curPhys, action.itemId, action.slot, {
         ownedItems: save.inventory.ownedItems,
-        allowUnowned: itemDef.price === 0,
+        allowUnowned: isFreeToUse(itemDef),
       });
       if (!res.ok) throw new RuleError(res.code, res.messageZh);
       save.inventory.physical = res.next;

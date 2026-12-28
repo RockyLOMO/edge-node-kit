@@ -82,9 +82,10 @@ describe('Doc 38 M7 + M7b: 星光银行同尺度升级 + 图鉴拆分手机 9 �
       'camera',
       'browser',
     ]);
-    expect(PHONE_APPS.filter((a) => a.placeholder).map((a) => a.id)).toEqual(['kidsTv', 'camera', 'browser']);
+    expect(PHONE_APPS.filter((a) => a.placeholder).map((a) => a.id)).toEqual(['kidsTv', 'browser']);
 
     const phoneSrc = readFileSync(resolve(process.cwd(), 'src/activities/phone/starPhone.ts'), 'utf8');
+    expect(phoneSrc).toContain('createPhoneCameraBooth');
     const guideSrc = readFileSync(resolve(process.cwd(), 'src/activities/town/townGuideBook.ts'), 'utf8');
     const mainSrc = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
     expect(phoneSrc).not.toMatch(/\bgame\.(go|goScene)\s*\(/);

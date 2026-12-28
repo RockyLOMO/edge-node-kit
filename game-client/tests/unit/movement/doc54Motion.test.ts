@@ -110,7 +110,9 @@ it('斜线迟滞、快速反向保持、折线路程与传送隔离',()=>{
     c.advance({...input,x,y,...extra},now,e=>calls.push(e));
   step(0,0,0);
   step(24,0,100,{trace:[{x:0,y:14},{x:24,y:14}]});
-  expect(c.state.phase).toBeCloseTo((.5+52/(2*GAIT_SPECS.walk.stride))%1);
+  // 75 号 P0-A：相位推进读控制器安装的方向有效步距 state.spec.stride（此处水平 26），不再用基准 25 算旧 0.54
+  expect(c.state.spec?.stride).toBeCloseTo(26, 9);
+  expect(c.state.phase).toBeCloseTo((.5+52/(2*c.state.spec!.stride))%1);
   expect(calls).toHaveLength(2);
   expect(c.state.facing).toBe('down');
   step(25,1.01,200);

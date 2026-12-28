@@ -6,7 +6,8 @@
  * - Hub 给几个 offer 就跑几个（单实例机器 Hub 仍只发单个 offer）；accept 确认后才 prepare，spawn 成功才发 started；
  * - 运行中每 5s 独立 renew，拒绝或连续失败 45s 终止本次子进程树；
  * - done 只回传脱敏有界摘要，失败附脱敏多行 outputTail 并在 done 前尽力上传失败证据（总预算 20s）；
- * - 多实例共享租约（offer.sharedLease）复用外层受管租约与 slot 隔离检出；CPU 准入与槽位数量完全由 Hub 决定；
+ * - 多实例共享 CPU 组（offer.sharedLease）复用外层 withCpuGroup Job Object 会话与 slot 隔离检出；槽位数量、预算排队与 CPU 准入完全由 Hub 决定；
+ * - 自更新：health ACK 收到新版本 agentRelease 后后台下载校验预检、软排空在跑单元，交 self-update.ps1 换文件重启（保留原任务登录模式）；
  * - 所有请求带 Bearer 配置 token，只访问回环 http/https，不跟随重定向；
  * - 仅终止自己 spawn 的子进程树（POSIX 进程组 / Windows taskkill /T），绝不按名称或无关 PID 杀进程。
  */
@@ -21,7 +22,9 @@ import { ensureWindowsGitToolchain, activateInstalledToolchain, defaultToolchain
 import { ensureSharedAudio } from './shared-audio.mjs';
 import { sanitizeLogTail, collectFailureEvidence } from '../evidence.mjs';
 import { createLeasePool } from './lease.mjs';
+import { readLocalAgentVersion, isValidReleaseInfo, resolveInstalledAppRoot, prepareAgentUpdate, startSelfUpdateHandover } from './self-update.mjs';
 import { detectGpuInfo } from './gpu-info.mjs';
+import { detectCameraInfo } from './camera-info.mjs';
 import { newTraceId, currentTraceId, runWithTrace, traceLogPrefix } from '../trace-context.mjs';
 import { createErrorLogger } from '../error-log.mjs';
 import { createWarmServerManager } from './warm-servers.mjs';
@@ -335,7 +338,7 @@ async function stopChild(child, exitState, exitPromise) {
 
 /**
  * 单元执行器：只按给定 offer 执行 accept → prepare → commandFor → spawn → started/renew → done，
- * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享租约内跑子进程，并在退出后清理 slot 检出。
+ * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享 CPU 组会话（withCpuGroup）内跑子进程，并在退出后清理 slot 检出。
  */
 export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {}, log = () => {}, toolchainPromise = null }) {
   const tcReady = toolchainPromise ?? (deps.toolchainPromise ?? null);
@@ -891,6 +894,24 @@ export async function runAgent(config,elevated,deps = {}) {
     .then((g) => { if (g && typeof g.model === 'string' && g.model) gpuInfoCache = g; return gpuInfoCache; })
     .catch(() => null);
 
+  // 摄像头硬件（物理/虚拟/无、交互会话标记）低频缓存：启动立即探测一次，之后每 60s 后台异步刷新，不阻塞心跳
+  let cameraInfoCache = null;
+  let cameraRefreshPromise = null;
+  let lastCameraRefreshAtMs = 0;
+  const CAMERA_REFRESH_INTERVAL_MS = 60_000;
+  const refreshCameraInfo = (force = false) => {
+    if (cameraRefreshPromise) return cameraRefreshPromise;
+    if (!force && cameraInfoCache && Date.now() - lastCameraRefreshAtMs < CAMERA_REFRESH_INTERVAL_MS) return Promise.resolve(cameraInfoCache);
+    lastCameraRefreshAtMs = Date.now();
+    cameraRefreshPromise = Promise.resolve()
+      .then(() => (typeof deps.detectCamera === 'function' ? deps.detectCamera() : detectCameraInfo()))
+      .then((c) => { if (c && typeof c.model === 'string' && c.model) cameraInfoCache = c; return cameraInfoCache; })
+      .catch(() => cameraInfoCache)
+      .finally(() => { cameraRefreshPromise = null; });
+    return cameraRefreshPromise;
+  };
+  const cameraFirstReady = refreshCameraInfo(true);
+
   let runner = null;
   let shuttingDown = false;
   let fatal = false;
@@ -961,6 +982,58 @@ export async function runAgent(config,elevated,deps = {}) {
     return pct;
   }
 
+  // 自更新状态机：idle → preparing（后台下载校验解包，照常跑测试）→ ready/draining（停止 pull 软排空）→ 交帮手换文件重启
+  const localAgentVersion = deps.localAgentVersion !== undefined ? deps.localAgentVersion : readLocalAgentVersion();
+  const suDeps = isPlainObject(deps.selfUpdate) ? deps.selfUpdate : {};
+  const appRootForUpdate = deps.selfUpdateAppRoot !== undefined ? deps.selfUpdateAppRoot : resolveInstalledAppRoot();
+  const isMainAgentEntry = Boolean(process.argv[1]) && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+  const selfUpdate = {
+    enabled: suDeps.enabled === true || (suDeps.enabled !== false && isMainAgentEntry && appRootForUpdate !== null && Boolean(config.dir)),
+    phase: 'idle',
+    target: null,
+    stageDir: null,
+    failedVersion: null,
+    retryAfterMs: 0,
+    handoverStarted: false,
+  };
+  const SELF_UPDATE_RETRY_COOLDOWN_MS = 10 * 60_000;
+  const startSelfUpdatePrepare = suDeps.prepare || (async (target) => prepareAgentUpdate({
+    release: target,
+    baseUrl,
+    token: config.token,
+    workDir: config.dir,
+    ...(typeof deps.fetch === 'function' ? { fetchImpl: deps.fetch } : {}),
+  }));
+  const spawnSelfUpdateHandover = suDeps.startHandover || startSelfUpdateHandover;
+
+  function maybeStartSelfUpdate(info) {
+    if (!selfUpdate.enabled || selfUpdate.phase !== 'idle' || shuttingDown || healthStopped) return;
+    if (!isValidReleaseInfo(info)) return;
+    if (localAgentVersion && info.version === localAgentVersion) return;
+    if (selfUpdate.failedVersion === info.version && Date.now() < selfUpdate.retryAfterMs) return;
+    selfUpdate.phase = 'preparing';
+    selfUpdate.target = { version: info.version, sha256: info.sha256, sizeBytes: info.sizeBytes };
+    log(`self-update preparing version=${info.version} (local=${localAgentVersion || 'unknown'})`);
+    Promise.resolve()
+      .then(() => startSelfUpdatePrepare(selfUpdate.target))
+      .then((prepared) => {
+        if (shuttingDown || healthStopped) return;
+        if (!prepared || typeof prepared.stageDir !== 'string' || !prepared.stageDir) throw new Error('prepare returned no stageDir');
+        selfUpdate.stageDir = prepared.stageDir;
+        selfUpdate.phase = 'ready';
+        log(`self-update prepared version=${info.version}; entering soft drain`);
+      })
+      .catch((error) => {
+        if (shuttingDown || healthStopped) return;
+        log(`self-update prepare failed for ${info.version}: ${errorMessage(error)}`);
+        selfUpdate.failedVersion = info.version;
+        selfUpdate.retryAfterMs = Date.now() + SELF_UPDATE_RETRY_COOLDOWN_MS;
+        selfUpdate.phase = 'idle';
+        selfUpdate.target = null;
+        selfUpdate.stageDir = null;
+      });
+  }
+
   async function sendHealth() {
     if (healthStopped || shuttingDown || healthInFlight) return;
     healthInFlight = true;
@@ -969,6 +1042,7 @@ export async function runAgent(config,elevated,deps = {}) {
         sessionId,
         cpuPercent: sampleCpu(),
         cpus: cpuCount, elevated, visualShards:true,
+        ...(typeof localAgentVersion === 'string' && localAgentVersion ? { agentVersion: localAgentVersion } : {}),
         ...(cpuModel ? { cpuModel } : {}),
         ...(typeof config.dir === 'string' && config.dir ? { workDir: config.dir } : {}),
         ...(config.labels ? { labels: config.labels } : {}),
@@ -993,10 +1067,14 @@ export async function runAgent(config,elevated,deps = {}) {
       } catch { /* statfsSync 失败不带磁盘字段 */ }
       if (!gpuInfoCache) { try { await gpuReady; } catch { /* GPU 读取失败不影响 health */ } }
       if (gpuInfoCache) body.gpu = gpuInfoCache;
+      if (!cameraInfoCache) { try { await Promise.race([cameraFirstReady, sleep(2000)]); } catch { /* 摄像头读取失败不影响 health */ } }
+      void refreshCameraInfo(false);
+      if (cameraInfoCache) body.camera = cameraInfoCache;
       lastHealthBody = body;
       try {
-        await postApi('/v1/agent/health', body, { timeoutMs: HEALTH_TIMEOUT_MS, signal: healthAbort.signal });
+        const hr = await postApi('/v1/agent/health', body, { timeoutMs: HEALTH_TIMEOUT_MS, signal: healthAbort.signal });
         if (!healthStopped && !shuttingDown) noteLink('health', true);
+        maybeStartSelfUpdate(hr && typeof hr === 'object' ? hr.agentRelease : null);
       } catch (error) {
         if (!healthStopped && !shuttingDown) noteLink('health', false, error instanceof Error ? error.message : 'error');
       }
@@ -1107,6 +1185,33 @@ export async function runAgent(config,elevated,deps = {}) {
     log(`agent started machine=${config.machineId} session=${sessionId}`);
     startHealth();
     while (!shuttingDown) {
+      // 自更新软排空：停止 pull（Hub 不会无 pull 推单），等在跑单元自然跑完归零后交帮手并干净退出
+      if (selfUpdate.phase === 'ready' || selfUpdate.phase === 'draining') {
+        selfUpdate.phase = 'draining';
+        if (runner.jobs.size > 0) {
+          if (!(await pause(1000, shutdownController.signal))) break;
+          continue;
+        }
+        try {
+          spawnSelfUpdateHandover({
+            appRoot: suDeps.appRoot || appRootForUpdate || resolve(config.dir),
+            stageDir: selfUpdate.stageDir,
+            version: selfUpdate.target.version,
+            agentPid: process.pid,
+            nodeExe: process.execPath,
+          });
+          selfUpdate.handoverStarted = true;
+          log(`self-update handover spawned for ${selfUpdate.target.version}; exiting cleanly for file swap`);
+          break;
+        } catch (error) {
+          log(`self-update handover spawn failed: ${errorMessage(error)}`);
+          selfUpdate.failedVersion = selfUpdate.target.version;
+          selfUpdate.retryAfterMs = Date.now() + SELF_UPDATE_RETRY_COOLDOWN_MS;
+          selfUpdate.phase = 'idle';
+          selfUpdate.target = null;
+          selfUpdate.stageDir = null;
+        }
+      }
       let data;
       let pullBody = { sessionId };
       if (scheduleWindowMs !== null) {
@@ -1139,6 +1244,7 @@ export async function runAgent(config,elevated,deps = {}) {
       const rawList = Array.isArray(data.offers) && data.offers.length ? data.offers : (data.offer ? [data.offer] : []);
       let launched = 0;
       for (const raw of rawList) {
+        if (selfUpdate.phase !== 'idle') break;
         if (!isPlainObject(raw) || !raw.ledgerUnitId || runner.jobs.has(raw.ledgerUnitId)) continue;
         const offer = normalizeOffer(raw, repoMap);
         if (!offer) {

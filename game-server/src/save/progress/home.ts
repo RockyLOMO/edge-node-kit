@@ -90,13 +90,15 @@ export const BUILT_IN_HOME_FOOTPRINTS: readonly BuiltInFootprint[] = [
   { id: 'town_guide_book', blocksNav: true, minX: 14, maxX: 16, minY: 3, maxY: 4 },
   { id: 'fridge', blocksNav: true, minX: 22, maxX: 24, minY: 0, maxY: 2 },
   { id: 'stove', blocksNav: true, minX: 26, maxX: 28, minY: 0, maxY: 2 },
-  { id: 'kitchen_chair', blocksNav: true, minX: 24, maxX: 25, minY: 3, maxY: 4 },
+  { id: 'kitchen_chair', blocksNav: true, minX: 23, maxX: 24, minY: 3, maxY: 4 },
+  { id: 'kitchen_chair_right', blocksNav: true, minX: 27, maxX: 28, minY: 3, maxY: 4 },
   { id: 'dining', blocksNav: true, minX: 25, maxX: 27, minY: 3, maxY: 4 },
   { id: 'garden_door_wall', blocksNav: true, minX: 31, maxX: 32, minY: 3, maxY: 6 },
   { id: 'garden_pool', blocksNav: true, minX: 35, maxX: 41, minY: 1, maxY: 3 },
   { id: 'garden_pet_house', blocksNav: true, minX: 44, maxX: 45, minY: 0, maxY: 2 },
   { id: 'garden_pet_house', blocksNav: true, minX: 46, maxX: 47, minY: 0, maxY: 2 },
   { id: 'garden_bench', blocksNav: true, minX: 37, maxX: 39, minY: 3, maxY: 5 },
+  { id: 'garden_swing', blocksNav: true, minX: 45, maxX: 47, minY: 4, maxY: 5 },
   { id: 'garden_tree_shade_01', blocksNav: true, minX: 32, maxX: 33, minY: 0, maxY: 1 },
   { id: 'garden_tree_blossom_01', blocksNav: true, minX: 33, maxX: 34, minY: 0, maxY: 1 },
   { id: 'garden_tree_shade_02', blocksNav: true, minX: 42, maxX: 43, minY: 0, maxY: 1 },
@@ -106,6 +108,9 @@ export const BUILT_IN_HOME_FOOTPRINTS: readonly BuiltInFootprint[] = [
   { id: 'garden_flower_02', blocksNav: true, minX: 35, maxX: 37, minY: 5, maxY: 6 },
   { id: 'garden_flower_03', blocksNav: true, minX: 40, maxX: 42, minY: 5, maxY: 6 },
   { id: 'garden_flower_04', blocksNav: true, minX: 46, maxX: 47, minY: 5, maxY: 6 },
+  { id: 'garden_flower_05', blocksNav: true, minX: 36, maxX: 38, minY: 0, maxY: 1 },
+  { id: 'garden_flower_06', blocksNav: true, minX: 38, maxX: 40, minY: 0, maxY: 1 },
+  { id: 'garden_flower_07', blocksNav: true, minX: 43, maxX: 44, minY: 0, maxY: 1 },
   { id: 'garden_wish_fountain', blocksNav: true, minX: 41, maxX: 44, minY: 4, maxY: 5 },
 ];
 
@@ -115,7 +120,8 @@ const HOME_KEEP_CLEAR: readonly BuiltInFootprint[] = [
   { id: 'keep:pool-side-exit', blocksNav: false, minX: 41, maxX: 42, minY: 1, maxY: 4 },
   { id: 'keep:pet-house-door', blocksNav: false, minX: 45, maxX: 46, minY: 0, maxY: 4 },
   { id: 'keep:fountain', blocksNav: false, minX: 41, maxX: 44, minY: 5, maxY: 6 },
-  { id: 'keep:bench', blocksNav: false, minX: 33, maxX: 35, minY: 3, maxY: 6 },
+  { id: 'keep:bench', blocksNav: false, minX: 37, maxX: 39, minY: 3, maxY: 6 },
+  { id: 'keep:swing', blocksNav: false, minX: 45, maxX: 47, minY: 3, maxY: 5 },
 ];
 
 const OUTDOOR_FURNITURE = new Set([

@@ -16,7 +16,7 @@ import { formatMinuteOfDay } from '../../../../shared/clock/worldSchedule';
 import type { Game } from '../../game';
 import type { Scene } from '../../ui/shell';
 import { adaptiveLevelOf } from '../../core/education/difficulty';
-import { humanPresetLook, resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
+import { resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
 import { marketVisitorTalk } from '../../core/scene/supermarket/marketVisitorPlan';
 import { MARKET_SHELF_CAPACITY, expandClerkCargoSkus } from '../../core/scene/supermarket/marketNpcWork';
 import { MARKET_GATE_OPENINGS, MARKET_NPC_STANDS, MARKET_RESTROOM_STALLS, marketRoomsAt, restroomGenderAt, type MarketRoom } from '../../core/scene/supermarket/marketLayout';
@@ -139,6 +139,8 @@ import { diningSeatMenuActionIds, diningTableTapMode, marketSeatSpecForStation, 
 import { checkoutShoppingBagFee } from '../../core/inventory/inventory';
 import { SceneVoiceQueue } from '../../ui/scene/voice/voiceQueue';
 import { registerMapOverviewProvider } from '../../ui/scene/navigation/mapOverview';
+import { observeObject } from '../../ui/scene/interaction/observeObject';
+import { residentQuestActions } from '../../ui/scene/interaction/residentQuestActions';
 import { registerSceneStatusSource, type SceneStatus } from '../../ui/scene/sceneStatusSlot';
 import { createSceneServiceHost } from '../../ui/scene/service/serviceRuntime';
 import { createServiceProjectionBinding, type ServiceProjectionBinding } from '../../ui/scene/service/serviceProjection';
@@ -475,15 +477,15 @@ export function supermarketScene(game: Game): Scene {
     closeOverlays();
     releaseStationToken();
     runtime.actions.cancelActor('player', 'cancel');
-    // 其他在店的人（来采购的实名居民、匿名顾客）：走近打招呼
+    // 走近这位居民，再根据此刻的购物路线或工作状态打招呼。
     const line = game.content.npcs.get(id)?.hello[0];
-    if (view.kind === 'resident') void game.emit({ type: 'talk', npc: id });
     sim.approachNpc(id, {
       walkTo: (target, onArrive, onCancel) => sim.walkPlayerTo(target, { onArrive, onCancel }),
       onArrive: (live) => {
+        if (live.kind === 'resident') void game.emit({ type: 'talk', npc: id });
         const activity = live.placement.kind === 'act' ? live.placement.leg : null;
-        const visitor = marketVisitorTalk(id, live.activity, activity?.kind === 'act' ? activity.at.anchorId : undefined);
-        if (visitor) {
+        if (worldNpcs.marketRouteOf(id)) {
+          const visitor = marketVisitorTalk(live.activity, activity?.kind === 'act' ? activity.at.anchorId : undefined);
           showBubbleAt(live.x, live.y - MARKET_HEAD_OFFSET, visitor.en, visitor.zh, '💬', 'npc-talk');
         } else if (MARKET_STAFF_IDS.includes(id)) {
           showBubbleAt(live.x, live.y - MARKET_HEAD_OFFSET, 'Take your time! Shout if you need a hand.', '慢慢逛，需要帮忙叫我一声哦！', '😊', 'staff');
@@ -1580,7 +1582,9 @@ export function supermarketScene(game: Game): Scene {
   // ── 老板阿阳互动菜单（结账 / 空车放行 / 入职 / 选岗 / 离职） ──
   const openLeoMenu = () => {
     openMenu(() => {
-      const actions: ObjectMenuAction[] = [];
+      const actions: ObjectMenuAction[] = sim.staffAtPost(manager.id, manager.post)
+        ? residentQuestActions(game, 'supermarket', manager.id, { runtime, renderer: sim.getRenderer() })
+        : [];
       if (role === 'customer') {
         if (totalCartCount() > 0) {
           actions.push({
@@ -1837,6 +1841,10 @@ export function supermarketScene(game: Game): Scene {
       isCurrent: () => scope.active && runtime.lifecycle === 'active' && !viewedRoom && !hasOpenModal(),
       perform: () => {
         if (drop) return addToCart(drop, 1);
+        // The physical fruit bin keeps its illustrated label even at zero stock.
+        observeObject(game, voiceQueue, skuId,
+          (en, zh) => showBubbleAt(slot.x, slot.y - 36, en, zh, slot.item.icon, 'inspect'),
+          'supermarket', true);
         openSkuMenu(skuId);
         return true;
       },
@@ -3241,21 +3249,9 @@ export function supermarketScene(game: Game): Scene {
         canRestock: (sku: string) => !session.task?.restock?.lines.some((line) => line.skuId === sku),
         onChanged: draw,
       }));
-      scope.own(worldNpcs.bindMarketCarts({
-        rackCount: () => cartPool.rackCount,
-        returnCount: () => cartPool.returnCount,
-        needsReplenish: () => cartPool.needsReplenish(),
-        visitorBorrow: (id: string) => cartPool.borrowFromRack(id),
-        visitorReturn: (id: string) => cartPool.depositToReturn(id),
-        visitorHasCart: (id: string) => cartPool.hasHeld(id),
-        staffPick: (id: string) => cartPool.staffPickFromReturn(id),
-        staffDeposit: (id: string) => cartPool.staffDepositOneToRack(id),
-        staffCarrying: (id: string) => cartPool.carryingCount(id),
-        release: (id: string) => cartPool.releaseActorToReturn(id),
-        onChanged: draw,
-      }));
+      scope.own(worldNpcs.bindMarketCarts({ pool: cartPool, onChanged: draw }));
       registerShopVisit(game, scope, 'supermarket', {
-        onRegistered: (instance) => worldNpcs.beginMarketVisit(instance, (id) => Boolean(humanPresetLook(game.content, id))),
+        onRegistered: (instance) => worldNpcs.beginMarketVisit(instance, game.content.npcs),
 
         // 59 号补充 1：每份登记答复交给打工会话——先挑出本店的打工任务（最新的一张，内容从会话记忆补回），再由宿主恢复工单 / 票 / 截止时刻；
         // 这次登记的会话结束（切换 / 退出 / 被接管）时宿主按 takeover 逆序释放

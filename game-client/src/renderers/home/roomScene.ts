@@ -96,6 +96,7 @@ export interface SeatTarget {
   y: number;
   facing: FacingDir;
   kind: 'chair' | 'toilet' | 'bathtub' | 'sink' | 'pool';
+  sortY?: number;
   fx?: 'wash' | 'wash_face' | 'pee' | 'pupu' | 'flush' | 'bath' | 'swim';
 }
 
@@ -772,10 +773,8 @@ function renderExtendedHomeBackdrop(
     { wall: '#FFFBEB', floor: '#FFF8E7', floorLine: '#F2D9B1' },
     { floorW: kitFloorW },
   );
-  // 50 号：厨房右边接出来的连续院子（天空、草地、步道、泳池、花坛、围栏；§7.2 的雪 / 湿 / 积水）
-  const daylight = (outdoor?.time ?? room.ambience.time) !== 'night';
-  const fair = (outdoor ? weatherKindOf(outdoor.weather) : room.ambience.weather) === 'sunny';
-  const garden = renderGardenBackdrop(tag, surface, daylight && fair);
+  // 50 号：厨房右边接出来的连续院子（天空、草地、步道、泳池、花坛、围栏；蝴蝶与蜜蜂改由 PollinatorLayer 在 fx 层统一驱动）
+  const garden = renderGardenBackdrop(tag, surface);
 
   const defs = [
     bathT ? wallPattern(bathT, `wallpat_${tag}_bath`) : '',
@@ -839,7 +838,7 @@ function renderExtendedHomeBackdrop(
       <rect x="${entryX}" y="66" width="${entryW}" height="5" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.1"/>
     </g>` : ''}
     <!-- 2D 正视糖果绘本风鞋柜（左侧 x=608，消除 3D 楔形块与暗褐色） -->
-    <g transform="${homePropTransform('entryway_shoe_cabinet')}" data-home-prop="entryway_shoe_cabinet" data-word-en="Shoe Cabinet" data-word-zh="鞋柜" role="button" aria-label="Shoe Cabinet 鞋柜" tabindex="0">
+    <g transform="${homePropTransform('entryway_shoe_cabinet')}" data-home-prop="entryway_shoe_cabinet" data-surface-anchor="entryway_shoe_cabinet:top" data-word-en="Shoe Cabinet" data-word-zh="鞋柜" role="button" aria-label="Shoe Cabinet 鞋柜" tabindex="0">
       ${groundShadow(0, -1, 22, 3.8)}
       <rect x="-15" y="-6" width="5.5" height="6" rx="2" fill="${HOME_STYLE.wood.shade}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>
       <rect x="9.5" y="-6" width="5.5" height="6" rx="2" fill="${HOME_STYLE.wood.shade}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>
@@ -1237,7 +1236,7 @@ function extendedHomeProps(
     })),
     {
       sortY: dining.y,
-      markup: `<g class="room-prop home-zone-prop" data-home-prop="${dining.owner}" data-home-instance="${dining.instanceId}" data-word-en="Dining Table" data-word-zh="高餐桌" data-sort-y="${dining.y}" tabindex="0" role="button" aria-label="${diningTableLabel(opts?.tableFood ?? [])}" transform="translate(${dining.x} ${dining.y})">
+      markup: `<g class="room-prop home-zone-prop" data-home-prop="${dining.owner}" data-home-instance="${dining.instanceId}" data-surface-anchor="dining:top" data-word-en="Dining Table" data-word-zh="高餐桌" data-sort-y="${dining.y}" tabindex="0" role="button" aria-label="${diningTableLabel(opts?.tableFood ?? [])}" transform="translate(${dining.x} ${dining.y})">
         ${groundShadow(0, -1, 43, 5)}
         ${[-32, 32].map(x => `<g transform="translate(${x} 0)">
           <rect x="-4" y="-47" width="8" height="47" rx="3.6" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.7"/>
@@ -1547,6 +1546,7 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
             color: opts.pet.color,
             sleeping: opts.pet.sleeping,
             hideZzz: true,
+            hideActionFx: true,
             happy: opts.pet.happy,
           })
         : strip(
@@ -1782,14 +1782,18 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
           const pose = resolveItemWorldPose(item, sceneItems, anchors, pPose, petPos, toyboxOpen);
           if (!pose.visible) continue;
           let sortY = pose.inHand ? pPose.y + 4 : pose.inContainer ? pose.y + 18 : pose.y + 2 + pose.stackIndex * 0.2;
-          if (item.location.kind === 'anchor') {
-            const owner = item.location.owner;
-            if (owner.kind === 'builtin' && owner.id === 'bedroom_bed') {
-              sortY = 286 + pose.stackIndex * 0.2;
-            } else if (owner.kind === 'builtin' && owner.id === 'bedroom_nightstand') {
-              sortY = 274 + pose.stackIndex * 0.2;
-            } else if (owner.kind === 'furniture') {
-              const host = sorted.find((f) => f.instanceId === owner.id);
+          if (item.location.kind === 'anchor' || item.location.kind === 'container') {
+            const loc = item.location;
+            const hostAnchor = anchors.find(
+              (a) =>
+                a.owner.kind === loc.owner.kind &&
+                a.owner.id === loc.owner.id &&
+                (loc.kind === 'container' ? a.kind === 'container' : a.anchorId === loc.anchorId),
+            );
+            if (hostAnchor?.sortY !== undefined) {
+              sortY = Math.max(sortY, hostAnchor.sortY + pose.stackIndex * 0.2);
+            } else if (loc.owner.kind === 'furniture') {
+              const host = sorted.find((f) => f.instanceId === loc.owner.id);
               const hd = host ? defs.get(host.furnitureId) : undefined;
               if (host && hd) {
                 sortY = Math.max(sortY, (host.y + WALL_ROWS + sizeOf(hd, host.rotation).h) * CELL + 2 + pose.stackIndex * 0.2);
@@ -1802,6 +1806,7 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
             markup: renderSceneItemSVG(item, pose, {
               picked: opts.bedroomV3?.pickedItemId === item.instanceId,
               playing: Boolean(opts.bedroomV3?.musicPlaying),
+              sortY,
             }),
           });
         }

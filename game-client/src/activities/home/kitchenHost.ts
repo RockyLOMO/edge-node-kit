@@ -21,7 +21,7 @@ import { enterKitchen, hasPendingKitchen, leaveKitchen, retryKitchen, submitKitc
 import { bilingual } from '../../ui/education/bilingual';
 import { h } from '../../ui/dom';
 import { openModal, toast, type ModalHandle } from '../../ui/feedback';
-import { preloadWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { preloadWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { SceneScope } from '../../ui/scope';
 import type { SceneRuntime } from '../../ui/scene/sceneRuntime';
 import { openTransferView } from '../inventory/transferView';

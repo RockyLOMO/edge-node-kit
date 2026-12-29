@@ -18,15 +18,15 @@ const rect = (x:number,y:number,w:number,h:number,r:number,color:string,ink='non
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${color}" stroke="${ink}" stroke-width="${stroke}"/>`;
 const oval = (x:number,y:number,rx:number,ry:number,fill:string,stroke='none') =>
   `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
-const shadow = (w:number,h:number) => `<ellipse cx="${w/2+2}" cy="${h-1}" rx="${w*.52}" ry="8" fill="#AF6655" opacity=".23"/>`;
-const gold = '#CE9747', rose = '#D86691', ink = '#814967', porcelain = '#FFF9EB';
+const shadow = (w:number,h:number) => `<ellipse cx="${w/2}" cy="${h-1}" rx="${w*.5}" ry="8" fill="#C9898B" opacity=".2"/>`;
+const gold = '#DDA968', rose = '#DF86A8', ink = '#8B5678', porcelain = '#FFF9EB';
 const candy = ['#F99BB4','#F9D36D','#BFB4F5','#91DDCF','#FFB385'];
 const material = `<defs>
   <linearGradient id="vanilla" x2="0" y2="1"><stop stop-color="#FFFFF9"/><stop offset="1" stop-color="#FFE1BB"/></linearGradient>
-  <linearGradient id="velvet" x2=".2" y2="1"><stop stop-color="#FFC5D8"/><stop offset=".4" stop-color="#FF97B8"/><stop offset="1" stop-color="#EE749F"/></linearGradient>
-  <linearGradient id="enamel" x2=".16" y2="1"><stop stop-color="#D7FFF1"/><stop offset=".6" stop-color="#A7DECF"/><stop offset="1" stop-color="#72C4BA"/></linearGradient>
-  <linearGradient id="honey" x2=".14" y2="1"><stop stop-color="#FFF5B5"/><stop offset=".58" stop-color="#E7B35E"/><stop offset="1" stop-color="#D59147"/></linearGradient>
-  <linearGradient id="silk" x2="1" y2=".35"><stop stop-color="#F18EAB"/><stop offset=".37" stop-color="#FFE1EA"/><stop offset=".6" stop-color="#FFA3C3"/><stop offset="1" stop-color="#D8588A"/></linearGradient>
+  <linearGradient id="velvet" x2=".2" y2="1"><stop stop-color="#FFE0EB"/><stop offset=".45" stop-color="#FFBDD3"/><stop offset="1" stop-color="#FFA0C0"/></linearGradient>
+  <linearGradient id="enamel" x2=".16" y2="1"><stop stop-color="#E9FFF6"/><stop offset=".55" stop-color="#C6F2E2"/><stop offset="1" stop-color="#9CE3D0"/></linearGradient>
+  <linearGradient id="honey" x2=".14" y2="1"><stop stop-color="#FFFBEF"/><stop offset=".5" stop-color="#FBE7AE"/><stop offset="1" stop-color="#F3D282"/></linearGradient>
+  <linearGradient id="silk" x2="1" y2=".35"><stop stop-color="#FFC9DA"/><stop offset=".4" stop-color="#FFF1F6"/><stop offset=".68" stop-color="#FFCFE1"/><stop offset="1" stop-color="#F7A9C8"/></linearGradient>
   <linearGradient id="glaze" x2=".5" y2="1"><stop stop-color="#D7FFFF"/><stop offset=".55" stop-color="#BBDCF6"/><stop offset="1" stop-color="#EBE2FF"/></linearGradient>
 </defs>`;
 const frame = (x:number,y:number,w:number,title:string) =>
@@ -153,12 +153,16 @@ function drapes(id:string,w:number,h:number,open:number) {
 }
 function room(p:BoutiqueStation, front:boolean) {
   const {w,h}=p;
-  if (front) return g(0,h-123,`${drapes(p.id,w,123,1)}
+  // Suspend the curtain from the top trim. Its hem stays on the same threshold while
+  // the open rail clears both the person on the mat and their reflection.
+  const railY=-22;
+  if (front) return g(0,railY,`${drapes(p.id,w,h-railY,1)}
+    <g data-fitting-header="">
     ${rect(-3,-3,w+6,8,4,'url(#honey)',gold)}${repeat(10,i=>oval(10+i*(w-20)/9,5,3,4,'none',gold))}
     ${frame(w/2,1,94,p.en)}${stud(w-12,1)}
-    <circle data-fitting-light="free" cx="20" cy="0" r="6" fill="#5fc995" stroke="#fff9db" stroke-width="2"/>`);
+    <circle data-fitting-light="free" cx="20" cy="0" r="6" fill="#5fc995" stroke="#fff9db" stroke-width="2"/></g>`);
   return `${shadow(w,h)}${rect(0,-38,w,170,6,'url(#vanilla)','#DA996A')}
-    ${rect(8,-22,w-16,139,6,'#FFDED9','#EBAE93')}
+    ${rect(8,railY,w-16,139,6,'#FFDED9','#EBAE93')}
     ${rect(4,85,w-8,h-84,5,'#FFD9E4',rose)}
     ${oval(w/2,124,65,27,'#FEABC9','#FFFBF0')}
     ${rect(14,-15,52,96,20,'url(#glaze)',gold,3)}${mirrorGlass(40,33,25,46,94,true)}

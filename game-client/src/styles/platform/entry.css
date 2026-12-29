@@ -1196,7 +1196,7 @@
 }
 
 /* 55 号创建页预览动作按钮（站立 / 走 / 跑）。
-   动作本身不是 CSS 动画：预览走真实步态（ActorGaitRig + ActorMotionController），
+   动作本身不是 CSS 动画：预览走真实步态（ActorMotionController + Pixi 2.5D 骨骼），
    减少动态效果由 ui/feedback 的 motionOn() 统一按比例收小摆幅，和游戏内一致。 */
 .create-preview-controls {
   display: flex;

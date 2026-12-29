@@ -32,7 +32,7 @@ import { isSegmentClear } from '../../../src/core/scene/navigation/collision';
 import { checkGates, resetGateState, setGateOpen } from '../../../src/core/scene/mapRegistry';
 import { planApproachPath } from '../../../src/core/scene/navigation/spatialAnchors';
 import { InFlightItemGuard } from '../../../src/core/scene/interaction/containerTransfer';
-import { createSceneOpacityPulse } from '../../../src/ui/motion/workbenchMotion';
+import { createSceneOpacityPulse } from '../../../src/ui/motion/motionTimeline';
 import { ItemMotionController, type ItemMotionOptions } from '../../../src/ui/scene/interaction/itemMotionController';
 import { SceneScope } from '../../../src/ui/scope';
 import { FakeSvgEl } from '../../fakeSvg';

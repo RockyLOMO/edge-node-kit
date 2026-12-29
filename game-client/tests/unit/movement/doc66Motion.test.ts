@@ -1,12 +1,12 @@
 /**
- * 66 号：人物方向有效步距（走 26/24、跑 48/40）与 2.5D 步频修正。
+ * 66 号：人物方向有效步距（75 号起四向统一走 26/26、跑 48/48）与 2.5D 步频修正。
  *
  * 位移用真实的 actorMovement.stepActorMotion 推进：步行 groundSpeed 逐段乘 perspectiveSpeedScale（含 0.78 透视），
  * 跑步 jogging=true 不走透视；ActorMotionController 只读位置推进相位，不改位移。
  * 基线仍是 GAIT_SPECS 的 walk 25 / run 44（步行按 2.5D 地面路程，跑步按屏幕路程）。
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createSceneOpacityPulse, type SceneEffectClock } from '../../../src/ui/motion/workbenchMotion';
+import { createSceneOpacityPulse, type SceneEffectClock } from '../../../src/ui/motion/motionTimeline';
 import { SceneScope } from '../../../src/ui/scope';
 import { createVisibleTimedState } from '../../../src/ui/scene/service/serviceEvents';
 import { VisibleScopeClock } from '../../../src/core/service/serviceClocks';
@@ -79,7 +79,7 @@ function simulate(gait: 'walk' | 'run', dir: Vec2, frames = FRAMES) {
 }
 
 describe('66 号：人物方向有效步距与 2.5D 步频', () => {
-  it('用真实 actorMovement 位移对比基线 walk 25 / run 44：水平略降、上下略升、跑步调整更大，脚印与 IK 共用方向有效步距', () => {
+  it('用真实 actorMovement 位移对比基线 walk 25 / run 44：四向有效步距统一使同地面路程步频相等（消除垂直偏快），脚印与 IK 共用方向有效步距', () => {
     expect(GAIT_SPECS.walk.stride).toBe(25);
     expect(GAIT_SPECS.run.stride).toBe(44);
 
@@ -166,8 +166,9 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
       // 水平略降：相位推进 = 基准步距 / 水平有效步距（walk 25/26、run 44/48）
       expect(horizontal.rate).toBeLessThan(horizontal.baseline);
       expect(horizontal.rate / horizontal.baseline).toBeCloseTo(base / range.horizontal, 6);
-      // 上下略升：步行先还原 2.5D 地面路程再按垂直有效步距走（walk 25/24、run 44/40）
-      expect(vertical.rate).toBeGreaterThan(vertical.baseline);
+      // 75 号 P0-A：垂直与水平有效步距相同，按还原地面路程推进的相位速率在水平与垂直间严格相等（消除旧 walk +8% / run +20% 偏快）
+      expect(range.vertical).toBe(range.horizontal);
+      expect(vertical.rate).toBeCloseTo(horizontal.rate, 9);
       expect(vertical.rate / vertical.baseline).toBeCloseTo(base / range.vertical, 6);
     }
     const relativeChange = (gait: string, axis: string): number => {
@@ -288,7 +289,7 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     expect(c.state.profile).toBeUndefined();
     expect(c.state.epoch).toBe(1);
 
-    // 转向垂直：换成 24 步距的新 spec，之后直线帧继续复用；不会把旧的 installedSpec 当成外部自定义而保留 26
+    // 转向垂直：有效步距同为 26，但方向缓存键（水平分量占比）不同会生成新 spec 并复用；不会把旧 installedSpec 当成外部自定义
     const verticalSpecs: GaitSpec[] = [];
     for (let i = 1; i <= 30; i++) {
       c.advance({ ...input, x: 60, y: i * 2 }, 990 + i * 33);
@@ -296,11 +297,11 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     }
     const verticalSpec = verticalSpecs[0]!;
     expect(verticalSpec).not.toBe(firstSpec);
-    expect(verticalSpec.stride).toBeCloseTo(24, 9);
+    expect(verticalSpec.stride).toBeCloseTo(26, 9);
     expect(verticalSpec.stance).toBe(GAIT_SPECS.walk.stance);
     verticalSpecs.forEach((spec) => expect(spec).toBe(verticalSpec));
     expect(c.state.epoch).toBe(1);
-    expect(c.state.cumulativePhase!).toBeCloseTo(60 / (2 * 26) + 60 / (2 * 24), 9);
+    expect(c.state.cumulativePhase!).toBeCloseTo(60 / (2 * 26) + 60 / (2 * 26), 9);
 
     // 显式外部 spec：保留原规格按 human(kind, spec) 推进；删除后控制器恢复自己装的方向规格
     const ext = new ActorMotionController();
@@ -316,8 +317,8 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     ext.advance({ ...extInput, x: 0, y: 80 }, 200);
     expect(ext.state.spec).toBeDefined();
     expect(ext.state.spec).not.toBe(externalSpec);
-    expect(ext.state.spec!.stride).toBeCloseTo(24, 9);
-    expect(ext.state.cumulativePhase!).toBeCloseTo(40 / (2 * 31) + 40 / (2 * 24), 9);
+    expect(ext.state.spec!.stride).toBeCloseTo(26, 9);
+    expect(ext.state.cumulativePhase!).toBeCloseTo(40 / (2 * 31) + 40 / (2 * 26), 9);
 
     // 运行中设置自定义 profile：控制器摘掉自己装的 spec，不覆盖调用方 profile
     const swap = new ActorMotionController();
@@ -378,7 +379,7 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
       const eastLen = gait === 'walk' ? perspectiveGroundDistance(east, 0) : east;
       const southLen = gait === 'walk' ? perspectiveGroundDistance(0, south) : south;
       const horizontal = gait === 'walk' ? 26 : 48;
-      const vertical = gait === 'walk' ? 24 : 40;
+      const vertical = gait === 'walk' ? 26 : 48;
       const total = eastLen / (2 * horizontal) + southLen / (2 * vertical);
       expect(total).toBeGreaterThan(0.5);
       expect(controller.state.cumulativePhase!).toBeCloseTo(total, 6);
@@ -399,10 +400,10 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
       gait: 'walk' as const,
     };
     c.advance({ ...base, x: 0, y: 0 }, 0);
-    // 经 (52, 0) 折向 (52, 48)：水平 52 / (2×26) + 垂直 48 / (2×24) = 2 个周期（关闭 2.5D 时两段都是屏幕路程）
+    // 经 (52, 0) 折向 (52, 48)：四向同步距 26，水平 52 / (2×26) + 垂直 48 / (2×26)（关闭 2.5D 时两段都是屏幕路程）
     c.advance({ ...base, x: 52, y: 48, trace: [{ x: 52, y: 0 }] }, 100);
-    expect(c.state.cumulativePhase!).toBeCloseTo(52 / (2 * 26) + 48 / (2 * 24), 9);
-    expect(c.state.spec!.stride).toBeCloseTo(24, 9);
+    expect(c.state.cumulativePhase!).toBeCloseTo(52 / (2 * 26) + 48 / (2 * 26), 9);
+    expect(c.state.spec!.stride).toBeCloseTo(26, 9);
     expect(c.state.epoch).toBe(1);
   });
 });

@@ -4,15 +4,48 @@ import { BONES, REST,type ArmSolution,type HandSide } from '../../../core/scene/
 import type { LimbPose } from '../../../renderers/actor/limbs';
 import type { ActorGesture, CharacterProp } from '../../../renderers/actor/character';
 import type { Content } from '../../../core/content';
-import type { Appearance, FacingDir, HumanBodyProfileId, Outfit, PetKind } from '../../../core/types';
+import type { Appearance, BodyType, FacingDir, HumanBodyProfileId, Look, Outfit, PetKind } from '../../../core/types';
 import { DEFAULT_OUTFIT } from '../../../core/save/default';
-import { ActorMotionController, human, validateProfile, animals } from '../../../core/scene/movement/actorMotion';
+import { ActorMotionController, human, validateProfile, animals, type ActorGaitState } from '../../../core/scene/movement/actorMotion';
 import { animalPose, petLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
-import { GAIT_SPECS, type GaitKind } from '../../../core/scene/movement/gait';
-import { PET_SPECIES_GAIT, PET_ALL_ACTIONS } from '../../../core/scene/actor/petSpecies';
-import { HUMAN_BODY_PROFILES, renderCharacter4DirInner } from '../../../renderers/actor/character';
+import { perspectiveSpeedScale } from '../../../core/scene/movement/biomechanics';
+import { GAIT_SPECS, REDUCED_MOTION_GAIT_SCALE, footCyclePhase, footGrounded, gaitViewOf, type GaitKind } from '../../../core/scene/movement/gait';
+import { PET_SPECIES_GAIT, PET_ALL_ACTIONS, PET_CANVAS_UNITS_PER_WORLD } from '../../../core/scene/actor/petSpecies';
+import { HUMAN_BODY_PROFILES, renderCharacter4DirInner, renderCharacterRigPartSources, type CharacterRenderOptions, type CharacterRigPartSources } from '../../../renderers/actor/character';
 import { renderPet4DirInner } from '../../../renderers/actor/pets';
-import { ActorGaitRig, armHandMappingForFacing } from '../actor/actorGaitRig';
+import { motionOn } from '../../feedback';
+
+/** 画布前后手臂槽位 a/b 到解剖左右手的映射（纯函数，供握点误差计算） */
+function armHandMappingForFacing(facing: FacingDir): Readonly<Record<'a' | 'b', 'left' | 'right'>> {
+  const view = gaitViewOf(facing);
+  const nearHand: 'left' | 'right' = view === 'front' ? 'right' : view === 'back' ? 'left' : facing === 'left' ? 'left' : 'right';
+  return { a: nearHand, b: nearHand === 'left' ? 'right' : 'left' };
+}
+
+/** 世界比例下每个世界单位在角色画布里占的像素；体型预设的整身缩放要除回去 */
+function pxPerUnitOf(root: Element): number {
+  const raw = root.querySelector('.layer-body-profile')?.getAttribute('data-body-profile') as keyof typeof HUMAN_BODY_PROFILES | null;
+  const scale = Number(root.closest?.('[data-actor-scale]')?.getAttribute('data-actor-scale')) || 0.265;
+  return 1 / scale / (raw && HUMAN_BODY_PROFILES[raw] ? HUMAN_BODY_PROFILES[raw].widthScale : 1);
+}
+
+/**
+ * 76 号阶段 3：Motion Lab 已切纯 Pixi 单轨，生产代码不再 import 或实例化旧 2D DOM 步态绑定器。
+ * 仅测试通道（60 号采集宿主、Node 尺子单测）可通过 setMotionLabDomGeometryProbeFactory 显式注入
+ * 测试探针（实现在 tests/probes/rigDomGeometryProbe.ts），由探针驱动 DOM transform 供几何采集比对。
+ */
+export interface MotionLabDomGeometryProbe {
+  readonly riggable: boolean;
+  inspect?: (side: HandSide, solution: ArmSolution) => void;
+  apply(state: ActorGaitState | null, facing: FacingDir | undefined, actionMs?: number): void;
+}
+export type MotionLabDomProbeFactory = (root: SVGGElement) => MotionLabDomGeometryProbe;
+
+let externalProbeFactory: MotionLabDomProbeFactory | null = null;
+
+export function setMotionLabDomGeometryProbeFactory(factory: MotionLabDomProbeFactory | null): void {
+  externalProbeFactory = factory;
+}
 
 declare const __MOTION_COMMIT_SHA__: string | undefined;
 declare const __MOTION_SOURCE_DIGEST__: string | undefined;
@@ -25,7 +58,14 @@ export interface LabTelemetry {
   readonly supportLimbs: readonly string[];
   readonly airborne: boolean;
   readonly unprojectedBoneLengths: Readonly<Record<string, number>>;
+  /** 支撑期足端相对触地点的最大二维世界漂移（世界单位，同时含 worldX / worldY） */
   readonly supportFootDriftU: number;
+  readonly supportFootDriftXU: number;
+  readonly supportFootDriftYU: number;
+  /** 支撑滑步占比（%）：已完成支撑窗内「足端最大二维世界漂移 / 该窗根的屏幕世界行程」均值 */
+  readonly supportFootSlipPct: number;
+  /** 各展示朝向的支撑统计（driftU 世界单位，slipPct 为 %；尚无完成支撑窗时 slipPct 为 null） */
+  readonly supportByDir: Readonly<Record<string, { readonly driftU: number; readonly slipPct: number | null }>>;
   readonly jointConnectionError: number | null;
   readonly gripPointError: number | null;
   readonly domWrites: number;
@@ -209,7 +249,10 @@ export interface LabPetObservation {
 /** 连续录像的标称帧率 */
 const CLIP_FPS = 60;
 
-export function mountMotionLab(app: HTMLElement, content:Content) {
+export function mountMotionLab(app: HTMLElement, content:Content, opts?: { domGeometryProbeFactory?: MotionLabDomProbeFactory }) {
+  const domProbeFactory: MotionLabDomProbeFactory | null = opts?.domGeometryProbeFactory ?? externalProbeFactory;
+  // 纯 Pixi 单轨：默认始终 Pixi 2.5D 上屏；仅显式注入 DOM 几何探针的测试采集通道默认保留 SVG 探针画面供逐帧几何采集。
+  let labRenderMode: 'svg' | 'pixi' = domProbeFactory ? 'svg' : 'pixi';
   const panel=document.createElement('section');
   panel.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff8ed;color:#39325c;padding:4vh 4vw;overflow:auto;font:16px system-ui';
   panel.innerHTML=`<h1>Motion Lab · 步态观察</h1><style>section[data-lab] :is(button,select){margin:4px;padding:10px;border-radius:12px;background:white;border:1px solid #99659b;color:#563556;font:inherit}section[data-lab]>svg{overflow:hidden}section[data-lab] .room-character,section[data-lab] .room-pet{animation:none}</style>`;
@@ -253,7 +296,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
   const moving=()=>['walk','run','skip','swim'].includes(mode.value);
   const duration=()=>mode.value==='jump'?700:mode.value==='wave'?1500:1800;
   const dirs=['right','left','down','up'] as const;
-  let rigs:ActorGaitRig[]=[];
+  let rigs:(MotionLabDomGeometryProbe|null)[]=[];
   /** 采集桥只看一个朝向时记在这里（null = 照下拉框的数量出四向或网格） */
   let soloDir:FacingDir|null=null;
   /** 和 rigs 同序：每个画面的朝向、它的根节点 */
@@ -367,8 +410,8 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     hind.disabled=!pet||pet==='duck';
     for(const el of controls.querySelectorAll('input')) el.nextElementSibling!.textContent=el.value;
   }
-  function configure(){
-    const pet=species(),k=kind(),state=controller.state;
+  function configureState(state:ActorGaitState){
+    const pet=species(),k=kind();
     state.spec={...GAIT_SPECS[k],stride:+stride.value,armSwing:+arm.value,elbow:+elbow.value,lag:+lag.value,
       wrist:+wrist.value,sway:+sway.value,bob:+bob.value};
     if(preset.value==='54') state.spec={...state.spec,backSwing:k==='walk'?22:k==='run'?35:30};
@@ -379,14 +422,421 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       validateProfile(state.profile,pet==='duck'?2:4);
     }else state.profile=human(k,state.spec);
   }
+  function configure(){
+    configureState(controller.state);
+    for(const sim of rigSims) if(sim.ctrl!==controller) configureState(sim.ctrl.state);
+  }
+  /** 每个展示画面一套独立的模拟根与运动控制器：按各自朝向的真实 (dx, dy) 驱动 perspective25d 控制器 */
+  interface RigSim { ctrl:ActorMotionController; x:number; y:number; now:number; ground:number }
+  const DIR_VEC:Readonly<Record<FacingDir,readonly [number,number]>>={right:[1,0],left:[-1,0],down:[0,1],up:[0,-1]};
+  let rigSims:RigSim[]=[];
+  let rigWorldPerCanvas:number[]=[];
+
+  // ── Pixi 2.5D 阶段一（仅 /lab/ 闭环） ──
+  // 纯 Pixi 单轨懒加载 pixi.js / ActorPixiStage；仅测试探针采集模式下才使用 DOM SVG 呈现。
+  type PixiStageMod=typeof import('../actor/actorPixiStage');
+  type PixiStageInstance=Awaited<ReturnType<PixiStageMod['ActorPixiStage']['create']>>;
+  type PixiRenderModeKey='svg'|'pixi';
+  type PixiTimingsLike={solveMs:number;graphicsMs:number;renderMs:number;totalMs:number};
+  type PixiSlotBuildMeta={
+    bundleKey:string;
+    bodyType:BodyType;
+    look:Partial<Look>;
+    opts:Omit<CharacterRenderOptions,'facing'|'pose'|'floorSit'|'still'>;
+    armSwingScale:{left:number;right:number};
+  };
+  interface PixiBenchSample { rafNow:number; drawCpuMs:number; svgApplyMs:number; timings:PixiTimingsLike|null; domWrites:number }
+  interface MotionLabExistingApi {
+    setOutfit(patch:Partial<Outfit>|null):void;
+    setAppearance(patch:Partial<Appearance>):void;
+    setWho(id:string):void;
+    setMode(id:string):void;
+    setEquipment(id:string):void;
+    setView(view:LabViewSpec):void;
+    setBehavior(id:string):void;
+    setPreset(id:string):void;
+    setGait(spec:LabGaitSpec):void;
+  }
+  const RENDER_MODE_LABELS:Record<PixiRenderModeKey,string>={svg:'DOM 探针采集',pixi:'Pixi 2.5D'};
+  const pixiModeValue=():PixiRenderModeKey=>labRenderMode;
+  const pixiModeKeyFromInput=(raw:string):PixiRenderModeKey=>{
+    if(raw==='svg'&&domProbeFactory)return 'svg';
+    return 'pixi';
+  };
+  type PetPixiInstance=import('./motionLabPetPixi').MotionLabPetPixiRenderer;
+  let petPixiRenderer:PetPixiInstance|null=null;
+  let petPixiPromise:Promise<PetPixiInstance|null>|null=null;
+  let pixiMod:PixiStageMod|null=null;
+  let pixiModPromise:Promise<PixiStageMod>|null=null;
+  let pixiStagePromise:Promise<PixiStageInstance>|null=null;
+  let pixiStage:PixiStageInstance|null=null;
+  let pixiStageError:string|null=null;
+  let pixiSlotCount=0;
+  let pixiDirtySlots=true;
+  let pixiSyncChain:Promise<unknown>=Promise.resolve();
+  const pixiBundleCache=new Map<string,CharacterRigPartSources>();
+  let builtBaseTransform:string[]=[];
+  let builtBaseSlot:Array<{x:number;y:number;scale:number}>=[];
+  let builtPixiMeta:PixiSlotBuildMeta[]=[];
+  const sliceFacingBySlot:Record<string,FacingDir>={};
+  let lastSharedStateProof={ slotsCompared:0, identicalStateRefs:0 };
+  let lastRafNow=performance.now();
+  let benchSampler:((s:PixiBenchSample)=>void)|null=null;
+
+  // 覆盖层 position:fixed 挂到 document.body（不包裹 scene、不改 section 直接子节点结构）。
+  // 懒创建：仅首次进入 Pixi 单轨模式时才创建并 appendChild 到 document.body，
+  // 保证测试探针采集模式（含无 document.body 的单测假 DOM 环境）挂载零额外 DOM、零 WebGL。
+  let pixiViewportClip:HTMLDivElement|null=null;
+  let pixiHost:HTMLDivElement|null=null;
+  function ensurePixiOverlayDom():boolean {
+    if(pixiViewportClip&&pixiHost)return true;
+    if(typeof document==='undefined'||!document.body||typeof document.body.appendChild!=='function')return false;
+    const clip=document.createElement('div');
+    clip.style.cssText='position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:100000;display:none;';
+    const host=document.createElement('div');
+    host.style.cssText='position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;';
+    clip.appendChild(host);
+    document.body.appendChild(clip);
+    pixiViewportClip=clip;
+    pixiHost=host;
+    return true;
+  }
+
+  function layoutPixiOverlay():void {
+    const clip=pixiViewportClip,host=pixiHost;
+    if (!clip || !host || pixiModeValue()==='svg') return;
+    const sr=scene.getBoundingClientRect();
+    const vb=scene.viewBox?.baseVal;
+    if (!vb || vb.width<=0 || vb.height<=0 || sr.width<=0 || sr.height<=0) return;
+    // 标准 xMidYMid meet 映射：直接把 scene 用户坐标 (u,v) 换算到视口像素，不依赖外层 <svg> getScreenCTM 原点差异
+    const scale=Math.min(sr.width/vb.width,sr.height/vb.height);
+    const cw=vb.width*scale,ch=vb.height*scale;
+    const ox=sr.left+(sr.width-cw)/2,oy=sr.top+(sr.height-ch)/2;
+    clip.style.left=`${ox}px`;
+    clip.style.top=`${oy}px`;
+    clip.style.width=`${cw}px`;
+    clip.style.height=`${ch}px`;
+    host.style.left=`${(0-vb.x)*scale}px`;
+    host.style.top=`${(0-vb.y)*scale}px`;
+    host.style.width=`${1120*scale}px`;
+    host.style.height=`${460*scale}px`;
+  }
+
+  /** 同步 Pixi 覆盖层位置与场景画布：单轨模式下 scene 只作透明参考层，不显示 DOM 步态画面 */
+  function applyPixiDomLayout():void {
+    const modeKey=pixiModeValue();
+    const pet=Boolean(species());
+    const probeMode=modeKey==='svg'&&Boolean(domProbeFactory);
+    for(let i=0;i<rigRoots.length;i++){
+      const el=rigRoots[i]!;
+      el.style.display='';
+      const baseTf=builtBaseTransform[i];
+      if(baseTf!==undefined&&el.getAttribute('transform')!==baseTf)el.setAttribute('transform',baseTf);
+    }
+    if(probeMode){
+      scene.style.opacity='';
+      scene.style.pointerEvents='';
+      if(pixiViewportClip)pixiViewportClip.style.display='none';
+      if(pixiStage)pixiStage.setCanvasVisible(false);
+      petPixiRenderer?.setVisible(false);
+      return;
+    }
+    ensurePixiOverlayDom();
+    if(pixiViewportClip)pixiViewportClip.style.display='block';
+    scene.style.opacity='0';
+    scene.style.pointerEvents='none';
+    if(pet){
+      if(pixiStage)pixiStage.setCanvasVisible(false);
+      if(petPixiRenderer){petPixiRenderer.attachTo(pixiHost!);petPixiRenderer.setVisible(true);}
+      layoutPixiOverlay();
+      return;
+    }
+    petPixiRenderer?.setVisible(false);
+    if(pixiStage){pixiStage.setCanvasVisible(true);pixiStage.attachCanvas(pixiHost!);}
+    layoutPixiOverlay();
+  }
+
+  async function ensurePixiReady():Promise<PixiStageInstance> {
+    if(pixiStage)return pixiStage;
+    if(pixiStagePromise)return pixiStagePromise;
+    pixiModPromise??=import('../actor/actorPixiStage');
+    const p=(async()=>{
+      try{
+        const mod=await pixiModPromise!;
+        pixiMod=mod;
+        const st=await mod.ActorPixiStage.create();
+        if(!ensurePixiOverlayDom()||!pixiHost)throw new Error('Motion Lab Pixi 需要可用的 document.body 挂载覆盖层');
+        st.attachCanvas(pixiHost);
+        pixiStage=st;
+        return st;
+      }catch(err){
+        pixiStagePromise=null;
+        pixiStageError=err instanceof Error?err.message:String(err);
+        throw err;
+      }
+    })();
+    pixiStagePromise=p;
+    return p;
+  }
+
+  function getOrBuildBundle(meta:PixiSlotBuildMeta):CharacterRigPartSources {
+    const hit=pixiBundleCache.get(meta.bundleKey);
+    if(hit)return hit;
+    const made=renderCharacterRigPartSources(meta.look,content,meta.opts);
+    if(pixiBundleCache.size>=8){
+      const oldest=pixiBundleCache.keys().next().value;
+      if(oldest!==undefined)pixiBundleCache.delete(oldest);
+    }
+    pixiBundleCache.set(meta.bundleKey,made);
+    return made;
+  }
+
+  function syncPixiSlots():Promise<void> {
+    const task=async():Promise<void>=>{
+      if(pixiModeValue()==='svg'||species())return;
+      const st=await ensurePixiReady();
+      applyPixiDomLayout();
+      const specs=[];
+      const pet=species();
+      for(let i=0;i<rigDirs.length;i++){
+        const meta=builtPixiMeta[i];
+        const base=builtBaseSlot[i];
+        if(pet||!meta||!base)continue;
+        specs.push({bundleKey:meta.bundleKey,bundle:getOrBuildBundle(meta),bodyType:meta.bodyType,slotX:base.x,slotY:base.y,slotScale:base.scale});
+        const dir=rigDirs[i]??'right';
+        sliceFacingBySlot[String(i)]=dir;
+      }
+      await st.syncSpecs(specs);
+      pixiSlotCount=specs.length;
+      pixiDirtySlots=false;
+      st.resetWorldLocks();
+    };
+    const run=pixiSyncChain.then(task,task);
+    pixiSyncChain=run.catch(()=>{});
+    return run;
+  }
+
+  function headingDegOfDir(dir:FacingDir):number {
+    return dir==='down'?0:dir==='right'?90:dir==='up'?180:-90;
+  }
+
+  function renderPixiFromLab(useWorldLock:boolean):PixiTimingsLike|null {
+    const st=pixiStage;
+    if(!st||pixiModeValue()==='svg'||species())return null;
+    layoutPixiOverlay();
+    const mScale=motionOn()?1:REDUCED_MOTION_GAIT_SCALE;
+    const inputs=[];
+    const n=Math.min(rigDirs.length,pixiSlotCount);
+    let sameRef=0,compared=0;
+    for(let i=0;i<n;i++){
+      const sim=rigSims[i];
+      const dir=rigDirs[i]??'right';
+      const base=builtBaseSlot[i];
+      const meta=builtPixiMeta[i];
+      if(!sim||!base){continue;}
+      // state 直接取该画面 2D rig.apply 使用的同一个 sim.ctrl.state（引用级共享，不新建控制器）
+      const stRef=sim.ctrl.state;
+      const headingDeg=headingDegOfDir(dir);
+      const prevSlice=sliceFacingBySlot[String(i)]??dir;
+      const sliceFacing=pixiMod?pixiMod.hystereticSliceFacing(headingDeg,prevSlice):dir;
+      sliceFacingBySlot[String(i)]=sliceFacing;
+      inputs.push({
+        state:stRef,
+        motionScale:mScale,
+        headingDeg,
+        sliceFacing,
+        armSwingScale:meta?.armSwingScale,
+        useWorldLock:useWorldLock&&moving(),
+        visible:true,
+        slotX:base.x,
+        slotY:base.y,
+        slotScale:base.scale,
+      });
+      compared++;
+      if(stRef===sim.ctrl.state)sameRef++;
+    }
+    lastSharedStateProof={slotsCompared:compared,identicalStateRefs:sameRef};
+    if(!inputs.length)return null;
+    return st.renderFrame(inputs,{renderNow:true});
+  }
+
+  function ensurePetPixiReady():Promise<PetPixiInstance|null> {
+    if(petPixiRenderer)return Promise.resolve(petPixiRenderer);
+    if(petPixiPromise)return petPixiPromise;
+    petPixiPromise=import('./motionLabPetPixi').then(async(mod)=>{
+      const inst=await mod.MotionLabPetPixiRenderer.create(content);
+      if(!petPixiRenderer)petPixiRenderer=inst;else inst.dispose();
+      applyPixiDomLayout();
+      return petPixiRenderer;
+    }).catch((e:unknown)=>{pixiStageError=e instanceof Error?e.message:String(e);return null;});
+    return petPixiPromise;
+  }
+
+  function petSlotsNow(){
+    const pet=species();
+    const slots:import('./motionLabPetPixi').LabPetSlotRenderSpec[]=[];
+    if(!pet)return slots;
+    const action=activeBehaviorAction();
+    const color=costume.value==='换色'?'#cda277':undefined;
+    for(let i=0;i<rigDirs.length;i++){
+      const base=builtBaseSlot[i];
+      const sim=rigSims[i]??rigSims[0];
+      if(!base||!sim)continue;
+      slots.push({
+        x:base.x,y:base.y,scale:base.scale,facing:rigDirs[i]??'right',species:pet,
+        artKey:JSON.stringify([pet,action?.anim??null,color??null]),gait:sim.ctrl.state,
+      });
+    }
+    return slots;
+  }
+
+  function renderPetPixiFromLab(settled=false):Promise<void>{
+    if(pixiModeValue()!=='pixi'||!species())return Promise.resolve();
+    ensurePixiOverlayDom();
+    applyPixiDomLayout();
+    const run=async()=>{
+      const inst=await ensurePetPixiReady();
+      if(!inst||pixiModeValue()!=='pixi'||!species())return;
+      applyPixiDomLayout();
+      const mScale=motionOn()?1:REDUCED_MOTION_GAIT_SCALE;
+      const slots=petSlotsNow();
+      if(settled)await inst.drawSettled(slots,mScale);else inst.drawContinuous(slots,mScale);
+    };
+    if(settled)return run();
+    void run();
+    return Promise.resolve();
+  }
+
+  async function applyRenderModeSelection():Promise<void> {
+    if(pixiModeValue()==='svg'&&!domProbeFactory)labRenderMode='pixi';
+    applyPixiDomLayout();
+    if(pixiModeValue()==='svg'){applyPixiDomLayout();return;}
+    if(species()){
+      await ensurePetPixiReady();
+      await renderPetPixiFromLab(true);
+      applyPixiDomLayout();
+      return;
+    }
+    await ensurePixiReady();
+    await syncPixiSlots();
+    applyPixiDomLayout();
+    renderPixiFromLab(false);
+  }
+
+  async function ensurePixiSyncedIfNeeded():Promise<void> {
+    if(pixiModeValue()!=='pixi'||species())return;
+    await ensurePixiReady();
+    if(pixiDirtySlots||!pixiStage||pixiSlotCount!==rigDirs.length)await syncPixiSlots();
+  }
+
+  /** window.motionLab 的 setXxx 会同步 build()；此辅助在 build 完成后等待 Pixi 槽位与纹理就绪并重画一帧确定画面 */
+  async function afterExternalBuild():Promise<void> {
+    if(pixiModeValue()==='svg'){applyPixiDomLayout();return;}
+    await applyRenderModeSelection();
+  }
+
+  async function measurePixiFrames(opts:{frames?:number;warmupFrames?:number}={}):Promise<Record<string,unknown>> {
+    const targetIntervals=Math.max(30,Math.min(1200,Math.floor(opts.frames??180)));
+    const warmupFrames=Math.max(1,Math.min(300,Math.floor(opts.warmupFrames??50)));
+    const prevPlaying=playing;
+    const prevMotion=document.documentElement.dataset.motion;
+    const prevSpeed=speed.value;
+    const prevRate=rate.value;
+    playing=true;toggle.textContent='暂停';
+    document.documentElement.dataset.motion='on';
+    speed.value='1';rate.value='100';
+    const collect=(n:number):Promise<PixiBenchSample[]>=>new Promise((resolve,reject)=>{
+      const arr:PixiBenchSample[]=[];
+      const timer=setTimeout(()=>{benchSampler=null;reject(new Error('Motion Lab benchmark rAF timeout'));},45000);
+      benchSampler=(s)=>{
+        arr.push(s);
+        if(arr.length>=n){clearTimeout(timer);benchSampler=null;resolve(arr);}
+      };
+    });
+    try{
+      if(pixiModeValue()!=='svg'&&!species()){await ensurePixiReady();await syncPixiSlots();applyPixiDomLayout();}
+      await collect(warmupFrames);
+      if(pixiStage)pixiStage.resetWorldLocks();
+      const beforeRaster=pixiStage?pixiStage.stats().textureCache.rasterizations:0;
+      const samples=await collect(targetIntervals+1);
+      const afterStats=pixiStage?pixiStage.stats():null;
+      const deltas:number[]=[];
+      for(let i=1;i<samples.length;i++){const d=samples[i]!.rafNow-samples[i-1]!.rafNow;if(d>0)deltas.push(d);}
+      const spanMs=samples.length>1?samples[samples.length-1]!.rafNow-samples[0]!.rafNow:0;
+      const statsOf=(vals:number[])=>{
+        const sorted=[...vals].sort((a,b)=>a-b);
+        const pick=(q:number)=>sorted.length?sorted[Math.min(sorted.length-1,Math.floor(q*(sorted.length-1)))]!:0;
+        const mean=vals.reduce((a,b)=>a+b,0)/Math.max(1,vals.length);
+        return {mean:+mean.toFixed(3),p50:+pick(0.5).toFixed(3),p95:+pick(0.95).toFixed(3),p99:+pick(0.99).toFixed(3)};
+      };
+      const sumArr=(fn:(s:PixiBenchSample)=>number)=>statsOf(samples.map(fn));
+      const fps=spanMs>0?((samples.length-1)*1000)/spanMs:0;
+      const isPixi=pixiModeValue()!=='svg'&&!species();
+      const modeLabel=pixiModeSelLabel();
+      return {
+        renderMode:isPixi?pixiModeValue():'svg',renderModeLabel:modeLabel,
+        size:rigs.length,countValue:count.value,who:who.value,mode:mode.value,equipment:equipment.value,
+        intervals:deltas.length,warmupFrames,
+        fps:+fps.toFixed(2),
+        frameMs:statsOf(deltas),
+        drawCpuMs:sumArr(s=>s.drawCpuMs),
+        svgApplyMs:sumArr(s=>s.svgApplyMs),
+        pixiSegments:isPixi?{
+          gait3dSolveMs:sumArr(s=>s.timings?.solveMs??0),
+          graphicsRedrawMs:sumArr(s=>s.timings?.graphicsMs??0),
+          pixiRenderSubmitMs:sumArr(s=>s.timings?.renderMs??0),
+          threeStageSumMeanMs:+(samples.reduce((a,s)=>a+(s.timings?s.timings.solveMs+s.timings.graphicsMs+s.timings.renderMs:0),0)/Math.max(1,samples.length)).toFixed(3),
+        }:null,
+        domWritesPerFrame:+(samples.reduce((a,s)=>a+s.domWrites,0)/Math.max(1,samples.length)).toFixed(1),
+        textureRasterizationsDuringMeasure:afterStats?afterStats.textureCache.rasterizations-beforeRaster:0,
+        contextCount:afterStats?afterStats.contextCount:0,
+        pixiTickerStarted:afterStats?afterStats.pixiTickerStarted:null,
+        maxStanceDriftU:afterStats?afterStats.maxStanceDriftU:null,
+        devicePixelRatio:window.devicePixelRatio,
+      };
+    }finally{
+      benchSampler=null;
+      playing=prevPlaying;toggle.textContent=playing?'暂停':'播放';
+      if(prevMotion===undefined)delete document.documentElement.dataset.motion;else document.documentElement.dataset.motion=prevMotion;
+      speed.value=prevSpeed;rate.value=prevRate;
+    }
+  }
+  function pixiModeSelLabel():string{return pixiModeValue()==='pixi'?RENDER_MODE_LABELS.pixi:RENDER_MODE_LABELS.svg;}
+
   let elapsed=0,travel=0;
   let lastOutfit: Outfit = { ...DEFAULT_OUTFIT };
   let lastHeld: { left: string | null; right: string | null; back: string | null; equipment: string; prop: string | null } = { left: null, right: null, back: null, equipment: 'none', prop: null };
   let lastFrameDomWrites = 0;
   let totalDomWrites = 0;
   let svgRebuilds = 0;
+  interface StanceRecord { wx:number; wy:number; rootX:number; rootY:number; maxD:number; maxDx:number; maxDy:number }
   let supportFootDriftMax = 0;
-  const stanceTouchdowns = new Map<string, number>();
+  let supportFootDriftXMax = 0;
+  let supportFootDriftYMax = 0;
+  let supportSlipSum = 0;
+  let supportSlipCount = 0;
+  const stanceTouchdowns = new Map<string, StanceRecord>();
+  const perDirDrift = new Map<FacingDir,{maxD:number;slipSum:number;count:number}>();
+  function resetSupportDriftStats(): void {
+    supportFootDriftMax = 0;
+    supportFootDriftXMax = 0;
+    supportFootDriftYMax = 0;
+    supportSlipSum = 0;
+    supportSlipCount = 0;
+    stanceTouchdowns.clear();
+    perDirDrift.clear();
+  }
+  function supportByDirSummary(): Record<string,{driftU:number;slipPct:number|null}> {
+    const out: Record<string,{driftU:number;slipPct:number|null}> = {};
+    for (const d of rigDirs) {
+      const stat = perDirDrift.get(d);
+      out[d] = {
+        driftU: Number((stat?.maxD ?? 0).toFixed(4)),
+        slipPct: stat && stat.count > 0 ? Number((stat.slipSum / stat.count).toFixed(2)) : null,
+      };
+    }
+    return out;
+  }
   const domObserver = typeof MutationObserver !== 'undefined'
     ? new MutationObserver((records) => {
         for (const r of records) {
@@ -454,8 +904,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     drainDomRecords();
     configure();
     svgRebuilds += 1;
-    supportFootDriftMax = 0;
-    stanceTouchdowns.clear();
+    resetSupportDriftStats();
     const factor=focus.value.endsWith('3')?3:2;
     const cy=focus.value.includes('臂')?392-124*.265*Number(zoom.value):focus.value.startsWith('腕')?392-28*Number(zoom.value):385;
     const w=1120/factor,h=460/factor;
@@ -483,6 +932,9 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const rows=Math.ceil(total/cols);
     const builtDirs:FacingDir[]=[];
     const builtRoots:SVGGElement[]=[];
+    const builtBaseTfArr:string[]=[];
+    const builtBaseSlotArr:Array<{x:number;y:number;scale:number}>=[];
+    const builtMetaArr:PixiSlotBuildMeta[]=[];
     let recordedOutfit: Outfit = { ...DEFAULT_OUTFIT, ...(outfitOverride ?? {}) };
     let recordedHeld: { left: string | null; right: string | null; back: string | null; equipment: string; prop: string | null } = { left: null, right: null, back: null, equipment: equipment.value, prop: null };
     rigs=Array.from({length:total},(_,i)=>{
@@ -490,12 +942,17 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       const root=document.createElementNS(scene.namespaceURI,'g') as SVGGElement;
       root.setAttribute('class',(pet?'room-pet':'room-character')+' is-walking');
       root.setAttribute('data-facing',dir);
-      root.setAttribute('transform',`translate(${140+280*i} 392) scale(${(pet?.54:.265)*Number(zoom.value)})`);
+      let baseTf=`translate(${140+280*i} 392) scale(${(pet?.54:.265)*Number(zoom.value)})`;
+      let baseSlotX=140+280*i,baseSlotY=392,baseSlotScale=(pet?.54:.265)*Number(zoom.value);
       if(grid) {
         const x=(i%cols+.5)*1120/cols;
         const y=(Math.floor(i/cols)+.9)*460/rows;
-        root.setAttribute('transform',`translate(${x} ${y}) scale(${(pet?.54:.265)*Math.min(1,3.5/rows)})`);
+        baseSlotX=x;baseSlotY=y;baseSlotScale=(pet?.54:.265)*Math.min(1,3.5/rows);
+        baseTf=`translate(${x} ${y}) scale(${baseSlotScale})`;
       }
+      root.setAttribute('transform',baseTf);
+      builtBaseTfArr.push(baseTf);
+      builtBaseSlotArr.push({x:baseSlotX,y:baseSlotY,scale:baseSlotScale});
       if(action) root.setAttribute('data-anim',action.anim);
       const bag=(slot:'left_hand'|'right_hand')=>({instanceId:'demo',defId:'carry.handbag.small' as const,skinId:'bag_heart',ownerId:'demo',location:{kind:'equipped' as const,slot}});
       const choice=(side:HandSide)=> {
@@ -527,6 +984,22 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
           prop: prop ?? null,
         };
       }
+      const bType:BodyType=HUMAN_BODY_PROFILES[profile]?.defaultBodyType??(who.value==='boy'?'boy':'girl');
+      const pixiLook:Partial<Look>={appearance:{skin:tone.value,eyes:eyeTone.value as Appearance['eyes'],bodyType:bType},outfit};
+      const pixiOpts:Omit<CharacterRenderOptions,'facing'|'pose'|'floorSit'|'still'>={
+        bodyProfile:HUMAN_BODY_PROFILES[profile]?profile:undefined,
+        gesture:gesture==='none'?undefined:gesture,
+        equippedBags:bags,
+        handPreview:{grip:grip.value==='自动'?undefined:grip.value as GripId,width:customWidth?+palm.value:undefined},
+      };
+      const bundleKey=JSON.stringify([pixiLook,pixiOpts.bodyProfile??null,pixiOpts.gesture??null,bags,pixiOpts.handPreview?.grip??null,pixiOpts.handPreview?.width??null]);
+      builtMetaArr.push({
+        bundleKey,bodyType:bType,look:pixiLook,opts:pixiOpts,
+        armSwingScale:{
+          left:bags.leftHandBag?0.32:bags.leftHandheldId?0.2:1,
+          right:bags.rightHandBag?0.32:bags.rightHandheldId?0.2:1,
+        },
+      });
       const art=pet?renderPet4DirInner(pet,content.petDef(pet)!,{action:action?.anim,color:costume.value==='换色'?'#cda277':undefined}):renderCharacter4DirInner({
         appearance:{skin:tone.value,eyes:eyeTone.value as Appearance['eyes'],bodyType:HUMAN_BODY_PROFILES[profile]?.defaultBodyType??(who.value==='boy'?'boy':'girl')},outfit
       },content,{bodyProfile:HUMAN_BODY_PROFILES[profile]?profile:undefined,pose,floorSit:modeId==='floorSit',
@@ -538,16 +1011,23 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
         if(joint.getAttribute('data-joint')==='wrist') joint.parentElement!.insertAdjacentHTML('beforeend',`<circle cy="${PALM_OFFSET}" r="1.6" fill="#ce225d"/>`);
       }
       scene.append(root);
-      const rig=new ActorGaitRig(root);
-      if(dir===direction.value&&!grid) rig.inspect=(side,sol)=>{live[side]=sol;};
+      const rig=domProbeFactory?domProbeFactory(root):null;
+      if(rig&&dir===direction.value&&!grid) rig.inspect=(side,sol)=>{live[side]=sol;};
       builtDirs.push(dir);builtRoots.push(root);
       return rig;
     });
     lastOutfit = recordedOutfit;
     lastHeld = recordedHeld;
-    rigDirs=builtDirs;rigRoots=builtRoots;
+    rigDirs=builtDirs;rigRoots=builtRoots;rigWorldPerCanvas=rigRoots.map((el)=>pet?PET_CANVAS_UNITS_PER_WORLD:1/pxPerUnitOf(el));
+    builtBaseTransform=builtBaseTfArr;builtBaseSlot=builtBaseSlotArr;builtPixiMeta=builtMetaArr;
+    pixiDirtySlots=true;
+    // 主展示朝向（特写朝向，缺省回退第一个）共用主 controller，使 telemetry / exportEvidence 与该画面严格对应
+    const mainIdx=Math.max(0,rigDirs.indexOf(direction.value as FacingDir));
+    rigSims=rigDirs.map((_,i)=>({ctrl:i===mainIdx?controller:new ActorMotionController(),x:0,y:0,now:0,ground:0}));
     drainDomRecords();
     draw(phase);
+    applyPixiDomLayout();
+    if(pixiModeValue()!=='svg') void applyRenderModeSelection().catch((e:unknown)=>{pixiStageError=e instanceof Error?e.message:String(e);});
   }
   function limbLabelsOf(pet: PetKind | undefined, idx: number): string {
     if (!pet) return idx === 0 ? 'L' : 'R';
@@ -680,6 +1160,10 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       airborne,
       unprojectedBoneLengths: unprojected,
       supportFootDriftU: Number(supportFootDriftMax.toFixed(4)),
+      supportFootDriftXU: Number(supportFootDriftXMax.toFixed(4)),
+      supportFootDriftYU: Number(supportFootDriftYMax.toFixed(4)),
+      supportFootSlipPct: Number((supportSlipCount > 0 ? supportSlipSum / supportSlipCount : 0).toFixed(2)),
+      supportByDir: supportByDirSummary(),
       jointConnectionError,
       gripPointError,
       domWrites: lastFrameDomWrites,
@@ -687,7 +1171,55 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       svgRebuilds,
     };
   }
+  type TfMat = readonly [number, number, number, number, number, number];
+  function mulTf(a: TfMat, b: TfMat): TfMat {
+    return [
+      a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+      a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+      a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
+    ];
+  }
+  function tfAttr(text: string | null): TfMat {
+    let acc: TfMat = [1, 0, 0, 1, 0, 0];
+    for (const m of (text ?? '').matchAll(/(translate|rotate|scale)\(([^)]+)\)/g)) {
+      const args = m[2]!.trim().split(/[\s,]+/).map(Number);
+      let t: TfMat = [1, 0, 0, 1, 0, 0];
+      if (m[1] === 'translate') t = [1, 0, 0, 1, args[0]!, args[1] ?? 0];
+      else if (m[1] === 'scale') t = [args[0]!, 0, 0, args[1] ?? args[0]!, 0, 0];
+      else {
+        const rad = (args[0]! * Math.PI) / 180, c = Math.cos(rad), sn = Math.sin(rad);
+        if (args.length >= 3) {
+          const cx = args[1]!, cy = args[2]!;
+          t = mulTf([1, 0, 0, 1, cx, cy], mulTf([c, sn, -sn, c, 0, 0], [1, 0, 0, 1, -cx, -cy]));
+        } else t = [c, sn, -sn, c, 0, 0];
+      }
+      acc = mulTf(acc, t);
+    }
+    return acc;
+  }
+  /** 节点局部点 (x, y) 在 rig 根坐标系里的位置：纯 transform 属性链，不依赖 getCTM，Node 与浏览器同一结果 */
+  function inRigRoot(root: SVGGElement, node: Element, x: number, y: number): { x: number; y: number } {
+    let m: TfMat = [1, 0, 0, 1, 0, 0];
+    for (let el: Element | null = node; el && el !== root; el = el.parentElement ?? ((el as unknown as { parentNode?: Element | null }).parentNode ?? null)) {
+      m = mulTf(tfAttr(el.getAttribute('transform')), m);
+    }
+    return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+  }
+  /** 按方向规则挑出容器内当前朝向实际显示的 .dir-view 层 */
+  function activeDirView(root: SVGGElement, facing: FacingDir): Element | null {
+    const fOf = (el: Element): FacingDir => {
+      const c = el.getAttribute('class') ?? '';
+      return c.includes('dir-up') ? 'up' : c.includes('dir-side-left') ? 'left' : c.includes('dir-side') ? 'right' : 'down';
+    };
+    const views = Array.from(root.querySelectorAll('.dir-view'));
+    const target = gaitViewOf(facing);
+    return views.find((el) => gaitViewOf(fOf(el)) === target && fOf(el) === facing)
+      ?? views.find((el) => gaitViewOf(fOf(el)) === target)
+      ?? views[0]
+      ?? null;
+  }
   function updateSupportDrift(): void {
+    if (labRenderMode === 'pixi' && !domProbeFactory) { stanceTouchdowns.clear(); return; }
     const pet = species();
     const action = activeBehaviorAction();
     const actionMoving = action ? action.anim === 'run' : false;
@@ -696,24 +1228,86 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       stanceTouchdowns.clear();
       return;
     }
-    const facing = (rigDirs.includes(direction.value as FacingDir) ? direction.value : rigDirs[0] ?? 'right') as FacingDir;
-    const anchors = anchorsOf(facing);
-    if (!anchors.length) return;
-    const profile = controller.state.profile ?? (pet ? animals[pet][+(kind() === 'run')] : human(kind(), controller.state.spec));
-    const scale = pet ? 0.54 : 0.265;
-    for (const f of profile.feet) {
-      const inStance = (phase - f.at + 1) % 1 < f.stance;
-      const key = `${facing}:${f.index}`;
-      const id = pet ? `paw_${f.index}` : `leg:${f.index === 0 ? 'a' : 'b'}:ankle`;
-      const anchor = anchors.find((a) => a.id === id && a.visible);
-      if (!inStance || !anchor || !Number.isFinite(anchor.x)) {
-        stanceTouchdowns.delete(key);
+    // 覆盖画面上每个实际展示的 rig：世界足端位置 = 该 rig 模拟根世界位置 (sim.x, sim.y) + 足端在根坐标系偏移 × 根比例。
+    // 人的鞋底用 rig 自身的 footCyclePhase / footGrounded 判定支撑窗（leg a 对应 limb 0），宠物按 animalRig 的 paw→foot 映射判定。
+    for (let ri = 0; ri < rigRoots.length; ri++) {
+      const root = rigRoots[ri];
+      const sim = rigSims[ri];
+      if (!root || !sim) continue;
+      const facing = rigDirs[ri] ?? 'right';
+      const st = sim.ctrl.state;
+      if (st.blend < 0.999) {
+        // 起步 blend 渐入段不计入稳态支撑滑步，清空未闭合支撑窗避免跨渐入结算
+        for (const key of [...stanceTouchdowns.keys()]) if (key.startsWith(`${ri}:`)) stanceTouchdowns.delete(key);
         continue;
       }
-      const worldX = travel + anchor.x * scale;
-      const td = stanceTouchdowns.get(key);
-      if (td === undefined) stanceTouchdowns.set(key, worldX);
-      else supportFootDriftMax = Math.max(supportFootDriftMax, Math.abs(worldX - td));
+      const worldPerCanvas = rigWorldPerCanvas[ri] ?? (pet ? PET_CANVAS_UNITS_PER_WORLD : 0.265);
+      const spec = st.spec ?? GAIT_SPECS[kind()];
+      const profile = st.profile ?? (pet ? animals[pet][+(st.kind === 'run')] : human(st.kind, spec));
+
+      let dirStat = perDirDrift.get(facing);
+      if (!dirStat) { dirStat = { maxD: 0, slipSum: 0, count: 0 }; perDirDrift.set(facing, dirStat); }
+
+      const watch: Array<{ key: string; inStance: boolean; node: Element | null; x: number; y: number }> = [];
+      if (pet) {
+        const viewName = facing === 'down' ? 'front' : facing === 'up' ? 'back' : 'side';
+        const view = root.querySelector(`.pet-view-${viewName}[data-pose="upright"]`);
+        if (!view) continue;
+        const groups = Array.from(view.querySelectorAll('g[data-paw]')).sort((a, b) => Number(a.getAttribute('data-paw')) - Number(b.getAttribute('data-paw')));
+        for (const group of groups) {
+          const pawIdx = Number(group.getAttribute('data-paw'));
+          const footIndex = facing === 'left' || facing === 'up' ? pawIdx ^ 1 : pawIdx;
+          const f = profile.feet.find((item) => item.index === footIndex);
+          const wrap = group.querySelector('.pet-paw-wrap');
+          if (!f || !wrap) continue;
+          const [ox0, oy0] = (group.getAttribute('data-origin') ?? '0,0').split(',').map(Number);
+          watch.push({ key: `${ri}:paw:${pawIdx}`, inStance: (st.phase - f.at + 1) % 1 < f.stance, node: wrap, x: ox0 ?? 0, y: oy0 ?? 0 });
+        }
+      } else {
+        const view = activeDirView(root, facing);
+        if (!view) continue;
+        for (const [limb, limbName] of [[0, 'a'], [1, 'b']] as const) {
+          const shin = view.querySelector(`.rig-shin[data-limb="${limbName}"]`);
+          const q = footCyclePhase(spec, st.phase, limb);
+          if (!shin) { watch.push({ key: `${ri}:leg:${limbName}:sole`, inStance: false, node: null, x: 0, y: 0 }); continue; }
+          const [sx, sy] = (shin.getAttribute('data-sole') ?? '160,378').split(',').map(Number);
+          watch.push({ key: `${ri}:leg:${limbName}:sole`, inStance: footGrounded(spec, q), node: shin, x: sx ?? 160, y: sy ?? 378 });
+        }
+      }
+
+      for (const item of watch) {
+        if (!item.inStance || !item.node) {
+          const td = stanceTouchdowns.get(item.key);
+          if (td) {
+            const rootScreenTravel = Math.hypot(sim.x - td.rootX, sim.y - td.rootY);
+            if (rootScreenTravel > 1e-3) {
+              const slip = (100 * td.maxD) / rootScreenTravel;
+              supportSlipSum += slip;
+              supportSlipCount += 1;
+              dirStat.slipSum += slip;
+              dirStat.count += 1;
+            }
+          }
+          stanceTouchdowns.delete(item.key);
+          continue;
+        }
+        const local = inRigRoot(root, item.node, item.x, item.y);
+        const wx = sim.x + local.x * worldPerCanvas;
+        const wy = sim.y + local.y * worldPerCanvas;
+        const td = stanceTouchdowns.get(item.key);
+        if (!td) {
+          stanceTouchdowns.set(item.key, { wx, wy, rootX: sim.x, rootY: sim.y, maxD: 0, maxDx: 0, maxDy: 0 });
+        } else {
+          const dx = Math.abs(wx - td.wx), dy = Math.abs(wy - td.wy), d = Math.hypot(dx, dy);
+          td.maxD = Math.max(td.maxD, d);
+          td.maxDx = Math.max(td.maxDx, dx);
+          td.maxDy = Math.max(td.maxDy, dy);
+          supportFootDriftMax = Math.max(supportFootDriftMax, d);
+          supportFootDriftXMax = Math.max(supportFootDriftXMax, dx);
+          supportFootDriftYMax = Math.max(supportFootDriftYMax, dy);
+          dirStat.maxD = Math.max(dirStat.maxD, d);
+        }
+      }
     }
   }
   function buildEvidencePayload() {
@@ -747,40 +1341,82 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     };
   }
   function draw(p:number,dt?:number) {
+    const drawT0=performance.now();
     const pet=species();
     const action=activeBehaviorAction();
     const actionMoving=action?action.anim==='run':false;
     const isMovingNow=pet&&action?actionMoving:moving();
     const isSwimNow=Boolean(pet&&(action?action.anim==='swim'||action.anim==='splash':mode.value==='swim'));
     const gaitNow:GaitKind=actionMoving?'run':kind();
-    const input={key:'demo',kind:pet??'human_shoe',moving:isMovingNow,visible:true,surface:ground.value as 'home_wood'|'indoor_tile'|'paving',gait:gaitNow,swimming:isSwimNow,actionAnim:action?.anim,x:0,y:0} as const;
+    if(!rigSims.length) rigSims=[{ctrl:controller,x:0,y:0,now:0,ground:0}];
+    const baseInput={key:'demo',kind:pet??'human_shoe',moving:isMovingNow,visible:true,surface:ground.value as 'home_wood'|'indoor_tile'|'paving',gait:gaitNow,swimming:isSwimNow,actionAnim:action?.anim,perspective25d:true} as const;
+    for(const sim of rigSims) configureState(sim.ctrl.state);
     if(dt===undefined){
-      elapsed=isMovingNow||action?0:p*duration();travel=0;
-      controller.advance({...input,discontinuity:'pose'},0);
-      controller.state.phase=(p+1)%1;
-      controller.state.blend=1;
-      controller.state.actionAnim=action?.anim;
+      elapsed=isMovingNow||action?0:p*duration();
+      travel=0;
+      for(let i=0;i<rigSims.length;i++){
+        const sim=rigSims[i]!,dir=rigDirs[i]??(direction.value as FacingDir);
+        sim.x=0;sim.y=0;sim.now=0;sim.ground=0;
+        sim.ctrl.advance({...baseInput,x:0,y:0,discontinuity:'pose'},0);
+        sim.ctrl.state.phase=(p+1)%1;
+        sim.ctrl.state.blend=1;
+        sim.ctrl.state.actionAnim=action?.anim;
+        sim.ctrl.state.facing=dir;
+      }
     }else{
       elapsed+=dt;
-      if(isMovingNow) travel+=dt*velocity()/1000;
-      controller.advance({...input,x:travel},elapsed);
+      const vGround=velocity(),stepSec=dt/1000;
+      // 与 stepActorMotion 同一速度口径：非人形小跑屏幕速度 = 地面速度 × perspectiveSpeedScale，控制器经 perspectiveGroundDistance
+      // 还原地面路程 groundLen = vGround*dt；人形 run 屏幕速度不乘 0.78，控制器 use25d=false 时 groundLen = length 同样等于 vGround*dt。
+      const scaleToScreen=gaitNow==='run';
+      for(let i=0;i<rigSims.length;i++){
+        const sim=rigSims[i]!,dir=rigDirs[i]??'right';
+        const [ux,uy]=DIR_VEC[dir]??[1,0];
+        const vScreen=isMovingNow?vGround*(scaleToScreen?1:perspectiveSpeedScale(ux,uy)):0;
+        sim.x+=ux*vScreen*stepSec;
+        sim.y+=uy*vScreen*stepSec;
+        if(isMovingNow)sim.ground+=vGround*stepSec;
+        sim.now+=dt;
+        sim.ctrl.advance({...baseInput,moving:isMovingNow,x:sim.x,y:sim.y},sim.now);
+      }
+      const mainSim=rigSims[Math.max(0,rigDirs.indexOf(direction.value as FacingDir))]??rigSims[0]!;
+      travel=mainSim.ground;
     }
-    phase=isMovingNow||action?controller.state.phase:(elapsed/duration())%1;
-    q=isMovingNow?(phase-(controller.state.spec?.contactAt??0)/2+.46)%1:phase;
+    const primarySim=rigSims[Math.max(0,rigDirs.indexOf(direction.value as FacingDir))]??rigSims[0]!;
+    phase=isMovingNow||action?primarySim.ctrl.state.phase:(elapsed/duration())%1;
+    q=isMovingNow?(phase-(primarySim.ctrl.state.spec?.contactAt??0)/2+.46)%1:phase;
     const hasCustomPetMismatch=Boolean(pet)&&behavior.value!=='默认'&&!action;
     const locked=(!isMovingNow&&!action)||hasCustomPetMismatch;
-    const state=controller.state;
-    if(locked)state.blend=0;
-    if(mode.value==='hold_hand'){state.dragHand='left';state.pull=1;}
+    for(const sim of rigSims){
+      if(locked)sim.ctrl.state.blend=0;
+      if(mode.value==='hold_hand'){sim.ctrl.state.dragHand='left';sim.ctrl.state.pull=1;}
+    }
     live.left=live.right=undefined;
     drainDomRecords();
-    rigs.forEach((rig,i)=>rig.apply((locked&&pet)||left.intent.value==='自定义'||right.intent.value==='自定义'?null:state,rigDirs[i],elapsed%duration()));
+    const svgApplyT0=performance.now();
+    // 纯 Pixi 单轨只把同一 sim.ctrl.state 送给 Pixi；只有测试注入的 DOM 探针采集模式才驱动 DOM 几何探针。
+    if(labRenderMode==='svg'&&domProbeFactory){
+      rigs.forEach((rig,i)=>{
+        if(!rig)return;
+        const sim=rigSims[i]??primarySim;
+        rig.apply((locked&&pet)||left.intent.value==='自定义'||right.intent.value==='自定义'?null:sim.ctrl.state,rigDirs[i],elapsed%duration());
+      });
+    }
+    const svgApplyMs=performance.now()-svgApplyT0;
     const { attrs } = drainDomRecords();
     lastFrameDomWrites = attrs;
     renders+=1;
     updateSupportDrift();
+    let pixiTimingsNow:PixiTimingsLike|null=null;
+    if(pixiModeValue()==='pixi'&&!species()){
+      if(pixiStage&&!pixiDirtySlots){pixiTimingsNow=renderPixiFromLab(dt!==undefined);}
+      else{void applyRenderModeSelection().catch(()=>undefined);}
+    }else if(pixiModeValue()==='pixi'&&pet&&petPixiRenderer){
+      layoutPixiOverlay();
+      petPixiRenderer.drawContinuous(petSlotsNow(),motionOn()?1:REDUCED_MOTION_GAIT_SCALE);
+    }
     const tel=computeTelemetry();
-    const metricSummary = `累计φ ${tel.cumulativePhase.toFixed(3)} · 支撑 [${tel.supportLimbs.join(',') || '腾空'}] · 漂移 ${tel.supportFootDriftU.toFixed(3)}u · 连接误差 ${tel.jointConnectionError ?? '-'} · 握点误差 ${tel.gripPointError ?? '-'} · DOM写 ${tel.domWrites} · SVG重建 ${tel.svgRebuilds}`;
+    const metricSummary = `累计φ ${tel.cumulativePhase.toFixed(3)} · 支撑 [${tel.supportLimbs.join(',') || '腾空'}] · 漂移 ${tel.supportFootDriftU.toFixed(3)}u (X ${tel.supportFootDriftXU.toFixed(3)} / Y ${tel.supportFootDriftYU.toFixed(3)}) · 滑步 ${tel.supportFootSlipPct.toFixed(1)}% · 连接误差 ${tel.jointConnectionError ?? '-'} · 握点误差 ${tel.gripPointError ?? '-'} · DOM写 ${tel.domWrites} · SVG重建 ${tel.svgRebuilds}`;
     if(rest&&count.value==='四向'){
       const fmt=(v:number)=>v.toFixed(2);
       details.textContent=(['left','right'] as const).map(side=>{
@@ -802,6 +1438,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const feet=activeProfile.feet;
     const contact=feet.map(f=>!isSwimNow&&(phase-f.at+1)%1<f.stance?'●':'○').join(' ');
     readout.textContent=' q '+q.toFixed(3)+' · φ '+phase.toFixed(3)+' · '+activeProfile.distance+' u · '+tel.speedU.toFixed(1)+' u/s · '+tel.cadenceHz.toFixed(2)+' 步/s · '+travel.toFixed(1)+' u · '+contact+' · DOM '+tel.domWrites+' / '+tel.svgRebuilds;
+    if(benchSampler)benchSampler({rafNow:lastRafNow,drawCpuMs:performance.now()-drawT0,svgApplyMs,timings:pixiTimingsNow,domWrites:lastFrameDomWrites});
   }
   function download(blob:Blob, name:string) {
     const a=document.createElement('a');
@@ -969,7 +1606,14 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     };
   });
   function frame(now:number){
-    if (!panel.isConnected) return;
+    if (!panel.isConnected) {
+      if(pixiViewportClip)pixiViewportClip.style.display='none';
+      petPixiRenderer?.dispose();petPixiRenderer=null;petPixiPromise=null;
+      pixiStage?.dispose();pixiStage=null;
+      return;
+    }
+    if(pixiModeValue()==='pixi')layoutPixiOverlay();
+    lastRafNow=now;
     const before=performance.now();
     if(playing && prev) draw(phase,Math.min(100,now-prev)*Number(speed.value));
     probe?.(now,performance.now()-before);
@@ -1018,8 +1662,8 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
    * 人——肩 / 肘 / 腕（骨骼层每帧重写皮肤两段的 d）、掌心、髋 / 膝 / 踝 / 脚底、头心；宠物——爪、头、耳、尾、身。
    * id 形如 arm:a:elbow、hand:left:palm、leg:b:knee、paw:0、pet:tail。
    */
-  function anchorsOf(facing:FacingDir):LabAnchor[] {
-    const root=rigRoots[rigDirs.indexOf(facing)];
+  function anchorsOf(facing:FacingDir,rootNode?:SVGGElement):LabAnchor[] {
+    const root=rootNode??rigRoots[rigDirs.indexOf(facing)];
     if(!root) return [];
     const shown=shownIn(root);
     // 按节点找同组的节点时只在它自己那个视图里找：四向的标记在同一个根节点里，按整个根节点找会拿到别的视图里的
@@ -1614,12 +2258,14 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       },
       setPlaying(on: boolean) { playing = on; },
       seek(p: number) { seek(p); },
+      /** 确定性推进一帧实时回放（走 draw(p, dt) 连续分支，供自动化与测试不依赖 RAF 驱动） */
+      advance(dtMs: number) { if (dtMs > 0) draw(phase, dtMs); },
       phase: () => phase,
       /** 到现在一共画了多少帧：取到的画面和同一帧的关节读数靠它对上 */
       renderSeq: () => renders,
       state: () => ({
         who: who.value, behavior: behavior.value, mode: mode.value, equipment: equipment.value, preset: preset.value, speed: Number(speed.value),
-        gait: controller.state.spec, facings: [...rigDirs],
+        gait: controller.state.spec, facings: [...rigDirs], simFacings: rigSims.map((sim) => sim.ctrl.state.facing ?? null), simPhases: rigSims.map((sim) => Number(sim.ctrl.state.phase.toFixed(4))),
       }),
       /** 54/56/60 号实时测量指标（直接来自 solver / rig / DOM 探针） */
       telemetry: computeTelemetry,
@@ -1643,6 +2289,105 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       frame: frameAt,
       /** 真实连续录像：每个动画帧都录进去，带回每帧时序 */
       record: recordClip,
+    },
+  });
+
+  // ── 独立 Pixi 采样桥（不改动 window.motionLab 的任何字段或默认行为；仅阶段一 Lab 验证用） ──
+  const mlApi=():MotionLabExistingApi=>(window as unknown as {motionLab:MotionLabExistingApi}).motionLab;
+  Object.assign(window, {
+    motionLabPixi: {
+      async ready() {
+        await applyRenderModeSelection();
+        return this.state();
+      },
+      getRenderMode:()=>pixiModeSelLabel(),
+      getRenderModeKey:()=>pixiModeValue(),
+      async setRenderMode(mode:string) {
+        const key=pixiModeKeyFromInput(mode);
+        labRenderMode=key;
+        pixiDirtySlots=true;
+        await applyRenderModeSelection();
+        return this.state();
+      },
+      async setOutfit(patch:Partial<Outfit>|null) { mlApi().setOutfit(patch); await afterExternalBuild(); },
+      async setAppearance(patch:Partial<Appearance>) { mlApi().setAppearance(patch); await afterExternalBuild(); },
+      async setWho(id:string) { mlApi().setWho(id); await afterExternalBuild(); },
+      async setMode(id:string) { mlApi().setMode(id); await afterExternalBuild(); },
+      async setEquipment(id:string) { mlApi().setEquipment(id); await afterExternalBuild(); },
+      async setView(view:LabViewSpec) { mlApi().setView(view); await afterExternalBuild(); },
+      async setBehavior(id:string) { mlApi().setBehavior(id); await afterExternalBuild(); },
+      async setPreset(id:string) { mlApi().setPreset(id); await afterExternalBuild(); },
+      async setGait(spec:LabGaitSpec) { mlApi().setGait(spec); await afterExternalBuild(); },
+      async setCount(countId:string) {
+        if(![...count.options].some((o)=>o.value===countId))throw new RangeError('Motion Lab Pixi: unknown count '+countId);
+        count.value=countId;build();await afterExternalBuild();
+      },
+      async setMotionOn(on:boolean) { document.documentElement.dataset.motion=on?'on':'off';draw(phase); },
+      setPlaying(on:boolean) { playing=on;toggle.textContent=on?'暂停':'播放'; },
+      async seek(p:number) {
+        seek(p);
+        if(pixiModeValue()==='pixi'&&!species()){
+          await ensurePixiSyncedIfNeeded();
+          renderPixiFromLab(false);
+        }else if(pixiModeValue()==='pixi'&&species()){
+          await renderPetPixiFromLab(true);
+        }
+        return {phase,renderSeq:renders};
+      },
+      async advance(dtMs:number) {
+        if(dtMs>0)draw(phase,dtMs);
+        if(pixiModeValue()==='pixi'&&!species()){
+          await ensurePixiSyncedIfNeeded();
+          renderPixiFromLab(true);
+        }else if(pixiModeValue()==='pixi'&&species()){
+          await renderPetPixiFromLab(false);
+        }
+        return {phase,renderSeq:renders};
+      },
+      phase:()=>phase,
+      renderSeq:()=>renders,
+      slotLayout:()=>builtBaseSlot.map((b,i)=>({
+        index:i,facing:rigDirs[i],
+        baseX:b.x,baseY:b.y,baseScale:b.scale,
+        pairScale:b.scale*0.62,pairOffset:b.scale*72,
+        svgX:b.x-b.scale*72,pixiX:b.x+b.scale*72,
+      })),
+      state:()=>({
+        renderMode:pixiModeSelLabel(),
+        renderModeKey:pixiModeValue(),
+        playing,phase,
+        rigs:rigs.length,
+        pixiReady:Boolean(pixiStage),
+        pixiSlotCount,
+        pixiDirtySlots,
+        pixiError:pixiStageError,
+        sharedStateProof:lastSharedStateProof,
+        contextCount:pixiStage?pixiStage.stats().contextCount:0,
+        pixiTickerStarted:pixiStage?pixiStage.stats().pixiTickerStarted:null,
+      }),
+      stats:()=>pixiStage?pixiStage.stats():null,
+      resetDrift:()=>{pixiStage?.resetWorldLocks();},
+      gpuInfo:()=>{
+        const c=document.createElement('canvas');
+        const gl=(c.getContext('webgl2')??c.getContext('webgl')) as WebGLRenderingContext|null;
+        if(!gl)return null;
+        const ext=gl.getExtension('WEBGL_debug_renderer_info');
+        return {version:gl.getParameter(gl.VERSION) as string,renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) as string:gl.getParameter(gl.RENDERER) as string,vendor:ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) as string:gl.getParameter(gl.VENDOR) as string};
+      },
+      textureInfo:()=>({
+        logicalExpected:{width:320,height:400},
+        pixelExpected:{width:640,height:800,resolution:2},
+        samples:pixiStage?pixiStage.textureSamples(12):[],
+        cache:pixiStage?pixiStage.stats().textureCache:null,
+        contextCount:pixiStage?pixiStage.stats().contextCount:0,
+      }),
+      svgIntegrity:()=>({
+        baseTransformsMatch:rigRoots.every((el,i)=>el.getAttribute('transform')===builtBaseTransform[i]),
+        allRootsVisible:rigRoots.every((el)=>el.style.display!=='none'),
+        isDirectChildOfPanel:scene.parentElement===panel,
+        viewBox:scene.getAttribute('viewBox'),
+      }),
+      measureFrames:measurePixiFrames,
     },
   });
 }

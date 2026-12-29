@@ -24,7 +24,7 @@ function readMotionSourceDigest(): string {
     'src/core/scene/movement/biomechanics.ts',
     'src/core/scene/movement/gait.ts',
     'src/renderers/actor/limbs.ts',
-    'src/ui/scene/actor/actorGaitRig.ts',
+    'src/ui/scene/actor/actorPixiRig.ts',
     'src/ui/scene/actor/animalRig.ts',
   ]) {
     try {
@@ -92,7 +92,6 @@ export default defineConfig({
     },
   },
   test: {
-    globalSetup: ['../tools/testing/require-queue.mjs'],
     maxWorkers: 2,
     environment: 'node',
     include: ['tests/unit/**/*.test.ts'],

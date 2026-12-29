@@ -4,13 +4,16 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ActorMotionController, animals } from '../../../src/core/scene/movement/actorMotion';
+import { createActorMotion, stepActorMotion } from '../../../src/core/scene/movement/actorMovement';
+import type { NavGrid } from '../../../src/core/home/roomNav';
+import type { FacingDir, PetKind } from '../../../src/core/types';
 import { animalPose } from '../../../src/core/scene/movement/animalSolver';
 import { solveQuadrupedLimbIK } from '../../../src/core/scene/movement/biomechanics';
-import { PET_ALL_ACTIONS } from '../../../src/core/scene/actor/petSpecies';
+import { PET_ALL_ACTIONS, PET_SPECIES_GAIT, PET_CANVAS_UNITS_PER_WORLD } from '../../../src/core/scene/actor/petSpecies';
 import { stepPetAi, createPetAiState, commandPetReact, startPetBehavior, type PetAiState } from '../../../src/core/actor/petAi';
 import { buildNavGrid } from '../../../src/core/home/roomNav';
 import { FootprintLayer } from '../../../src/ui/scene/movement/footprintLayer';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import { renderPet4DirInner } from '../../../src/renderers/actor/pets';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
 import { SurfaceBoard, buildHomeSurfaces } from '../../../src/core/scene/actor/surfaceAttachment';
@@ -271,5 +274,221 @@ describe('54 号 T16：全部 35 项宠物专属行为合同、生产触发与�
     expect(inWater).toBe(true);
     expect(curDuck.mode).toBe('idle');
     expect(surfaces.heldBy('pet')).toHaveLength(0);
+  });
+});
+
+
+/**
+ * 宠物四方向拟真门禁（真实 stepActorMotion 位移 → perspective25d 控制器 → ActorGaitRig 写出的 DOM transform）。
+ * 正/背面腿垂直跨距仅约 5.4–10.7 画布单位，而支撑期根在屏幕纵向上的真实行程更长，零滑步与不压瘪腿不可兼得；
+ * 这里的门禁锁定：四向步频一致（run 上下不再比左右快 28%）、侧视零滑步、正/背面滑步在安全腿长窗内收敛且上下对称、
+ * IK 不顶死拉直（reachSat < 1%）、不塌进挂点，以及相位地面路程与 m.frameTravel.ground 严格同源。
+ */
+const PET_WIDE_GRID: NavGrid = {
+  cols: 400, rows: 400, originX: -10000, originY: -10000,
+  cell: 50, cellSize: 50, floorMinX: -9000, floorMaxX: 9000, floorMinY: -9000, floorMaxY: 9000,
+} as unknown as NavGrid;
+
+function mulTfM(a: readonly number[], b: readonly number[]): number[] {
+  return [
+    a[0]! * b[0]! + a[2]! * b[1]!, a[1]! * b[0]! + a[3]! * b[1]!,
+    a[0]! * b[2]! + a[2]! * b[3]!, a[1]! * b[2]! + a[3]! * b[3]!,
+    a[0]! * b[4]! + a[2]! * b[5]! + a[4]!, a[1]! * b[4]! + a[3]! * b[5]! + a[5]!,
+  ];
+}
+
+function tfOf(text: string | null): number[] {
+  let acc = [1, 0, 0, 1, 0, 0];
+  for (const m of (text ?? '').matchAll(/(translate|rotate|scale)\(([^)]+)\)/g)) {
+    const p = m[2]!.trim().split(/[\s,]+/).map(Number);
+    let t = [1, 0, 0, 1, 0, 0];
+    if (m[1] === 'translate') t = [1, 0, 0, 1, p[0]!, p[1] ?? 0];
+    else if (m[1] === 'scale') t = [p[0]!, 0, 0, p[1] ?? p[0]!, 0, 0];
+    else {
+      const r = (p[0]! * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
+      if (p.length >= 3) t = mulTfM([1, 0, 0, 1, p[1]!, p[2]!], mulTfM([c, sn, -sn, c, 0, 0], [1, 0, 0, 1, -p[1]!, -p[2]!]));
+      else t = [c, sn, -sn, c, 0, 0];
+    }
+    acc = mulTfM(acc, t);
+  }
+  return acc;
+}
+
+function rootLocalOf(root: FakeSvgEl, node: FakeSvgEl, x: number, y: number): { x: number; y: number } {
+  let m = [1, 0, 0, 1, 0, 0];
+  for (let el: FakeSvgEl | null = node; el && el !== root; el = el.parentNode) {
+    m = mulTfM(tfOf(el.getAttribute('transform')), m);
+  }
+  return { x: m[0]! * x + m[2]! * y + m[4]!, y: m[1]! * x + m[3]! * y + m[5]! };
+}
+
+function measurePetDir(pet: PetKind, kind: 'walk' | 'run', facing: FacingDir) {
+  const markup = renderPet4DirInner(pet, content.petDef(pet)!, {});
+  const root = parseFakeSvg(
+    '<g class="room-pet is-walking" data-facing="' + facing + '"><g transform="scale(' + (facing === 'left' ? -1 : 1) + ' 1) translate(-50 -95)">' + markup + '</g></g>',
+    'g',
+  );
+  const rig = new ActorGaitRig(root as unknown as Element);
+  const viewName = facing === 'down' ? 'front' : facing === 'up' ? 'back' : 'side';
+  const view = root.querySelector('.pet-view-' + viewName + '[data-pose="upright"]')!;
+  const groups = Array.from(view.querySelectorAll('g[data-paw]'))
+    .sort((a, b) => Number(a.getAttribute('data-paw')) - Number(b.getAttribute('data-paw')))
+    .map(g => {
+      const [ox, oy] = g.getAttribute('data-origin')!.split(',').map(Number);
+      return {
+        pawIdx: Number(g.getAttribute('data-paw')), ox: ox!, oy: oy!,
+        wrap: g.querySelector('.pet-paw-wrap')!, fill: g.querySelector('.pet-leg-fill')!,
+        bone: Number(g.getAttribute('data-bone') ?? 11),
+      };
+    });
+
+  const m = createActorMotion({ x: 0, y: 0 }, facing);
+  m.jogging = kind === 'run';
+  m.path = [{
+    x: facing === 'right' ? 60000 : facing === 'left' ? -60000 : 0,
+    y: facing === 'down' ? 60000 : facing === 'up' ? -60000 : 0,
+  }];
+  const mc = new ActorMotionController();
+  const groundSpeed = PET_SPECIES_GAIT[pet][kind === 'run' ? 'run' : 'walk'];
+  const dt = 1000 / 60;
+  let now = 0;
+  const touch = new Map<number, { wx: number; wy: number; maxD: number; rootX: number; rootY: number }>();
+  const slips: number[] = [], rootTravels: number[] = [];
+  let cyc = 0, prevPhase: number | null = null, groundSum = 0, phaseStart = 0, phaseEnd = 0;
+  let symErrMax = 0, satFrames = 0, nPaw = 0, minSpan = Number.POSITIVE_INFINITY;
+
+  for (let f = 0; f < 300; f++) {
+    now += dt;
+    stepActorMotion(m, dt, { groundSpeed, grid: PET_WIDE_GRID });
+    mc.advance({
+      key: 'pet4-' + pet, kind: pet, moving: true, visible: true, surface: 'home_wood', gait: kind,
+      x: m.x, y: m.y, trace: m.trace, perspective25d: true,
+    }, now);
+    rig.apply(mc.state, facing);
+    const st = mc.state;
+    const profile = st.profile!;
+    if (f >= 90) {
+      if (prevPhase !== null) { let d = st.phase - prevPhase; if (d < -0.5) d += 1; cyc += d; }
+      if (f === 90) phaseStart = st.cumulativePhase ?? 0;
+      phaseEnd = st.cumulativePhase ?? 0;
+      if (f > 90) groundSum += m.frameTravel?.ground ?? 0;
+            for (const g of groups) {
+        const nums = (g.fill.getAttribute('d') ?? '').match(/-?[0-9.]+/g)!.map(Number);
+        const [sx, sy, kx, ky, ax, ay] = [nums[0]!, nums[1]!, nums[2]!, nums[3]!, nums[4]!, nums[5]!];
+        const upper = Math.hypot(kx - sx, ky - sy), lower = Math.hypot(ax - kx, ay - ky);
+        const span = Math.hypot(ax - sx, ay - sy);
+        symErrMax = Math.max(symErrMax, Math.abs(upper - lower) / Math.max(1e-6, upper));
+        minSpan = Math.min(minSpan, span);
+        nPaw++;
+        if (span >= 2 * g.bone - 0.35 - 0.01) satFrames++;
+
+        const loc = rootLocalOf(root, g.wrap, g.ox, g.oy);
+        const wx = m.x + loc.x * PET_CANVAS_UNITS_PER_WORLD;
+        const wy = m.y + loc.y * PET_CANVAS_UNITS_PER_WORLD;
+        const footIndex = facing === 'left' || facing === 'up' ? g.pawIdx ^ 1 : g.pawIdx;
+        const foot = profile.feet.find(ft => ft.index === footIndex)!;
+        const inStance = (st.phase - foot.at + 1) % 1 < foot.stance;
+        const open = touch.get(g.pawIdx);
+        if (inStance) {
+          if (!open) touch.set(g.pawIdx, { wx, wy, maxD: 0, rootX: m.x, rootY: m.y });
+          else open.maxD = Math.max(open.maxD, Math.hypot(wx - open.wx, wy - open.wy));
+        } else if (open) {
+          const rt = Math.hypot(m.x - open.rootX, m.y - open.rootY);
+          if (rt > 1e-3) { slips.push(open.maxD); rootTravels.push(rt); }
+          touch.delete(g.pawIdx);
+        }
+      }
+    }
+    prevPhase = st.phase;
+  }
+  const tSec = (299 - 90) / 60;
+  const profile = mc.state.profile!;
+  const stepsPerSec = (cyc / tSec) * profile.feet.length;
+  const slipPct = slips.length ? (100 * (slips.reduce((a, b) => a + b, 0) / slips.length)) / (rootTravels.reduce((a, b) => a + b, 0) / rootTravels.length) : 0;
+  const phaseGround = (phaseEnd - phaseStart) * profile.distance;
+  return {
+    stepsPerSec,
+    slipPct,
+    symErrPct: symErrMax * 100,
+    reachSatPct: (100 * satFrames) / Math.max(1, nPaw),
+    minSpan,
+    phaseGround,
+    frameGround: groundSum,
+  };
+}
+
+describe('75 号 Review P2：宠物四方向步频、滑步、骨长稳定与 P0-A 路程同源门禁', () => {
+  it('cat/dog/rabbit/duck × walk/run × 四方向：步频四向差 <5%、侧视滑步 <2%、正背面滑步包络与对称、IK 不饱和不塌腿', async () => {
+    await withAnimalDom(() => {
+      const dirs: readonly FacingDir[] = ['left', 'right', 'down', 'up'];
+      for (const pet of ['cat', 'dog', 'rabbit', 'duck'] as const) {
+        for (const kind of ['walk', 'run'] as const) {
+          const byDir = Object.fromEntries(dirs.map(d => [d, measurePetDir(pet, kind, d)])) as Record<FacingDir, ReturnType<typeof measurePetDir>>;
+          const freqs = dirs.map(d => byDir[d].stepsPerSec);
+          const meanF = freqs.reduce((a, b) => a + b, 0) / freqs.length;
+          const diffPct = ((Math.max(...freqs) - Math.min(...freqs)) / meanF) * 100;
+          expect(diffPct, `${pet} ${kind} 四向步频差% ${freqs.join(',')}`).toBeLessThan(5);
+
+          for (const d of dirs) {
+            const m = byDir[d];
+            const label = `${pet} ${kind} ${d} ${JSON.stringify(m)}`;
+            expect(m.frameGround, `${label} 有真实位移`).toBeGreaterThan(1);
+            expect(Math.abs(m.phaseGround - m.frameGround) / m.frameGround, `${label} 相位地面路程 vs frameTravel.ground`).toBeLessThan(1e-6);
+            expect(m.symErrPct, `${label} 上下段长对称 <=1%`).toBeLessThanOrEqual(1);
+            expect(m.reachSatPct, `${label} IK maxReach 饱和`).toBeLessThan(1);
+            expect(m.minSpan, `${label} 腿不塌进挂点 minSpan`).toBeGreaterThan(1.5);
+            if (d === 'left' || d === 'right') {
+              expect(m.slipPct, `${label} 侧视滑步`).toBeLessThan(2);
+            } else {
+              // 正/背面腿长安全窗包络（改前 walk down 59.6–67.6%、run down 44–61%）
+              expect(m.slipPct, `${label} 正/背面滑步包络`).toBeLessThan(kind === 'walk' ? 45 : 55);
+            }
+          }
+          if (kind === 'run') {
+            // 修正 28% 步频差后正/背面滑步对称收敛（不再靠反相超快步频掩盖单向滑步）
+            expect(Math.abs(byDir.down.slipPct - byDir.up.slipPct), `${pet} run 正背滑步对称`).toBeLessThan(5);
+          }
+        }
+      }
+    });
+  }, 20000);
+
+  it('四足物种特征不被四向拟真改动破坏：猫狗四足相位、兔后足同步蹦跳腾空、鸭陆地摇摆与游泳零地面印', async () => {
+    await withAnimalDom(() => {
+      for (const s of ['cat', 'dog'] as const) {
+        expect(animals[s][0].feet).toHaveLength(4);
+        expect(new Set(animals[s][0].feet.map(f => f.at)).size).toBe(4);
+      }
+      // 兔子后足同相（|at 差| ≤ 0.03）且 run 腾空帧多于 walk
+      const rbW = animals.rabbit[0], rbR = animals.rabbit[1];
+      expect(rbR.distance).toBeGreaterThan(rbW.distance);
+      expect(Math.abs(rbW.feet.find(f => f.index === 2)!.at - rbW.feet.find(f => f.index === 3)!.at)).toBeLessThanOrEqual(0.03);
+      const airborne = (kind: 'walk' | 'run') => {
+        let n = 0;
+        for (let i = 0; i < 200; i++) {
+          const pose = animalPose('rabbit', { kind, phase: i / 200, blend: 1 }, 1);
+          if (pose.feet.every(f => f.height > 0.01)) n++;
+        }
+        return n;
+      };
+      expect(airborne('run')).toBeGreaterThan(airborne('walk'));
+
+      // 鸭子陆地摇摆 sway 非零且 walk 始终至少一爪着地；游泳是划水相位、不装可达地面 profile
+      const swayVals = [];
+      for (let i = 0; i < 64; i++) swayVals.push(Math.abs(animalPose('duck', { kind: 'walk', phase: i / 64, blend: 1 }, 1).sway));
+      expect(Math.max(...swayVals)).toBeGreaterThan(1);
+      const layer = new FootprintLayer(new FakeSvgEl('g') as unknown as Element);
+      for (let i = 1; i <= 40; i++) {
+        layer.track({ key: 'duck-swim4', kind: 'duck', x: 0, y: i * 1.5, moving: true, visible: true, surface: 'water', swimming: true, gait: 'walk' }, i * 50);
+        expect(layer.activeCount).toBe(0);
+      }
+      // 鸭泳 animalRig 不装可达地面 profile（state.profile 保持未安装）
+      const duckArt = renderPet4DirInner('duck', content.petDef('duck')!, {});
+      const dRoot = parseFakeSvg('<g class="room-pet is-walking">' + duckArt + '</g>', 'g');
+      const dRig = new ActorGaitRig(dRoot as unknown as Element);
+      const swimState: Parameters<typeof dRig.apply>[0] = { kind: 'walk', phase: 0.3, blend: 1, swimming: true };
+      dRig.apply(swimState, 'left');
+      expect(swimState?.profile).toBeUndefined();
+    });
   });
 });

@@ -1,7 +1,14 @@
 import { MIRROR_FACING, mirrorImages, resolveMirrorReflection, type MirrorInput } from '../../../renderers/interactiveObjects/bedroomObjects';
 import type { Game } from '../../../game';
 import type { ActorGaitState } from '../movement/footprintLayer';
-import { ActorGaitRig } from '../actor/actorGaitRig';
+import { humanActorArtKey } from '../actor/worldActorNode';
+import type { HumanPresetLook } from '../../../core/actor/humanLooks';
+import type { Look } from '../../../core/types';
+
+/** A standing visitor with an exclusive place at a mirror, using the same effective look as the world actor. */
+export interface MirrorResident extends Pick<HumanPresetLook,'id'|'look'|'bodyProfile'> {
+  pose: NonNullable<MirrorInput['playerPose']>;
+}
 
 interface Surface {
   glass: SVGGElement;
@@ -13,7 +20,6 @@ interface Surface {
   state?: string;
   player?: SVGGElement | null;
   pet?: SVGGElement | null;
-  rig?: ActorGaitRig;
   playerOffset?: number;
   petOffset?: number;
 }
@@ -44,25 +50,30 @@ export class MirrorLayer {
   }
 
   sync(game: Game, playerPose: MirrorInput['playerPose'], gait: ActorGaitState | null,
-       petPose?: MirrorInput['petPose'], twirlKey?: string, playerSleeping = false, floorSit = false): void {
+       petPose?: MirrorInput['petPose'], twirlKey?: string, playerSleeping = false, floorSit = false,
+       residents?: readonly MirrorResident[], lookOverride?: Partial<Look> | null): void {
     if (!this.surfaces.length || !game.hasProfile) return;
     for (const s of this.surfaces) {
-      const twirling = twirlKey === s.key;
-      const input = { playerPose, petPose, twirling, playerSleeping, floorSit, mirrorX: s.x, mirrorY: s.y };
+      const resident = residents?.find(r => resolveMirrorReflection({playerPose:r.pose,mirrorX:s.x,mirrorY:s.y}).showPlayer);
+      const twirling = !resident && twirlKey === s.key;
+      const input = { playerPose:resident?.pose ?? playerPose, petPose, twirling, playerSleeping:!resident && playerSleeping,
+        floorSit:!resident && floorSit, mirrorX: s.x, mirrorY: s.y };
       const v = resolveMirrorReflection(input);
-      const state = v.showPlayer ? v.showPet ? 'both' : 'player' : v.showPet ? 'pet' : 'empty';
-      const key = twirling ? state + '-twirl' : v.showPlayer && floorSit ? state + '-kneel' : state;
+      const state = resident ? 'resident' : v.showPlayer ? v.showPet ? 'both' : 'player' : v.showPet ? 'pet' : 'empty';
+      const key = resident ? [state,resident.id,humanActorArtKey(resident),v.showPet].join(':')
+        : twirling ? state + '-twirl' : v.showPlayer && floorSit ? state + '-kneel' : state;
       if (s.state !== key) {
         const { profile, pet } = game.s;
-        const images = mirrorImages({ ...input, content: game.content, look: profile, pet });
+        const images = mirrorImages({ ...input, content: game.content, look: (lookOverride ?? resident?.look ?? profile) as Look, bodyProfile:resident?.bodyProfile, pet });
         s.glass.innerHTML = images.playerMarkup + images.petMarkup;
         s.owner.dataset.mirrorReflection = state;
-        s.owner.dataset.mirrorHasPlayer = String(v.showPlayer);
+        if (resident) s.owner.dataset.mirrorResident = resident.id;
+        else delete s.owner.dataset.mirrorResident;
+        s.owner.dataset.mirrorHasPlayer = String(!resident && v.showPlayer);
         s.owner.dataset.mirrorHasPet = String(v.showPet);
         s.owner.classList.toggle('is-twirling', twirling);
         s.player = s.glass.querySelector('.mirror-player-reflection');
         s.pet = s.glass.querySelector('.mirror-pet-reflection');
-        s.rig = s.player && !twirling && !floorSit ? new ActorGaitRig(s.player) : undefined;
         s.playerOffset = s.petOffset = undefined;
         s.state = key;
       }
@@ -72,9 +83,10 @@ export class MirrorLayer {
           s.playerOffset = dx;
           s.player.setAttribute('transform', `translate(${s.flipped ? -dx : dx} -12) scale(${s.flipped ? .195 : -.195} .195) translate(-160 -360)`);
         }
-        const facing = MIRROR_FACING[playerPose?.facingDir ?? 'down'];
+        const facing = MIRROR_FACING[input.playerPose?.facingDir ?? 'down'];
         if (s.player.dataset.facing !== facing) s.player.dataset.facing = facing;
-        s.rig?.apply(gait, facing);
+        // 76 号：镜面步态由 PixiMirrorPool 消费面向纹理呈现，DOM 镜像不再跑旧步态补丁
+        void gait;
       }
       if (s.pet) {
         const dx = Math.round((v.showPlayer ? Math.min(9, v.petOffsetX + 6) : v.petOffsetX) * 10) / 10;

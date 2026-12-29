@@ -11,7 +11,7 @@
  */
 import { HOME_STYLE, homePropTransform } from '../home/homeStyle';
 import type { Content } from '../../core/content';
-import type { FacingDir, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
+import type { FacingDir, HumanBodyProfileId, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
 import {
   SCENE_ITEM_DEF_MAP,
   type AnchorSpec,
@@ -229,15 +229,16 @@ export function resolveMirrorReflection(input: MirrorReflectionInput): MirrorRef
  */
 export const MIRROR_FACING: Readonly<Record<FacingDir, FacingDir>> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 
-/** 倒影的四向画面：带步态绑定点（.rig-legs / .rig-torso），由 ActorGaitRig 按真人那份步态快照驱动；侧面左右各一层，CSS 按 data-facing 挑 */
-const mirrorReflectionViews = (look: Look, content: Content, floorSit = false): string => {
-  const view = (facing: FacingDir): string => stripSvg(renderCharacterSVG(look, content, { facing, floorSit, pose: floorSit ? 'sit' : 'stand', still: true, shadow: false }));
+/** 倒影的四向画面：带步态绑定点（.rig-legs / .rig-torso），由同一套步态快照经骨骼解算驱动；侧面左右各一层，CSS 按 data-facing 挑 */
+const mirrorReflectionViews = (look: Look, content: Content, floorSit = false, bodyProfile?: HumanBodyProfileId): string => {
+  const view = (facing: FacingDir): string => stripSvg(renderCharacterSVG(look, content, { facing, bodyProfile, floorSit, pose: floorSit ? 'sit' : 'stand', still: true, shadow: false }));
   return `<g class="dir-view dir-down">${view('down')}</g><g class="dir-view dir-up">${view('up')}</g><g class="dir-view dir-side dir-side-right dir-side-own">${view('right')}</g><g class="dir-view dir-side dir-side-left dir-side-own">${view('left')}</g>`;
 };
 
 /** 卧室穿衣镜（按真实邻近距离映射主角与宠物，无人靠近时只保留干净镜面高光） */
 export interface MirrorInput extends MirrorReflectionInput {
   floorSit?: boolean;
+  bodyProfile?: HumanBodyProfileId;
   look?: Look;
   content?: Content;
   twirling?: boolean;
@@ -255,10 +256,10 @@ export function mirrorImages(opts: MirrorInput) {
     vis.showPlayer && look && content
       ? twirling
         ? `<g class="mirror-player-reflection" transform="${reflectionAt}">
-            ${stripSvg(renderCharacterSVG(look, content, { pose: 'twirl', expression: 'happy', still: true, shadow: false }))}
+            ${stripSvg(renderCharacterSVG(look, content, { bodyProfile: opts.bodyProfile, pose: 'twirl', expression: 'happy', still: true, shadow: false }))}
           </g>`
         : // 49 号 M5：不照镜子的时候倒影带四向画面和步态绑定点，和真人共用同一份步态快照（roomEditor.syncMirrorGait 每帧写）
-          `<g class="mirror-player-reflection room-character" data-facing="down" transform="${reflectionAt}">${mirrorReflectionViews(look, content, opts.floorSit)}</g>`
+          `<g class="mirror-player-reflection room-character" data-facing="down" transform="${reflectionAt}">${mirrorReflectionViews(look, content, opts.floorSit, opts.bodyProfile)}</g>`
       : '';
   const petDef = pet && content ? content.petDef(pet.kind) : undefined;
   const petMarkup =
@@ -323,6 +324,23 @@ export function renderSceneItemArtwork(defId: string, playing = false): string {
   if (!def) return '';
   switch (def.kind) {
     case 'plush':
+      if (defId === 'white_bunny') {
+        return `<g>
+          <ellipse cx="-5.5" cy="-28" rx="3.4" ry="9" transform="rotate(-10 -5.5 -28)" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="5.5" cy="-28" rx="3.4" ry="9" transform="rotate(10 5.5 -28)" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="-5.5" cy="-27.5" rx="1.6" ry="5.5" transform="rotate(-10 -5.5 -27.5)" fill="${def.accent}"/>
+          <ellipse cx="5.5" cy="-27.5" rx="1.6" ry="5.5" transform="rotate(10 5.5 -27.5)" fill="${def.accent}"/>
+          <ellipse cx="0" cy="-6" rx="8.8" ry="7.8" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="0" cy="-5" rx="4.8" ry="4.2" fill="#FFF1F2"/>
+          <circle cx="0" cy="-16" r="8.8" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="-5" cy="-13.6" rx="2.1" ry="1.2" fill="#FBCFE8" opacity="0.85"/>
+          <ellipse cx="5" cy="-13.6" rx="2.1" ry="1.2" fill="#FBCFE8" opacity="0.85"/>
+          <circle cx="-3" cy="-17" r="1.3" fill="#334155"/><circle cx="3" cy="-17" r="1.3" fill="#334155"/>
+          <circle cx="0" cy="-14.2" r="1.4" fill="#F472B6"/>
+          <path d="M-2.2 -12.6 Q0 -11 2.2 -12.6" fill="none" stroke="#EC4899" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M-5 -8 L0 -6.4 L5 -8 L3.6 -4.6 L0 -6.2 L-3.6 -4.6 Z" fill="#F472B6" stroke="#DB2777" stroke-width="0.9" stroke-linejoin="round"/>
+        </g>`;
+      }
       return `<g>
         <circle cx="-8" cy="-20" r="5" fill="${def.color}" stroke="#92400E" stroke-width="1.5"/>
         <circle cx="8" cy="-20" r="5" fill="${def.color}" stroke="#92400E" stroke-width="1.5"/>
@@ -375,7 +393,7 @@ export function renderSceneItemArtwork(defId: string, playing = false): string {
 export function renderSceneItemSVG(
   item: SceneItemInstance,
   pose: ResolvedItemPose,
-  opts: { picked: boolean; playing: boolean },
+  opts: { picked: boolean; playing: boolean; sortY?: number },
 ): string {
   if (!pose.visible) return '';
   const def = SCENE_ITEM_DEF_MAP.get(item.defId);
@@ -384,7 +402,8 @@ export function renderSceneItemSVG(
   const ring = opts.picked
     ? `<circle cx="0" cy="-10" r="18" fill="rgba(253,224,71,0.34)" stroke="#EC4899" stroke-width="2.2" stroke-dasharray="5 3"/>`
     : '';
-  const sortY = pose.inHand ? pose.y + 42 : pose.inContainer ? pose.y + 18 : pose.y + 2 + pose.stackIndex * 0.2;
+  const defaultSortY = pose.inHand ? pose.y + 42 : pose.inContainer ? pose.y + 18 : pose.y + 2 + pose.stackIndex * 0.2;
+  const sortY = opts.sortY ?? defaultSortY;
   return `<g class="room-scene-item${opts.picked ? ' is-picked' : ''}${pose.inHand ? ' is-in-hand' : ''}${pose.inContainer ? ' is-in-container' : ''}" data-scene-item="${item.instanceId}" data-item-def="${item.defId}" data-word-en="${def.en}" data-word-zh="${def.zh}" data-sort-y="${sortY.toFixed(1)}" tabindex="0" role="button" aria-pressed="${opts.picked ? 'true' : 'false'}" aria-label="${def.en} ${def.zh}" transform="translate(${pose.x.toFixed(1)} ${pose.y.toFixed(1)})">
     ${def.kind === 'ball' ? '<circle data-scene-hit="" cx="0" cy="-10" r="12" fill="transparent"/>'
       : def.kind === 'plush' ? '<ellipse data-scene-hit="" cx="0" cy="-12" rx="13" ry="15" fill="transparent"/>'
@@ -404,7 +423,6 @@ export function renderDropTargetHighlightsSVG(
   if (!active) return '';
   const spots: string[] = [];
   for (const a of anchors) {
-    if (a.zone !== 'bedroom' && a.owner.kind === 'builtin') continue;
     spots.push(
       `<g class="drop-target-ring" pointer-events="none" transform="translate(${a.x.toFixed(1)} ${a.y.toFixed(1)})">
         <circle r="20" fill="rgba(52,211,153,0.18)" stroke="#10B981" stroke-width="2.2" stroke-dasharray="5 4"/>

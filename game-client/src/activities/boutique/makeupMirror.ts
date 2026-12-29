@@ -21,7 +21,7 @@ import { candyBtn, hasOpenModal, onModalChange } from '../../ui/feedback';
 import { createFirstPersonHands } from '../../ui/interaction/firstPersonHands';
 import { bindWorkbenchPointer } from '../../ui/interaction/workbenchPointer';
 import { ORIENTATION_PAUSE_EVENT } from '../../ui/platform/orientationGuard';
-import { createWorkbenchMotion, preloadWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createWorkbenchMotion, preloadWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { SceneVoiceQueue } from '../../ui/scene/voice/voiceQueue';
 import { SceneScope } from '../../ui/scope';
 import './makeupMirror.css';

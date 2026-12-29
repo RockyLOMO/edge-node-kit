@@ -12,7 +12,7 @@ import { execFile, spawn } from 'node:child_process';
 import { gitBinary, toolchainEnv } from './toolchain.mjs';
 import { randomBytes } from 'node:crypto';
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync,
   rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { mkdir, mkdtemp, open } from 'node:fs/promises';
@@ -558,6 +558,16 @@ export function branchHead(config, repo, branch) {
   return resolveBranchSha(parseServerRepo(config, repo), branch);
 }
 
+/** 列出指定分支提交的全部仓库相对文件路径（排序数组；供服务端 --suite full 枚举） */
+export async function listFilesForBranch(config, repo, branch) {
+  if (typeof branch !== 'string' || !isValidBranch(branch)) throw new Error('invalid branch');
+  const info = parseServerRepo(config, repo);
+  await ensureGitRepo(info.path);
+  const sha = await resolveBranchSha(info, branch);
+  const files = await listCommitFiles(info.path, sha);
+  return [...files].sort();
+}
+
 /* ────────────────────────── server: plan ────────────────────────── */
 
 export async function plan(config, { repo, branches, tests } = {}) {
@@ -573,8 +583,8 @@ export async function plan(config, { repo, branches, tests } = {}) {
     seenBranches.add(branch);
     branchList.push(branch);
   }
-  if (!Array.isArray(tests) || tests.length < 1 || tests.length > 512) {
-    throw new Error('tests must contain 1 to 512 test selectors');
+  if (!Array.isArray(tests) || tests.length < 1 || tests.length > 4096) {
+    throw new Error('tests must contain 1 to 4096 test selectors');
   }
   const testEntries = [];
   const seenTests = new Set();
@@ -1262,13 +1272,50 @@ function unlinkLink(path) {
   }
 }
 
+const waitDeleteRetryMs = (ms) => {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* 忽略退避异常 */ }
+};
+
+/**
+ * 删除普通文件（调用方须已确认非符号链接/非目录）：Windows 上 git pack/.idx 常带只读位，裸 unlinkSync 会抛 EPERM；
+ * 遇 EPERM/EACCES 先 chmod 0o666 去只读位，并对瞬时句柄占用（EPERM/EACCES/EBUSY）做有限短退避重试。
+ */
+export function unlinkWithRetry(target, attempts = 5) {
+  for (let i = 0; i < attempts; i += 1) {
+    try { unlinkSync(target); return true; } catch (error) {
+      if (error?.code === 'ENOENT') return false;
+      const code = error?.code;
+      const retryable = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+      if (!retryable || i === attempts - 1) throw error;
+      if (code === 'EPERM' || code === 'EACCES') {
+        try { chmodSync(target, 0o666); } catch { /* 被占用时下一轮再试 */ }
+      }
+      waitDeleteRetryMs(40 * (i + 1));
+    }
+  }
+  return false;
+}
+
+/** rmdir 有限短退避重试（Windows 子项句柄延迟释放导致目录短暂 EPERM/EBUSY/ENOTEMPTY） */
+function rmdirWithRetry(target, attempts = 6) {
+  for (let i = 0; i < attempts; i += 1) {
+    try { rmdirSync(target); return; } catch (error) {
+      if (error?.code === 'ENOENT') return;
+      const code = error?.code;
+      const retryable = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY' || code === 'ENOTEMPTY';
+      if (!retryable || i === attempts - 1) throw error;
+      waitDeleteRetryMs(50 * (i + 1));
+    }
+  }
+}
+
 function removeOwnedTree(target, root) {
   if (!isWithin(root, target)) throw new Error('refusing to remove path outside cache dir');
   let st;
   try { st = lstatSync(target); } catch (error) { if (error?.code === 'ENOENT') return; throw error; }
   if (st.isSymbolicLink()) { unlinkLink(target); return; }
   if (!st.isDirectory()) {
-    try { unlinkSync(target); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+    unlinkWithRetry(target);
     return;
   }
   for (const name of readdirSync(target)) {
@@ -1277,11 +1324,9 @@ function removeOwnedTree(target, root) {
     try { childStat = lstatSync(child); } catch (error) { if (error?.code === 'ENOENT') continue; throw error; }
     if (childStat.isSymbolicLink()) unlinkLink(child);
     else if (childStat.isDirectory()) removeOwnedTree(child, root);
-    else {
-      try { unlinkSync(child); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
-    }
+    else unlinkWithRetry(child);
   }
-  try { rmdirSync(target); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  rmdirWithRetry(target);
 }
 
 function lockEntriesOf(dir) {
@@ -1491,6 +1536,20 @@ export async function prepare({ config, offer, signal, slotKey, audioTreeDir = n
   return materializeCheckout({
     cfg, offer: validated, seedPath, seed, bundle, finalPath, signal: checkedSignal, audioTreeDir,
   });
+}
+
+/**
+ * 在 root 内部删除 target（要求 target 严格位于 root 内且不是 root 本身）：
+ * 复用 removeOwnedTree 逐层 lstat，只 unlink 符号链接/junction 本身、绝不穿透到目标目录（如种子 node_modules）。
+ * 不存在返回 false；删除成功返回 true。
+ */
+export function removeTreeWithinRoot(root, target) {
+  if (typeof root !== 'string' || typeof target !== 'string' || !root || !target) throw new Error('invalid root/target');
+  const r = resolve(root), t = resolve(target);
+  if (t === r || !isWithin(r, t)) throw new Error('refusing to remove root itself or path outside root');
+  try { lstatSync(t); } catch (error) { if (error?.code === 'ENOENT') return false; throw error; }
+  removeOwnedTree(t, r);
+  return true;
 }
 
 /** 删除共享租约下的单个槽位检出目录；先解除 symlink/junction 再递归删除，绝不穿透到种子 node_modules。 */

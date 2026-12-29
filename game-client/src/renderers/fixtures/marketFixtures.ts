@@ -123,21 +123,20 @@ export interface OneWayGateOptions {
 }
 
 function gateBollardSVG(x: number, y: number, isStaff: boolean, light: string, side: -1 | 1): string {
-  const body = isStaff ? '#FFC3C8' : '#A6E6D3';
-  const sideShade = isStaff ? '#EA9AA4' : '#73C7B3';
-  const stroke = isStaff ? '#C9697C' : '#529F8F';
-  const cap = isStaff ? '#FFE7EA' : '#DDF8EE';
-  const ledBg = isStaff ? '#B85468' : '#4C9B8C';
+  const body = isStaff ? '#FFC9D1' : '#B2ECD9';
+  const sideShade = isStaff ? '#EFA6B5' : '#86D4BE';
+  const stroke = isStaff ? '#C96E80' : '#57A392';
+  const cap = isStaff ? '#FFEAEE' : '#E5FAF1';
+  const ledBg = isStaff ? '#C45B70' : '#4C9B8C';
   return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" data-market-gate-post="${side}">
     ${marketGroundShadow(0, 1, 24, 9, .16)}
-    <path d="M-8 -4l2 -4h13l3 4v5H-8Z" fill="${body}" stroke="${stroke}" stroke-width="1.2"/>
-    <path d="M6 -39l5.5 3.5v29l-5.5 3Z" fill="${sideShade}" stroke="${stroke}" stroke-width="1.2"/>
-    <rect x="-7" y="-39" width="13.5" height="35" rx="4" fill="${body}" stroke="${stroke}" stroke-width="1.3"/>
-    <path d="M-6 -39l5.5-2.5h11l-5.5 3.5H-6Z" fill="${cap}" stroke="${stroke}" stroke-width="1.15"/>
-    <path d="M-4 -33v22" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" opacity=".82"/>
-    <rect x="-2.5" y="-31" width="6.5" height="5.5" rx="1.8" fill="${ledBg}"/>
-    <circle data-sliding-door-light="" cx="0.7" cy="-28.2" r="1.6" fill="${light}"/>
-    <path d="${isStaff ? 'M-2 -18h5m-2.5 -2.5v5' : 'M-2 -18l4 2 -4 2'}" fill="none" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="-10" y="-5" width="20" height="8" rx="3" fill="${sideShade}" stroke="${stroke}" stroke-width="1.2"/>
+    <rect x="-8" y="-40" width="16" height="36" rx="5" fill="${body}" stroke="${stroke}" stroke-width="1.3"/>
+    <rect x="-9.5" y="-43" width="19" height="6.5" rx="3.2" fill="${cap}" stroke="${stroke}" stroke-width="1.2"/>
+    <path d="M-5 -33v20" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" opacity=".85"/>
+    <rect x="-3.5" y="-30" width="7" height="5.5" rx="2" fill="${ledBg}"/>
+    <circle data-sliding-door-light="" cx="0" cy="-27.2" r="1.7" fill="${light}"/>
+    <path d="${isStaff ? 'M-2.5 -17h5m-2.5 -2.5v5' : (side < 0 ? 'M-2 -19l3.5 2 -3.5 2' : 'M2 -19l-3.5 2 3.5 2')}" fill="none" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
   </g>`;
 }
 
@@ -275,16 +274,14 @@ interface MarketShelfArtwork {
 /** Top title plaque rendered above shelf bins and products so titles are never cut or occluded. */
 function marketShelfHeader({ titleEn, width, height, accent = '#FFD8A6' }: MarketShelfArtwork): string {
   const left = -width / 2;
-  const right = width / 2;
-  const face = right - 11;
   const top = -height;
   const title = titleEn.replaceAll('&', '&amp;');
   return `<g pointer-events="none">
-    <path d="M${left + 7} ${top + 2}H${face}l11 8H${left}Z" fill="#fff1cb" stroke="${MARKET_LIGHT.outline}" stroke-width="1.3" stroke-linejoin="round"/>
-    <path d="M${face} ${top + 10}h11v12l-11 5Z" fill="${accent}" stroke="${MARKET_LIGHT.outline}" stroke-width="1.3" stroke-linejoin="round"/>
-    <rect x="${left}" y="${top + 5}" width="${width - 10}" height="16" rx="4" fill="${accent}" stroke="${MARKET_LIGHT.outline}" stroke-width="1.3"/>
-    <path d="M${left + 6} ${top + 8}H${face - 5}" stroke="${MARKET_LIGHT.highlight}" stroke-opacity=".68" stroke-width="1.4" stroke-linecap="round"/>
-    <text text-anchor="middle" y="${top + 15.5}" font-size="10" font-weight="900" letter-spacing=".8" fill="#805447" data-artwork-text="true">${title}</text>
+    <rect x="${left + 2}" y="${top + 21}" width="${width - 4}" height="6" rx="3" fill="#B87A54" opacity=".18"/>
+    <rect x="${left}" y="${top}" width="${width}" height="7" rx="3.5" fill="#FFF3D4" stroke="#D39B71" stroke-width="1.2"/>
+    <rect x="${left}" y="${top + 4}" width="${width}" height="17" rx="5" fill="${accent}" stroke="${MARKET_LIGHT.outline}" stroke-width="1.35"/>
+    <path d="M${left + 7} ${top + 8}H${left + width - 7}" stroke="${MARKET_LIGHT.highlight}" stroke-opacity=".72" stroke-width="1.5" stroke-linecap="round"/>
+    <text x="0" text-anchor="middle" y="${top + 16}" font-size="10" font-weight="900" letter-spacing=".8" fill="#805447" data-artwork-text="true">${title}</text>
   </g>`;
 }
 
@@ -297,24 +294,27 @@ function marketShelfCarcase(
   const { width, height } = artwork;
   const left = -width / 2;
   const right = width / 2;
-  const face = right - 10;
   const top = -height;
-  const rowStart = left + 8;
-  const rowEnd = face - 6;
+  const rowStart = left + 10;
+  const rowEnd = right - 10;
+  const innerW = rowEnd - rowStart;
+  const innerH = height - 30;
   const ledgeArt = ledges.map(y => `<g pointer-events="none">
-    <path d="M${rowStart} ${y}H${rowEnd}l6 5H${rowStart - 4}Z" fill="#FFD7A3" stroke="#DAA071" stroke-width="1.1" stroke-linejoin="round"/>
-    <path d="M${rowStart - 4} ${y + 5}H${rowEnd + 6}v5H${rowStart - 4}Z" fill="#E7AA75"/>
-    <path d="M${rowStart} ${y + 5}H${rowEnd + 1}" stroke="#FFEBC4" stroke-width="1.6" stroke-linecap="round"/>
+    <rect x="${rowStart}" y="${y + 5}" width="${innerW}" height="7" rx="3" fill="#B87A54" opacity=".18"/>
+    <rect x="${rowStart}" y="${y}" width="${innerW}" height="6" rx="2.5" fill="#FFD7A3" stroke="#D59E72" stroke-width="1.1"/>
+    <path d="M${rowStart + 4} ${y + 2}H${rowEnd - 4}" stroke="#FFF0D2" stroke-width="1.5" stroke-linecap="round"/>
   </g>`).join('');
   return `
     ${marketGroundShadow(0, -2, width - 4, 17, .13)}
-    <path d="M${face} ${top + 11}l11 7v${height - 38}l-11 13Z" fill="#E7AF80" stroke="#D39B71" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M${face + 6} ${top + 28}v${height - 44}" stroke="#F9CD9D" stroke-width="1.2" stroke-linecap="round"/>
-    <rect x="${left + 3}" y="${top + 10}" width="${width - 15}" height="${height - 14}" rx="5" fill="#F3C899" stroke="#D39B71" stroke-width="1.6"/>
-    <rect x="${rowStart}" y="${top + 26}" width="${rowEnd - rowStart}" height="${height - 35}" rx="3" fill="#FFE0B7"/>
-    <path d="M${rowStart} ${top + 27}H${rowEnd}v5H${rowStart}ZM${rowEnd - 4} ${top + 29}h4v${height - 42}h-4Z" fill="#D19A72" opacity=".31"/>
+    <rect x="${left}" y="${top + 8}" width="${width}" height="${height - 11}" rx="6" fill="#F3C899" stroke="#D39B71" stroke-width="1.6"/>
+    <path d="M${left + 2} ${top + 23}H${right - 2}" stroke="#DDA576" stroke-width="5" opacity=".38"/>
+    <rect x="${rowStart}" y="${top + 25}" width="${innerW}" height="${innerH}" rx="3" fill="#FFE0B7"/>
+    <rect x="${rowStart}" y="${top + 25}" width="${innerW}" height="6" fill="#D8A077" opacity=".24"/>
+    <rect x="${rowStart}" y="${top + 25}" width="4" height="${innerH}" fill="#D8A077" opacity=".15"/>
+    <rect x="${rowEnd - 4}" y="${top + 25}" width="4" height="${innerH}" fill="#D8A077" opacity=".15"/>
     ${ledgeArt}
-    <path d="M${left + 8} -8v6m${width - 32} -6v6" stroke="#D6996D" stroke-width="6" stroke-linecap="round"/>
+    ${includeHeader ? '' : `<rect x="${left}" y="${top}" width="${width}" height="9" rx="4.5" fill="#FFD9AE" stroke="#D39B71" stroke-width="1.3"/>`}
+    <path d="M${left + 9} -5v4m${width - 18} -4v4" stroke="#D6996D" stroke-width="6" stroke-linecap="round"/>
     ${includeHeader ? marketShelfHeader(artwork) : ''}`;
 }
 
@@ -342,10 +342,10 @@ export function renderChillerCabinetSVG(opts: {
 }): string {
   const half = opts.width / 2;
   const top = -opts.height;
-  const right = half - 8;
+  const right = half;
   const left = -half;
-  const insideLeft = left + 8;
-  const insideRight = right - 8;
+  const insideLeft = left + 10;
+  const insideRight = right - 10;
   const windowTop = top + 24;
   const width = insideRight - insideLeft;
   const frameBottom = -14;
@@ -386,11 +386,10 @@ export function renderChillerCabinetSVG(opts: {
     <defs><linearGradient id="chiller-led" x2="0" y2="1">
       <stop stop-color="#a9edfa" stop-opacity=".86"/><stop offset="1" stop-color="#ebfbfd" stop-opacity="0"/>
     </linearGradient></defs>
-    <path d="M${right} ${top + 9}L${half} ${top + 3}v${opts.height - 12}l-8 8Z" fill="#62BBA8" stroke="#55A69B" stroke-width="1.25"/>
-    <path d="M${right + 4} ${top + 11}v${opts.height - 25}" stroke="#B0E7D8" stroke-width="1.35" stroke-linecap="round"/>
-    <rect x="${left}" y="${top + 8}" width="${right - left}" height="${opts.height - 11}" rx="5" fill="#88D8C8" stroke="#55A69B" stroke-width="1.6"/>
-    <path d="M${left + 8} ${top}H${half - 4}l4 3l-8 6H${left}Z" fill="#D6F4E7" stroke="#83C9B8" stroke-width="1.3"/>
-    <path d="M${left + 10} ${top + 2}H${half - 11}" stroke="#f2fff2" stroke-width="1.4" stroke-linecap="round"/>
+    <rect x="${left}" y="${top + 8}" width="${right - left}" height="${opts.height - 11}" rx="6" fill="#8ADACB" stroke="#55A69B" stroke-width="1.6"/>
+    <rect x="${left}" y="${top}" width="${right - left}" height="9" rx="4.5" fill="#DDF6EB" stroke="#7AC5B5" stroke-width="1.3"/>
+    <path d="M${left + 8} ${top + 3}H${right - 8}" stroke="#f5fff9" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M${insideLeft} ${windowTop}H${insideRight}v5H${insideLeft}Z" fill="#7CC2B4" opacity=".28"/>
     <rect x="${insideLeft}" y="${windowTop}" width="${width}" height="${frameBottom - windowTop}" rx="4" fill="${coldBack}" stroke="#70AEA8" stroke-width="1.25"/>
     <path d="M${insideLeft + 6} ${windowTop + 9}H${insideRight - 6}v${frameBottom - windowTop - 18}H${insideLeft + 6}Z" fill="#E9F9F3"/>
     <path d="M${insideLeft} ${windowTop + 1}l6 8v${frameBottom - windowTop - 12}l-6 7ZM${insideRight} ${windowTop + 1}l-6 8v${frameBottom - windowTop - 12}l6 7Z" fill="#98CFC6" opacity=".52"/>
@@ -400,15 +399,15 @@ export function renderChillerCabinetSVG(opts: {
     ${shelves}
     ${glass(insideLeft + 1, 'coldPaneA')}${glass(insideLeft + width / 2 + 1, 'coldPaneB')}
     ${opts.open
-      ? `<path d="M-9 -61v14m${insideRight - 6} -14v14" stroke="#6BBEAD" stroke-width="2.8" stroke-linecap="round"/>`
-      : '<path d="M-14 -59v13M3 -59v13" stroke="#72C3B2" stroke-width="3.4" stroke-linecap="round"/><path d="M-14.7 -58v11M2.3 -58v11" stroke="#e2f5ec" stroke-width="1.1" stroke-linecap="round"/>'}
+      ? `<path d="M-7 -61v14M7 -61v14" stroke="#6BBEAD" stroke-width="2.8" stroke-linecap="round"/>`
+      : '<path d="M-8 -59v13M8 -59v13" stroke="#63B7A6" stroke-width="3.4" stroke-linecap="round"/><path d="M-8.7 -58v11M7.3 -58v11" stroke="#e8faf2" stroke-width="1.1" stroke-linecap="round"/>'}
     <path d="M${insideLeft + 2} -8H${insideRight - 1}V-3H${insideLeft + 2}Z" fill="#68B8A9" opacity=".65"/>
     <path d="M${insideLeft + 6} -6H${insideRight - 9}m${19 - width} 2h${width - 21}" stroke="#377e74" stroke-width="1.3"
       stroke-dasharray="${Math.floor((width - 39) / 4)} 7" stroke-linecap="round"/>
     <path d="M${left + 9} -5v3m${right - left - 20} -3v3" stroke="#64B3A3" stroke-width="5" stroke-linecap="round"/>
     <rect x="${left + 5}" y="${top + 10}" width="${right - left - 10}" height="15" rx="3" fill="${opts.accent}" stroke="#ecf1dd" stroke-width="1.1"/>
     <text y="${top + 21}" text-anchor="middle" font-size="9.6" font-weight="850" letter-spacing=".65" fill="#fff9ea" data-artwork-text="true">${opts.titleEn.replaceAll('&', '&amp;')}</text>
-    <circle cx="${right - 5}" cy="-6" r="2.1" fill="${opts.open ? '#ffd396' : '#d1f0cc'}"/>
+    <circle cx="${right - 13}" cy="${top + 17.5}" r="2.3" fill="${opts.open ? '#ffd396' : '#d8f7cf'}" stroke="#4F9D8E" stroke-width=".7"/>
   </g>`, svgUid());
 }
 
@@ -423,17 +422,12 @@ export function renderGroceryShelfSVG(opts: MarketShelfArtwork & {
     const x = (i - (row.slots.length - 1) / 2) * step;
     const half = step / 2 - 2;
     return `<g transform="translate(${x} ${row.y})" data-market-grocery-bin="" pointer-events="none" stroke-linejoin="round">
-      <path d="M${-half} -29h${half * 2}V13H${-half}Z" fill="#E6A775" stroke="#CE946A" stroke-width="1.3"/>
-      <path d="M${7 - half} -23H${half - 10}V-4H${7 - half}Z" fill="#DCA06F"/>
-      <path d="M${-half + 2} -26L${7 - half} -23V-4l-5 11Z" fill="#CC8D62" stroke="#E9B07D" stroke-width="1.05"/>
-      <path d="M${half - 2} -26l-8 3v19l8 11Z" fill="#DFA874" stroke="#F5C593" stroke-width="1.1"/>
-      <path d="M${7 - half} -9H${half - 10}l8 17H${2 - half}Z" fill="${liners[i]}" stroke="#E5B683" stroke-width="1.2"/>
-      <path d="M${9 - half} -8l-2 7 4 -1m${half * 2 - 29} -6l4 6 -6 -1M${7 - half} 5H${half - 7}"
-        fill="none" stroke="#fff1ce" stroke-width="1.3" stroke-linecap="round"/>
-      <path d="M${-half} -29h${half * 2}l-3 4H${3 - half}Z" fill="#FFD6A0" stroke="#D39B75" stroke-width="1.1"/>
-      <path d="M${-half} 5h${half * 2}v11h-${half * 2}Z" fill="#F3BB8A" stroke="#D89D72" stroke-width="1.2"/>
-      <path d="M${3 - half} 6H${half - 3}M${5 - half} 13h10m${half * 2 - 28} -3h8" stroke="#FFE0AF" stroke-width="1.3" stroke-linecap="round"/>
-      <path d="M${half - 1} -24V4" stroke="#FFE0B7" stroke-width="1.2"/>
+      <rect x="${-half}" y="-30" width="${half * 2}" height="42" rx="4" fill="#F0BA8B" stroke="#CE946A" stroke-width="1.2"/>
+      <rect x="${-half + 3}" y="-27" width="${half * 2 - 6}" height="23" rx="3" fill="#FFE8C8"/>
+      <path d="M${-half + 3} -27H${half - 3}v4H${-half + 3}Z" fill="#D99B68" opacity=".4"/>
+      <rect x="${-half}" y="-5" width="${half * 2}" height="16" rx="3.5" fill="#F7C798" stroke="#CE946A" stroke-width="1.2"/>
+      <rect x="${-half + 4}" y="-1" width="${half * 2 - 8}" height="6" rx="3" fill="${liners[i]}" stroke="#E5B683" stroke-width=".8"/>
+      <path d="M${-half + 6} -25h9m${half * 2 - 21} 0h9" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity=".75"/>
     </g>`;
   }).join('');
   const decorPedestals = opts.items
@@ -529,7 +523,7 @@ export function renderCheckoutLaneSVG(opts: {
     <g data-market-conveyor="">
       <rect x="${beltX0}" y="${beltSurfaceY - 5}" width="${beltW}" height="10" rx="3.5" fill="#597682" stroke="#3E5C68" stroke-width="1.4"/>
       <clipPath id="${beltClipId}"><rect x="${beltX0 + 2}" y="${beltSurfaceY - 4.5}" width="${beltW - 4}" height="9" rx="2.5"/></clipPath>
-      <g clip-path="url(#${beltClipId})"><g data-market-belt-slats="">${slats.join('')}</g></g>
+      <g clip-path="url(#${beltClipId})"><g data-market-belt-slats="" data-gpu-subpart="">${slats.join('')}</g></g>
       <path d="M${beltX0 + 3} ${beltSurfaceY + 4.5}H${beltEnd - 3}" stroke="#8FC3CF" stroke-width="1.2" opacity=".7"/>
     </g>
     <g data-market-belt-items="" pointer-events="none"></g>

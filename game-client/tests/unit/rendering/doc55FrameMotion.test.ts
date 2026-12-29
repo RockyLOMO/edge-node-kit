@@ -13,7 +13,7 @@ import {
 import type { BodyType, FacingDir, Look } from '../../../src/core/types';
 import { renderCharacter4DirInner, renderCharacterSVG } from '../../../src/renderers/actor/character';
 import { resolveLimbPose } from '../../../src/renderers/actor/limbs';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import type { ActorGaitState } from '../../../src/ui/scene/movement/footprintLayer';
 import { FASHION_SAMPLES, bindFashionSamples } from '../../dynamic-visual/scenarios/fashionSamples';
 import { loadContent } from '../../helpers';

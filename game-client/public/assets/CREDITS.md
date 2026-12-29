@@ -76,17 +76,19 @@
 
 ## 第三方代码
 
-### 运行时代码（66 号起，进入构建产物 `dist/` 的同源拆分块）
+### 运行时代码
 
-经用户 2026-12-21 批准，按仓库依赖管理入口安装并精确锁定在 `game-client/package.json` 与 `game-client/package-lock.json`。版本、完整性哈希与许可字段以下均按当前工作区安装包和 lockfile 的实际条目登记；不依赖 CDN、试用插件、在线编辑器或全局对象。
+经用户 2026-12-21 批准，按仓库依赖管理入口安装并精确锁定在 `game-client/package.json` 与 `game-client/package-lock.json`。版本、完整性哈希与许可字段以下均按当前工作区安装包和 lockfile 的实际条目登记；不依赖 CDN、试用插件、在线编辑器或全局对象。`gsap` 与 `pixi.js` 均进入正式构建产物 `dist/`（`gsap` 在 `motionTimeline` chunk，`pixi.js` 拆为按需加载的 WebGL/渲染 chunk，不内联进主入口 `index` chunk；76 号起移除 `canvas-confetti` 与 `@types/canvas-confetti`）。开发期 `/lab/` 测试宿主亦可经 `vite.lab.config.ts` 单独构建到 `dist-lab/`。
 
 | npm 包 | 锁定版本 | 来源 / 原仓库 | 许可与依据 | 实际使用范围 |
 | --- | --- | --- | --- | --- |
-| `gsap` | 3.15.1 | npm 正式包；原仓库 [greensock/GSAP](https://github.com/greensock/GSAP) | GreenSock 标准授权：[官方标准授权页](https://gsap.com/community/standard-license/)（包内 `package.json` 的 `license` 字段写作 `Standard 'no charge' license: https://gsap.com/standard-license.`，README 指向 https://gsap.com/standard-license ）。包内 README 版权行为 `Copyright (c) 2008-2026, GreenSock. All rights reserved.`。具体授权范围以官方标准授权页原文为准，本仓库不扩大解释 | 仅由 `game-client/src/ui/motion/workbenchMotion.ts` 导入 GSAP 核心包，用于一次性或可控时间线的反馈动效（paused timeline、`gsap.context`）；不导入额外插件，不用全局 ticker 改速/休眠，不另开世界帧（66 号 §7.1） |
-| `canvas-confetti` | 1.9.4 | npm 正式包；原仓库 [catdad/canvas-confetti](https://github.com/catdad/canvas-confetti) | **ISC License**，`Copyright (c) 2020, Kiril Vatev`。许可声明要求分发时保留版权与许可声明（ISCL 全文见安装包 LICENSE，构建产物须保留其声明）；包为纯客户端组件，按模块打包同源加载 | 仅由 `game-client/src/ui/motion/celebration.ts` 动态导入，用于合规撒花（仅首次且非重放的完成回执、按事件去重、`disableForReducedMotion:true`、单画布）；只管短暂装饰，不承担游戏时间或世界粒子（66 号 §7.1） |
-| `@types/canvas-confetti` | 1.9.0 | DefinitelyTyped 类型声明（npm 正式包，仅开发期，不进入 `dist/`） | **MIT**，`Copyright (c) Microsoft Corporation`（见安装包 LICENSE） | 仅供 TypeScript 类型检查 |
+| `gsap` | 3.15.1 | npm 正式包；原仓库 [greensock/GSAP](https://github.com/greensock/GSAP) | GreenSock 标准授权：[官方标准授权页](https://gsap.com/community/standard-license/)（包内 `package.json` 的 `license` 字段写作 `Standard 'no charge' license: https://gsap.com/standard-license.`，README 指向 https://gsap.com/standard-license ）。包内 README 版权行为 `Copyright (c) 2008-2026, GreenSock. All rights reserved.`。具体授权范围以官方标准授权页原文为准，本仓库不扩大解释 | 仅由 `game-client/src/ui/motion/motionTimeline.ts` 导入 GSAP 核心包（动态 `import('gsap')`），用于 DOM 与 Pixi 节点的一次性/可控时间线反馈动效（paused timeline、`gsap.context`）；不导入额外插件，不用全局 ticker 改速/休眠，不另开世界帧，不用 `onComplete` 发权威命令 |
+| `pixi.js` | 8.24.0 | npm 正式包；原仓库 [pixijs/pixijs](https://github.com/pixijs/pixijs) | **MIT License**，包内 LICENSE 版权行 `Copyright (c) 2013-2023 Mathew Groves, Chad Engler`（PixiJS Team）。要求分发时保留版权与许可声明 | 用户 2026-12-28 批准精确安装；76 号扩展为全游戏 Pixi 单轨渲染：实景世界（`PixiWorldRenderer`）、人物 `ActorPixiRig`、宠物视图、镜面 `RenderTexture`（`PixiMirrorPool`）、`PixiFxLayer` GPU 粒子池与 `/lab/` 共用全局唯一 `Application`/WebGL 上下文，关闭 Pixi ticker、`preserveDrawingBuffer:false`，由 `SceneScope.raf` 可见时钟同步与上屏；美术源仍为 `src/renderers/` 可读 SVG。不驱动步态相位/寻路/世界循环。传递依赖许可见下表注 |
+| `fast-check` | 5.0.1 | npm 正式包；原仓库 [dubzzz/fast-check](https://github.com/dubzzz/fast-check) | **MIT License**，包内 LICENSE 版权行 `Copyright (c) 2017 Nicolas DUBIEN`。传递依赖 `pure-rand@8.4.2`（MIT） | 用户 2026-12-28 批准精确安装（`devDependencies`）。仅用于 `gait3d` 步态数学属性测试（`tests/unit/movement/`），`src/` 零引用、不进入任何运行时/构建产物 |
 
-- 运行时接入约定见 `AGENTS.md` §2.1 第 24 条和 [66 号方案 §7](../../../docs/66-手机食谱与全屏双手厨房及食材库存闭环实施方案.md#7-动效声音和美术)：两库只在各自统一适配器入口导入，进入厨房时预取同源拆分块并接入现有资源清单和离线缓存；加载失败可继续静态操作并记诊断；正式验收须在标准在线构建证明两库实际调用。
+- `pixi.js@8.24.0` 传递依赖（按 `game-client/package-lock.json` 实际锁定版本核对 `package.json` `license` 字段）：`colord@2.14.1`（MIT）、`earcut@3.3.0`（ISC）、`eventemitter3@5.0.4`（MIT）、`gifuct-js@2.1.2`（MIT，内含 `js-binary-schema-parser@2.0.3`（MIT））、`ismobilejs@1.1.1`（MIT）、`parse-svg-path@0.2.0`（MIT）、`tiny-lru@11.4.7`（BSD-3-Clause）、`@xmldom/xmldom@0.8.15`（MIT）、`@types/earcut@3.0.0`（MIT，类型声明）、`@webgpu/types@0.1.74`（BSD-3-Clause，类型声明）；全部均为正式 release 版本，`npm audit` 0 漏洞。各包 LICENSE 全文保留在各自 `node_modules/<pkg>/LICENSE`。
+
+- 运行时接入约定见 `AGENTS.md` §2.1 第 24 条和 [66 号方案 §7](../../../docs/66-手机食谱与全屏双手厨房及食材库存闭环实施方案.md#7-动效声音和美术)：依赖只在各自统一适配器/渲染入口导入（`gsap` 仅 `motionTimeline.ts`，`pixi.js` 仅渲染与粒子层），严禁驱动步态相位或世界模拟循环；进入场景时预取同源拆分块并接入现有资源清单和离线缓存；WebGL/库块加载失败可回退并记诊断；正式验收在标准在线构建核对产物与分包。后续按「最小量引入、按阶段验证」批准的新包，须在安装并实际进入代码时同步在本表登记版本、许可与使用范围。
 - 产物大小：按 66 号 §7.1 在标准生产构建后记录拆分前后 gzip 字节（目标两库合计新增 ≤90 KiB gzip，以实测为准）。本次仅维护文档与依赖登记，未运行构建，这里不填写未实测数字。
 
 ### 开发期依赖（历史说明，不进入 `dist/` 运行时代码）

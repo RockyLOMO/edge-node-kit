@@ -1,0 +1,259 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EMPTY_SLOT_IDS } from '../../../../shared/actor/clothing';
+import { GAIT_SPECS, type GaitKind } from '../../../src/core/scene/movement/gait';
+import type { BodyType, FacingDir } from '../../../src/core/types';
+import { renderCharacterSVG } from '../../../src/renderers/actor/character';
+import { GARMENT_DESIGNS } from '../../../src/renderers/actor/clothingArt';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
+import { FakeSvgEl, parseFakeSvg } from '../../fakeSvg';
+import { applyMatrix, fakeSvgGeometryReader } from '../../dynamic-visual/probes/anchors.js';
+import { freshSave, loadContent } from '../../helpers';
+
+const content = loadContent();
+
+const NEW_BOTTOMS = [
+  { id: 'bottom_bermuda_straight', zh: '直筒4分裤', legs: 'long_shorts', price: 10 },
+  { id: 'bottom_bermuda_cuff', zh: '卷边4分裤', legs: 'long_shorts', price: 10 },
+  { id: 'bottom_straight_cargo', zh: '直筒工装裤', legs: 'pants', price: 14 },
+  { id: 'bottom_straight_plaid', zh: '直筒格纹裤', legs: 'pants', price: 14 },
+] as const;
+
+interface Pt { readonly x: number; readonly y: number }
+
+function ptsOf(d: string): Pt[] {
+  const nums = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const out: Pt[] = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) out.push({ x: nums[i]!, y: nums[i + 1]! });
+  return out;
+}
+
+function mount(bottom: string, bodyType: BodyType, facing: FacingDir, shoes?: string): { root: FakeSvgEl; view: FakeSvgEl; toCanvas: (el: FakeSvgEl, p: Pt) => Pt } {
+  const base = freshSave(content).profile;
+  const svgText = renderCharacterSVG({
+    appearance: { ...base.appearance, bodyType },
+    outfit: { ...base.outfit, ...EMPTY_SLOT_IDS, top: 'top_plain_star', bottom, shoes: shoes ?? base.outfit.shoes, outerwear: EMPTY_SLOT_IDS.outerwear },
+  }, content, { facing, still: true });
+  const inner = svgText.match(/<svg[^>]*>([\s\S]*)<\/svg>/)![1]!;
+  const dirClass = facing === 'down' ? 'dir-down' : facing === 'up' ? 'dir-up' : facing === 'left' ? 'dir-side dir-side-left' : 'dir-side dir-side-right';
+  const root = parseFakeSvg(`<svg viewBox="0 0 320 400" width="320" height="400"><g class="dir-view ${dirClass}">${inner}</g></svg>`, 'svg');
+  const reader = fakeSvgGeometryReader(root);
+  const view = root.querySelector('.dir-view')!;
+  const toCanvas = (el: FakeSvgEl, p: Pt): Pt => {
+    const ctm = reader.ctm(el);
+    if (!ctm) throw new Error('missing ctm');
+    return applyMatrix(ctm, p.x, p.y);
+  };
+  return { root, view, toCanvas };
+}
+
+function isSideView(view: FakeSvgEl): boolean {
+  return view.classList.contains('dir-side') || view.classList.contains('dir-side-left');
+}
+
+const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
+const dot = (a: Pt, b: Pt): number => a.x * b.x + a.y * b.y;
+
+/** 校验外轮廓片平口：两只裤脚角点沿裤腿方向投影相等（平口垂直裤轴），中点落在裤轴延长线上 */
+function expectFlatHem(pts: readonly Pt[], a: Pt, b: Pt, tol = 0.35): void {
+  const len = dist(a, b) || 1;
+  const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  const alongA = dot({ x: pts[0]!.x - a.x, y: pts[0]!.y - a.y }, u);
+  const alongB = dot({ x: pts[1]!.x - a.x, y: pts[1]!.y - a.y }, u);
+  expect(Math.abs(alongA - alongB)).toBeLessThanOrEqual(tol);
+  const mid = { x: (pts[0]!.x + pts[1]!.x) / 2, y: (pts[0]!.y + pts[1]!.y) / 2 };
+  const lateral = Math.abs(u.x * (mid.y - a.y) - u.y * (mid.x - a.x));
+  expect(lateral).toBeLessThanOrEqual(tol * 2);
+}
+
+describe('直筒裤 / 4 分裤裤型与外轮廓片契约', () => {
+  beforeAll(() => {
+    (globalThis as Record<string, unknown>).document = { documentElement: { dataset: { motion: 'on' } } };
+    (globalThis as Record<string, unknown>).window = { matchMedia: () => ({ matches: false }) };
+  });
+  afterAll(() => {
+    delete (globalThis as Record<string, unknown>).document;
+    delete (globalThis as Record<string, unknown>).window;
+  });
+
+  it('4 款新增下装进入款式表与目录（每款 8 色、中文名与裤长/售价/塞靴规则正确）', () => {
+    for (const spec of NEW_BOTTOMS) {
+      const d = GARMENT_DESIGNS.find((g) => g.geometryId === spec.id)!;
+      expect(d, spec.id).toBeTruthy();
+      expect(d.zh).toBe(spec.zh);
+      expect(d.legs).toBe(spec.legs);
+      const skus = content.raw.items.items.filter((i) => i.geometryId === spec.id);
+      expect(skus, spec.id).toHaveLength(8);
+      for (const sku of skus) {
+        expect(sku.zh).toBe(spec.zh);
+        expect(sku.price).toBe(spec.price);
+        expect(sku.grantPolicy).toBe('paid');
+        if (spec.legs === 'pants') expect(sku.tuckInBoot).toBe(true);
+      }
+    }
+  });
+
+  it('外轮廓平口替代圆头鼓包：outline/fill 平头不外露，silhouette 平口垂直裤轴，silhouette-edge 不描顶端交叉线', () => {
+    const bottoms = [...NEW_BOTTOMS.map((s) => s.id), 'bottom_turnup_p17', 'bottom_jeans_straight', 'bottom_denim_shorts', 'bottom_relaxed_chinos'];
+    for (const bottom of bottoms) {
+      for (const bodyType of ['girl', 'boy'] as const) {
+        for (const facing of ['down', 'up', 'right', 'left'] as const) {
+          const { view, toCanvas } = mount(bottom, bodyType, facing);
+          const groups = view.querySelectorAll('.rig-pants');
+          expect(groups, `${bottom}:${bodyType}:${facing}`).toHaveLength(2);
+          for (const g of groups) {
+            const kind = g.getAttribute('data-kind');
+            const fills = g.querySelectorAll('[data-pant-layer="fill"]');
+            const outlines = g.querySelectorAll('[data-pant-layer="outline"]');
+            const sils = g.querySelectorAll('[data-pant-layer="silhouette"]');
+            const edges = g.querySelectorAll('[data-pant-layer="silhouette-edge"]');
+            expect(fills).toHaveLength(1);
+            expect(sils).toHaveLength(1);
+            expect(edges).toHaveLength(1);
+            expect(outlines[0]!.getAttribute('stroke-linecap')).toBe('butt');
+            expect(fills[0]!.getAttribute('stroke-linecap')).toBe('butt');
+            const silD = sils[0]!.getAttribute('d')!;
+            const edgeD = edges[0]!.getAttribute('d')!;
+            expect(silD.endsWith('Z')).toBe(true);
+            expect(edgeD.includes('Z')).toBe(false);
+            const silPts = ptsOf(silD);
+            const edgePts = ptsOf(edgeD);
+            expect(silPts).toHaveLength(kind === 'shorts' ? 4 : 6);
+            expect(edgePts).toEqual(silPts);
+            // 等宽直筒筒身：顶端宽度等于裤脚宽度（不在大腿根外扩成喇叭裙片）
+            const wAttr = Number(g.getAttribute('data-w'));
+            expect(Number(g.getAttribute('data-top-w'))).toBeCloseTo(wAttr, 3);
+            expect(Math.abs(dist(silPts[0]!, silPts[kind === 'shorts' ? 3 : 5]!) - dist(silPts[kind === 'shorts' ? 1 : 2]!, silPts[kind === 'shorts' ? 2 : 3]!))).toBeLessThanOrEqual(0.25);
+
+            const shin = g.parentNode!;
+            const [kx, ky] = shin.getAttribute('data-knee')!.split(',').map(Number) as [number, number];
+            const [sx, sy] = shin.getAttribute('data-sole')!.split(',').map(Number) as [number, number];
+            const K = toCanvas(shin, { x: kx, y: ky });
+            const S = toCanvas(shin, { x: sx, y: sy });
+            if (kind === 'pants') {
+              const hemPts = [toCanvas(sils[0]!, silPts[2]!), toCanvas(sils[0]!, silPts[3]!)];
+              expectFlatHem(hemPts, K, S);
+            } else {
+              const hemPts = [toCanvas(sils[0]!, silPts[1]!), toCanvas(sils[0]!, silPts[2]!)];
+              const H = toCanvas(shin, { x: Number(shin.getAttribute('data-hip')!.split(',')[0]), y: Number(shin.getAttribute('data-hip')!.split(',')[1]) });
+              expectFlatHem(hemPts, H, K);
+              // 短裤裤脚平口在膝盖上方，不跨膝
+              const tLen = dist(H, K) || 1;
+              const tU = { x: (K.x - H.x) / tLen, y: (K.y - H.y) / tLen };
+              const mid = { x: (hemPts[0]!.x + hemPts[1]!.x) / 2, y: (hemPts[0]!.y + hemPts[1]!.y) / 2 };
+              expect(dot({ x: mid.x - K.x, y: mid.y - K.y }, tU)).toBeLessThan(-3);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('长裤平口裤脚落在鞋底地面线之上（不再垂到鞋底下面形成小裙摆角）', () => {
+    for (const bottom of NEW_BOTTOMS.filter((s) => s.legs === 'pants').map((s) => s.id)) {
+      for (const bodyType of ['girl', 'boy'] as const) {
+        for (const facing of ['down', 'right', 'left', 'up'] as const) {
+          const { view, toCanvas } = mount(bottom, bodyType, facing);
+          for (const g of view.querySelectorAll('.rig-pants')) {
+            const sil = g.querySelector('[data-pant-layer="silhouette"]')!;
+            const pts = ptsOf(sil.getAttribute('d')!);
+            const shin = g.parentNode!;
+            const sole = toCanvas(shin, { x: Number(shin.getAttribute('data-sole')!.split(',')[0]), y: Number(shin.getAttribute('data-sole')!.split(',')[1]) });
+            const hL = toCanvas(sil, pts[2]!), hR = toCanvas(sil, pts[3]!);
+            expect(Math.max(hL.y, hR.y), `${bottom}:${bodyType}:${facing} hem above sole`).toBeLessThanOrEqual(sole.y + 0.5);
+          }
+        }
+      }
+    }
+  });
+
+  it('侧面远侧裤腿压暗区分前后层、腰臀胯片无白描边横裙块；正背面两裤腿同色', () => {
+    for (const bottom of ['bottom_turnup_p17', 'bottom_denim_shorts', ...NEW_BOTTOMS.map((s) => s.id)]) {
+      for (const facing of ['down', 'up', 'right', 'left'] as const) {
+        const { view } = mount(bottom, 'boy', facing);
+        const fillsByLimb: Record<string, string> = {};
+        for (const g of view.querySelectorAll('.rig-pants')) {
+          fillsByLimb[g.getAttribute('data-limb')!] = g.querySelector('[data-pant-layer="silhouette"]')!.getAttribute('fill')!;
+        }
+        if (facing === 'right' || facing === 'left') {
+          expect(isSideView(view)).toBe(true);
+          expect(fillsByLimb.a).toBeTruthy();
+          expect(fillsByLimb.b).toBeTruthy();
+          expect(fillsByLimb.b).not.toBe(fillsByLimb.a);
+          const hipG = view.querySelector('.layer-garment-hip')!;
+          expect(hipG.getAttribute('class')).toContain('layer-garment-hip');
+          expect(view.querySelectorAll('.layer-garment-hip').length).toBe(1);
+          // 侧面胯片不画白色外框/白线（白线会在两条裤子交叠处切出白缝）
+          expect(hipG.querySelectorAll('path').every((p) => p.getAttribute('stroke') !== '#FFFFFF')).toBe(true);
+        } else {
+          expect(fillsByLimb.a).toBe(fillsByLimb.b);
+        }
+      }
+    }
+  });
+
+  it('塞靴长裤：裤筒画在靴子之前、翻边不外露且外轮廓裤脚收窄进靴筒内', () => {
+    for (const bottom of ['bottom_turnup_p17', 'bottom_straight_cargo_p03', 'bottom_straight_plaid_p06']) {
+      for (const facing of ['down', 'right', 'left', 'up'] as const) {
+        const plain = mount(bottom, 'boy', facing, 'shoes_white');
+        const { view, toCanvas } = mount(bottom, 'boy', facing, 'shoes_rainboots');
+        const normalHemWidths = view.querySelectorAll('.rig-pants') && plain.view.querySelectorAll('.rig-pants');
+        expect(normalHemWidths.length).toBeGreaterThan(0);
+        const groups = view.querySelectorAll('.rig-pants');
+        groups.forEach((g, gi) => {
+          const shin = g.parentNode!;
+          expect(g.nextElementSibling?.getAttribute('class')).toContain('rig-foot');
+          expect(g.querySelectorAll('[data-pant-layer="cuff"]')).toHaveLength(0);
+          const sil = g.querySelector('[data-pant-layer="silhouette"]')!;
+          const pts = ptsOf(sil.getAttribute('d')!);
+          const hL = toCanvas(sil, pts[2]!), hR = toCanvas(sil, pts[3]!);
+          const normalSil = plain.view.querySelectorAll('.rig-pants')[gi]!.querySelector('[data-pant-layer="silhouette"]')!;
+          const nPts = ptsOf(normalSil.getAttribute('d')!);
+          const plainShin = normalSil.closest('.rig-shin')!;
+          const nHL = plain.toCanvas(plainShin, nPts[2]!), nHR = plain.toCanvas(plainShin, nPts[3]!);
+          expect(dist(hL, hR), `${bottom}:${facing} narrowed into boot`).toBeLessThan(dist(nHL, nHR) - 1);
+          const [kx, ky] = shin.getAttribute('data-knee')!.split(',').map(Number) as [number, number];
+          const [sx, sy] = shin.getAttribute('data-sole')!.split(',').map(Number) as [number, number];
+          const K = toCanvas(shin, { x: kx, y: ky });
+          const S = toCanvas(shin, { x: sx, y: sy });
+          const sl = dist(K, S) || 1;
+          const su = { x: (S.x - K.x) / sl, y: (S.y - K.y) / sl };
+          const hemMid = { x: (hL.x + hR.x) / 2, y: (hL.y + hR.y) / 2 };
+          const alongFrac = dot({ x: hemMid.x - K.x, y: hemMid.y - K.y }, su) / sl;
+          expect(alongFrac).toBeGreaterThan(0.4);
+          expect(alongFrac).toBeLessThan(0.95);
+        });
+      }
+    }
+  });
+
+  it('逐帧走跑 16 相位：silhouette 与 silhouette-edge 同步重写且平口始终贴合裤腿轴线', () => {
+    for (const bottom of NEW_BOTTOMS.map((s) => s.id)) {
+      const { root, view, toCanvas } = mount(bottom, 'girl', 'right');
+      const rig = new ActorGaitRig(root as unknown as Element);
+      for (const kind of ['walk', 'run'] as GaitKind[]) {
+        let changed = 0;
+        const restD = view.querySelectorAll('.rig-pants')[0]!.querySelector('[data-pant-layer="silhouette"]')!.getAttribute('d');
+        for (let i = 0; i < 16; i++) {
+          rig.apply({ kind, phase: i / 16, blend: 1, elapsedMs: i * 60, spec: GAIT_SPECS[kind] }, 'right');
+          for (const g of view.querySelectorAll('.rig-pants')) {
+            const sil = g.querySelector('[data-pant-layer="silhouette"]')!;
+            const edge = g.querySelector('[data-pant-layer="silhouette-edge"]')!;
+            const silD = sil.getAttribute('d')!;
+            if (g === view.querySelectorAll('.rig-pants')[0] && silD !== restD) changed += 1;
+            expect(silD).not.toContain('NaN');
+            expect(silD.endsWith('Z')).toBe(true);
+            expect(ptsOf(edge.getAttribute('d')!)).toEqual(ptsOf(silD));
+            const shin = g.parentNode!;
+            const K = toCanvas(shin, { x: Number(shin.dataset.knee!.split(',')[0]), y: Number(shin.dataset.knee!.split(',')[1]) });
+            const S = toCanvas(shin, { x: Number(shin.dataset.sole!.split(',')[0]), y: Number(shin.dataset.sole!.split(',')[1]) });
+            const sp = ptsOf(silD);
+            if (g.getAttribute('data-kind') === 'pants') {
+              expectFlatHem([toCanvas(sil, sp[2]!), toCanvas(sil, sp[3]!)], K, S, 0.6);
+            }
+          }
+        }
+        expect(changed, `${bottom} ${kind} silhouette animates`).toBeGreaterThan(8);
+      }
+    }
+  });
+});

@@ -6,13 +6,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { discard } from '../../testing/tests/support/discard.mjs';
 
-// 46 号 T33：灰度只由 preview 触发，正式只由 main 触发，旧的 bugfix 不再能触发部署。
+// 46 号 T33（2026-12-29 更新）：灰度只由 dev 触发（preview 已退役、不再能触发部署），正式只由 main 触发，bugfix 不再能触发部署。
 // 两份工作流文件只用了最基础的写法，这里配一个只认缩进的小读取器，不引入 YAML 依赖。
 
 const workflows = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url));
 const ignored = ['docs/**', 'AGENTS.md', 'tools/testing/regressions/**'];
 const grey = {
-  file: 'deploy-game-dev.yml', branch: 'preview', group: 'xiaowang-anzhi-development',
+  file: 'deploy-game-dev.yml', branch: 'dev', group: 'xiaowang-anzhi-development',
   base: 'https://ci-dev.example.invalid:666/', env: { ANZHI_ROOT: 'D:/xiaowang-dev', ANZHI_PORT: '4181', ANZHI_TASK: 'xiaowang-dev' },
 };
 const production = {
@@ -170,7 +170,7 @@ async function rejects(t, name, text, expected, mutations) {
   }
 }
 
-test('T33 灰度工作流只由 preview 触发、正式工作流只由 main 触发，换分支不动各自的部署环境', async () => {
+test('T33 灰度工作流只由 dev 触发、正式工作流只由 main 触发，换分支不动各自的部署环境', async () => {
   assert.deepEqual(deploymentProblems(await loadWorkflow(join(workflows, grey.file)), grey), []);
   assert.deepEqual(deploymentProblems(await loadWorkflow(join(workflows, production.file)), production), []);
 });
@@ -181,18 +181,22 @@ test('T33 检查能发现被重新引入的 bugfix 触发（改的是副本，�
   const main = await readFile(join(workflows, production.file), 'utf8');
   const guard = branch => `github.ref == 'refs/heads/${branch}'`;
   await rejects(t, grey.file, dev, grey, [
-    ['触发分支改回 bugfix', text => replaceOnce(text, 'branches: [preview]', 'branches: [bugfix]'), /bugfix/],
-    ['触发分支加上 bugfix', text => replaceOnce(text, 'branches: [preview]', 'branches: [preview, bugfix]'), /触发分支.*bugfix/],
-    ['触发分支改成列表写法并夹带 bugfix', text => replaceOnce(text, 'branches: [preview]', `branches:${eol}      - preview${eol}      - 'bugfix'`), /触发分支.*bugfix/],
-    ['守卫改回 bugfix', text => replaceOnce(text, guard('preview'), guard('bugfix')), /if .*bugfix/],
-    ['守卫放行 bugfix', text => replaceOnce(text, guard('preview'), `${guard('preview')} || ${guard('bugfix')}`), /if .*bugfix/],
-    ['去掉守卫', text => replaceOnce(text, `    if: ${guard('preview')}${eol}`, ''), /if .*没有/],
+    ['触发分支改回 bugfix', text => replaceOnce(text, 'branches: [dev]', 'branches: [bugfix]'), /bugfix/],
+    ['触发分支加上 bugfix', text => replaceOnce(text, 'branches: [dev]', 'branches: [dev, bugfix]'), /触发分支.*bugfix/],
+    ['触发分支改成列表写法并夹带 bugfix', text => replaceOnce(text, 'branches: [dev]', `branches:${eol}      - dev${eol}      - 'bugfix'`), /触发分支.*bugfix/],
+    ['守卫改回 bugfix', text => replaceOnce(text, guard('dev'), guard('bugfix')), /if .*bugfix/],
+    ['守卫放行 bugfix', text => replaceOnce(text, guard('dev'), `${guard('dev')} || ${guard('bugfix')}`), /if .*bugfix/],
+    ['去掉守卫', text => replaceOnce(text, `    if: ${guard('dev')}${eol}`, ''), /if .*没有/],
+    ['触发分支改回已退役的 preview', text => replaceOnce(text, 'branches: [dev]', 'branches: [preview]'), /preview/],
+    ['守卫改回已退役的 preview', text => replaceOnce(text, guard('dev'), guard('preview')), /preview/],
   ]);
   await rejects(t, production.file, main, production, [
     ['触发分支加上 bugfix', text => replaceOnce(text, 'branches: [main]', 'branches: [main, bugfix]'), /触发分支.*bugfix/],
     ['守卫放行 bugfix', text => replaceOnce(text, guard('main'), `${guard('main')} || ${guard('bugfix')}`), /if .*bugfix/],
     ['触发分支改成 preview', text => replaceOnce(text, 'branches: [main]', 'branches: [preview]'), /触发分支应只有 main.*preview/],
     ['守卫改成 preview', text => replaceOnce(text, guard('main'), guard('preview')), /if 应只判断 refs\/heads\/main.*preview/],
+    ['触发分支改成 dev', text => replaceOnce(text, 'branches: [main]', 'branches: [dev]'), /触发分支应只有 main.*dev/],
+    ['守卫改成 dev', text => replaceOnce(text, guard('main'), guard('dev')), /if 应只判断 refs\/heads\/main.*dev/],
   ]);
 });
 

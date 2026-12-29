@@ -214,6 +214,37 @@ describe('共享的存档格式（游戏和服务端共用）', () => {
     }
   });
 
+  it('照片：持久域相册索引不带 svg / 内嵌正文也能通过校验；带 svg 时仍做安全检查', async () => {
+    const ref = { sha256: 'a'.repeat(64), bytes: 1234 };
+
+    // 持久域相册索引：元数据 + pngRef，没有 svg / pngDataUrl
+    const refOnly = await bundleOf();
+    withPhoto(refOnly, { pngRef: ref });
+    delete refOnly.profiles[0].album[0].svg;
+    expect(validateSaveBundle(refOnly).ok).toBe(true);
+
+    // 索引项的 pngRef 也可缺省（与 PlayAlbumPhotoIndexDto 一致）
+    const indexOnly = await bundleOf();
+    withPhoto(indexOnly, {});
+    delete indexOnly.profiles[0].album[0].svg;
+    expect(validateSaveBundle(indexOnly).ok).toBe(true);
+
+    // svg 一旦存在仍须安全且不超长，白名单外字段仍拒绝
+    const unsafeWithRef = await bundleOf();
+    withPhoto(unsafeWithRef, { svg: '<svg><script>x()</script></svg>', pngRef: ref });
+    expect(validateSaveBundle(unsafeWithRef).ok).toBe(false);
+
+    const overlong = await bundleOf();
+    withPhoto(overlong, { svg: `<svg>${'a'.repeat(600_001)}</svg>` });
+    expect(validateSaveBundle(overlong).ok).toBe(false);
+
+    const unknownField = await bundleOf();
+    withPhoto(unknownField, { pngRef: ref });
+    delete unknownField.profiles[0].album[0].svg;
+    unknownField.profiles[0].album[0].extra = 1;
+    expect(validateSaveBundle(unknownField).ok).toBe(false);
+  });
+
   it('学习记录里的技能 id 带点（math.add20、en.word.pink、legacy.english）是合法的；别的字符不行', async () => {
     const bundle = await bundleOf();
     bundle.profiles[0].learning.skills = {

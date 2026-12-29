@@ -11,11 +11,7 @@
  * 有手势或推着车 / 端着托盘时手臂不摆（原姿态优先）；手里拿着包或手持物的那只手臂摆幅减半。
  */
 import type { ArmSolution } from '../../../core/scene/movement/upperLimb';
-import {
-  CHIBI_LEG_EXCURSION_SCALE,
-  FRONT_BACK_FOOT_DEPTH_SIN,
-  sleeveSwingAngle,
-} from '../../../core/scene/movement/biomechanics';
+import { sleeveSwingAngle } from '../../../core/scene/movement/biomechanics';
 import { handPaths, pushingArm, carryAngles, gestureFrame, actionFrame } from '../../../renderers/actor/limbs';
 import { pantDecorTransform, pantLayerD, type PantRuntimeParams } from '../../../renderers/actor/pantArt';
 import { bindAnimalRig } from './animalRig';
@@ -51,7 +47,7 @@ const dataOf = (el: Element): DOMStringMap => (el as unknown as { dataset: DOMSt
 
 interface WriteSlot {
   readonly el: Element;
-  readonly attr: 'transform'|'d';
+  readonly attr: 'transform'|'d'|'display';
   /** 静止值（null = 原本没有这个属性） */
   readonly rest: string | null;
   last: string | null;
@@ -93,6 +89,15 @@ interface ArmNodes {
   readonly prop?:WriteSlot;
 }
 
+interface MirrorPalmNodes {
+  /** 外层 .layer-back-palm 节点的 display 槽：非站立垂手状态（手势/牵手中/持物/非 stand 动作）隐藏防重影手 */
+  readonly group: WriteSlot;
+  readonly palm: WriteSlot;
+  readonly contour: { paths: WriteSlot[]; radius: number; mirror: number; width?: number } | null;
+  readonly skin: WriteSlot | null;
+  readonly sleeves: readonly { slot: WriteSlot; a: number; b: number }[];
+}
+
 interface HandNodes {
   readonly contour?:{paths:WriteSlot[];radius:number;mirror:number;width?:number};
   readonly gravity: boolean;
@@ -120,6 +125,8 @@ interface ViewRig {
   readonly handOf: Record<Limb, Hand>;
   readonly holds: Record<Hand, boolean>;
   readonly hands: Record<Hand, HandNodes | null>;
+  /** 75 号 P1：站立背面垂手在后发之上的「前臂 + 袖片 + 掌心」轻量镜像节点（按 limb 索引，无则空数组） */
+  readonly mirrorPalms: Record<Limb, MirrorPalmNodes[]>;
 
   /** 每个世界单位在 320×400 角色画布里占的像素（体型预设再按身高缩放） */
   readonly pxPerUnit: number;
@@ -192,6 +199,8 @@ function viewRigOf(root: Element): ViewRig {
         thighCoverT: Number(pds.coverT ?? 1),
         hemPathT: Number(pds.hemT ?? 1),
         width: Number(pds.w ?? 20),
+        topWidth: Number(pds.topW ?? pds.w ?? 20),
+        hemWidth: Number(pds.hemW ?? pds.w ?? 20),
         outer: Number(pds.outer) === -1 ? -1 : 1,
         cuffHeight: Number(pds.cuffH ?? 0),
       };
@@ -242,6 +251,27 @@ function viewRigOf(root: Element): ViewRig {
     }
   }
   const hands = { left: null, right: null } as Record<Hand, HandNodes | null>;
+  const mirrorByLimb: Record<Limb, MirrorPalmNodes[]> = { a: [], b: [] };
+  for (const el of root.querySelectorAll('.layer-back-palm')) {
+    const limb: Limb = el.getAttribute('data-back-limb') === 'b' ? 'b' : 'a';
+    const palmEl = el.querySelector('[data-back-palm-hand]');
+    if (!palmEl) continue;
+    const skinEl = el.querySelector('[data-back-part="skin"]');
+    const mc = palmEl.getAttribute('data-back-contour');
+    mirrorByLimb[limb].push({
+      group: slotOf(el, 'display'),
+      palm: slotOf(palmEl, 'transform'),
+      contour: mc !== null && palmEl.children.length >= 4 ? {
+        paths: [1, 2, 3].map((i) => slotOf(palmEl.children[i], 'd')), radius: Number(palmEl.children[0].getAttribute('r')),
+        mirror: Number(mc), width: Number(palmEl.getAttribute('data-width')) || undefined,
+      } : null,
+      skin: skinEl ? slotOf(skinEl, 'd') : null,
+      sleeves: Array.from(el.querySelectorAll('[data-back-part="sleeve"]')).map((sEl) => {
+        const [a, b] = pair(sEl.getAttribute('data-back-span') ?? undefined, [0, 1]);
+        return { slot: slotOf(sEl, 'd'), a, b };
+      }),
+    });
+  }
   for (const side of SIDES) {
     const c = collected[side];
     const lead = c.slot ? HAND_TF.exec(c.slot.rest ?? '') : null;
@@ -272,6 +302,7 @@ function viewRigOf(root: Element): ViewRig {
     handOf: armHandMappingForFacing(facing),
     holds,
     hands,
+    mirrorPalms: mirrorByLimb,
 
     pxPerUnit: pxPerUnitOf(root),
   };
@@ -295,6 +326,13 @@ function clearView(v: ViewRig): void {
     if(arm?.prop) write(arm.prop,arm.prop.rest);
     if(arm) for (const sl of arm.sleeves) write(sl, sl.rest);
     if (arm) {write(arm.upper,arm.upper.rest); write(arm.lower,arm.lower.rest); for (const s of arm.sleeveStrokes) write(s, s.rest);}
+    for (const mp of v.mirrorPalms[limb]) {
+      write(mp.group, mp.group.rest);
+      write(mp.palm, mp.palm.rest);
+      if (mp.skin) write(mp.skin, mp.skin.rest);
+      for (const s of mp.sleeves) write(s.slot, s.slot.rest);
+      if (mp.contour) for (const s of mp.contour.paths) write(s, s.rest);
+    }
   }
   for (const side of SIDES) {
     const h = v.hands[side];
@@ -304,6 +342,8 @@ function clearView(v: ViewRig): void {
     for (const it of h.items) write(it, it.rest);
   }
 }
+
+const IDLE_BLEND = 0.002;
 
 export class ActorGaitRig {
   private animal: ReturnType<typeof bindAnimalRig> = null;
@@ -348,6 +388,12 @@ export class ActorGaitRig {
     return !!this.animal || this.views.some((v) => v.animated || v.legs.a || v.legs.b);
   }
 
+  /** The controller reuses a mutable gait object. Only a view already reset by apply can sleep.
+   * Animal secondary motion, animated gestures and a held hand still need their real clock. */
+  settled(gait: ActorGaitState): boolean {
+    return this.idle && !this.active?.animated && !gait.dragHand && gait.blend <= IDLE_BLEND;
+  }
+
   /** 每帧：按步态快照更新当前视角；gait 为空或权重为 0 时恢复静止 */
   apply(gait: ActorGaitState | null, facing: FacingDir,actionMs?:number): void {
     if (this.animal) return this.animal(gait,facing,(gait?.blend??0)*(motionOn()?1:REDUCED_MOTION_GAIT_SCALE));
@@ -362,7 +408,7 @@ export class ActorGaitRig {
     if(this.started===undefined||time<this.started) this.started=time;
     const ms=actionMs??time-this.started;
     const animated=gait&&(view.animated||gait.dragHand);
-    if (w <= 0.002&&!animated) {
+    if (w <= IDLE_BLEND && !animated) {
       if (!this.idle) {
         clearView(view);
         this.idle = true;
@@ -375,7 +421,9 @@ export class ActorGaitRig {
     const spec = view.level?{...raw,lean:0,sway:0}:raw;
     const motion = motionOn() ? 1 : REDUCED_MOTION_GAIT_SCALE;
     const ease = w * w * (3 - 2 * w);
-    const legPxPerUnit = view.pxPerUnit * CHIBI_LEG_EXCURSION_SCALE;
+    // 腿 IK 行程与角色画布比例直接对齐（1 世界单位 = pxPerUnit 画布单位），不再乘 CHIBI_LEG_EXCURSION_SCALE：
+    // 旧 0.78 折扣让侧视/正背面脚的实际屏幕行程只有根位移的 ~78%（75 号 P0-B 根因之一）。
+    const legPxPerUnit = view.pxPerUnit;
     const frame = solveGaitFrame(
       {
         kind,
@@ -385,7 +433,6 @@ export class ActorGaitRig {
         facing,
         pxPerUnit: legPxPerUnit,
         motionScale: motion,
-        depthProjection: FRONT_BACK_FOOT_DEPTH_SIN,
       },
       { a: view.legs.a?.rest ?? IDLE_LEG, b: view.legs.b?.rest ?? IDLE_LEG },
     );
@@ -459,14 +506,24 @@ export class ActorGaitRig {
         write(arm.lower,`M${elbow}L${fmt(sx+pose.wx)} ${fmt(sy+pose.wy)}`);
         this.writeSleeveStrokes(arm, sx, sy, sx+pose.ex, sy+pose.ey, sx+pose.wx, sy+pose.wy);
         for (const palm of view.hands[side]?.palms ?? []) liftGrip(palm, gripShift);
+        for (const mp of view.mirrorPalms[limb]) write(mp.group, 'none');
         this.inspect?.(side,pose);
         continue;
       }
       const guided=side===lead&&!view.holds[side]&&!arm.locked;
       const gesture=animated&&gestureFrame(arm.action,side,arm.rest.body!,view.facing,ms*motion);
       const override=guided?actionFrame('hold_hand',ms,gait!.pull??1):animated?actionFrame(arm.action,ms,motion):undefined;
-      if(arm.locked&&!gesture&&!override) continue;
+      // 背面镜像层只用于站立放松垂手（与 character.ts backPalmMirrorOf 的静态生成条件一致）：
+      // 动态手势、牵手（dragHand 引导/override）、持物或非 stand 动作一律隐藏镜像层防重影手，clearView 恢复静止显示
       const hand = view.hands[view.handOf[limb]];
+      const mirrorHidden = Boolean(
+        gesture || override || arm.action !== 'stand' || gait!.dragHand || view.rolling ||
+        (hand && (view.holds[side] || hand.items.length > 0)),
+      );
+      if(arm.locked&&!gesture&&!override) {
+        for (const mp of view.mirrorPalms[limb]) write(mp.group, 'none');
+        continue;
+      }
       const lag = spec.lag ?? 0;
       const delay = gait!.phase - lag;
       const wristDelay = lag > 0 ? delay - 0.02 : gait!.phase;
@@ -488,6 +545,20 @@ export class ActorGaitRig {
         for (const sl of arm.sleeves) {
           write(sl, Math.abs(sleeveTurn) > 0.1 ? `rotate(${fmt(sleeveTurn)} ${fmt(sl.px)} ${fmt(sl.py)})` : sl.rest);
         }
+      }
+      for (const mp of view.mirrorPalms[limb]) {
+        if (mirrorHidden) {
+          write(mp.group, 'none');
+          continue;
+        }
+        if (mp.skin) write(mp.skin, `M${fmt(pose.ex)} ${fmt(pose.ey)}L${fmt(pose.wx)} ${fmt(pose.wy)}`);
+        for (const s of mp.sleeves) write(s.slot, `M${fmt(pose.ex + (pose.wx - pose.ex) * s.a)} ${fmt(pose.ey + (pose.wy - pose.ey) * s.a)}L${fmt(pose.ex + (pose.wx - pose.ex) * s.b)} ${fmt(pose.ey + (pose.wy - pose.ey) * s.b)}`);
+        if (mp.contour) {
+          const next = handPaths(pose.projection, mp.contour.radius, mp.contour.mirror, mp.contour.width);
+          for (let i = 0; i < mp.contour.paths.length; i++) write(mp.contour.paths[i], next[i]);
+        }
+        write(mp.palm, `translate(${fmt(pose.wx)} ${fmt(pose.wy)}) rotate(${fmt(pose.projection.angle)}) ${scalePart(mp.palm.rest ?? '')}`.trim());
+        write(mp.group, null); // 几何全部写完后移除 display:none 显示（null → 走 slot.rest，静态无 display 属性即可见）
       }
       if (!hand) continue;
       if(hand.contour){

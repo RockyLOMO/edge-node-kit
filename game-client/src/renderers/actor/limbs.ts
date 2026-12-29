@@ -15,7 +15,7 @@ import type { ShoeCut, SockHeight } from '../../../../shared/actor/clothing';
 
 import { REST, projectArm, type ArmAngles, type ArmSolution, type PalmProjection } from '../../core/scene/movement/upperLimb';
 import type { ActorGesture, CharacterProp } from './character';
-import { bowMark, cloudPath, shoeDesignOf, sockDesignOf, starPath, type ShoeStyle, type SockPattern } from './clothingArt';
+import { bowMark, cloudPath, mixGarmentHex, shoeDesignOf, sockDesignOf, starPath, type ShoeStyle, type SockPattern } from './clothingArt';
 
 export interface LimbPoint {
   readonly x: number;
@@ -198,6 +198,9 @@ const ACTIONS:Record<ArmAction,Recipe>={
   sit:{grip:'relaxed',target:[-13,54,26],angles:{twist:-54}},
   sitFloor:{grip:'relaxed',target:[-19,58,23],angles:{twist:-58}},
   wave:{hand:'left',grip:'open',target:[42,-25,9],angles:{twist:18,curl:0}},
+  scoop:{hand:'right',grip:'grip',target:[-7,37,48],angles:{twist:-34,curl:.8}},
+  taste:{hand:'right',grip:'grip',target:[-12,-13,33],angles:{twist:-10,curl:.8}},
+  water:{hand:'right',grip:'grip',target:[42,-40,29],angles:{twist:-12,curl:.84}},
   jump:{grip:'open',angles:{swing:28,abduction:64,flex:42,yaw:-40,twist:28,curl:.1}},
   twirl:{grip:'open',angles:{swing:6,abduction:68,flex:14,yaw:-24,twist:-25,curl:.1}},
   small:{grip:'support',target:[14,41,38],angles:{twist:62}},
@@ -263,7 +266,12 @@ function intentFor(input:LimbPoseInput,side:AnatomicalSide,key:PoseKey):Intent {
   const held=input.carry?.[side];
   const prop=input.prop!=='none'?input.prop:undefined;
   const gesture=input.gesture!=='none'?input.gesture:undefined;
-  const eligible=(id:ArmAction)=>!ACTIONS[id].hand||ACTIONS[id].hand===side;
+  const eligible=(id:ArmAction)=>{
+    // A side-facing seated actor uses the visible hand. Occupied hands keep their original grips.
+    if (key==='sit' && (id==='scoop'||id==='taste'||id==='wave') &&
+        (input.facing==='left'||input.facing==='right')) return input.facing===side;
+    return !ACTIONS[id].hand||ACTIONS[id].hand===side;
+  };
   const conflict=gesture&&!ACTIONS[gesture].hand&&(input.carry?.left||input.carry?.right);
   const action=prop&&eligible(prop)?prop:held??(gesture&&!conflict&&eligible(gesture)?gesture:eligible(key)?key:'stand');
   return {...ACTIONS[action],action};
@@ -637,6 +645,8 @@ export interface FootArtInput {
   readonly scale: number;
   /** 55 号新袜子的袜筒由调用方画进小腿骨节点（跟着小腿转），这里就不再在脚掌节点里画袜筒 */
   readonly skipTube?: boolean;
+  /** 可选背面鞋视角（仅 Pixi 2.5D 阶段一 `up` 切片传入；缺省时 2D SVG 输出原样不变）：'heel' = 后跟朝镜头/鞋尖朝前，'sole' = 抬脚后踢露出鞋底 */
+  readonly backShoeMode?: 'heel' | 'sole';
 }
 
 const VALID_SHOE_CUTS = new Set<FootwearCut>(['low', 'mid', 'high', 'boot', 'open']);
@@ -768,7 +778,15 @@ function designedSockPattern(pattern: SockPattern, sock: ItemDef, part: 'foot' |
   }
 }
 
-/** 沿可见小腿画袜筒 / 靴筒；返回 { top, tube }（top = 袜口 y）。inner 是画在筒里的图案，跟着筒一起转 */
+/** 高帮 / 短靴 / 中筒靴的靴筒筒高（与 renderFootArt 中 legTube 入参同源） */
+export function bootShaftTubeHeight(cut: FootwearCut, legH: number): number {
+  if (cut === 'boot') return Math.min(22, Math.max(12, legH - 6));
+  if (cut === 'high') return Math.max(10, Math.round(legH * 0.3));
+  if (cut === 'mid') return 7;
+  return 0;
+}
+
+/** 沿可见小腿画袜筒 / 靴筒 */
 function legTube(anchor: FootAnchor, height: number, fill: string, stroke: string, band: string | null, inner = ''): string {
   const l = anchor.leg;
   if (!l) return '';
@@ -868,7 +886,11 @@ export function renderFootArt(input: FootArtInput): FootArt {
   if (!shoe || cut === 'open') {
     // 裸足 / 仅袜 / 凉鞋与水晶鞋下面透出的脚
     const radius=+f1((anchor.leg?.w??13)/(2*scale));
-    under.push(`<g class="layer-foot" data-foot="${anchor.side}" data-footwear="${state}" transform="${tf}">${anchor.profile ? profileFoot(footFill, !sock,radius) : dorsalFoot(footFill, !sock,radius,anchor.heel)}${noShowCover}${sock && !noShow ? sockPattern(sock) : ''}</g>`);
+    if (anchor.heel && !anchor.profile && input.backShoeMode === 'sole' && !shoe) {
+      under.push(backBareSoleArt(footFill, anchor, scale, state));
+    } else {
+      under.push(`<g class="layer-foot" data-foot="${anchor.side}" data-footwear="${state}" transform="${tf}">${anchor.profile ? profileFoot(footFill, !sock,radius) : dorsalFoot(footFill, !sock,radius,anchor.heel)}${noShowCover}${sock && !noShow ? sockPattern(sock) : ''}</g>`);
+    }
     if (sock && sockTubeH > 0 && !input.skipTube) {
       over.push(legTube(anchor, sockTubeH, sc!.fill, sc!.stroke, sock.accent ?? '#FFFFFF', sockTubeInner(sockTubeH)));
     }
@@ -882,14 +904,83 @@ export function renderFootArt(input: FootArtInput): FootArt {
     const shaftStroke = shoe.shade ?? (cut === 'boot' ? '#92400E' : '#1E3A8A');
     // 彩虹雨靴：靴筒上几道彩虹条
     const shaftInner = shoeStyle === 'rainbow_boot' && anchor.leg
-      ? rainbowShaft(anchor.leg, anchor.sole.y - 3, Math.min(22, Math.max(12, legH - 6)))
+      ? rainbowShaft(anchor.leg, anchor.sole.y - 3, bootShaftTubeHeight('boot', legH))
       : '';
-    if (cut === 'boot') over.push(legTube(anchor, Math.min(22, Math.max(12, legH - 6)), shoe.color ?? '#FBBF24', shaftStroke, shoe.accent ?? null, shaftInner));
-    else if (cut === 'high') over.push(legTube(anchor, highCutH, shoe.color ?? '#2563EB', shaftStroke, shoe.accent ?? '#FFFFFF'));
-    else if (cut === 'mid') over.push(legTube(anchor, 7, shoe.color ?? '#60A5FA', shaftStroke, shoe.accent ?? null));
-    under.push(shoeArt(shoe, anchor, scale, cut, state));
+    if (input.backShoeMode !== 'sole') {
+      if (cut === 'boot') over.push(legTube(anchor, bootShaftTubeHeight(cut, legH), shoe.color ?? '#FBBF24', shaftStroke, shoe.accent ?? null, shaftInner));
+      else if (cut === 'high') over.push(legTube(anchor, bootShaftTubeHeight(cut, legH), shoe.color ?? '#2563EB', shaftStroke, shoe.accent ?? '#FFFFFF'));
+      else if (cut === 'mid') over.push(legTube(anchor, bootShaftTubeHeight(cut, legH), shoe.color ?? '#60A5FA', shaftStroke, shoe.accent ?? null));
+    }
+    if (anchor.heel && !anchor.profile && input.backShoeMode) {
+      under.push(backViewShoeArt(shoe, anchor, scale, cut, state, input.backShoeMode));
+    } else {
+      under.push(shoeArt(shoe, anchor, scale, cut, state));
+    }
   }
   return { under: under.join(''), over: over.join('') };
+}
+
+/** 背面抬脚后踢时的光脚/袜脚脚底视角（脚跟在上、前掌在下，无正向脚趾） */
+function backBareSoleArt(skin: HandColors, anchor: FootAnchor, scale: number, state: FootwearState): string {
+  const tf = `translate(${f1(anchor.sole.x)} ${f1(anchor.sole.y)}) scale(${anchor.mirror ? -scale : scale} ${scale})`;
+  return `<g class="layer-foot" data-foot="${anchor.side}" data-footwear="${state}" transform="${tf}"><path d="M-6.4 -8.2C-8.2 -4.8 -8 -0.6 -7.6 2.2C-7.2 6.8 -4.4 9.4 0 9.4C4.4 9.4 7.2 6.8 7.6 2.2C8 -0.6 8.2 -4.8 6.4 -8.2C4.2 -10 -4.2 -10 -6.4 -8.2Z" fill="${skin.fill}" stroke="${skin.stroke}" stroke-width="1.3" stroke-linejoin="round"/></g>`;
+}
+
+/** 背面（up）鞋美术：'heel' 为脚尖朝前背对镜头的后跟视角（无正面鞋带/鞋舌/点饰），'sole' 为跑步后踢露出鞋底视角 */
+function backViewShoeArt(
+  shoe: ItemDef,
+  anchor: FootAnchor,
+  scale: number,
+  cut: FootwearCut,
+  state: FootwearState,
+  mode: 'heel' | 'sole',
+): string {
+  const c = shoe.color ?? '#FF6FA8';
+  const a = shoe.accent ?? '#FFFFFF';
+  const style = shoeStyleOf(shoe);
+  const s = shoe.shade ?? (style ? SHOE_OUTLINE : '#831843');
+  const tf = `translate(${f1(anchor.sole.x)} ${f1(anchor.sole.y)}) scale(${anchor.mirror ? -scale : scale} ${scale})`;
+  const cls = `class="layer-shoe" data-shoe="${shoe.id}" data-cut="${cut}" data-footwear="${state}" data-back-mode="${mode}"`;
+
+  if (shoe.glass) {
+    const body = mode === 'sole'
+      ? '<ellipse cx="0" cy="0.5" rx="8.6" ry="10.2" fill="rgba(186,230,253,0.62)" stroke="#38BDF8" stroke-width="1.5"/><ellipse cx="0" cy="0.5" rx="5.8" ry="7.4" fill="rgba(255,255,255,0.45)"/>'
+      : '<ellipse cx="0" cy="-1.2" rx="10.4" ry="6.8" fill="rgba(186,230,253,0.58)" stroke="#38BDF8" stroke-width="1.6"/><path d="M-7.2 1.8Q0 4.6 7.2 1.8" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>';
+    return `<g ${cls} transform="${tf}">${body}</g>`;
+  }
+
+  const lightSole =
+    style === 'runner' || style === 'canvas' || style === 'basketball' || style === 'star_high' || style === 'skate' || style === 'velcro' || style === 'rainbow_boot' || shoe.id === 'shoes_sneakers';
+
+  if (mode === 'sole') {
+    const padFill = lightSole ? a : mixGarmentHex(c, '#FFFFFF', 0.62);
+    const tread = mixGarmentHex(s, padFill, 0.35);
+    return `<g ${cls} transform="${tf}">` +
+      `<path d="M-7.2 -9C-9 -5.4 -8.8 -0.6 -8.4 2.4C-8 7.4 -5 10.2 0 10.2C5 10.2 8 7.4 8.4 2.4C8.8 -0.6 9 -5.4 7.2 -9C4.8 -11 -4.8 -11 -7.2 -9Z" fill="${c}" stroke="${s}" stroke-width="1.5" stroke-linejoin="round"/>` +
+      `<path d="M-5.2 -7C-6.6 -4.2 -6.5 -0.4 -6.2 2C-5.8 5.6 -3.6 7.8 0 7.8C3.6 7.8 5.8 5.6 6.2 2C6.5 -0.4 6.6 -4.2 5.2 -7C3.4 -8.6 -3.4 -8.6 -5.2 -7Z" fill="${padFill}" stroke="${tread}" stroke-width="0.9" stroke-linejoin="round"/>` +
+      `<path d="M-4.2 -3.4H4.2M-4.6 0.4H4.6M-3.8 4H3.8" fill="none" stroke="${tread}" stroke-width="1.2" stroke-linecap="round" opacity="0.72"/>` +
+      `</g>`;
+  }
+
+  if (cut === 'open') {
+    // 凉鞋背面：后跟固定带 + 后跟鞋底，无正向交叉前带
+    return `<g ${cls} transform="${tf}">` +
+      `<path d="M-9.2 1.8Q0 5.4 9.2 1.8L8.6 5.2Q0 8.2 -8.6 5.2Z" fill="${c}" stroke="#0F766E" stroke-width="1.2" stroke-linejoin="round"/>` +
+      `<path d="M-8.4 -3.8Q0 -1.8 8.4 -3.8" fill="none" stroke="${a}" stroke-width="2.6" stroke-linecap="round"/>` +
+      `</g>`;
+  }
+
+  const shaft = cut === 'boot' ? `<path d="M-8.2 -13.2H8.2L8.8 -4.4H-8.8Z" fill="${c}" stroke="#92400E" stroke-width="1.3"/>` : '';
+  const soleFill = lightSole ? a : mixGarmentHex(c, s, 0.48);
+  const heelTab = lightSole || cut === 'boot' || cut === 'high'
+    ? `<path d="M-2.4 -8.6Q0 -10.8 2.4 -8.6Z" fill="${a}" stroke="${s}" stroke-width="0.9" stroke-linejoin="round"/>`
+    : '';
+  return `<g ${cls} transform="${tf}">${shaft}` +
+    `<path d="M-8.6 -9.4C-9.8 -4.4 -10.2 0.8 -8.6 4.2C-6.4 6.8 6.4 6.8 8.6 4.2C10.2 0.8 9.8 -4.4 8.6 -9.4C5.4 -7.4 -5.4 -7.4 -8.6 -9.4Z" fill="${c}" stroke="${s}" stroke-width="1.5" stroke-linejoin="round"/>` +
+    `<path d="M-8.8 1.6Q0 5 8.8 1.6L8.4 4.2C6.4 6.8 -6.4 6.8 -8.4 4.2Z" fill="${soleFill}" stroke="${s}" stroke-width="0.9" stroke-linejoin="round"/>` +
+    `<path d="M-6.2 -7.6Q0 -5.8 6.2 -7.6" fill="none" stroke="${lightSole ? a : s}" stroke-width="1.3" stroke-linecap="round" opacity="0.75"/>` +
+    `<path d="M0 -6.6V-1.4" fill="none" stroke="${s}" stroke-width="1.1" stroke-linecap="round" opacity="0.45"/>` +
+    `${heelTab}</g>`;
 }
 
 /** 一双鞋的鞋型（55 号新鞋按款式特征表；旧鞋没有，沿用原来的 ID 分支） */

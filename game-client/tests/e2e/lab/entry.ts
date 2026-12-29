@@ -33,6 +33,13 @@ async function boot(): Promise<void> {
     const content = await loadContentFromNetwork(base);
     bindFashionSamples(content);
     mountMotionLab(app, content);
+    // 线上 GM 专属 /lab/（build:public 公开构建）直接切成 Pixi 2.5D 打开，打开即是新 Pixi 效果。
+    // E2E / 本地 game-lab-build 的 dist-lab 不带 VITE_PUBLIC_BUILD=1，仍保持 2D SVG（默认），不影响动态视觉采集。
+    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    if (env?.VITE_PUBLIC_BUILD === '1') {
+      const bridge = (window as unknown as { motionLabPixi?: { setRenderMode: (mode: string) => Promise<unknown> } }).motionLabPixi;
+      await bridge?.setRenderMode('Pixi 2.5D');
+    }
     document.documentElement.dataset.lab = 'ready';
   } catch (error) {
     fail(error);

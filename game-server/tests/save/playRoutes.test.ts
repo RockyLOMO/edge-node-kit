@@ -831,6 +831,87 @@ describe('69 号游玩接口：分页相册、照片、切图校验与删除', (
 
   });
 
+  it('拍照入册后持久域只存索引（无 svg），后续跨批开关床头灯、捡球、再拍照不被整档校验误拒', async () => {
+    ctx = await createTestApp(WIDE);
+    const cookie = await register(ctx.app, 'play_album_keep_svg');
+    const id = 'char_album_keep_svg';
+    const sessionId = 'sess_album_keep_svg';
+    await send(ctx.app, 'POST', `${API}/characters`, createBody(id), { cookie });
+    const opened = (await open(ctx.app, cookie, id, sessionId)).json<OpenCharacterResult>();
+    const guard = playHeaders(sessionId, opened.writerEpoch, opened.dataEpoch);
+
+    const hash = sha256Hex(PNG_1X1);
+    const upload = await ctx.app.inject({
+      method: 'PUT',
+      url: `${API}/characters/${id}/photos/${hash}`,
+      headers: { [CSRF_HEADER]: CSRF_VALUE, 'content-type': 'image/png', cookie, ...guard },
+      payload: PNG_1X1,
+    });
+    expect(upload.statusCode).toBe(201);
+    const pngRef = upload.json() as { sha256: string; bytes: number };
+
+    let version = opened.version;
+    let seq = 0;
+    const submitOne = async (action: Record<string, unknown>, suffix: string): Promise<SubmitActionsResult> => {
+      const res = await send(ctx!.app, 'POST', `${API}/characters/${id}/actions`, {
+        sessionId,
+        writerEpoch: opened.writerEpoch,
+        dataEpoch: opened.dataEpoch,
+        version,
+        batchId: `batch_album_keep_${suffix}`,
+        actions: [{ opId: `op_album_keep_${suffix}`, sequence: ++seq, mapId: 'home', dependsOn: [], action }],
+      }, { cookie, headers: guard });
+      expect(res.statusCode).toBe(200);
+      const body = res.json<SubmitActionsResult>();
+      if (body.results[0]?.status === 'applied') version = body.version;
+      return body;
+    };
+
+    const makePhoto = (photoId: string) => ({
+      photoId, sceneId: 'boutique', createdAt: 1, background: 'castle',
+      expression: 'smile', pose: 'wave', subjectName: 'OOTD · 今日穿搭', stickers: [],
+      look: { appearance: { skin: 'peach', eyes: 'blue' }, outfit: {} },
+      svg: '<svg><rect width="1" height="1"/></svg>', pngRef,
+    });
+
+    // 第一批：拍照成功，落盘后 album 域只存索引（无 svg）
+    const firstPhoto = await submitOne({ type: 'savePhoto', photo: makePhoto('p_keep_1') }, 'photo1');
+    expect(firstPhoto.results).toMatchObject([{ status: 'applied' }]);
+    const albumPage = (await send(ctx.app, 'GET', `${API}/characters/${id}/album?limit=20`, undefined, { cookie, headers: guard }))
+      .json<GetCharacterAlbumResult>();
+    expect(albumPage.items).toHaveLength(1);
+    expect(albumPage.items[0]).toMatchObject({ photoId: 'p_keep_1', pngRef });
+    expect(albumPage.items[0]).not.toHaveProperty('svg');
+
+    // 后续每个动作都是独立 HTTP 批次，服务端重新 loadBundle（相册索引无 svg），均须 applied
+    const lampOn = await submitOne({ type: 'setZoneState', room: 'home', zone: 'bedroom', patch: { lightOn: true } }, 'lamp_on');
+    expect(lampOn.results).toEqual([expect.objectContaining({ status: 'applied' })]);
+
+    const pickBall = await submitOne({
+      type: 'setSceneItems',
+      room: 'home',
+      items: [{ instanceId: 'bi_ball_1', defId: 'bouncy_ball', location: { kind: 'hand', actorId: 'player', slot: 'right' }, state: {} }],
+    }, 'pick_ball');
+    expect(pickBall.results).toEqual([expect.objectContaining({ status: 'applied' })]);
+
+    // 已有相册索引项时，再拍第二张也必须成功（不能只删光照片才成功）
+    const secondPhoto = await submitOne({ type: 'savePhoto', photo: makePhoto('p_keep_2') }, 'photo2');
+    expect(secondPhoto.results).toEqual([expect.objectContaining({ status: 'applied' })]);
+
+    // 持久化核对：床头灯保持亮着、球在右手、两张照片都在相册索引里
+    const homeMap = (await send(ctx.app, 'GET', `${API}/characters/${id}/maps/home`, undefined, { cookie, headers: guard }))
+      .json<GetCharacterMapResult>();
+    expect(homeMap.version).toBe(version);
+    const homeRoom = (homeMap.view.rooms ?? []).find((r) => r.roomId === `${id}:home`) as Record<string, any> | undefined;
+    expect(homeRoom?.zoneStates?.bedroom?.lightOn).toBe(true);
+    const ball = (homeRoom?.sceneItems ?? []).find((it: Record<string, any>) => it.instanceId === 'bi_ball_1') as Record<string, any> | undefined;
+    expect(ball?.location).toEqual({ kind: 'hand', actorId: 'player', slot: 'right' });
+
+    const finalAlbum = (await send(ctx.app, 'GET', `${API}/characters/${id}/album?limit=20`, undefined, { cookie, headers: guard }))
+      .json<GetCharacterAlbumResult>();
+    expect(finalAlbum.items.map((p) => p.photoId).sort()).toEqual(['p_keep_1', 'p_keep_2']);
+  });
+
   it('心愿板只接受合法选择，不接受先填好的完成进度，重试不会重复轮换', async () => {
     ctx = await createTestApp(WIDE);
     const cookie = await register(ctx.app, 'play_wishes_one');

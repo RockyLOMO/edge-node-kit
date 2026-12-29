@@ -145,8 +145,8 @@ before(async () => {
   git(repo, ['commit', '-q', '-m', 'Base']);
   git(repo, ['remote', 'add', 'origin', remote]);
   git(repo, ['push', '-q', '-u', 'origin', 'main']);
-  // preview 是远端固定的灰度分支，测试用的远端一开始就有
-  git(repo, ['push', '-q', 'origin', 'main:refs/heads/preview']);
+  // dev 是远端灰度部署分支（任务记录内部键沿用 preview），测试用的远端一开始就有
+  git(repo, ['push', '-q', 'origin', 'main:refs/heads/dev']);
   w = { root, repo, remote, base: head(repo), candidates: join(root, 'c'), context: repoContext(repo) };
 });
 after(async () => {
@@ -159,7 +159,7 @@ after(async () => {
 
 /** 一个已提交且留下验证证据的 Feat */
 async function makeFeat(name, plan, { evidence = true, ...options } = {}) {
-  const task = await newTask(w.repo, { kind: 'feat', plan, worktreePath: join(w.root, 'f-' + name), ...options });
+  const task = await newTask(w.repo, { kind: 'feat', plan, worktreePath: join(w.root, 'f-' + name), deps: false, ...options });
   const dir = task.worktreePath;
   put(dir, `game-server/src/${name}.ts`, source(name));
   git(dir, ['add', '--', '.']);
@@ -200,7 +200,7 @@ test('T32 missing permission blocks promotion and an authorised task can plan ma
   assert.equal(viaCli.code, 2, viaCli.stderr);
   assert.deepEqual([viaCli.json.status, viaCli.json.applied, /Missing permission.*: main\./.test(viaCli.json.reason)], ['blocked', false, true], 'exit 2 with a JSON reason naming the permission');
   assert.deepEqual(watch.calls, [], 'nothing was even verified');
-  assert.deepEqual([remoteTip('refs/heads/main'), remoteTip('refs/heads/preview')], [w.base, w.base], 'nothing was pushed anywhere');
+  assert.deepEqual([remoteTip('refs/heads/main'), remoteTip('refs/heads/dev')], [w.base, w.base], 'nothing was pushed anywhere');
   assert.equal((await record(second)).preview.status, 'pending');
 
   const direct = await promote(first, 'main');
@@ -213,20 +213,20 @@ test('preview merges a named source without reports, permissions or target depen
   const { a, d } = feats;
   const noVerify = async () => assert.fail('Preview must not invoke verification');
   put(d.worktreePath, 'local-notes.txt', 'uncommitted work');
-  const followed = await promote(d, 'preview', { apply: true, push: true, verify: noVerify });
+  const followed = await promote(d, 'dev', { apply: true, push: true, verify: noVerify });
   assert.equal(followed.pushed, true);
-  assert.equal(onTarget('origin/preview', 'game-server/src/fd.ts'), source('fd'));
-  assert.equal(onTarget('origin/preview', 'local-notes.txt'), '');
+  assert.equal(onTarget('origin/dev', 'game-server/src/fd.ts'), source('fd'));
+  assert.equal(onTarget('origin/dev', 'local-notes.txt'), '');
   assert.equal(existsSync(join(d.worktreePath, 'local-notes.txt')), true);
   unlinkSync(join(d.worktreePath, 'local-notes.txt'));
 
-  const viaCli = cliRun(['integrate', '--', d.taskId, '--target', 'preview']);
+  const viaCli = cliRun(['integrate', '--', d.taskId, '--target', 'dev']);
   assert.equal(viaCli.code, 0, viaCli.stderr);
   assert.deepEqual([viaCli.json.already, viaCli.json.applied, viaCli.json.mergedSha], [true, false, followed.mergedSha]);
   const next = await promote(a, 'preview', { apply: true, push: true, verify: noVerify });
   assert.deepEqual([next.pushed, next.sourceSha], [true, a.source]);
   git(w.repo, ['fetch', '-q', 'origin']);
-  assert.equal(git(w.repo, ['rev-parse', 'origin/preview^2']).trim(), a.source);
+  assert.equal(git(w.repo, ['rev-parse', 'origin/dev^2']).trim(), a.source);
 
   const plan = await verifier().verify(d.worktreePath, d.taskId, d.baseSha);
   assert.equal(plan, 0);
@@ -257,7 +257,7 @@ test('T32 a newer source commit after the acceptance makes the release exit 3 (s
 test('T29 preview holds a task that was not accepted for its current source: main gets only the selected task, as one --no-ff merge, and the pushed SHA is the verified candidate', async () => {
   const { a, d } = feats;
   git(w.repo, ['fetch', '-q', 'origin']);
-  assert.equal(onTarget('origin/preview', 'game-server/src/fd.ts'), source('fd'), 'the other task is on preview');
+  assert.equal(onTarget('origin/dev', 'game-server/src/fd.ts'), source('fd'), 'the other task is on preview');
   // Source-only configuration forces isolated verification even when Git trees match.
   put(a.worktreePath, '.env.local', 'VITE_FIXTURE=source-only\n');
   await verifier().verify(a.worktreePath, a.taskId, a.baseSha);
@@ -290,7 +290,7 @@ test('T29 preview holds a task that was not accepted for its current source: mai
   assert.equal(git(w.repo, ['log', '-1', '--format=%s', released.mergedSha]).trim(), `merge(main): ${a.title}`);
   const saved = await record(a);
   assert.deepEqual([saved.status, saved.main.status, saved.main.mergedSha, saved.main.sourceSha], ['main-deployed', 'deployed', released.mergedSha, a.source]);
-  assert.ok(isAncestor(saved.preview.mergedSha, 'origin/preview'), 'the preview record is kept separately');
+  assert.ok(isAncestor(saved.preview.mergedSha, 'origin/dev'), 'the preview record is kept separately');
   // 没有变化的重试：已经在 main 上，返回已有记录，不再验证
   const again = await promote(a, 'main', { apply: true, push: true, verify: watch.verify });
   assert.deepEqual([again.already, again.applied, again.mergedSha], [true, false, released.mergedSha]);
@@ -302,23 +302,23 @@ test('T29 preview holds a task that was not accepted for its current source: mai
 
 test('T31 withdrawing a task from preview is a revert commit fast-forwarded onto preview (never a force push); a dependent preview task does not block a withdrawal', async () => {
   const { a, d, mainSha } = feats;
-  const before = remoteTip('refs/heads/preview');
+  const before = remoteTip('refs/heads/dev');
   assert.equal((await removePreviewTask(w.repo, a.taskId)).dryRun, true);
-  assert.equal(remoteTip('refs/heads/preview'), before);
+  assert.equal(remoteTip('refs/heads/dev'), before);
 
   const dry = await removePreviewTask(w.repo, d.taskId);
-  const viaCli = cliRun(['revert', '--', d.taskId, '--target', 'preview']);
+  const viaCli = cliRun(['revert', '--', d.taskId, '--target', 'dev']);
   assert.equal(viaCli.code, 0, viaCli.stderr);
   assert.deepEqual([viaCli.json.dryRun, viaCli.json.applied, viaCli.json.mergedSha], [true, false, dry.mergedSha], 'npm run agent:revert is the thin entry to the same check');
   assert.deepEqual([dry.dryRun, dry.applied, dry.mergedSha, dry.targetSha], [true, false, (await record(d)).preview.mergedSha, before]);
   const reverted = await removePreviewTask(w.repo, d.taskId, { apply: true, push: true });
-  assert.deepEqual([reverted.applied, reverted.pushed, reverted.status, reverted.revertSha], [true, true, 'reverted', remoteTip('refs/heads/preview')]);
+  assert.deepEqual([reverted.applied, reverted.pushed, reverted.status, reverted.revertSha], [true, true, 'reverted', remoteTip('refs/heads/dev')]);
   git(w.repo, ['fetch', '-q', 'origin']);
-  assert.ok(isAncestor(before, 'origin/preview'), 'append-only: the old tip is an ancestor of the new one');
-  assert.equal(git(w.repo, ['rev-parse', 'origin/preview^1']).trim(), before);
-  assert.equal(onTarget('origin/preview', 'game-server/src/fd.ts'), '', 'the task is gone from preview');
-  assert.equal(onTarget('origin/preview', 'game-server/src/fa.ts'), source('fa'), 'the task that stays is untouched');
-  assert.match(git(w.repo, ['log', '-1', '--format=%s', 'origin/preview']).trim(), /^Revert "merge\(preview\): /);
+  assert.ok(isAncestor(before, 'origin/dev'), 'append-only: the old tip is an ancestor of the new one');
+  assert.equal(git(w.repo, ['rev-parse', 'origin/dev^1']).trim(), before);
+  assert.equal(onTarget('origin/dev', 'game-server/src/fd.ts'), '', 'the task is gone from preview');
+  assert.equal(onTarget('origin/dev', 'game-server/src/fa.ts'), source('fa'), 'the task that stays is untouched');
+  assert.match(git(w.repo, ['log', '-1', '--format=%s', 'origin/dev']).trim(), /^Revert "merge\(preview\): /);
   const saved = await record(d);
   assert.deepEqual([saved.preview.status, saved.status, saved.accepted.sourceSha], ['reverted', 'running', d.source], 'a withdrawn task is back in development; the acceptance record is history and stays');
   assert.equal(remoteTip('refs/heads/main'), mainSha, 'production is not touched by a preview withdrawal');
@@ -356,7 +356,7 @@ test('main integrates a focused candidate without preview or ready and requires 
     error => error.exitCode === 3 && /No current successful verification evidence/.test(error.message));
   assert.equal(await verifier().verify(direct.worktreePath, direct.taskId, direct.baseSha), 0);
 
-  const previewBefore = remoteTip('refs/heads/preview');
+  const previewBefore = remoteTip('refs/heads/dev');
   const viaCli = cliRun(['integrate', '--', direct.taskId, '--target', 'main']);
   assert.equal(viaCli.code, 0, viaCli.stderr);
   assert.deepEqual([viaCli.json.dryRun, viaCli.json.coverage, viaCli.json.sourceSha], [true, 'focused', v2]);
@@ -381,14 +381,14 @@ test('main integrates a focused candidate without preview or ready and requires 
   assert.equal(watch.calls.length, 1);
   git(w.repo, ['fetch', '-q', 'origin']);
   assert.equal(remoteTip('refs/heads/main'), released.mergedSha);
-  assert.equal(remoteTip('refs/heads/preview'), previewBefore, 'preview was never modified');
+  assert.equal(remoteTip('refs/heads/dev'), previewBefore, 'preview was never modified');
   assert.equal(onTarget('origin/main', 'game-server/src/fx.ts'), "export function fx() { return 'v2'; }\n");
   const saved = await record(direct);
   assert.deepEqual([saved.status, saved.main.status, saved.preview.status], ['main-integrated', 'integrated', 'pending']);
 });
 
 test('named Bug promotes its exact branch commit and blocks untested code fixes', async () => {
-  const task = await newTask(w.repo, { kind: 'bug', title: 'Named Bug', worktreePath: join(w.root, 'named-bug') });
+  const task = await newTask(w.repo, { kind: 'bug', title: 'Named Bug', worktreePath: join(w.root, 'named-bug'), deps: false });
   const dir = task.worktreePath;
   const watch = verifier();
   assert.match(task.branch, /^fix\//);
@@ -420,7 +420,7 @@ test('named Bug promotes its exact branch commit and blocks untested code fixes'
 
 test('a conflicting main candidate reports the path and leaves the target untouched', async () => {
   const name = 'game-server/src/conflict.ts';
-  const task = await newTask(w.repo, { kind: 'feat', plan: 'docs/93-conflict.md', worktreePath: join(w.root, 'conflict') });
+  const task = await newTask(w.repo, { kind: 'feat', plan: 'docs/93-conflict.md', worktreePath: join(w.root, 'conflict'), deps: false });
   const dir = task.worktreePath;
   put(dir, name, source('proposed'));
   git(dir, ['add', name]);

@@ -13,12 +13,16 @@ import {
 
 const short = sha => String(sha ?? '').slice(0, 12);
 const MAX_MOVES = 3;
+// 内部任务记录键沿用 'preview'（兼容已落盘的 task.preview / preview-integrated 记录结构），
+// 但它对应的 Git 灰度分支自 2026-12-29 起为 dev（preview 分支已退役且不再有任何特殊约束）。
 const TARGETS = ['preview', 'main'];
-const remoteOf = target => `refs/remotes/origin/${target}`;
+const gitBranchOf = target => (target === 'preview' || target === 'dev' ? 'dev' : target);
+const recordKeyOf = target => (target === 'dev' ? 'preview' : target);
+const remoteOf = target => `refs/remotes/origin/${gitBranchOf(target)}`;
 const PROMOTABLE = ['running', 'verifying', 'blocked', 'conflict', 'failed', 'ready', 'preview-integrated', 'preview-deployed', 'accepted', 'main-integrated'];
 const COVERAGE = 'focused';
 const ON_TARGET = ['integrated', 'deployed'];
-const noPreview = () => blocked('origin/preview does not exist');
+const noPreview = () => blocked('origin/dev does not exist');
 
 /** 保留历史授权已经绑定的源提交。 */
 function acceptanceOf(task) {
@@ -32,10 +36,11 @@ function acceptanceOf(task) {
 /** 这个任务现在在不在 preview 上（进去过，而且还没被撤回） */
 const liveOnPreview = (repo, task, tip) => ON_TARGET.includes(task.preview?.status) && !!task.preview.mergedSha && isAncestor(repo, task.preview.mergedSha, tip);
 
-async function integrationInputs(cwd, taskId, target, { push }) {
+async function integrationInputs(cwd, taskId, targetInput, { push }) {
+  const target = recordKeyOf(targetInput);
   const repo = repoOf(cwd);
   const task = await readTask(cwd, taskId, repo);
-  if (!TARGETS.includes(target)) throw blocked(`Unknown integration target "${target}": a task goes into preview or is released to main`);
+  if (!TARGETS.includes(target)) throw blocked(`Unknown integration target "${targetInput}": a task goes into dev or is released to main`);
   const isMain = target === 'main';
   if (task.kind !== 'feat' && task.kind !== 'bug') throw blocked(`Legacy task ${taskId} must be registered as a named Feat or Bug before promotion`);
   if (!task.branch) throw blocked(`Task ${taskId} requires a registered named branch before promotion`);
@@ -197,7 +202,7 @@ async function promote(context) {
       evidenceKey = result.evidence.key;
       reused = result.reused === true;
     }
-    if (remoteTip(repo.root, `refs/heads/${target}`) !== targetSha) {
+    if (remoteTip(repo.root, `refs/heads/${gitBranchOf(target)}`) !== targetSha) {
       moved();
       continue;
     }
@@ -207,7 +212,7 @@ async function promote(context) {
     if (push) {
       assertCurrentSource(await readTask(cwd, taskId, repo), context);
       if (rev(repo.root, candidateRef(taskId, target)) !== candidateSha) throw stale(`Candidate reference for ${taskId} changed before push`);
-      if (!pushFastForward(repo.root, candidateSha, `refs/heads/${target}`)) {
+      if (!pushFastForward(repo.root, candidateSha, `refs/heads/${gitBranchOf(target)}`)) {
         moved();
         continue;
       }
@@ -294,15 +299,15 @@ export async function removePreviewTask(cwd, taskId, { apply = false, push = fal
       return {
         ...details, dryRun: true, applied: false, push, targetSha: tip,
         would: [
-          `revert ${short(mergedSha)} on origin/preview`,
-          push ? 'fast-forward push it to origin/preview' : 'record the candidate locally (--push pushes it)',
+          `revert ${short(mergedSha)} on origin/dev`,
+          push ? 'fast-forward push it to origin/dev' : 'record the candidate locally (--push pushes it)',
         ],
       };
     }
     const ref = candidateRef(taskId, 'revert-preview');
     for (let round = 0; round <= MAX_MOVES; round++) {
       if (round > 0) tip = fetchedRef(repo.root, remoteOf('preview'));
-      if (!tip || !isAncestor(repo.root, mergedSha, tip)) throw stale(`The recorded merge for ${taskId} is no longer on origin/preview`);
+      if (!tip || !isAncestor(repo.root, mergedSha, tip)) throw stale(`The recorded merge for ${taskId} is no longer on origin/dev`);
       const current = (await readTask(cwd, taskId, repo)).preview;
       if (current.status === 'reverted' && isAncestor(repo.root, current.revertSha, tip)) {
         return { ...details, revertSha: current.revertSha, status: 'reverted', applied: false, already: true, would: [] };
@@ -311,9 +316,9 @@ export async function removePreviewTask(cwd, taskId, { apply = false, push = fal
       const built = buildCandidate(repo.root, { ours: tip, theirs: mainline, base: mergedSha, source: mergedSha, paragraphs });
       check(built.conflicts ?? [], !!built.empty);
       const revertSha = built.sha;
-      if (remoteTip(repo.root, 'refs/heads/preview') !== tip) continue;
+      if (remoteTip(repo.root, `refs/heads/${gitBranchOf('preview')}`) !== tip) continue;
       git(repo.root, ['update-ref', ref, revertSha]);
-      if (push && !pushFastForward(repo.root, revertSha, 'refs/heads/preview')) continue;
+      if (push && !pushFastForward(repo.root, revertSha, `refs/heads/${gitBranchOf('preview')}`)) continue;
       await updateTask(cwd, taskId, entry => {
         if (entry.preview.mergedSha !== mergedSha || !ON_TARGET.includes(entry.preview.status)) return { type: 'revert-superseded', revertSha };
         entry.preview = { ...entry.preview, revertSha, revertTargetSha: tip,
@@ -324,7 +329,7 @@ export async function removePreviewTask(cwd, taskId, { apply = false, push = fal
       if (push) git(repo.root, ['update-ref', '-d', ref, revertSha], { optional: true });
       return { ...details, revertSha, status: push ? 'reverted' : task.preview.status, applied: true, pushed: push };
     }
-    throw stale(`origin/preview keeps moving while reverting ${taskId}; retry later`);
+    throw stale(`origin/dev keeps moving while reverting ${taskId}; retry later`);
   };
   return run();
 }

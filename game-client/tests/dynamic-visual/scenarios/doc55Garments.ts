@@ -81,7 +81,7 @@ export const GARMENT_PRODUCTION_DEPENDENCIES: readonly string[] = [
   'game-client/src/renderers/actor/clothing.ts',
   'game-client/src/renderers/actor/clothingArt.ts',
   'game-client/src/renderers/actor/limbs.ts',
-  'game-client/src/ui/scene/actor/actorGaitRig.ts',
+  'game-client/src/ui/scene/actor/actorPixiRig.ts',
   'game-client/src/ui/scene/actor/worldActorNode.ts',
   'game-client/src/ui/feedback.ts',
   'game-client/tests/dynamic-visual/adapters/human.ts',

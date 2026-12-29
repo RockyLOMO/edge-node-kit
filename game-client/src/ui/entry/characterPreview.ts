@@ -6,19 +6,22 @@ import { buildHomeStarterLayout } from '../../core/home/homeStarterLayout';
  * - 直接复用 renderCharacter4DirInner / renderPetSVG / renderRoomSVG，不启动 SceneRuntime、寻路或写入存档；
  * - 角色渲染异常时保留上一帧并显示可读提示，不阻断建号流程；
  * - 四向朝向一次画好，切换只改 data-facing / 镜像，和真实场景走同一套 base.css 朝向规则；
- * - 站立 / 走 / 跑是真实步态：同一套 renderCharacter4DirInner + ActorGaitRig + ActorMotionController
- *   （core/scene/gait.ts 的骨骼解算、服饰随动、鞋袜脚型），不再用独立的 CSS 关键帧模拟。
+ * - 站立 / 走 / 跑是真实步态：ActorMotionController 输出步态快照，由 CharacterPreviewPixi（Pixi 2.5D ActorPixiRig）
+ *   统一上屏；静态四向 SVG 保留为外观 DOM 合同（data-garment / linearGradient）与无 WebGL 静态兜底，不再用旧 DOM 步态补丁或 CSS 关键帧。
  */
 import type { Content } from '../../core/content';
 import { themeOf } from '../../core/save/default';
 import type { FacingDir, Look, PetKind } from '../../core/types';
-import { renderCharacter4DirInner } from '../../renderers/actor/character';
+import { renderCharacter4DirInner, renderCharacterRigPartSources } from '../../renderers/actor/character';
+import type { CharacterRigPartSources } from '../../renderers/actor/character';
 import { renderPetSVG } from '../../renderers/actor/pets';
 import { renderRoomSVG } from '../../renderers/home/roomScene';
 import { ActorMotionController } from '../../core/scene/movement/actorMotion';
+import { REDUCED_MOTION_GAIT_SCALE } from '../../core/scene/movement/gait';
 import { humanFootprintKindOf, type FootprintKind } from '../../core/scene/movement/footsteps';
 import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../core/scene/navigation/spatialAnchors';
-import { ActorGaitRig } from '../scene/actor/actorGaitRig';
+import { motionOn } from '../feedback';
+import { CharacterPreviewPixi } from './characterPreviewPixi';
 import { h, svgNode } from '../dom';
 import { candyBtn } from '../feedback';
 
@@ -116,17 +119,27 @@ export function createCharacterPreview(
   let motion: PreviewMotion = initial.motion ?? 'stand';
   /** 真实步态：和场景里同一个控制器 + 绑定器，预览只是不写存档、不产脚印 */
   const controller = new ActorMotionController();
-  let rig: ActorGaitRig | null = null;
   let footprintKind: FootprintKind = 'human_shoe';
   let artKey = '';
+  let bundleKey = '';
+  let bundle: CharacterRigPartSources | null = null;
   let rafId = 0;
   let lastMs = 0;
   let clockMs = 0;
   let travel = 0;
+  let disposed = false;
+  let pixiUnavailable = false;
 
   const backdropHost = h('div', { class: 'create-preview-backdrop', 'aria-hidden': 'true' });
   const roomHost = h('div', { class: 'create-preview-room', 'aria-hidden': 'true' });
   const charHost = h('div', { class: 'create-preview-stage', 'data-preview': 'character' });
+  charHost.style.position = 'relative';
+  const pixiPreview = new CharacterPreviewPixi(() => {
+    if (!disposed && poseIsStandLike() && !pixiUnavailable) applyEngineVisibility();
+  });
+  function poseIsStandLike(): boolean {
+    return state.step !== 5;
+  }
   const petHost = h('div', { class: 'create-preview-pet', 'aria-hidden': 'true' });
   const nameBadge = h('div', { class: 'create-preview-name', 'data-preview': 'name' }, initial.nickname);
   const errorNote = h('p', { class: 'create-preview-error', hidden: true }, '');
@@ -177,9 +190,42 @@ export function createCharacterPreview(
   };
 
   /** 每帧按真实速度推进一段虚拟路程，步态相位、落脚、摆臂、服饰随动全部由 core/scene/gait.ts 解算 */
+  const syncOverlayBox = (): void => {
+    const svg = charHost.querySelector('svg');
+    if (svg) pixiPreview.alignToSvg(svg, charHost);
+  };
+
+  const pushPixiState = (continuous: boolean): void => {
+    const facing = FACINGS[facingIdx];
+    if (!bundle || disposed || pixiUnavailable || !poseIsStandLike()) return;
+    const bType = state.look?.appearance?.bodyType ?? 'girl';
+    pixiPreview.setCanvasVisible(true);
+    pixiPreview.sync({
+      bundleKey,
+      bundle,
+      bodyType: bType,
+      facing,
+      state: controller.state,
+      continuous,
+      motionScale: motionOn() ? 1 : REDUCED_MOTION_GAIT_SCALE,
+    });
+    applyEngineVisibility();
+  };
+
+  const applyEngineVisibility = (): void => {
+    const svg = charHost.querySelector('svg') as SVGSVGElement | null;
+    const usePixi = Boolean(poseIsStandLike() && !pixiUnavailable && !pixiPreview.failed);
+    charHost.dataset.previewEngine = usePixi && pixiPreview.presented ? 'pixi' : 'svg';
+    if (svg) {
+      const hideSvg = usePixi && pixiPreview.presented;
+      svg.style.opacity = hideSvg ? '0' : '';
+    }
+    pixiPreview.setCanvasVisible(usePixi);
+  };
+
   const frame = (now: number): void => {
     rafId = 0;
-    if (!rig || motion === 'stand') return;
+    if (disposed || motion === 'stand' || !poseIsStandLike()) return;
     const dt = lastMs ? Math.min(120, Math.max(0, now - lastMs)) : 0;
     lastMs = now;
     clockMs += dt;
@@ -188,14 +234,31 @@ export function createCharacterPreview(
       { key: 'create-preview', kind: footprintKind, moving: true, visible: true, surface: PREVIEW_SURFACE, gait: motion, x: travel, y: 0 },
       clockMs,
     );
-    rig.apply(controller.state, FACINGS[facingIdx]);
+    pushPixiState(true);
     rafId = requestAnimationFrame(frame);
   };
 
   const syncMotion = (): void => {
-    if (motion === 'stand' || !rig || !rig.riggable) {
+    if (disposed || !poseIsStandLike()) {
       stopMotion();
-      rig?.apply(null, FACINGS[facingIdx]);
+      controller.advance(
+        { key: 'create-preview', kind: footprintKind, moving: false, visible: true, surface: PREVIEW_SURFACE, gait: 'walk', x: 0, y: 0 },
+        clockMs,
+      );
+      controller.state.blend = 0;
+      pixiPreview.setCanvasVisible(false);
+      applyEngineVisibility();
+      return;
+    }
+    if (motion === 'stand') {
+      stopMotion();
+      // 从当前步态相位平滑停到静止站立帧（blend=0 静止站立，不残留半步）
+      controller.advance(
+        { key: 'create-preview', kind: footprintKind, moving: false, visible: true, surface: PREVIEW_SURFACE, gait: 'walk', x: 0, y: 0 },
+        clockMs,
+      );
+      controller.state.blend = 0;
+      pushPixiState(false);
       return;
     }
     if (!rafId) rafId = requestAnimationFrame(frame);
@@ -258,16 +321,20 @@ export function createCharacterPreview(
         charHost.innerHTML =
           `<svg viewBox="0 0 320 400" xmlns="${SVG_NS}" class="character-svg room-character" role="img">` +
           `<g class="char-flip"><g class="char-anim"><g data-actor-scale="${PREVIEW_ACTOR_SCALE}">${art}</g></g></g></svg>`;
-        rig = new ActorGaitRig(charHost.querySelector('svg') as Element);
+        bundle = renderCharacterRigPartSources(state.look, content, {
+          expression: state.step === 5 ? 'happy' : 'smile',
+        });
+        bundleKey = `${JSON.stringify(state.look ?? null)}#${pose}#${state.step === 5}`;
         footprintKind = humanFootprintKindOf(state.look?.outfit, content);
         errorNote.hidden = true;
       } catch {
-        rig = null;
+        bundle = null;
         charHost.innerHTML = '';
         errorNote.hidden = false;
         errorNote.textContent = '角色预览暂不可用，不影响继续创建';
       }
     }
+    pixiPreview.alignToSvg(charHost.querySelector('svg') as SVGSVGElement, charHost);
     const svg = charHost.querySelector('svg');
     if (svg) {
       svg.setAttribute('data-facing', facing);
@@ -275,6 +342,7 @@ export function createCharacterPreview(
       // 朝左：对称外观整体镜像；不对称外观另有 dir-side-left 层（base.css 只显示自己那一层）
       svg.querySelector('.char-flip')?.setAttribute('transform', facing === 'left' ? 'translate(320 0) scale(-1 1)' : 'translate(0 0)');
     }
+    applyEngineVisibility();
     syncMotion();
 
     try {
@@ -287,6 +355,9 @@ export function createCharacterPreview(
 
   paint();
 
+  const onResize = (): void => { syncOverlayBox(); };
+  window.addEventListener('resize', onResize);
+
   return {
     root,
     update(nextState: CharacterPreviewState) {
@@ -294,8 +365,10 @@ export function createCharacterPreview(
       paint();
     },
     dispose() {
+      disposed = true;
       stopMotion();
-      rig = null;
+      window.removeEventListener('resize', onResize);
+      pixiPreview.dispose();
       root.remove();
     },
   };

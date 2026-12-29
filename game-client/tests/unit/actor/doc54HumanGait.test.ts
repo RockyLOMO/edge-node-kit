@@ -8,7 +8,7 @@ import { ActorMotionController } from '../../../src/core/scene/movement/actorMot
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
 import { HUMAN_BODY_PROFILES, renderCharacter4DirInner } from '../../../src/renderers/actor/character';
 import { limbScaleFor, resolveLimbPose } from '../../../src/renderers/actor/limbs';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import { parseFakeSvg } from '../../fakeSvg';
 import { loadContent } from '../../helpers';
 

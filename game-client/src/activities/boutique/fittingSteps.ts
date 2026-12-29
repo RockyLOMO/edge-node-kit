@@ -8,7 +8,7 @@ import { renderItemIconSVG } from '../../renderers/inventory/items';
 import { fittingLimbSvg } from '../../renderers/boutique/boutiqueScene';
 import { renderCharacterSVG } from '../../renderers/actor/character';
 import { candyBtn } from '../../ui/feedback';
-import { createDoorMotion } from '../../ui/motion/workbenchMotion';
+import { createDoorMotion } from '../../ui/motion/motionTimeline';
 import type { fittingBench } from './fittingBench';
 
 type Side='left'|'right';

@@ -76,7 +76,7 @@ const isContinuous = (testCase: CaseDef): boolean => testCase.timeline.sampleMod
 /** 浏览器 lane 的输入指纹依赖：Node 通道那批生产依赖 + 真实宿主 / 采集桥 / 浏览器 adapter / 本 spec */
 const DEPENDENCIES: readonly string[] = [
   'game-client/src/ui/scene/movement/motionLab.ts',
-  'game-client/src/ui/scene/actor/actorGaitRig.ts',
+  'game-client/src/ui/scene/actor/actorPixiRig.ts',
   'game-client/src/ui/scene/actor/animalRig.ts',
   'game-client/src/ui/scene/actor/worldActorNode.ts',
   'game-client/src/renderers/actor/pets.ts',

@@ -4,7 +4,7 @@ import { bilingual } from '../../ui/education/bilingual';
 import { candyBtn, hasOpenModal } from '../../ui/feedback';
 import { createFirstPersonHands } from '../../ui/interaction/firstPersonHands';
 import { bindWorkbenchPointer, type WorkbenchPointerSample } from '../../ui/interaction/workbenchPointer';
-import { createWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { ORIENTATION_PAUSE_EVENT } from '../../ui/platform/orientationGuard';
 import { SceneScope } from '../../ui/scope';
 
@@ -12,6 +12,7 @@ import { SceneScope } from '../../ui/scope';
 export function fittingBench(ctx:BoutiqueContext,name:string,en:string,zh:string) {
   const scope=new SceneScope();
   const unlock=ctx.closeup();
+  ctx.setWorldCovered?.(true);
   const close=ctx.scope.own(()=>scope.dispose());
   const label=(a:string,b:string)=>bilingual(a,b,ctx.game.s.settings.languageMode);
   const exit=candyBtn(label('Back','返回'),'cream',close,{'data-boutique-close':name});
@@ -48,7 +49,7 @@ export function fittingBench(ctx:BoutiqueContext,name:string,en:string,zh:string
     },
   });
   scope.own(ctx.runtime.onTick(dt=>{clock+=dt;pointer.tick();motion.seek();}));
-  scope.own(()=>{hands.dispose();root.remove();ctx.game.voice.stop();unlock();});
+  scope.own(()=>{hands.dispose();root.remove();ctx.game.voice.stop();unlock();ctx.setWorldCovered?.(false);});
   scope.listen(window,ORIENTATION_PAUSE_EVENT,close);
   scope.listen(window,'keydown',event=>{
     if (event.key==='Escape'&&!hasOpenModal()) {event.preventDefault();close();}

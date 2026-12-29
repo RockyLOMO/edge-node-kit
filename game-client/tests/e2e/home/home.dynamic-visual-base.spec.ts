@@ -41,7 +41,7 @@ test.setTimeout(scaledTimeout('TEST_TOTAL', 180_000));
 /** 这些文件一改，基线证据就失效：motionLab 是采集桥，其余是人物 / 宠物画面和步态的真实实现 */
 const DEPENDENCIES = [
   'game-client/src/ui/scene/movement/motionLab.ts',
-  'game-client/src/ui/scene/actor/actorGaitRig.ts',
+  'game-client/src/ui/scene/actor/actorPixiRig.ts',
   'game-client/src/ui/scene/actor/animalRig.ts',
   'game-client/src/renderers/actor/character.ts',
   'game-client/src/renderers/actor/limbs.ts',

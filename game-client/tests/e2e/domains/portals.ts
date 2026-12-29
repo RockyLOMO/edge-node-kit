@@ -23,7 +23,7 @@ export function townDoorForecourt(building: TownBuildingId): { x: number; y: num
  * 分区只定位到街区中心。大型建筑可能占满整屏，找不到空地作为拖动起点。
  * 小镇允许从建筑上开始滑动镜头，真实触控把门前人行道带入视野后，走路仍只点空地。
  */
-async function frameForecourt(page: Page, target: { x: number; y: number }): Promise<void> {
+export async function frameForecourt(page: Page, target: { x: number; y: number }): Promise<void> {
   const stage = page.locator('.town-2d-svg');
   // 从当前可点的邻区选择能减少拖动次数的焦点，不能假定门一定在分区中心。
   const nav = page.locator('.scene-zone-nav [data-zone-nav-target]:not(.is-occluded):visible');

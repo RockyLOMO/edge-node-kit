@@ -1,5 +1,5 @@
 import { slidingDoorTrackTransform } from '../../../renderers/objects/door';
-import { createDoorMotion } from '../../motion/workbenchMotion';
+import { createDoorMotion } from '../../motion/motionTimeline';
 import { slidingLeafSortY } from '../rendering/sceneDepth';
 import type { SceneRenderer } from '../rendering/sceneRenderer';
 import type { SceneScope } from '../../scope';

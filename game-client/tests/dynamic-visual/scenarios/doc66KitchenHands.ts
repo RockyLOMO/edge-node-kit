@@ -11,7 +11,7 @@ export const KITCHEN_HANDS_DEPENDENCIES = [
   'game-client/tests/e2e/domains/kitchen66Fixture.ts',
   'game-client/src/activities/home/cookStage.ts', 'game-client/src/activities/home/kitchenHost.ts',
   'game-client/src/core/interaction/workbench.ts', 'game-client/src/ui/interaction/workbenchPointer.ts',
-  'game-client/src/ui/interaction/firstPersonHands.ts', 'game-client/src/ui/motion/workbenchMotion.ts',
+  'game-client/src/ui/interaction/firstPersonHands.ts', 'game-client/src/ui/motion/motionTimeline.ts',
   'game-client/src/renderers/kitchen/hands.ts', 'game-client/src/renderers/kitchen/utensils.ts',
   'game-client/src/renderers/kitchen/stations.ts', 'game-client/src/renderers/kitchen/foodStages.ts',
   'game-client/src/renderers/actor/character.ts', 'game-client/src/renderers/actor/limbs.ts', 'game-client/src/renderers/actor/clothing.ts', 'game-client/src/styles/kitchen/kitchen66.css',

@@ -2,7 +2,7 @@ import { worldClock } from '../../../core/scene/clock/worldClock';
 import type { EntityGeometryRegistry } from '../../../core/scene/entityRegistry';
 import { svgUid } from '../../../renderers/uid';
 import { svgGroup } from '../../dom';
-import { createSceneOpacityPulse } from '../../motion/workbenchMotion';
+import { createSceneOpacityPulse } from '../../motion/motionTimeline';
 import type { SceneRuntime } from '../sceneRuntime';
 import { worldShapeMarkup } from '../rendering/worldShape';
 

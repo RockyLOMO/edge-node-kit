@@ -7,12 +7,22 @@
 import { h, mount } from '../dom';
 import type { SceneScope } from '../scope';
 
+export interface DragGhostGpuAdapter {
+  /** 返回 true 表示 GPU 接管拖影（DOM 拖影视觉隐藏、保留 DOM 节点与 hidden 状态供 E2E/可访问性） */
+  start(content: Node, logicalX: number, logicalY: number): boolean;
+  /** 返回 true 跳过逐帧 DOM style.transform 写入 */
+  move(logicalX: number, logicalY: number): boolean;
+  end(): void;
+}
+
 export class DragGhostController {
   readonly el: HTMLElement;
   private active = false;
   private targetX = 0;
   private targetY = 0;
   private rafId = 0;
+  private gpuAdapter: DragGhostGpuAdapter | null = null;
+  private usingGpu = false;
 
   constructor(scope: SceneScope) {
     this.el = h('div', {
@@ -21,6 +31,11 @@ export class DragGhostController {
       hidden: true,
     });
     scope.own(() => this.clear());
+  }
+
+  setGpuAdapter(adapter: DragGhostGpuAdapter | null): void {
+    this.gpuAdapter = adapter;
+    if (!adapter && this.usingGpu) this.clear();
   }
 
   get isActive(): boolean {
@@ -37,13 +52,18 @@ export class DragGhostController {
       label ? h('span', { class: 'home-drag-ghost-label' }, label) : null,
     );
     this.el.hidden = false;
-    this.el.style.transform = `translate3d(${Math.round(logicalX)}px, ${Math.round(logicalY)}px, 0) translate(-50%, -50%)`;
+    this.usingGpu = Boolean(this.gpuAdapter?.start(content, logicalX, logicalY));
+    this.el.classList.toggle('is-gpu-preview', this.usingGpu);
+    if (!this.usingGpu) {
+      this.el.style.transform = `translate3d(${Math.round(logicalX)}px, ${Math.round(logicalY)}px, 0) translate(-50%, -50%)`;
+    }
   }
 
   move(logicalX: number, logicalY: number): void {
     if (!this.active) return;
     this.targetX = logicalX;
     this.targetY = logicalY;
+    if (this.usingGpu && this.gpuAdapter?.move(logicalX, logicalY)) return;
     if (this.rafId) return;
     this.rafId = requestAnimationFrame(() => {
       this.rafId = 0;
@@ -57,6 +77,9 @@ export class DragGhostController {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
+    if (this.usingGpu) this.gpuAdapter?.end();
+    this.usingGpu = false;
+    this.el.classList.remove('is-gpu-preview');
     this.active = false;
     this.el.hidden = true;
     mount(this.el);

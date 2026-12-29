@@ -128,6 +128,9 @@
 .btq-swatch { display: grid; place-items: center; width: 54px; height: 54px; margin: 0; background: #fff8f2; border: 2px solid #dba68f; border-radius: 50%; }
 .btq-swatch > i { display: block; border: 4px solid; height: 36px; width: 36px; border-radius: 50%; box-shadow: inset 0 -5px #5d324418; }
 .btq-swatch[aria-pressed="true"] { outline: 4px solid #cc5587; }
+.btq-swatches[data-count="9"] {
+  left: 244px; width: 304px; display: flex; flex-wrap: wrap; gap: 7px; justify-content: center;
+}
 .btq-rack-note {
   position: absolute; left: 165px; top: 465px; right: 8px;
   display: flex; justify-content: space-around; align-items: center; gap: 8px;
@@ -168,7 +171,10 @@
 }
 .btq-clips button[aria-pressed="true"] { background: #d8f8ea; border-color: #75c4ae; }
 .btq-paper-tag { position: absolute; top: 56%; right: 7%; transform: rotate(-8deg); padding: 8px 12px; background: #fff7b7; border: 2px solid #c98844; border-radius: 9px; }
-.btq-curtain { display: grid; place-items: center; width: 476px; border-radius: 22px; }
+.btq-curtain-veil { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 476px; height: 100%; border-radius: 22px; overflow: hidden; pointer-events: none; z-index: 4; }
+.btq-curtain { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: grid; place-items: center; width: 476px; max-width: 100%; height: 100%; border-radius: 22px; background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0; z-index: 5; }
+.btq-fitting .btq-object { position: relative; }
+.btq-curtain-veil .btq-curtain-tag { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); white-space: nowrap; padding: 10px 20px; background: #fff9ef; color: #8b3a63; font-weight: 800; border-radius: 22px; border: 3px solid #edb478; box-shadow: 0 4px 12px #8940572b; }
 .btq-pleats { position: absolute; left: 0; top: 0; height: 100%; width: 15%; background: repeating-linear-gradient(90deg,#e35491 0,#ffaccb 24px,#ff77b3 43px,#dd5288 53px); border-right: 6px solid #bb386b; }
 .btq-curtain > span { position: relative; padding: 14px 22px; background: #fff9ef; border-radius: 22px; border: 3px solid #edb478; }
 .btq-reach { position: absolute; inset: 0; background: #fff6eb; border: 4px solid #df9a78; border-radius: 36px; }

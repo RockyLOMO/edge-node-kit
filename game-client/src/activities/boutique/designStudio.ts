@@ -27,11 +27,12 @@ import { economyGateway, renderEconomyRetryBar, type EconomyGatewayFailure } fro
 import { h, svgNode, withKeptFocus } from '../../ui/dom';
 import { coinIcon } from '../../ui/kit';
 import { bilingual } from '../../ui/education/bilingual';
+import { sharedScreenFx } from '../../ui/scene/rendering/pixiScreenFx';
 import { candyBtn, motionOn, showSuccessToast, toast } from '../../ui/feedback';
 import { createFirstPersonHands, type HandContact } from '../../ui/interaction/firstPersonHands';
 import { bindWorkbenchPointer } from '../../ui/interaction/workbenchPointer';
 import { createKitchenCelebration } from '../../ui/motion/celebration';
-import { createWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { operationIdFor } from '../../ui/scene/service/shopOperation';
 import { SceneScope } from '../../ui/scope';
 import { cutForTag, studioOptions, studioTabs } from './studioControls';
@@ -67,6 +68,19 @@ const actions: Record<FashionAction, readonly [string,string]> = {
   pin:['trim','装饰放到星星上'], edge:['edge','沿下摆从左到右压边'], iron:['iron','把褶皱熨平'],
   flip:['turn','向左滑，看看背面'], fold:['fold','把布折到中间'], snap:['pet','按下中间的搭扣'],
 };
+const matrixRelForStudio = (el: SVGElement): { x: number; y: number } => {
+  const svg = el.ownerSVGElement;
+  if (!svg) return { x: 0, y: 0 };
+  const m = (el as SVGGElement).getCTM();
+  const sm = svg.getScreenCTM();
+  if (m && sm) {
+    const a = sm.inverse().multiply(m);
+    return { x: a.e, y: a.f };
+  }
+  const ctm = (el as SVGGElement).getCTM();
+  return ctm ? { x: ctm.e, y: ctm.f } : { x: 0, y: 0 };
+};
+
 const grips: Partial<Record<FashionAction, readonly [HandContact['pose'], number, number]>> = {
   print:['grip',0,72], cut:['grip',89,100], iron:['handle',15,-68], pin:['pinch',0,0], edge:['pinch',48,55],
   snap:['press',0,0], fold:['pinch',0,0], cloth:['pinch',29,22],
@@ -316,7 +330,28 @@ export function openDesignStudio(ctx: BoutiqueContext, pattern?: ItemDef, work?:
       save(); render();
       if (step.action==='cut') motion.cut(right.querySelector('.studio-cut-tray') ?? board);
       else if (step.action==='flip') motion.flip(board);
+      else if (step.action==='sew') motion.sew(board);
+      else if (step.action==='iron' || step.action==='edge' || step.action==='print') motion.iron(board);
       else motion.transition(board);
+      // 76 号：缝 / 剪 / 熨 / 装饰完成步骤接 GPU 轻蒸汽与星点微反馈（屏幕顶层 + 世界池双端柔光，不遮挡操作）
+      const br = board.getBoundingClientRect();
+      const cx = br.left + br.width / 2, cy = br.top + br.height * 0.42;
+      if (step.action === 'iron' || step.action === 'edge' || step.action === 'print') {
+        sharedScreenFx.steamAtClient(cx, cy, 4, 0.85);
+      } else if (step.action === 'sew' || step.action === 'pin' || step.action === 'snap') {
+        sharedScreenFx.burstAtClient(cx, cy, { count: 8, kinds: ['star'] });
+      } else if (step.action === 'cut') {
+        sharedScreenFx.burstAtClient(cx, cy, { count: 10, kinds: ['star', 'petal'] });
+      }
+      const pw = ctx.getPixiWorld?.();
+      if (pw && (step.action === 'iron' || step.action === 'sew')) {
+        const playerNode = ctx.stage.querySelector<SVGGElement>('svg [data-entity="player"]');
+        if (playerNode && playerNode.ownerSVGElement) {
+          const m = matrixRelForStudio(playerNode);
+          if (step.action === 'iron') pw.worldFx.emitSteam(m.x, m.y - 50, { scale: 0.7, alpha: 0.4 });
+          else for (let k = 0; k < 3; k++) pw.worldFx.emitSparkle(m.x + (k - 1) * 10, m.y - 55);
+        }
+      }
     } else if (contact.data.misses!==prior.data.misses) {
       offerHelp();
       if (contact.data.misses===2) hint();

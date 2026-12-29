@@ -13,7 +13,7 @@ import type { BoutiqueContext } from '../../scenes/boutique/context';
 import { h, mount, svgGroup, svgNode, type Child } from '../../ui/dom';
 import { candyBtn, toast } from '../../ui/feedback';
 import { bindWorkbenchPointer, nearestWorkbenchTarget, type WorkbenchPoint } from '../../ui/interaction/workbenchPointer';
-import { createWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { photoPng } from '../../ui/scene/save/photoExport';
 import { openStarPhone } from '../phone/starPhone';
 import { stageSession } from './stageSession';

@@ -9,7 +9,7 @@ import { h, mount, svgNode } from '../../ui/dom';
 import { bilingual } from '../../ui/education/bilingual';
 import { candyBtn, motionOn, openModal, showSuccessToast, toast } from '../../ui/feedback';
 import { coinIcon } from '../../ui/kit';
-import { createKeyframeSampler } from '../../ui/motion/workbenchMotion';
+import { createKeyframeSampler } from '../../ui/motion/motionTimeline';
 import { SceneScope } from '../../ui/scope';
 import { activeOperation, cancelShopOperation, startShopOperation } from '../../ui/scene/service/shopOperation';
 import { openTransferView } from '../inventory/transferView';

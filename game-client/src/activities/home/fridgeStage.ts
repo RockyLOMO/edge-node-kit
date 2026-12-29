@@ -20,7 +20,7 @@ import { computeDesignViewport } from '../../ui/interaction/designViewport';
 import { createFirstPersonHands } from '../../ui/interaction/firstPersonHands';
 import { bindWorkbenchPointer, nearestWorkbenchTarget, type WorkbenchPoint } from '../../ui/interaction/workbenchPointer';
 import { openRecipeBook, type RecipeBookmark } from '../../ui/kitchen/recipeBook';
-import { createWorkbenchMotion, preloadWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createWorkbenchMotion, preloadWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { ORIENTATION_PAUSE_EVENT } from '../../ui/platform/orientationGuard';
 import type { SceneRuntime } from '../../ui/scene/sceneRuntime';
 import type { SceneScope } from '../../ui/scope';

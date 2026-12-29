@@ -919,7 +919,7 @@ describe('U60-06 core: coverage validation and dependency index', () => {
 
   it('resolveAffectedCases over a free index: declared → selected, shared undeclared → full, docs → none, deleted → flagged', () => {
     expect(resolveAffectedCases(['game-client/src/core/scene/movement/actorMovement.ts'], index).caseIds).toEqual(['a', 'b', 'c']);
-    const shared = resolveAffectedCases(['game-client/src/ui/scene/actor/actorGaitRig.ts'], index);
+    const shared = resolveAffectedCases(['game-client/src/ui/scene/actor/actorPixiRig.ts'], index);
     expect(shared.outcome).toBe('full-matrix');
     expect(shared.reason).toContain('shared-dependency');
     expect(shared.cases).toHaveLength(3);

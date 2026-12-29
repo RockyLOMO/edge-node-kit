@@ -7,7 +7,7 @@ import { hasPendingKitchen, retryKitchen } from '../../storage/kitchenGateway';
 import { bilingual } from '../../ui/education/bilingual';
 import { h, mount, svgNode } from '../../ui/dom';
 import { candyBtn, motionOn, openModal, toast, type ModalHandle } from '../../ui/feedback';
-import { createWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { SceneScope } from '../../ui/scope';
 import { giftTableMeal, isHumanHomeMeal, seatedMealGuest, tableFoodStacks } from './mealVisit';
 import './diningStage.css';
@@ -100,6 +100,11 @@ function openMealStage(game: Game, hostScope: SceneScope, opts: MealStageOptions
         return;
       }
       game.audio.pop();
+      // The guest eats in the room. Show that actual person as soon as the gift is confirmed.
+      if (action === 'gift') {
+        handle.close();
+        return;
+      }
       game.speakAction('Yummy!');
       if (action === 'feed') opts.dining?.onPetFed?.();
       if (opts.onTick && motionOn()) {

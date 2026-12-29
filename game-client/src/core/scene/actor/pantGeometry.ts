@@ -1,6 +1,6 @@
 /**
  * 公共裤装几何：所有长裤/短裤在站立 rig 里画成「一条连续折线描边」而不是「大腿矩形 + 小腿矩形」两节拼接。
- * 纯函数、零 DOM：character.ts 用它生成静止 SVG，ActorGaitRig 每帧用同一组关节在 .rig-shin 局部坐标里重写 d，
+ * 纯函数、零 DOM：character.ts 用它生成静止 SVG，步态骨骼帧每帧用同一组关节在腿部局部坐标里驱动 d，
  * 因此静止画面与步态第 0 帧完全一致，膝盖永远是折线的同一个顶点（round join 圆角过渡，不再有两节裤筒的接缝/错位）。
  */
 
@@ -19,6 +19,10 @@ export interface PantGeomSpec {
   readonly hemPathT: number;
   /** 裤筒宽度（fill 描边宽度） */
   readonly width: number;
+  /** 裤片外轮廓顶端（大腿根）宽度，缺省等于 width */
+  readonly topWidth?: number;
+  /** 裤片外轮廓裤脚平口宽度，缺省等于 width */
+  readonly hemWidth?: number;
 }
 
 export interface LegLocalRest {

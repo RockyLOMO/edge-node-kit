@@ -159,7 +159,7 @@ after(async () => {
 
 /** 一个已提交且留下验证证据的 Feat */
 async function makeFeat(name, plan, { evidence = true, ...options } = {}) {
-  const task = await newTask(w.repo, { kind: 'feat', plan, worktreePath: join(w.root, 'f-' + name), ...options });
+  const task = await newTask(w.repo, { kind: 'feat', plan, worktreePath: join(w.root, 'f-' + name), deps: false, ...options });
   const dir = task.worktreePath;
   put(dir, `game-server/src/${name}.ts`, source(name));
   git(dir, ['add', '--', '.']);
@@ -388,7 +388,7 @@ test('main integrates a focused candidate without preview or ready and requires 
 });
 
 test('named Bug promotes its exact branch commit and blocks untested code fixes', async () => {
-  const task = await newTask(w.repo, { kind: 'bug', title: 'Named Bug', worktreePath: join(w.root, 'named-bug') });
+  const task = await newTask(w.repo, { kind: 'bug', title: 'Named Bug', worktreePath: join(w.root, 'named-bug'), deps: false });
   const dir = task.worktreePath;
   const watch = verifier();
   assert.match(task.branch, /^fix\//);
@@ -420,7 +420,7 @@ test('named Bug promotes its exact branch commit and blocks untested code fixes'
 
 test('a conflicting main candidate reports the path and leaves the target untouched', async () => {
   const name = 'game-server/src/conflict.ts';
-  const task = await newTask(w.repo, { kind: 'feat', plan: 'docs/93-conflict.md', worktreePath: join(w.root, 'conflict') });
+  const task = await newTask(w.repo, { kind: 'feat', plan: 'docs/93-conflict.md', worktreePath: join(w.root, 'conflict'), deps: false });
   const dir = task.worktreePath;
   put(dir, name, source('proposed'));
   git(dir, ['add', name]);

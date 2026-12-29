@@ -241,14 +241,6 @@
   border-radius: 16px;
 }
 .k66-tiny-list svg { flex: 0 0 auto; }
-.k66-overlay .k66-celebration {
-  pointer-events: none;
-  position: absolute;
-  z-index: 8;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-}
 @media (orientation: portrait) {
   .k66-overlay .k66-canvas { pointer-events: none; }
 }

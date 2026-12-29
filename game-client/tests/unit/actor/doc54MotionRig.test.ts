@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { GRIP_IDS, resolveLimbPose } from '../../../src/renderers/actor/limbs';
 import { renderCharacterSVG } from '../../../src/renderers/actor/character';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
-import { mountMotionLab, type LabTelemetry } from '../../../src/ui/scene/movement/motionLab';
+import { mountMotionLab, setMotionLabDomGeometryProbeFactory, type LabTelemetry } from '../../../src/ui/scene/movement/motionLab';
+import { createMotionLabDomGeometryProbe } from '../../probes/rigDomGeometryProbe';
 import { loadContent } from '../../helpers';
 import { FakeSvgEl } from '../../fakeSvg';
 
@@ -128,6 +129,7 @@ describe('54 号 T17 / T18 / T19：Rig + Motion Lab 测量 + 10 种握法合同'
     };
 
     try {
+      setMotionLabDomGeometryProbeFactory((root) => createMotionLabDomGeometryProbe(root));
       mountMotionLab(host as unknown as HTMLElement, content);
       const lab = (g.window as {
         motionLab: {
@@ -190,6 +192,7 @@ describe('54 号 T17 / T18 / T19：Rig + Motion Lab 测量 + 10 种握法合同'
       expect(lab.exportEvidence().behavior).toBe('duck_garden_pool');
       expect(lab.telemetry().speedU).toBe(0);
     } finally {
+      setMotionLabDomGeometryProbeFactory(null);
       if (prevDoc === undefined) delete g.document;
       else g.document = prevDoc;
       if (prevWin === undefined) delete g.window;

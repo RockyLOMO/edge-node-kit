@@ -31,16 +31,22 @@ describe('55 号 U07：创建页预览动作与推荐模板入口', () => {
     expect(create).toContain('data-template-eligible');
   });
 
-  it('预览的站 / 走 / 跑是真实步态：复用四向人物 + ActorGaitRig + ActorMotionController，不再有独立 CSS 关键帧模拟', () => {
+  it('预览的站 / 走 / 跑是真实步态：复用四向人物 + Pixi 2.5D 预览呈现 + ActorMotionController，不再有独立 CSS 关键帧或 ActorGaitRig', () => {
     const preview = source('src/ui/entry/characterPreview.ts');
-    // 和场景同一套底层：四向人物内层、步态绑定器、步态控制器、真实走 / 跑速度
-    expect(preview).toMatch(/import \{ renderCharacter4DirInner \} from '\.\.\/\.\.\/renderers\/actor\/character'/);
-    expect(preview).toMatch(/import \{ ActorGaitRig \} from '\.\.\/scene\/actor\/actorGaitRig'/);
+    const pixiPreview = source('src/ui/entry/characterPreviewPixi.ts');
+    // 和场景同一套底层：四向人物内层、Pixi 步态呈现器、步态控制器、真实走 / 跑速度
+    expect(preview).toMatch(/import \{ renderCharacter4DirInner, renderCharacterRigPartSources \} from '\.\.\/\.\.\/renderers\/actor\/character'/);
+    expect(preview).toMatch(/import \{ CharacterPreviewPixi \} from '\.\/characterPreviewPixi'/);
+    expect(preview).not.toContain('ActorGaitRig');
+    expect(pixiPreview).not.toContain('ActorGaitRig');
+    expect(pixiPreview).toContain('ActorPixiStage');
+    expect(pixiPreview).toContain('getSharedPixiApplication');
     expect(preview).toMatch(/import \{ ActorMotionController \} from '\.\.\/\.\.\/core\/scene\/movement\/actorMotion'/);
     expect(preview).toContain('ACTOR_WALK_SPEED');
     expect(preview).toContain('ACTOR_JOG_SPEED');
-    // 预览不写存档、不产脚印，但每帧真的把步态解算结果写回骨骼
-    expect(preview).toContain('rig.apply(controller.state');
+    // 预览不写存档、不产脚印，每帧把步态解算结果推进 Pixi 骨骼
+    expect(preview).toContain('controller.advance(');
+    expect(preview).toContain('state: controller.state');
     expect(preview).toContain('requestAnimationFrame');
     // 比例必须和角色真正生活的小屋一致，否则迈步幅度和游戏里不一样
     expect(preview).toContain('data-actor-scale');

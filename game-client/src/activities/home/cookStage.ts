@@ -14,7 +14,7 @@ import { motionOn, toast } from '../../ui/feedback';
 import { createFirstPersonHands, type HandContact } from '../../ui/interaction/firstPersonHands';
 import { bindWorkbenchPointer, type WorkbenchPoint, type WorkbenchPointerSample } from '../../ui/interaction/workbenchPointer';
 import { createKitchenCelebration, preloadKitchenCelebration } from '../../ui/motion/celebration';
-import { createKeyframeSampler, createWorkbenchMotion, preloadWorkbenchMotion } from '../../ui/motion/workbenchMotion';
+import { createKeyframeSampler, createWorkbenchMotion, preloadWorkbenchMotion } from '../../ui/motion/motionTimeline';
 import { ORIENTATION_PAUSE_EVENT } from '../../ui/platform/orientationGuard';
 import type { SceneRuntime } from '../../ui/scene/sceneRuntime';
 import { setAttrIfChanged } from '../../ui/scene/rendering/sceneRenderer';

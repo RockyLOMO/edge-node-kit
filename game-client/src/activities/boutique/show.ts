@@ -9,8 +9,10 @@ import type { Pose } from '../../core/types';
 import type { BoutiqueContext } from '../../scenes/boutique/context';
 import { h, mount, svgNode } from '../../ui/dom';
 import { candyBtn, motionOn } from '../../ui/feedback';
-import { createKeyframeSampler } from '../../ui/motion/workbenchMotion';
+import { createKeyframeSampler } from '../../ui/motion/motionTimeline';
 import { createKitchenCelebration } from '../../ui/motion/celebration';
+import { sharedScreenFx } from '../../ui/scene/rendering/pixiScreenFx';
+import { matrixRelativeTo } from '../../ui/scene/rendering/svgRasterSerializer';
 import { bindWorkbenchPointer } from '../../ui/interaction/workbenchPointer';
 import { openOutfitMemory } from '../education/outfitMemory';
 import { pausePublicShow, stageSession } from './stageSession';
@@ -41,6 +43,17 @@ function spot(ctx: BoutiqueContext) {
     const p = motionOn() ? sampler.sample(elapsed, true) : 1;
     current = { x: origin.x + (to.x - origin.x) * p, y: origin.y + (to.y - origin.y) * p };
     node?.setAttribute('transform', `translate(${current.x} ${current.y})`);
+    const pw = ctx.getPixiWorld?.();
+    const ownerSvg = node?.ownerSVGElement;
+    if (pw && node && ownerSvg) {
+      const m = matrixRelativeTo(node, ownerSvg);
+      const wx = m.e, wy = m.f;
+      pw.setRunwaySpotlights(true, [
+        { x: wx, y: wy + 12, color: 0xffe8b8, alpha: 0.42, scaleX: 330, scaleY: 240 },
+        { x: wx - 110, y: wy + 4, color: 0xffd2e6, alpha: 0.26, scaleX: 240, scaleY: 200 },
+        { x: wx + 110, y: wy + 4, color: 0xd8f6ff, alpha: 0.26, scaleX: 240, scaleY: 200 },
+      ]);
+    }
   };
   const off = ctx.runtime.onTick(dt => {
     if (elapsed >= 320) return;
@@ -59,6 +72,7 @@ function spot(ctx: BoutiqueContext) {
       off();
       sampler.dispose();
       node?.setAttribute('opacity', '0');
+      ctx.getPixiWorld?.()?.setRunwaySpotlights(false, []);
     },
   };
 }
@@ -142,6 +156,22 @@ export function openShow(ctx: BoutiqueContext): void {
   const { body, label, scope, active, close } = session;
   const light = spot(ctx);
   const effect = createKitchenCelebration(session.root, scope);
+  let cheerPulseMs = 0;
+  scope.own(ctx.runtime.onTick(dt => {
+    if (!active() || !started) return;
+    cheerPulseMs += dt;
+    if (cheerPulseMs >= 520) {
+      cheerPulseMs = 0;
+      // 走秀期间观众持续节拍微跳 + 轻爱心（复用 cheerAudience 会重置暂停计时与移除旧心，改用轻量微跳循环）
+      const pw = ctx.getPixiWorld?.();
+      if (!pw) return;
+      const holders = ctx.stage.querySelectorAll('[data-boutique-cheer]');
+      for (const n of Array.from(holders).slice(0, 8)) {
+        const juice = pw.getEntityJuiceNodeByDomRoot(n);
+        if (juice) pw.motion.hop(juice, 10, 340);
+      }
+    }
+  }));
   const eventId = makeId('runway');
   const card = h('div', { class: 'runway-book' });
   body.append(card);
@@ -168,6 +198,9 @@ export function openShow(ctx: BoutiqueContext): void {
     }
     ctx.pose('stand');
     light.at(mark);
+    const rw = BOUTIQUE_BY_ID.get('runway')!;
+    const mk = rw.anchors[mark];
+    if (mk) ctx.runtime.focusCameraOn2D(rw.x + mk.x, rw.y + mk.y - 34, !motionOn());
     return true;
   };
   const finish = async () => {
@@ -197,6 +230,21 @@ export function openShow(ctx: BoutiqueContext): void {
     ctx.cheerAudience(true);
     ctx.pose(pose);
     game.audio.sparkle();
+    const pw = ctx.getPixiWorld?.();
+    const wp = ctx.getPixiWorld?.() ? (() => {
+      const n = ctx.stage.querySelector<SVGGElement>('svg [data-entity="player"]');
+      if (!n || !n.ownerSVGElement) return null;
+      const m = matrixRelativeTo(n, n.ownerSVGElement);
+      return { x: m.e, y: m.f };
+    })() : null;
+    const r = session.root.getBoundingClientRect();
+    sharedScreenFx.burstAtClient(r.left + r.width * 0.5, r.top + r.height * 0.36, { count: 20, kinds: ['star', 'heart', 'glow'] });
+    if (pw) {
+      pw.playFlash(0xfff6dc, 0.72, 260);
+      if (wp) pw.worldFx.emitBurst({ x: wp.x, y: wp.y - 50 }, { count: 16, kinds: ['star', 'heart'], speed: 150 });
+      pw.worldFx.emitConfetti(wp ? { x: wp.x, y: wp.y - 70 } : { x: 2500, y: 300 }, { tag: 'runway-finale' });
+    }
+    sharedScreenFx.confettiAtClient(r.left + r.width * 0.5, r.top + r.height * 0.26, { tag: 'runway-show', eventId: `show-finale-${Date.now()}` });
     if (!await session.wait(1100)) return;
     ctx.cheerAudience(false);
     ctx.pose('stand');

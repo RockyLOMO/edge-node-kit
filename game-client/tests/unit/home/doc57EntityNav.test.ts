@@ -172,8 +172,8 @@ describe('57 号 M3：小屋实体注册表', () => {
         expect(hits, `${fp.id} 不阻挡行走，不该有碰撞体`).toHaveLength(0);
         continue;
       }
-      if (fp.id === 'dining' || fp.id === 'kitchen_chair') {
-        // 这两个格位由校准过的 dining_table / kitchen_chair 接管，不再整格注册
+      if (fp.id === 'dining' || fp.id === 'kitchen_chair' || fp.id === 'kitchen_chair_right') {
+        // 这几个格位由校准过的 dining_table / kitchen_chair 接管，不再整格注册
         expect(hits, `${fp.id} 的格位不注册成矩形`).toHaveLength(0);
         continue;
       }
@@ -200,12 +200,12 @@ describe('57 号 M3：小屋实体注册表', () => {
     const table = colliders.find((c) => c.instanceId === 'home_dining');
     expect(table?.defId).toBe('dining_table');
     expect(table && aabbOf(table)).toEqual(TABLE);
-    expect(colliders.find((c) => c.instanceId === 'home_chair_l')?.aabb).toMatchObject({ minX: 944, minY: 262, maxX: 976, maxY: 280 });
+    expect(colliders.find((c) => c.instanceId === 'home_chair_l')?.aabb).toMatchObject({ minX: 926, minY: 262, maxX: 958, maxY: 280 });
     const rightChair = registry.getResolved('home_chair_r');
-    expect(rightChair?.colliders[0].aabb).toMatchObject({ minX: 1074, minY: 262, maxX: 1106, maxY: 280 });
+    expect(rightChair?.colliders[0].aabb).toMatchObject({ minX: 1090, minY: 262, maxX: 1122, maxY: 280 });
     // 右椅是左椅的水平镜像：坐姿朝向随定义解析成朝左，座位点也镜像过去
     expect(rightChair?.anchors.find((a) => a.id === 'seat')?.facing).toBe('left');
-    expect(rightChair?.anchors.find((a) => a.id === 'seat')?.point.x).toBeCloseTo(1090 - 3, 6);
+    expect(rightChair?.anchors.find((a) => a.id === 'seat')?.point.x).toBeCloseTo(1106 - 3, 6);
     expect(registry.getResolved('home_chair_l')?.anchors.find((a) => a.id === 'seat')?.facing).toBe('right');
     expect(HOME_CALIBRATED_INSTANCES.map((i) => i.defId)).toEqual(['dining_table', 'kitchen_chair', 'kitchen_chair']);
 
@@ -240,7 +240,7 @@ describe('57 号 M3：小屋实体注册表', () => {
         expect(actual.walkable[r][c], `实际导航脚点 ${foot.x}, ${foot.y}`).toBe(canOccupy(foot, PLAYER_FOOTPRINT, colliders));
       }
     }
-    const preciseCells = new Set(['builtin:dining', 'builtin:kitchen_chair']);
+    const preciseCells = new Set(['builtin:dining', 'builtin:kitchen_chair', 'builtin:kitchen_chair_right']);
     const doorWall = colliders.find((c) => c.instanceId === 'home:garden_door_wall:0');
     expect(doorWall?.aabb, '门下隔墙沿斜门线，从新门洞下沿 y260 延伸到底部').toEqual({ minX: 1251, minY: 260, maxX: 1281, maxY: 360 });
     const rearColliders = colliders.filter((c) => c.instanceId === HOME_DOOR_BACK_WALL_ID);
@@ -526,12 +526,12 @@ describe('57 号 M2：实体导航细格', () => {
     const registry = buildHomeEntityRegistry({ defs: content.furniture, placed: [], extendedHome: true });
     const colliders = registry.queryMapColliders(HOME_MAP_ID);
     const nav = buildEntityNavGrid({ registry, mapId: HOME_MAP_ID, bounds: coarse, footprint: PLAYER });
-    const from = { x: 996, y: 316 };
+    const from = { x: 1024, y: 316 };
 
-    const stand = nearestStandablePoint({ x: 996, y: 262 }, from, PLAYER, colliders, nav)!;
+    const stand = nearestStandablePoint({ x: 1024, y: 262 }, from, PLAYER, colliders, nav)!;
     expect(stand).not.toBeNull();
     expect(stand.y).toBeGreaterThanOrEqual(STOP_Y - 0.5);
-    expect(Math.abs(stand.x - 996)).toBeLessThanOrEqual(12);
+    expect(Math.abs(stand.x - 1024)).toBeLessThanOrEqual(12);
     expect(canOccupy(stand, PLAYER, colliders)).toBe(true);
     // 本来就合法的点原样返回
     expect(nearestStandablePoint(from, from, PLAYER, colliders, nav)).toEqual(from);
@@ -568,10 +568,10 @@ describe('57 号 M2：实体导航细格', () => {
     // 厨房 ↔ 院子的自动门门洞（斜门线 x=1244+0.2*(y-200)、y 140..260）在两级细格里都通。
     expect(findPathDetailed(nav.inflated, { x: 1210, y: 200 }, { x: 1310, y: 200 }).status).toBe('path');
     expect(findPathDetailed(nav.exact, { x: 1210, y: 200 }, { x: 1310, y: 200 }).status).toBe('path');
-    // 右餐椅（1074..1106 × 262..280）：粗格放行的那一段（col 27 = 1080..1120）在精确形状里是椅腿，膨胀细格挡住；扫掠也过不去
-    expect(isPixelWalkable(coarse, 1090, 270)).toBe(true);
-    expect(isPixelWalkable(nav.inflated, 1090, 270)).toBe(false);
-    expect(canOccupy({ x: 1090, y: 270 }, PLAYER, registry.queryMapColliders(HOME_MAP_ID))).toBe(false);
+    // 右餐椅（1090..1122 × 262..280）：粗格 col 28（1120..1160）的格心在精确形状右侧，膨胀细格挡住；扫掠也过不去
+    expect(isPixelWalkable(coarse, 1140, 270)).toBe(true);
+    expect(isPixelWalkable(nav.inflated, 1106, 270)).toBe(false);
+    expect(canOccupy({ x: 1106, y: 270 }, PLAYER, registry.queryMapColliders(HOME_MAP_ID))).toBe(false);
   });
 });
 
@@ -691,8 +691,8 @@ describe('57 号用户反馈：餐桌左半侧进不去', () => {
     const colliders = registry();
     for (const [from, delta, hit] of [
       [{ x: 974, y: 330 }, { x: 60, y: -90 }, 'home_dining'],
-      [{ x: 1090, y: 316 }, { x: 0, y: -60 }, 'home_chair_r'],
-      [{ x: 960, y: 316 }, { x: 0, y: -60 }, 'home_chair_l'],
+      [{ x: 1106, y: 316 }, { x: 0, y: -60 }, 'home_chair_r'],
+      [{ x: 942, y: 316 }, { x: 0, y: -60 }, 'home_chair_l'],
       [{ x: 996, y: 316 }, { x: 0, y: -900 }, 'home_dining'],
     ] as const) {
       const res = sweepMove(from, delta, PLAYER, colliders);
@@ -1192,17 +1192,16 @@ describe('57 号：RoomSimulation 用注册表 + 细格 + 扫掠', () => {
       const atTable = sim.getPlayerPose();
       expect(atTable.y).toBeGreaterThanOrEqual(STOP_Y);
       expect(Math.abs(atTable.x - 996)).toBeLessThan(2);
-      // 沿桌前通道绕到左椅外，再直向上拖过冰箱底部。
-      sim.updateHandHold({ x: 920, y: 316 });
+      // 沿桌前通道绕到左椅外（x=905，避开左餐椅 x=926..958），再直向上拖过冰箱底部（x=897.5..946.5, y=150..174）。
+      sim.updateHandHold({ x: 905, y: 316 });
       walk(150);
-      sim.updateHandHold({ x: 920, y: 150 });
+      sim.updateHandHold({ x: 905, y: 150 });
       walk(400);
       const atFridge = sim.getPlayerPose();
-      // 冰箱落地范围 x 897.5..946.5、y 150..174：停在它下面一个身位；往下沿左侧空地 (x=920) 拉，避开左餐椅 (x=944..976)
       expect(atFridge.y).toBeGreaterThanOrEqual(174 + PLAYER.radius - 0.2);
       expect(atFridge.y).toBeLessThan(200);
       expect(atFridge.x).toBeLessThan(946.5);
-      sim.updateHandHold({ x: 920, y: 340 });
+      sim.updateHandHold({ x: 905, y: 340 });
       walk(400);
       expect(sim.getPlayerPose().y).toBeGreaterThan(300);
       sim.endHandHold();

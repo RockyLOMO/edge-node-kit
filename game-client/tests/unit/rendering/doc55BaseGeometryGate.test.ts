@@ -1,13 +1,13 @@
 /**
- * 55 号 T24「118 个新增与受影响基础几何组 768 相位永久门禁 + 960 颜色 SKU 几何等价证明」：
+ * 55 号 T24「146 个新增与受影响基础几何组 768 相位永久门禁 + 1208 颜色 SKU 几何等价证明」：
  *
  * 覆盖对象（单一来源读生产定义 + real items.json）：
- * - 82 款衣装（dress/skirt/top/hoodie/sweater/outerwear/shorts/pants/overalls/pajamas/onesie/astronaut/explorer/chef/swim/sport）
+ * - 110 款衣装（dress/skirt/top/hoodie/sweater/outerwear/shorts/pants/overalls/pajamas/onesie/astronaut/explorer/chef/swim/sport）
  * - 14 款鞋履（高帮/低帮/玛丽珍/芭蕾平底/短靴/雨靴/凉鞋/拖鞋）
  * - 6 款袜饰（隐形/踝袜/中筒/及膝/过膝/连裤袜）
  * - 16 款头饰（帽子/发箍/发夹/皇冠/蝴蝶结/护耳）
- * 共 118 个可配色基础几何组（展开为 items.json 960 个 SKU），每组实际跑：
- *   2 身形（girl / boy）× 4 朝向（down / up / left / right）× 3 步态（walk / run / skip）× 32 相位 = 768 个真实相位状态（合计 90,624 相位检查）。
+ * 共 146 个可配色基础几何组（展开为 items.json 1208 个 SKU），每组实际跑：
+ *   2 身形（girl / boy）× 4 朝向（down / up / left / right）× 3 步态（walk / run / skip）× 32 相位 = 768 个真实相位状态（合计 112,128 相位检查）。
  * 同时证明同几何组下全部 P01–P08 / P09–P12 颜色 SKU 的真实着色差异与颜色归一化几何 SHA-256 100% 等价，
  * 并核对叠穿隐藏内袖、塞靴筒/阔腿裤分层、`PLAN-55-BASE-GEOMETRY-GATE` 记录同步无漂移。
  */
@@ -23,8 +23,9 @@ import type { BodyType, FacingDir, ItemDef, Look, Outfit } from '../../../src/co
 import { renderCharacter4DirInner, renderCharacterSVG } from '../../../src/renderers/actor/character';
 import { getGarmentSpec } from '../../../src/renderers/actor/clothing';
 import { GARMENT_DESIGNS, SHOE_DESIGNS, SOCK_DESIGNS } from '../../../src/renderers/actor/clothingArt';
+import { splitPaletteSuffix } from '../../../src/renderers/actor/clothingPalettes';
 import { HEADWEAR_DESIGNS } from '../../../src/renderers/actor/headwearArt';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import { expectedGarmentContract, type GarmentExpectation } from '../../dynamic-visual/garmentContract.js';
 import { garmentBindingsOf, parseStrokeSegment, type SleeveStroke } from '../../dynamic-visual/adapters/garment.js';
 import { elbowId, humanViewSelector, readHumanStructure, shoulderId, wristId } from '../../dynamic-visual/adapters/human.js';
@@ -45,7 +46,11 @@ const PRODUCTION_FILES = [
   'game-client/src/renderers/actor/headwearArt.ts',
   'game-client/src/renderers/actor/limbs.ts',
   'game-client/src/renderers/actor/character.ts',
-  'game-client/src/ui/scene/actor/actorGaitRig.ts',
+  'game-client/src/renderers/actor/pantArt.ts',
+  'game-client/src/core/scene/actor/pantGeometry.ts',
+  'game-client/src/renderers/actor/residentDetails.ts',
+  'game-client/src/core/actor/residentStyle.ts',
+  'game-client/tests/probes/rigDomGeometryProbe.ts',
   'game-client/src/core/scene/movement/actorMotion.ts',
   'game-client/src/core/scene/movement/gait.ts',
 ] as const;
@@ -237,7 +242,8 @@ function stripColorsForGeometryProof(svg: string): string {
       .join(`='#${canon}'`);
   }
   return out
-    .replace(/\sdata-(garment|shoe|sock|headwear)="([^"]+)_p(?:0[1-9]|1[0-2])"/gi, ' data-$1="$2"')
+    .replace(/\sdata-(garment|shoe|sock|headwear)="([^"]+)"/gi,
+      (_attr, key: string, id: string) => ` data-${key}="${splitPaletteSuffix(id).baseId}"`)
     .replace(/\s(fill|stroke|stop-color|flood-color|lighting-color)="(?!none\b|transparent\b)[^"]*"/gi, ' $1="COLOR"')
     .replace(/#[0-9a-fA-F]{3,8}\b/g, '#HEX');
 }
@@ -403,11 +409,11 @@ function renderMarkdownReport(records: readonly BaseGeometryGateRecord[], prodFi
   const lines = [
     '# Plan 55 T24 基础几何组永久门禁与 SKU 几何等价证明',
     '',
-    `- **基础几何组数**：\`${records.length}\`（衣装 \`82\` + 鞋履 \`14\` + 袜饰 \`6\` + 头饰 \`16\`）`,
-    `- **覆盖 SKU 总数**：\`${records.reduce((s, r) => s + r.allSkus.length, 0)}\`（含 P01–P08 及礼裙 P09–P12 全配色变体）`,
+    `- **基础几何组数**：\`${records.length}\`（衣装 \`${records.length - 36}\` + 鞋履 \`14\` + 袜饰 \`6\` + 头饰 \`16\`）`,
+    `- **覆盖 SKU 总数**：\`${records.reduce((s, r) => s + r.allSkus.length, 0)}\`（含 P01–P08、礼裙 P09–P12 与居民款 P13–P20 全配色变体）`,
     `- **单组相位门禁口径**：\`2 身形 × 4 向 × 3 步态 × 32 相位 = 768\` 相位状态/组（全量累计 \`${records.reduce((s, r) => s + r.actualRenderResult.passedPhaseStates, 0)}\` 相位检查 100% PASS）`,
     `- **生产代码指纹**：\`${prodFingerprint}\``,
-    `- **动态视觉清单摘要**：\`${manifestDigest}\``,
+    `- **服饰动态用例清单摘要**：\`${manifestDigest}\``,
     '- **完整逐组 JSON 清单**：[plan55-base-geometry-gate.json](assets/plan55-base-geometry-gate.json)',
     '',
     '| 几何组 ID | 品类 | 槽位 | SKU 数 | 相位门禁 | 有袖最大骨长误差 | 颜色等价 SHA-256（前12位） | 视觉审阅状态 |',
@@ -421,21 +427,26 @@ function renderMarkdownReport(records: readonly BaseGeometryGateRecord[], prodFi
   return `${lines.join('\n')}\n`;
 }
 
-describe('55 号 T24：118 个新增/受影响基础几何组 768 相位永久门禁与 960 SKU 等价证明', () => {
-  it('全部 118 组 × 768 相位通过真实 rig / 渲染，全部 960 配色 SKU 几何同构、着色互异且报告一致', async () => {
+describe('55 号 T24：146 个新增/受影响基础几何组 768 相位永久门禁与 1208 SKU 等价证明', () => {
+  it('全部 146 组 × 768 相位通过真实 rig / 渲染，全部 1208 配色 SKU 几何同构、着色互异且报告一致', async () => {
     const groups = collectBaseGroups();
-    expect(groups).toHaveLength(118);
-    expect(groups.reduce((n, g) => n + g.skus.length, 0)).toBe(960);
+    expect(groups).toHaveLength(146);
+    expect(groups.reduce((n, g) => n + g.skus.length, 0)).toBe(1208);
 
     const sampleSet = new Set<string>();
     for (const item of ALL_ITEMS) {
       if (item.geometryId && item.paletteId) sampleSet.add(item.geometryId);
     }
-    expect(sampleSet.size).toBe(118);
+    expect(sampleSet.size).toBe(146);
 
     const prodFingerprint = await visualInputFingerprint(PRODUCTION_FILES, REPO_ROOT);
     const index = readCaseIndex(REPO_ROOT);
-    const manifestDigest = index?.manifest?.sourcesDigest ?? 'unknown';
+    // 只摘要服饰场景（scenario 以 doc55 开头）的 caseHash 集合：改 doc57 轨迹 / 宠物 / 74 号等无关场景不再让几何门禁过期
+    const garmentCaseHashes = (index?.manifest?.cases ?? [])
+      .filter((c) => String(c.scenario ?? '').startsWith('doc55'))
+      .map((c) => String(c.caseHash))
+      .sort();
+    const manifestDigest = garmentCaseHashes.length ? sha256(garmentCaseHashes.join('|')) : 'unknown';
 
     const records: BaseGeometryGateRecord[] = [];
     for (const group of groups) {
@@ -502,8 +513,8 @@ describe('55 号 T24：118 个新增/受影响基础几何组 768 相位永久�
     const payload = JSON.stringify({
       schemaVersion: 1,
       totalGroups: records.length,
-      totalSkus: 960,
-      phaseStatesTotal: 118 * 768,
+      totalSkus: 1208,
+      phaseStatesTotal: 146 * 768,
       productionFingerprint: prodFingerprint,
       manifestDigest,
       records,
@@ -522,9 +533,9 @@ describe('55 号 T24：118 个新增/受影响基础几何组 768 相位永久�
         productionFingerprint: string;
         records: BaseGeometryGateRecord[];
       };
-      expect(committedJson.totalGroups).toBe(118);
-      expect(committedJson.totalSkus).toBe(960);
-      expect(committedJson.phaseStatesTotal).toBe(90624);
+      expect(committedJson.totalGroups).toBe(146);
+      expect(committedJson.totalSkus).toBe(1208);
+      expect(committedJson.phaseStatesTotal).toBe(146 * 768);
       expect(committedJson.productionFingerprint, '生产服饰/运动代码变动后需以 UPDATE_PLAN55_GEOMETRY_GATE=1 更新基线').toBe(prodFingerprint);
       expect(committedJson.records).toEqual(records);
       expect(readFileSync(MD_REPORT_PATH, 'utf8').replace(/\r\n/g, '\n')).toBe(md);

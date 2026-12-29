@@ -59,8 +59,8 @@ describe('Doc 37 M7: 二维可行走梦幻小镇与严格人类/动物分离', (
   });
 
   it('严格人类与动物分离（§12.1）：小镇居民、花束客户与全部解析后的对话 NPC 均为真实人类', () => {
-    // 19 位实名居民都在内容文件里登记为真实人类，各有自己的职业与日程
-    expect(RESIDENT_SCHEDULES).toHaveLength(19);
+    // 25 位实名居民（74 号由 19 扩至 25）都在内容文件里登记为真实人类，各有自己的职业与日程
+    expect(RESIDENT_SCHEDULES).toHaveLength(25);
     for (const schedule of RESIDENT_SCHEDULES) {
       expect(HUMAN_NPC_IDS, schedule.npcId).toContain(schedule.npcId);
       const def = content.npcs.get(schedule.npcId);

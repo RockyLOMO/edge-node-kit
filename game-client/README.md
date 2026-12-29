@@ -24,7 +24,7 @@
 
 ## 技术
 
-Vite 8 + TypeScript 7 + 原生 DOM/SVG/CSS（程序化 SVG）。运行时仅精确锁定 `gsap` 3.15.1、`canvas-confetti` 1.9.4，只经 `src/ui/motion/` 适配器导入（见 [UI](../docs/game/UI.md) §8.1）。
+Vite 8 + TypeScript 7 + 程序化 SVG 美术源 + PixiJS v8 单轨世界渲染（外层 HTML/DOM HUD 与极薄透明命中代理）。运行时精确锁定 `gsap` 3.15.1（只经 `src/ui/motion/motionTimeline.ts` 导入）、`pixi.js` 8.24.0（场景粒子统一 `PixiFxLayer`）与 `canvas-confetti` 1.9.4（庆祝撒花反馈特效，只经 `src/ui/motion/celebration.ts` 动态导入，用户 2026-12-30 保留；见 [UI](../docs/game/UI.md) §8.1）。
 账号、云存档与权威经济/厨房由 `game-server/`（Fastify + 内置 `node:sqlite`）提供：**正式游玩须登录**，联网只走同源 `/api/v1` 与静态素材；IndexedDB 为本机缓存，无统计脚本、浏览器不直连外网。
 
 ## 本地开发

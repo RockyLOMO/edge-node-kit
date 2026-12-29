@@ -33,7 +33,7 @@ import { petLegReach, type PetLegRest } from '../../../src/core/scene/movement/a
 import { PET_ALL_ACTIONS, PET_SPECIES_ACTIONS, PET_SPECIES_GAIT, petActionOfAll } from '../../../src/core/scene/actor/petSpecies';
 import { renderPet4DirInner } from '../../../src/renderers/actor/pets';
 import { motionOn } from '../../../src/ui/feedback';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import { PET_ACTOR_SCALE } from '../../../src/ui/scene/actor/worldActorNode';
 import { loadContent } from '../../helpers.js';
 import { parseFakeSvg } from '../../fakeSvg.js';

@@ -26,7 +26,7 @@ export interface BoutiqueContext {
   closeup(options?:{allowCamera?:boolean}): () => void;
   requestGuest(npcId: string): Promise<boolean>;
   guestWalk(anchorId: string): Promise<boolean>;
-  guestPose(look?: Look): void;
+  guestPose(items: readonly ItemDef[]): void;
   moveStockCart(out: boolean): Promise<boolean>;
   cheerAudience(value: boolean): void;
   reserveAudience(ids: string[]): void;
@@ -36,4 +36,10 @@ export interface BoutiqueContext {
   releaseGuest(): void;
   active(): boolean;
   refresh(): void;
+  /** 76 号单轨：获取当前主世界 PixiWorldRenderer（接 GPU 粒子 / 追光 / 闪光 / 角色容器矩阵动效） */
+  getPixiWorld?: () => import('../../ui/scene/rendering/pixiWorldRenderer').PixiWorldRenderer | null;
+  /** 试衣动作预览：驱动主世界 Pixi ActorPixiRig 原地走/跑步态（null 停止预览） */
+  previewGait?(kind: 'walk' | 'run' | null): void;
+  /** 不透明工作台面板打开时暂停后方世界渲染与提交，关闭时恢复并一次性 flush */
+  setWorldCovered?(covered: boolean): void;
 }

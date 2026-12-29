@@ -247,6 +247,7 @@ export class FootprintLayer {
     this.created += 1;
     const g = document.createElementNS(SVG_NS, 'g');
     g.setAttribute('class', 'footprint');
+    g.setAttribute('data-gpu-subpart', '');
     g.style.display = 'none';
     this.el.appendChild(g);
     return g;
@@ -256,6 +257,7 @@ export class FootprintLayer {
     this.splashCreated += 1;
     const g = document.createElementNS(SVG_NS, 'g');
     g.setAttribute('class', 'water-splash');
+    g.setAttribute('data-gpu-subpart', '');
     g.dataset.kind = 'water_splash';
     g.innerHTML =
       '<ellipse rx="7" ry="3.5" fill="none" stroke="#BAE6FD" stroke-width="1.3"/><ellipse rx="4.2" ry="2.1" fill="none" stroke="#E0F2FE" stroke-width="1"/>';

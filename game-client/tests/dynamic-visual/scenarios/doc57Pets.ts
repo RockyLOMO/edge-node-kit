@@ -78,7 +78,7 @@ export const PET_PRODUCTION_DEPENDENCIES: readonly string[] = [
   'game-client/src/core/scene/movement/animalSolver.ts',
   'game-client/src/core/scene/actor/petSpecies.ts',
   'game-client/src/ui/scene/movement/motionLab.ts',
-  'game-client/src/ui/scene/actor/actorGaitRig.ts',
+  'game-client/src/ui/scene/actor/actorPixiRig.ts',
   'game-client/src/core/scene/movement/actorMotion.ts',
   'game-client/src/core/scene/movement/biomechanics.ts',
   'game-client/src/ui/scene/actor/worldActorNode.ts',

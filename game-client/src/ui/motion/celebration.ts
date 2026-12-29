@@ -1,7 +1,13 @@
+/**
+ * 厨房首次成菜庆祝适配器（76 号 §2.1：底层已切换为 PixiFxLayer GPU 对象池，不再使用 canvas-confetti）。
+ *
+ * 保留 eventId 去重、首次/非回放、root 连接、scope 活跃、motionOn() 与 document.hidden 守卫；
+ * 不再临时创建/销毁 `<canvas>`，粒子统一进共享 Pixi GPU 粒子池，reset 只清本实例 tag 的粒子。
+ */
 import { motionOn } from '../feedback';
 import type { SceneScope } from '../scope';
+import { sharedScreenFx } from '../scene/rendering/pixiScreenFx';
 
-type Confetti = typeof import('canvas-confetti');
 export interface CookingCelebration {
   readonly eventId?: string;
   readonly firstTime: boolean;
@@ -9,36 +15,29 @@ export interface CookingCelebration {
 }
 
 const seen = new Set<string>();
-const COLORS = ['#f8968f', '#91d9bc', '#ffe49a'];
-let modulePromise: Promise<Confetti | null> | undefined;
+const FX_COLORS = [0xf8968f, 0x91d9bc, 0xffe49a, 0xa8d8ff, 0xd8b4fe];
+let instanceSeq = 0;
 
-export function preloadKitchenCelebration(): Promise<Confetti | null> {
-  return modulePromise ??= import('canvas-confetti').then(({ default: confetti }) => confetti, () => {
-    modulePromise = undefined;
-    return null;
-  });
+export function preloadKitchenCelebration(): Promise<unknown> {
+  return sharedScreenFx.preload();
 }
 
 export function createKitchenCelebration(root: HTMLElement, scope: SceneScope) {
-  let instance: ReturnType<Confetti['create']> | undefined;
-  let canvas: HTMLCanvasElement | undefined;
-  let timeout: number | undefined;
-  let generation = 0;
-
-  const reset = () => {
-    generation += 1;
-    if (timeout !== undefined) { window.clearTimeout(timeout); timeout = undefined; }
-    instance?.reset();
-    instance = undefined;
-    canvas?.remove();
-    canvas = undefined;
+  const tag = `kitchen-celebration-${++instanceSeq}`;
+  const reset = (): void => {
+    sharedScreenFx.clear(tag);
   };
   scope.own(reset);
+
   const query = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   if (query) scope.listen(query, 'change', () => { if (!motionOn()) reset(); });
-  const observer = new MutationObserver(() => { if (!motionOn()) reset(); });
-  observer.observe(document.documentElement, { attributeFilter: ['data-motion'] });
-  scope.own(() => observer.disconnect());
+  const observer = typeof MutationObserver !== 'undefined'
+    ? new MutationObserver(() => { if (!motionOn()) reset(); })
+    : null;
+  if (observer && typeof document !== 'undefined') {
+    observer.observe(document.documentElement, { attributeFilter: ['data-motion'] });
+    scope.own(() => observer.disconnect());
+  }
 
   return {
     reset,
@@ -49,29 +48,17 @@ export function createKitchenCelebration(root: HTMLElement, scope: SceneScope) {
       if (seen.size > 256) seen.delete(seen.values().next().value!);
       reset();
       if (!motionOn() || document.hidden) return;
-      const token = generation;
-      const confetti = await preloadKitchenCelebration();
-      if (!confetti || token !== generation || !scope.active || !motionOn() || document.hidden || !root.isConnected) return;
       const bounds = root.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
       const dish = plate.getBoundingClientRect();
-      const normalize = (value: number) => Math.max(0, Math.min(1, value));
-      const y = normalize((dish.top + dish.height * .46 - bounds.top) / bounds.height);
-      canvas = document.createElement('canvas');
-      canvas.className = 'k66-celebration';
-      canvas.dataset.particles = '28';
-      canvas.setAttribute('aria-hidden', 'true');
-      root.append(canvas);
-      instance = confetti.create(canvas, { resize: true, useWorker: false, disableForReducedMotion: true });
-      for (const edge of [0, 1]) {
-        void instance({
-          particleCount: 14, spread: 48, startVelocity: 20, ticks: 45, colors: COLORS,
-          angle: edge === 0 ? 63 : 117,
-          origin: { x: normalize((dish.left + dish.width * (edge ? .88 : .12) - bounds.left) / bounds.width), y },
-        });
-      }
-      timeout = window.setTimeout(reset, 1200);
+      const anchorX = dish.left + dish.width * 0.5;
+      const anchorY = dish.top + dish.height * 0.46;
+      sharedScreenFx.confettiAtClient(anchorX, anchorY, {
+        countPerSide: 14,
+        colors: FX_COLORS,
+        tag,
+        scale: 1.05,
+      });
     },
   };
 }
-

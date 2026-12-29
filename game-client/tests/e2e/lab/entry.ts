@@ -15,7 +15,7 @@ import '../../../src/styles/base.css';
 import '../../../src/styles/scenes.css';
 import { loadContentFromNetwork } from '../../../src/core/content';
 import { bindFashionSamples } from '../../dynamic-visual/scenarios/fashionSamples';
-import { mountMotionLab } from '../../../src/ui/scene/movement/motionLab';
+import { mountMotionLab, setMotionLabDomGeometryProbeFactory } from '../../../src/ui/scene/movement/motionLab';
 
 const app = document.getElementById('app') as HTMLElement;
 const status = document.getElementById('lab-status') as HTMLElement;
@@ -32,6 +32,12 @@ async function boot(): Promise<void> {
     const base = new URL('../', window.location.href).href;
     const content = await loadContentFromNetwork(base);
     bindFashionSamples(content);
+    // 76 号阶段 3：正式 GM /lab/（import.meta.env.VITE_PUBLIC_BUILD === '1'）为纯 Pixi 2.5D 单轨；
+    // 仅非公开测试构建注入 tests/probes 下的 DOM 几何探针供 60 号几何采集（裸 import.meta.env 成员访问使构建期常量折叠彻底移除本分支）。
+    if (import.meta.env.VITE_PUBLIC_BUILD !== '1') {
+      const probeMod = await import('../../probes/rigDomGeometryProbe');
+      setMotionLabDomGeometryProbeFactory((root) => probeMod.createMotionLabDomGeometryProbe(root));
+    }
     mountMotionLab(app, content);
     document.documentElement.dataset.lab = 'ready';
   } catch (error) {

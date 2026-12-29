@@ -4,7 +4,7 @@ import { GAIT_SPECS, type GaitKind } from '../../../src/core/scene/movement/gait
 import type { FacingDir, Look } from '../../../src/core/types';
 import { renderCharacter4DirInner } from '../../../src/renderers/actor/character';
 import { GARMENT_DESIGNS, garmentDesignOf } from '../../../src/renderers/actor/clothingArt';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import { freshSave, loadContent } from '../../helpers';
 
 const content = loadContent();

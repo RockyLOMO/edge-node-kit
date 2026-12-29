@@ -5,9 +5,6 @@ import { hasBothHandsFree, physicalOfSave, type EquipmentSlot } from '../../core
 import { makeId, Rng } from '../../core/rng';
 import type { BoutiqueStation } from '../../core/scene/boutique/boutiqueMap';
 import { boutiqueWindowLooks, WINDOW_LOOK_NAMES } from '../../core/scene/boutique/windowLooks';
-import { ActorMotionController } from '../../core/scene/movement/actorMotion';
-import { humanFootprintKindOf } from '../../core/scene/movement/footsteps';
-import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../core/scene/navigation/spatialAnchors';
 import type { Expression, FacingDir, ItemDef, Pose } from '../../core/types';
 import { renderCharacter4DirInner } from '../../renderers/actor/character';
 import { renderPetSVG } from '../../renderers/actor/pets';
@@ -16,10 +13,10 @@ import type { BoutiqueContext } from '../../scenes/boutique/context';
 import { h, mount, svgNode } from '../../ui/dom';
 import { openOutfitPresetsModal } from '../../ui/actor/outfitPresets';
 import { candyBtn, motionOn, openModal, showSuccessToast, toast } from '../../ui/feedback';
-import { nearestWorkbenchTarget } from '../../ui/interaction/workbenchPointer';
-import { ActorGaitRig } from '../../ui/scene/actor/actorGaitRig';
+import { nearestWorkbenchTarget, type WorkbenchPointerSample } from '../../ui/interaction/workbenchPointer';
 import { fittingBench } from './fittingBench';
 import { fittingSteps } from './fittingSteps';
+import { sharedScreenFx } from '../../ui/scene/rendering/pixiScreenFx';
 import { owns, type Shopping } from './shopping';
 
 type FittingOptions =
@@ -39,9 +36,9 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
     (item.price>0||owns(game,item)));
   let direction=0, expression:Expression='smile', pose:Pose='stand';
   let hugging=false;
-  let cycle: 'walk'|'run'|'twirl'|undefined;
-  let began=0, travel=0, selected:ItemDef|undefined;
-  let rig:ActorGaitRig|undefined, controller=new ActorMotionController();
+  let cycle: 'twirl' | undefined;
+  let began=0, lastTwirlStep=-1, poseToken=0;
+  let selected:ItemDef|undefined;
   let sort='any';
   const model=h('button',{class:'btq-reflection',type:'button','data-grab':'mirror','aria-label':'Mirror 试衣镜'});
   const mirror=h('div',{class:'btq-mirror'},model);
@@ -49,42 +46,48 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
   const props=h('div',{class:'btq-clips'});
   const lookbook=boutiqueWindowLooks(game.s,game.content);
   const pet=game.content.petDef(game.s.pet.kind);
-  const footKind=()=>humanFootprintKindOf(trial.look.outfit,game.content);
-  let gaitFeet=footKind();
-  if (room) scope.own(()=>{room.move(0);room.release();});
-  scope.own(ctx.runtime.onTick(dt=>{
-    if (!cycle || !rig) return;
+  // 76 号试衣帘：帘布视觉层（pointer-events:none）与透明抓握按钮分离，让开合/拉合不再被按钮背景遮挡模特
+  const pleats=h('div',{class:'btq-pleats'});
+  const curtainTag=h('span',{class:'btq-curtain-tag'},label('Pull to reveal · 拉帘看新造型','✨'));
+  const curtainVeil=h('div',{class:'btq-curtain-veil','aria-hidden':'true'},pleats,curtainTag);
+  const handle=h('button',{type:'button',class:'btq-curtain','data-grab':'curtain','aria-label':'Pull the curtain 拉开试衣帘'});
+  let curtainHandleInDom=true;
+  let curtainRatio=0;
+  let curtainTween:{cancel():void}|null=null;
+  if (room) scope.own(()=>{room.move(0);room.release();ctx.previewGait?.(null);});
+  scope.own(()=>{curtainTween?.cancel();});
+
+  // 面板内仅做四向视图切换与 GSAP 弹性反馈；真实 2.5D 步态/动作在主世界 Pixi ActorPixiRig 上呈现（单轨，不再跑 DOM 关节补丁）
+  scope.own(ctx.runtime.onTick(()=>{
+    if (!cycle) return;
     const elapsed=ui.clock-began;
     if (elapsed>1100 || !motionOn()) {
-      cycle=undefined; rig.apply(null,directions[direction]);return;
+      cycle=undefined;
+      setFacing(direction);
+      return;
     }
     if (cycle==='twirl') {
       const turn=Math.floor(elapsed/245)%4;
-      if (turn!==direction) setFacing(turn);
-      return;
+      if (turn!==lastTwirlStep) { lastTwirlStep=turn; direction=turn; syncFacingDom(); }
     }
-    travel+=dt*(cycle==='walk'?ACTOR_WALK_SPEED:ACTOR_JOG_SPEED)/1000;
-    controller.advance({key:'fitting',kind:gaitFeet,moving:true,visible:true,surface:'indoor_tile',
-      gait:cycle,x:travel,y:0},ui.clock);
-    rig.apply(controller.state,directions[direction]);
   }));
-  function setFacing(index:number) {
-    direction=(index+4)%4;
-    if (direction && hugging) {hugging=false;paint();return;}
+  function syncFacingDom() {
     const svg=model.querySelector('svg');
     svg?.setAttribute('data-facing',directions[direction]);
     svg?.querySelector('.char-flip')?.setAttribute('transform',direction===3?'translate(320 0) scale(-1 1)':'translate(0 0)');
+  }
+  function setFacing(index:number) {
+    direction=(index+4)%4;
+    if (direction && hugging) {hugging=false;paint();return;}
+    syncFacingDom();
   }
   function paint() {
     const look=trial.look;
     const art=renderCharacter4DirInner(look,game.content,{pose,expression,equippedBags:shop.previewEquipment(),
       ...(hugging?{gesture:'hug_teddy' as const,heldPet:{...game.s.pet,accessory:trial.petAccessory??game.s.pet.accessory}}:{})});
-    const svg=svgNode(`<svg viewBox="0 0 320 400" class="character-svg room-character">
-      <g class="char-flip"><g class="char-anim"><g data-actor-scale=".33">${art}</g></g></g></svg>`);
+    const svg=svgNode(`<svg viewBox="0 0 320 400" class="character-svg room-character" data-facing="${directions[direction]}">
+      <g class="char-flip" transform="${direction===3?'translate(320 0) scale(-1 1)':'translate(0 0)'}"><g class="char-anim"><g data-actor-scale=".33">${art}</g></g></g></svg>`);
     mount(model,svg);
-    rig=new ActorGaitRig(svg);
-    controller=new ActorMotionController();
-    gaitFeet=footKind();
     setFacing(direction);
     const missing=trial.missing;
     if (missing.length) model.append(h('span',{class:'btq-paper-tag','data-boutique-unpaid':missing.length},
@@ -93,16 +96,34 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
       svgNode(renderPetSVG(game.s.pet.kind,pet,{accessory:trial.petAccessory,color:game.s.pet.color,happy:true,size:112}))));
   }
   function animate(kind:'walk'|'run'|'twirl'|'wave'|'wink'|'pet') {
-    cycle=undefined; direction=0;
+    cycle=undefined;
+    const myToken=++poseToken;
+    ctx.previewGait?.(null);
     const {grips}=trial.snapshot;
     hugging=kind==='pet' && hasBothHandsFree(physicalOfSave(game.s)) && !grips.left_hand && !grips.right_hand;
     pose=kind==='wave'?'wave':kind==='pet'&&!hugging?'sit':'stand';
     expression=kind==='wink'?'wink':'happy';
     paint();
-    if (kind==='walk'||kind==='run'||kind==='twirl') {
-      began=ui.clock;travel=0;cycle=kind;
-      if (!motionOn()) {setFacing(kind==='twirl'?2:1);cycle=undefined;}
-    } else motion.serve(model);
+    if (kind==='walk'||kind==='run') {
+      // 主世界 Pixi 2.5D ActorPixiRig 原地播放走/跑真步态；面板内给弹性微动反馈
+      direction=0; setFacing(0);
+      if (motionOn()) ctx.previewGait?.(kind); else ctx.previewGait?.(null);
+      motion.serve(model);
+      scope.after(1500,()=>{ if (myToken===poseToken && ui.active()) ctx.previewGait?.(null); });
+    } else if (kind==='twirl') {
+      if (!motionOn()) { setFacing(2); ctx.pose('twirl'); scope.after(300,()=>{ if (ui.active()) ctx.pose(); }); }
+      else {
+        began=ui.clock; lastTwirlStep=-1; cycle='twirl';
+        ctx.pose('twirl');
+        scope.after(1120,()=>{ if (myToken!==poseToken || !ui.active()) return; cycle=undefined; ctx.pose('stand'); });
+      }
+    } else {
+      motion.serve(model);
+      if (kind==='wave'||kind==='pet') {
+        ctx.pose(kind==='wave'?'wave':'sit');
+        scope.after(1250,()=>{ if (myToken===poseToken && ui.active()) ctx.pose(); });
+      }
+    }
     game.speakActionSpeech(kind==='twirl'?'boutique-actions-turn-2':'boutique-actions-pose-1');
   }
   function start(item:ItemDef) {
@@ -192,7 +213,7 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
       ...(selected && rail.some(i=>i.id===selected!.id)?[candyBtn(label('Return','放回'),'cream',()=>{
         trial.returnSample(selected!.id);selected=undefined;ctx.refresh();draw();
       })]:[]));
-    mount(center,mirror);
+    mount(center,...room ? (curtainHandleInDom ? [mirror,curtainVeil,handle] : [mirror,curtainVeil]) : [mirror]);
     mount(props,...clips);
     paint();
     const missing=trial.missing.filter(item=>!basket.has(item.id));
@@ -214,9 +235,10 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
       ...([['walk','Walk','走一走'],['run','Run','跑一跑'],['twirl','Twirl','转圈'],['wave','Wave','挥手'],['wink','Wink','眨眼']] as const)
         .map(([id,en,zh])=>candyBtn(label(en,zh),'cream',()=>animate(id),{'data-boutique-pose':id})),
       ...(!room&&pet?[candyBtn(label('Together','和宠物一起'),'cream',()=>animate('pet'),{'data-boutique-pose':'pet'})]:[]),
-      candyBtn(label(room?'Open curtain':'Done',room?'拉开帘子':'完成'),'pink',close));
+      candyBtn(label(room?'Done & step out':'Done',room?'完成并走出':'完成'),'pink',close));
     ui.onHold(source=>saveClip(source.slice(5) as Clip,true));
     ui.onSample(s=>{
+      if (room && s.source==='curtain') { handleCurtainSample(s); return; }
       if (s.phase==='move'&&s.source.startsWith('sample:')&&!ui.prop.childElementCount) {
         const item=game.content.item(s.source.slice(7));
         if (item) ui.prop.append(svgNode(renderItemIconSVG(item,80)));
@@ -232,23 +254,71 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
       }
     });
   }
+  function applyCurtainVisual(ratio:number) {
+    curtainRatio=ratio;
+    const clamped=Math.max(0,Math.min(1,ratio));
+    pleats.style.width=`${15+clamped*85}%`;
+    curtainTag.style.opacity=String(Math.max(0,Math.min(1,(clamped-0.45)*2)));
+    if (room) room.move(clamped);
+  }
+  function handleCurtainSample(s:WorkbenchPointerSample) {
+    if (!room || s.source!=='curtain') return;
+    curtainContact=contactTransition(curtainContact,{type:s.phase,at:s.at,...s.point},(state,input)=>
+      input.type==='tap'?1:input.type==='down'?0:Math.max(0,Math.min(1,(input.x-state.origin.x)/420)));
+    const done=s.phase==='tap'||s.phase==='up';
+    const ratio=done&&!curtainClosed(curtainContact.data)?0:curtainContact.data;
+    curtainTween?.cancel();
+    if (!done) {
+      applyCurtainVisual(ratio);
+      if (s.phase==='cancel') {
+        curtainTween=ui.motion.tweenValue(curtainRatio,0,320,r=>applyCurtainVisual(r),'power2.out');
+      }
+      return;
+    }
+    if (curtainClosed(ratio)) {
+      // 拉上帘子：先把帘布拉合遮满（E2E 立即看到 [data-grab="curtain"] 移除），随后 GSAP 弹性拉开并绽放星光变身
+      curtainHandleInDom=false;
+      applyCurtainVisual(ratio);
+      draw();
+      room.move(1);
+      game.speakActionSpeech('boutique-actions-curtain-1');
+      const myToken=++poseToken;
+      curtainTween=ui.motion.tweenValue(curtainRatio,1,160,v=>applyCurtainVisual(v),'power2.in');
+      scope.after(170,()=>{
+        if (!ui.active() || myToken!==poseToken) return;
+        // 弹性拉开帘布（back.out 软布过冲）
+        curtainTween=ui.motion.tweenValue(1,0,460,v=>applyCurtainVisual(v),'back.out(1.35)');
+        motion.transition(mirror);
+        ctx.previewGait?.(null);
+        ctx.pose('twirl');
+        scope.after(1150,()=>{ if (myToken===poseToken && ui.active()) ctx.pose('stand'); });
+        // 星光变身绽放：镜子前方屏幕 GPU 星光 + 主世界 PixiFxLayer 变身粒子 + 柔金闪光
+        const mr=mirror.getBoundingClientRect();
+        sharedScreenFx.transformBurstAtClient(mr.left+mr.width*0.5, mr.top+mr.height*0.44);
+        const pw=ctx.getPixiWorld?.();
+        if (pw) {
+          const pn=ctx.stage.querySelector('svg [data-entity="player"]');
+          const ownerSvg=pw.worldSvg;
+          if (pn && ownerSvg) {
+            const b=pn.getBoundingClientRect(), sRect=ownerSvg.getBoundingClientRect(), vb=ownerSvg.viewBox.baseVal;
+            const wx=vb.x+((b.left+b.width*0.5-sRect.left)/Math.max(1,sRect.width))*vb.width;
+            const wy=vb.y+((b.top-sRect.top)/Math.max(1,sRect.height))*vb.height;
+            pw.worldFx.emitTransformBurst(wx,wy+20);
+          }
+          pw.playFlash(0xfff2cf,0.3,260);
+        }
+      });
+      return;
+    }
+    // 拉到一半松手：弹性收回打开，帘子手柄保留可继续拉
+    curtainHandleInDom=true;
+    draw();
+    curtainTween=ui.motion.tweenValue(curtainRatio,0,320,r=>applyCurtainVisual(r),'back.out(1.4)');
+  }
+  let curtainContact=createContact(0);
   if (room) {
-    const pleats=h('div',{class:'btq-pleats'});
-    const handle=h('button',{type:'button',class:'btq-curtain','data-grab':'curtain'},pleats,
-      label('Pull the pink curtain →','向右拉上粉色帷幕'));
-    mount(center,handle);
-    mount(bottom,label('Pull across or tap to close.','拉动或者点一下帘子，就能试衣服了。'));
-    let contact=createContact(0);
-    ui.onSample(s=>{
-      if (s.source!=='curtain') return;
-      contact=contactTransition(contact,{type:s.phase,at:s.at,...s.point},(state,input)=>
-        input.type==='tap'?1:input.type==='down'?0:Math.max(0,Math.min(1,(input.x-state.origin.x)/420)));
-      const done=s.phase==='tap'||s.phase==='up';
-      const ratio=done&&!curtainClosed(contact.data)?0:contact.data;
-      pleats.style.width=`${15+ratio*85}%`; room.move(ratio);
-      if (!done || !curtainClosed(ratio)) return;
-      room.move(1);game.speakActionSpeech('boutique-actions-curtain-1');draw();motion.transition(mirror);
-    });
+    applyCurtainVisual(0);
+    draw();
   } else if ('item' in options) start(options.item);
   else draw();
 }

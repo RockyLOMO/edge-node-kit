@@ -25,7 +25,7 @@ import type { GaitKind } from '../../../src/core/scene/movement/gait';
 import { humanFootprintKindOf, type FootprintKind } from '../../../src/core/scene/movement/footsteps';
 import { renderCharacter4DirInner } from '../../../src/renderers/actor/character';
 import { motionOn } from '../../../src/ui/feedback';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig } from '../../probes/rigDomGeometryProbe';
 import { HUMAN_ART, WORLD_ACTOR_SCALE } from '../../../src/ui/scene/actor/worldActorNode';
 import { loadContent } from '../../helpers.js';
 import { parseFakeSvg } from '../../fakeSvg.js';

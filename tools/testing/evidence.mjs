@@ -1,10 +1,11 @@
 import { verificationCoverage } from './verify-options.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { arch, platform, release } from 'node:os';
 import { dirname, join } from 'node:path';
+import { repoRuntimeForGitDir } from '../agent/state.mjs';
 import {
   DEFAULT_CHANNEL, browserIdentityClass, browserIdentityProblems, executableVersion as browserExecutableVersion,
   probeBrowserIdentity, readPlaywrightLock, resolveBrowserPolicy,
@@ -493,7 +494,32 @@ export function evidenceKey(plan, context) {
 }
 
 export function reportRoot(plan) {
-  return join(plan.repoId, 'agent-runtime', 'reports');
+  return join(repoRuntimeForGitDir(plan.repoId), 'reports');
+}
+
+/** 本机 verify 报告保留策略：只清理超过 minAgeMs 且超出最近 keep 个名额的旧 run 目录；不动 evidence 索引与活跃/新目录 */
+export function pruneReports(reportsDir, { keep = 30, minAgeMs = 24 * 3600 * 1000, now = Date.now(), exclude = [] } = {}) {
+  let entries;
+  try { entries = readdirSync(reportsDir, { withFileTypes: true }); } catch { return []; }
+  const skip = new Set([...exclude, 'evidence']);
+  const candidates = [];
+  for (const e of entries) {
+    if (!e.isDirectory() || skip.has(e.name)) continue;
+    try {
+      const st = statSync(join(reportsDir, e.name));
+      candidates.push({ name: e.name, mtimeMs: st.mtimeMs });
+    } catch { /* 被并发清理则跳过 */ }
+  }
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const removed = [];
+  for (const item of candidates.slice(Math.max(0, keep))) {
+    if (now - item.mtimeMs < minAgeMs) continue;
+    try {
+      rmSync(join(reportsDir, item.name), { recursive: true, force: true });
+      removed.push(item.name);
+    } catch { /* 占用中目录不强删 */ }
+  }
+  return removed;
 }
 
 export function writeReport(path, document) {

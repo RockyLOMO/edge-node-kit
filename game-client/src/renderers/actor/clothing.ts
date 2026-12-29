@@ -3,7 +3,7 @@
  *
  * 衣服从骨骼节点走，不往人物身上盖一张站姿静态图：
  * - 袖片 = 手臂两段（肩→肘、肘→腕）上的「描边子段」，和皮肤手臂用同一组关节坐标，
- *   由 ActorGaitRig 每帧同步更新（屈肘时前臂袖片跟着前臂走）；
+ *   由步态骨骼帧每帧同步更新（屈肘时前臂袖片跟着前臂走）；
  * - 裤管 = 大腿 / 小腿骨骼节点里的同形裤筒（和袜筒、靴筒同一个机制），另有一片骨盆部的腰臀片盖住裤腰；
  * - 躯干、裙摆、外套衣身才是不随关节旋转的静态片（躯干本身不绕关节转）。
  *
@@ -38,6 +38,7 @@ import {
   fashionOrnament,
   garmentDesignOf,
   headwearArt,
+  mixGarmentHex,
   skirtArt,
   strapsBibArt,
   torsoArt,
@@ -256,7 +257,7 @@ export function usesModernClothingPipeline(outfit: Partial<Record<ClothingSlot, 
   return false;
 }
 
-// ───────────────────── 绑定到骨骼的服饰部件（由 character.ts 放进 rig 节点，由 actorGaitRig 每帧更新） ─────────────────────
+// ───────────────────── 绑定到骨骼的服饰部件（由 character.ts 放进骨骼节点，由步态解算帧每帧同步） ─────────────────────
 
 /**
  * 一段袖片：手臂某一段（上臂 = 肩→肘，前臂 = 肘→腕）上的描边子段 [a, b]（0..1）。
@@ -275,6 +276,8 @@ export interface SleeveLayerSpec {
   readonly garmentId: string;
   readonly layer: 'inner' | 'outer';
   readonly strokes: readonly SleeveStrokeSpec[];
+  /** 同源暗一阶外轮廓色（来自服饰配色 c.shade，供 Pixi 动态手臂描边复用，不影响 2D SVG 输出） */
+  readonly outline?: string;
 }
 
 /** 一节裤筒：盖在大腿或小腿矩形上、比皮肤宽一点的同形圆角矩形 */
@@ -314,6 +317,8 @@ export interface LegTubeSpec {
   readonly gather?: boolean;
   /** 拼布：这一节的下半段换色（拼布短裤） */
   readonly colorblock?: string;
+  /** 裤片外轮廓线色（比主色深一档，双腿交叠处不会切出白痕） */
+  readonly edge?: string;
 }
 
 /** 腰臀片：盖住两条裤筒的顶端（骨盆不随腿转） */
@@ -455,26 +460,28 @@ function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: strin
     const cuff = (end: number) => [Math.max(0, end - .105), end] as const;
     strokes = [...strokes, S(edge, body.width+.6, body.fore ? [0,0] : cuff(body.upper[1]), body.fore ? cuff(body.fore[1]) : null)];
   }
-  return { garmentId, layer, strokes: [S(WHITE, body.width + 1.4, body.upper, body.fore), ...strokes] };
+  return { garmentId, layer, outline: c.shade, strokes: [S(WHITE, body.width + 1.4, body.upper, body.fore), ...strokes] };
 }
 
 function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): LegwearSpec | null {
   if (d.legs === 'none' || d.legs === 'skirt') return null;
   const shorts = d.legs === 'shorts' || d.legs === 'long_shorts' || d.legs === 'briefs';
   const relaxed = d.fit === 'relaxed';
-  const padX = relaxed ? 6.5 : d.fit === 'wide' ? 5 : d.fit === 'slim' ? 1 : d.fit === 'bubble' ? 4.5 : 2;
+  // 裤筒只比皮肤腿略宽一圈：直筒/贴身款贴合腿型，宽松款留松量但不宽成灯笼或裙摆（doc66 要求 relaxed 宽于对应 fitted 且比 wide 宽）
+  const padX = relaxed ? 3.5 : d.fit === 'wide' ? 2.5 : d.fit === 'slim' ? 1.2 : d.fit === 'bubble' ? 3 : d.fit === 'jogger' ? 2.2 : d.fit === 'cuffed' ? 1.8 : 1.6;
   const outline = d.fit === 'slim' ? c.shade : WHITE;
-  const strokeWidth = d.fit === 'slim' ? 1.2 : 2;
+  const strokeWidth = d.fit === 'slim' ? 1.2 : 1.4;
   const cover = shortsCoverOf(d);
   const opening = relaxed ? { opening: c.shade } : {};
-  const edge = d.fashion?.edge;
-  const customHem = edge ? { cuff:{ fill:edge === 5 ? c.shade : c.accent, height:edge === 1 ? 2 : 4 },
-    ...(edge === 3 ? {gather:true} : {}) } : {};
+  const edgeW = { edge: c.shade };
+  const fashionEdge = d.fashion?.edge;
+  const customHem = fashionEdge ? { cuff:{ fill:fashionEdge === 5 ? c.shade : c.accent, height:fashionEdge === 1 ? 2 : 4 },
+    ...(fashionEdge === 3 ? {gather:true} : {}) } : {};
 
   /** 腰头：口袋、抽绳、搭襻按款式来；打底裤（hip = none）没有腰头和纽扣 */
   const hipOf = (): HipSpec => ({
     ...(d.fashion?.ornament ? { ornament: fashionOrnament(d.fashion, d.fashion.ornament === 2 ? 160 : 145, 288) } : {}),
-    fill: c.primary, stroke: WHITE, strokeWidth: 2,
+    fill: c.primary, stroke: WHITE, strokeWidth: 1.6,
     ...(d.hip === 'none' ? {} : { waistband: c.shade, button: GOLD }),
     ...(d.hip === 'drawstring' ? { drawstring: true } : {}),
     ...(d.hip === 'tab' ? { tab: c.accent } : {}),
@@ -510,7 +517,8 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
       overBoot: false,
       thigh: {
         fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 0, cover,
-        ...(d.fit === 'cuffed' ? { cuff: { fill: c.accent, height: 6 } } : {}),
+        ...edgeW,
+        ...(d.fit === 'cuffed' ? { cuff: { fill: mixGarmentHex(c.primary, c.shade, 0.38), height: 4.5 } } : {}),
         ...(d.fit === 'bubble' ? { gather: true } : {}),
         ...opening,
         ...deco('thigh'),
@@ -524,10 +532,11 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   return {
     garmentId,
     overBoot: !tuck,
-    thigh: { fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 2, cover: 1, ...deco('thigh') },
+    thigh: { fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 2, cover: 1, ...edgeW, ...deco('thigh') },
     shin: {
-      fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 2, padBottom: 8, topAboveKnee: 2,
+      fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 2, padBottom: 5.5, topAboveKnee: 2,
       cover: tuck ? 0.78 : 1,
+      ...edgeW,
       ...(d.fit === 'cuffed' ? { cuff: { fill: c.accent, height: 9 } } : {}),
       ...(d.fit === 'jogger' ? { cuff: { fill: c.shade, height: 6 } } : {}),
       ...opening,
@@ -538,12 +547,12 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   };
 }
 
-/** 短裤盖到大腿的多少：长裤款的短裤长一些，运动短裤最短 */
+/** 短裤盖到大腿的多少：4 分 / 中长短裤到膝上留出一截大腿，普通短裤盖大腿中上段（不短成三角内裤） */
 function shortsCoverOf(d: GarmentDesignEntry): number {
-  if (d.legs === 'briefs') return 0.3;
-  if (d.legs === 'long_shorts') return d.fit === 'wide' ? 0.74 : 0.66;
-  if (d.fit === 'bubble') return 0.5;
-  return d.length === 'short' ? 0.46 : d.length === 'long' ? 0.62 : 0.52;
+  if (d.legs === 'briefs') return 0.38;
+  if (d.legs === 'long_shorts') return d.fit === 'wide' ? 0.61 : 0.65;
+  if (d.fit === 'bubble') return 0.52;
+  return d.length === 'short' ? 0.53 : d.length === 'long' ? 0.64 : 0.63;
 }
 
 /**

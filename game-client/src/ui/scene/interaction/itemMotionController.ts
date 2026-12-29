@@ -4,11 +4,10 @@
  */
 import type { Vec2 } from '../../../core/home/roomNav';
 import type { InFlightItemGuard } from '../../../core/scene/interaction/containerTransfer';
-import { smoothstep01 } from '../../../core/scene/supermarket/cartGlide';
 import type { SceneRenderer } from '../rendering/sceneRenderer';
 import type { SceneScope } from '../../scope';
 import { motionOn } from '../../feedback';
-import { createKeyframeSampler, type SceneEffectClock } from '../../motion/workbenchMotion';
+import { createItemTravelSampler, type SceneEffectClock } from '../../motion/motionTimeline';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -40,20 +39,21 @@ interface ActiveTravel {
   readonly opts: ItemMotionOptions;
   readonly startedMs: number;
   readonly durationMs: number;
-  readonly sampler: ReturnType<typeof createKeyframeSampler>;
+  readonly sampler: ReturnType<typeof createItemTravelSampler>;
   readonly handle: ActiveMotionHandle;
   proxy: SVGGElement | null;
   renderedTransform: string;
 }
 
-function proxyTransform(opts: ItemMotionOptions, phase: number, animated: boolean, node: SVGGElement): string {
-  const eased = opts.motionStyle === 'roll' ? smoothstep01(phase) : 1 - (1 - phase) ** 3;
-  const x = opts.from.x + (opts.to.x - opts.from.x) * eased;
-  const arc = opts.motionStyle === 'roll' ? 0 : animated ? Math.max(0, opts.arcHeight ?? 0) : 0;
-  const y = opts.from.y + (opts.to.y - opts.from.y) * eased - 4 * phase * (1 - phase) * arc;
+function proxyTransform(
+  opts: ItemMotionOptions,
+  sample: { readonly x: number; readonly yLift: number; readonly scale: number },
+  node: SVGGElement,
+): string {
+  const x = opts.from.x + (opts.to.x - opts.from.x) * sample.x;
+  const y = opts.from.y + (opts.to.y - opts.from.y) * sample.x - sample.yLift;
   opts.depthRenderer?.updatePartDepth(node, y);
-  const scale = arc > 0 ? 1 + Math.sin(phase * Math.PI) * .14 : 1;
-  return `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(3)})`;
+  return `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${sample.scale.toFixed(3)})`;
 }
 
 export class ItemMotionController {
@@ -61,6 +61,11 @@ export class ItemMotionController {
   private readonly active = new Map<string, ActiveTravel>();
   private clockMs = 0;
   private preview: SVGGElement | null = null;
+  private previewOwnerSvg: SVGSVGElement | null = null;
+  private pixiIntegration: {
+    readonly preview: (artworkSvg: string | null, point: Vec2 | null) => void;
+    readonly hitsDrop: (owner: Element, point: { clientX: number; clientY: number }) => boolean;
+  } | null = null;
 
   constructor(
     private readonly scope: SceneScope,
@@ -85,6 +90,15 @@ export class ItemMotionController {
     }
   }
 
+  /** 76 号单轨：绑定 GPU drag-preview 预览与纯数学投放命中（未绑定的测试环境保持原 DOM 逻辑不变） */
+  setPixiIntegration(integration: {
+    readonly preview: (artworkSvg: string | null, point: Vec2 | null) => void;
+    readonly hitsDrop: (owner: Element, point: { clientX: number; clientY: number }) => boolean;
+  } | null): void {
+    this.pixiIntegration = integration;
+    if (!integration) this.clearPreview();
+  }
+
   /** A held item is a disposable FX proxy, never an inventory transfer or a new clock. */
   beginPreview(artworkSvg: string, point: Vec2): boolean {
     this.clearPreview();
@@ -95,20 +109,31 @@ export class ItemMotionController {
     node.setAttribute('pointer-events', 'none');
     node.setAttribute('opacity', '.88');
     node.innerHTML = artworkSvg;
+    const gpu = this.pixiIntegration;
+    if (gpu) {
+      // 保留极薄透明 DOM 代理节点承载 data-* / E2E 断言（display:none 让 Pixi nodeView 立即跳过且零纹理重烘），真实预览走 GPU drag-preview 矩阵
+      node.style.display = 'none';
+    }
     this.fxLayer.append(node);
-    this.fxLayer.ownerSVGElement?.setAttribute('data-dragging-item', '');
+    this.previewOwnerSvg = this.fxLayer.ownerSVGElement;
+    this.previewOwnerSvg?.setAttribute('data-dragging-item', '');
     this.preview = node;
     this.movePreview(point);
     return true;
   }
 
   movePreview(point: Vec2): void {
+    if (this.pixiIntegration && this.preview) {
+      this.pixiIntegration.preview(null, point);
+      return;
+    }
     this.preview?.setAttribute('transform', `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)})`);
   }
 
   /** Browser hit testing accounts for overlay panels, other instances, foreground occlusion and room clips. */
   hitsDropSurface(owner: Element, point: Pick<PointerEvent, 'clientX' | 'clientY'>): boolean {
     if (!this.preview?.isConnected || !owner.isConnected) return false;
+    if (this.pixiIntegration) return this.pixiIntegration.hitsDrop(owner, point);
     // 2.5D 深度层里同伴/店员的身体热区会短暂压在自家车斗上方，不应拦截投放；
     // 弹窗、按钮、墙体与货架设施等其它遮挡仍按原顺序拦截，且只认 owner 内不小于 48px 的投放面。
     for (const el of document.elementsFromPoint(point.clientX, point.clientY)) {
@@ -122,6 +147,7 @@ export class ItemMotionController {
   }
 
   clearPreview(): void {
+    if (this.pixiIntegration) this.pixiIntegration.preview(null, null);
     if (!this.preview) return;
     this.preview.ownerSVGElement?.removeAttribute('data-dragging-item');
     this.preview.remove();
@@ -154,7 +180,7 @@ export class ItemMotionController {
     const durationMs = animated ? Math.max(80, Number.isFinite(opts.durationMs) ? opts.durationMs : 80) : 45;
     const travel: ActiveTravel = {
       opts, startedMs: this.clockMs, durationMs,
-      sampler: createKeyframeSampler(durationMs),
+      sampler: createItemTravelSampler(durationMs, { arcHeight: opts.arcHeight, motionStyle: opts.motionStyle }),
       handle: { itemKey: opts.itemKey, token: opts.token, cancel: () => this.finish(travel, false) },
       proxy: null, renderedTransform: '',
     };
@@ -201,8 +227,8 @@ export class ItemMotionController {
     const proxy = entry.proxy;
     if (!proxy || !this.fxLayer) return;
     const elapsed = this.clockMs - entry.startedMs;
-    const phase = animated ? entry.sampler.sample(elapsed, true) : 1;
-    const transform = proxyTransform(entry.opts, phase, animated, proxy);
+    const curve = entry.sampler.sample(elapsed, animated);
+    const transform = proxyTransform(entry.opts, curve, proxy);
     if (entry.renderedTransform !== transform) {
       entry.renderedTransform = transform;
       proxy.setAttribute('transform', transform);

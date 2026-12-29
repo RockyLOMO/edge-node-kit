@@ -6,6 +6,7 @@
 import { Child, h, mount } from './dom';
 import { bilingual } from './education/bilingual';
 import { renderIconSVG } from '../renderers/icons';
+import { SceneScope } from './scope';
 
 export type ToastKind = 'info' | 'gentle' | 'success';
 
@@ -215,8 +216,7 @@ export function closeAllModals(): void {
   while (stack.length) closeModal(stack[stack.length - 1]);
 }
 
-// ───────────────────── 粒子特效 ─────────────────────
-const DEFAULT_SYMBOLS = ['✨', '⭐️', '💖', '🌸', '🌟'];
+// ───────────────────── 粒子特效（76 号：统一 PixiFxLayer GPU 对象池，删除 DOM emoji 粒子） ─────────────────────
 
 const systemReducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -226,11 +226,9 @@ export function motionOn(): boolean {
   return document.documentElement.dataset.motion !== 'off' && !systemReducedMotion();
 }
 
-/** 在某个元素（或页面坐标）周围绽开一圈星光 */
-export function burst(target: Element | { x: number; y: number }, symbols: string[] = DEFAULT_SYMBOLS, count = 14): void {
+/** 在某个元素（或页面坐标）周围绽开一圈星光（GPU Pixi 粒子；symbols 参数仅为旧调用签名兼容保留） */
+export function burst(target: Element | { x: number; y: number }, _symbols?: string[], count = 14): void {
   if (!motionOn()) return;
-  const layer = document.getElementById('fx-layer');
-  if (!layer) return;
   let x: number;
   let y: number;
   if (target instanceof Element) {
@@ -241,37 +239,103 @@ export function burst(target: Element | { x: number; y: number }, symbols: strin
     x = target.x;
     y = target.y;
   }
-  if (layer.childElementCount > 140) return; // 低端设备保护：太多了就不再加
-  for (let i = 0; i < count; i++) {
-    const p = document.createElement('div');
-    p.className = 'fx-particle';
-    p.textContent = symbols[i % symbols.length];
-    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-    const dist = 55 + Math.random() * 95;
-    p.style.left = `${x}px`;
-    p.style.top = `${y}px`;
-    p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
-    p.style.setProperty('--dy', `${Math.sin(angle) * dist - 30}px`);
-    p.style.setProperty('--rot', `${Math.random() * 140 - 70}deg`);
-    layer.appendChild(p);
-    window.setTimeout(() => p.remove(), 1150);
-  }
+  void import('./scene/rendering/pixiScreenFx')
+    .then(({ sharedScreenFx }) => { sharedScreenFx.burstAtClient(x, y, { count }); })
+    .catch(() => undefined);
 }
 
+/** 全屏轻庆祝（GPU Pixi 彩纸与星光；取代旧往 #fx-layer 塞 emoji <div> 的实现） */
 export function celebrate(): void {
   if (!motionOn()) return;
-  burst({ x: window.innerWidth * 0.5, y: window.innerHeight * 0.42 }, ['✨', '🎉', '⭐️', '💖', '👑', '🌸'], 24);
+  const x = window.innerWidth * 0.5;
+  const y = window.innerHeight * 0.42;
+  void import('./scene/rendering/pixiScreenFx')
+    .then(({ sharedScreenFx }) => {
+      sharedScreenFx.burstAtClient(x, y, { count: 24, kinds: ['star', 'heart', 'petal'] });
+      sharedScreenFx.confettiAtClient(x, y + 40, { countPerSide: 10 });
+    })
+    .catch(() => undefined);
 }
 
-// ───────────────────── 金币飞向顶部栏 ─────────────────────
+// ───────────────────── 金币飞向顶部栏（GSAP motionTimeline 暂停时间线 + HUD 可见时钟采样） ─────────────────────
 const COIN_FLY = renderIconSVG('coin', 24);
 const HUD_BUMP_MS = 450;
 /** 最后一批金币落进徽章的时刻；在此之前星星币数字变了也不单独弹跳，免得弹两次 */
 let landingAt = 0;
 
+type HudGsap = typeof import('./motion/motionTimeline') extends { preloadMotionTimeline: () => Promise<infer R> } ? NonNullable<R> : never;
+
+interface ActiveHudTimeline {
+  timeline: { totalTime(t: number, suppressEvents?: boolean): unknown; kill(): void };
+  context: { revert(): void } | null;
+  durationSec: number;
+  elapsedSec: number;
+  clean: () => void;
+}
+
+let hudScope: SceneScope | null = null;
+let hudRaf: { pause(): void; resume(): void } | null = null;
+const activeHudTimelines: ActiveHudTimeline[] = [];
+
+function ensureHudMotion(): void {
+  if (hudScope) return;
+  hudScope = new SceneScope();
+  const raf = hudScope.raf((dtMs) => {
+    const step = Math.max(0, Math.min(100, Number.isFinite(dtMs) ? dtMs : 16.67)) / 1000;
+    for (let i = activeHudTimelines.length - 1; i >= 0; i -= 1) {
+      const item = activeHudTimelines[i]!;
+      if (!motionOn()) {
+        item.context?.revert();
+        item.timeline.kill();
+        activeHudTimelines.splice(i, 1);
+        item.clean();
+        continue;
+      }
+      item.elapsedSec += step;
+      if (item.elapsedSec >= item.durationSec) {
+        item.timeline.totalTime(item.durationSec, true);
+        item.context?.revert();
+        item.timeline.kill();
+        activeHudTimelines.splice(i, 1);
+        item.clean();
+      } else {
+        item.timeline.totalTime(item.elapsedSec, true);
+      }
+    }
+    if (activeHudTimelines.length === 0) hudRaf?.pause();
+  }, { pauseWhenHidden: true, pauseWhenOverlay: false });
+  raf.pause();
+  hudRaf = raf;
+  hudScope.own(() => { activeHudTimelines.length = 0; });
+}
+
+function runHudTimeline(durationSec: number, build: (gsap: HudGsap, tl: ReturnType<HudGsap['timeline']>) => void, clean: () => void): void {
+  ensureHudMotion();
+  const entry: ActiveHudTimeline = { timeline: { totalTime: () => undefined, kill: () => undefined }, context: null, durationSec, elapsedSec: 0, clean };
+  let built = false;
+  void import('./motion/motionTimeline')
+    .then(({ preloadMotionTimeline }) => preloadMotionTimeline())
+    .then((lib) => {
+      if (!lib || entry.elapsedSec >= durationSec || !activeHudTimelines.includes(entry)) return;
+      const tl = lib.timeline({ paused: true });
+      const ctx = lib.context(() => { build(lib, tl); });
+      entry.timeline = tl;
+      entry.context = ctx;
+      entry.elapsedSec = 0;
+      tl.totalTime(0, true);
+      built = true;
+      hudRaf?.resume();
+    })
+    .catch(() => undefined);
+  void built;
+  if (entry.elapsedSec === 0) activeHudTimelines.push(entry);
+  hudRaf?.resume();
+}
+
 /**
  * 奖励发放时，从触发位置（页面坐标）飞出几枚星星币，落进顶部栏的星星币徽章，并让徽章弹一下。
  * 关闭了动效（家长的设置或系统的「减少动效」）时什么都不做。
+ * 动效表现由 GSAP 暂停时间线在 HUD 可见时钟上采样（无独立 CSS @keyframes 补间）。
  */
 export function flyCoinsToHud(originX: number, originY: number, count = 5): void {
   if (!motionOn()) return;
@@ -283,9 +347,10 @@ export function flyCoinsToHud(originX: number, originY: number, count = 5): void
   const rect = target.getBoundingClientRect();
   const txBase = rect.left + rect.width / 2;
   const tyBase = rect.top + rect.height / 2;
-  // 低端设备保护：和粒子用同一个上限
-  if (fx.childElementCount > 140) return;
+  if (fx.querySelectorAll('.fx-coin-fly').length > 28) return;
   const coins = Math.min(count, 7);
+  const nodes: HTMLElement[] = [];
+  const fromPoints: Array<{ sx: number; sy: number }> = [];
   for (let i = 0; i < coins; i++) {
     const coin = document.createElement('span');
     coin.className = 'fx-coin-fly';
@@ -293,20 +358,31 @@ export function flyCoinsToHud(originX: number, originY: number, count = 5): void
     const sy = originY + (Math.random() - 0.5) * 28;
     coin.style.left = `${sx}px`;
     coin.style.top = `${sy}px`;
-    coin.style.setProperty('--tx', `${txBase - sx}px`);
-    coin.style.setProperty('--ty', `${tyBase - sy}px`);
-    coin.style.animationDelay = `${i * 55}ms`;
-    // 金币用项目自己的矢量图标：老设备上没有「硬币」表情的字形
+    coin.style.animation = 'none';
+    coin.style.transform = 'translate(0px, 0px)';
     coin.innerHTML = COIN_FLY;
     fx.appendChild(coin);
-    window.setTimeout(() => coin.remove(), 900 + i * 55);
+    nodes.push(coin);
+    fromPoints.push({ sx, sy });
   }
-  // 最后一枚币落进徽章时弹一下
   landingAt = Date.now() + 560 + (coins - 1) * 55;
-  window.setTimeout(() => {
+  const totalSec = (560 + (coins - 1) * 55) / 1000;
+  runHudTimeline(totalSec, (_lib, tl) => {
+    nodes.forEach((node, i) => {
+      const { sx, sy } = fromPoints[i]!;
+      const dx = txBase - sx;
+      const dy = tyBase - sy;
+      const at = (i * 55) / 1000;
+      tl.fromTo(node, { x: 0, y: 0, scale: 0.9, opacity: 0.95 }, {
+        x: dx * 0.45, y: dy * 0.42 - 34, scale: 1.08, opacity: 1, duration: 0.24, ease: 'power2.out', immediateRender: false,
+      }, at).to(node, { x: dx, y: dy, scale: 0.72, opacity: 0.2, duration: 0.3, ease: 'power2.in' }, at + 0.24);
+    });
+  }, () => {
     landingAt = 0;
+    for (const node of nodes) node.remove();
     bumpCoinHud();
-  }, 560 + (coins - 1) * 55);
+  });
+  void fromPoints;
 }
 
 /** 从某个控件（刚点的按钮）中心飞出金币 */
@@ -321,15 +397,19 @@ export function coinsLanding(): boolean {
   return Date.now() < landingAt;
 }
 
-/** 让顶部栏的星星币徽章弹一下（关闭动效时什么都不做） */
+/** 让顶部栏的星星币徽章弹一下（关闭动效时什么都不做；GSAP 采样回弹 + is-bump 标记） */
 export function bumpCoinHud(): void {
   if (!motionOn()) return;
   const target =
     document.querySelector<HTMLElement>('[data-open-wallet="true"]') ??
     document.querySelector<HTMLElement>('[data-hud="coins"]')?.closest<HTMLElement>('.stat-badge');
   if (!target) return;
-  target.classList.remove('is-bump');
-  void target.offsetWidth;
   target.classList.add('is-bump');
-  window.setTimeout(() => target.classList.remove('is-bump'), HUD_BUMP_MS + 60);
+  runHudTimeline(HUD_BUMP_MS / 1000, (lib, tl) => {
+    void lib;
+    tl.fromTo(target, { scale: 1.18 }, { scale: 1, duration: HUD_BUMP_MS / 1000, ease: 'elastic.out(1, 0.5)', immediateRender: false });
+  }, () => {
+    target.classList.remove('is-bump');
+    target.style.transform = '';
+  });
 }

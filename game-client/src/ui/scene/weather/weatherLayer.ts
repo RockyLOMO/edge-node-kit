@@ -10,6 +10,7 @@
  */
 import type { WeatherFxPlan } from '../../../core/scene/weather/weatherFx';
 import { svgUid } from '../../../renderers/uid';
+import { setAttrIfChanged } from '../rendering/sceneRenderer';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const WEATHER_RAIN_MAX = 160;
@@ -42,14 +43,23 @@ export interface WeatherClip {
   readonly h: number;
 }
 
+/** 76 号：GPU 环境雨雪强度（0..1 归一化发射率，由 PixiFxLayer.setAmbient 消费） */
+export interface WeatherAmbientRates {
+  readonly rain?: number;
+  readonly snow?: number;
+}
+
 export class WeatherLayer {
   readonly el: SVGSVGElement;
   private readonly uid = svgUid();
   private readonly clipRect: SVGRectElement;
   private readonly fogBand: SVGRectElement;
   private readonly morningBand: SVGRectElement;
-  /** 镜头平移只改这一层的 translate */
+  /** 全屏时整层跟随镜头；有世界裁切区时只有雨雪跟随，雾和裁切区固定。 */
   private readonly followGroup: SVGGElement;
+  private readonly particleGroup: SVGGElement;
+  private following?: SVGGElement;
+  private clip?: WeatherClip;
   private readonly rainGroup: SVGGElement;
   private readonly snowGroup: SVGGElement;
   private readonly fogGroup: SVGGElement;
@@ -64,7 +74,10 @@ export class WeatherLayer {
   private snowSpeed = 40;
   private viewW = 580;
   private viewH = 360;
+  private fallHeight = NaN;
   private planKey = '';
+  private ambientSink?: (rates: WeatherAmbientRates) => void;
+  private lastAmbient: WeatherAmbientRates = {};
 
   constructor(parent: HTMLElement, private readonly seed = 1, cls = 'weather-layer') {
     const clipId = `wlClip_${this.uid}`;
@@ -89,13 +102,35 @@ export class WeatherLayer {
     this.morningGroup.appendChild(this.morningBand);
     this.rainGroup = make<SVGGElement>('g', { class: 'wl-rain' });
     this.snowGroup = make<SVGGElement>('g', { class: 'wl-snow' });
-    this.followGroup = make<SVGGElement>('g', { class: 'wl-follow' });
-    this.followGroup.append(this.rainGroup, this.snowGroup);
+    this.particleGroup = make<SVGGElement>('g', { class: 'wl-particles' });
+    this.particleGroup.append(this.rainGroup, this.snowGroup);
     const precip = make<SVGGElement>('g', { class: 'wl-precip', 'clip-path': clipOf });
-    precip.appendChild(this.followGroup);
-    root.append(defs, this.fogGroup, this.morningGroup, precip);
+    precip.appendChild(this.particleGroup);
+    this.followGroup = make<SVGGElement>('g', { class: 'wl-follow' });
+    this.followGroup.append(this.fogGroup, this.morningGroup, precip);
+    root.append(defs, this.followGroup);
+    root.style.setProperty('--wl-top', `${MARGIN_TOP.toFixed(1)}px`);
+    root.style.setProperty('--wl-sway', `${SNOW_SWAY.toFixed(1)}px`);
     this.el = root;
     parent.appendChild(root);
+  }
+
+  /**
+   * 76 号：绑定 GPU 环境粒子汇（PixiFxLayer.setAmbient）后，雨雪改由 Pixi GPU 对象池在世界坐标绘制，
+   * DOM 层不再创建/动画任何雨滴雪花节点，也不再铺浓雾洗灰；仅保留轻雾呼吸与 wl-follow 视口变换契约。
+   */
+  setAmbientSink(sink: ((rates: WeatherAmbientRates) => void) | null): void {
+    this.ambientSink = sink ?? undefined;
+    this.particleGroup.style.display = this.ambientSink ? 'none' : '';
+    if (this.ambientSink) {
+      for (const line of this.drops) line.parentElement?.remove();
+      for (const dot of this.flakes) (dot.parentNode?.parentElement as SVGGElement | null)?.remove();
+      this.drops.length = 0;
+      this.flakes.length = 0;
+      this.rainOn = 0;
+      this.snowOn = 0;
+    }
+    this.ambientSink?.(this.lastAmbient);
   }
 
   /** 这一帧画面上有多少颗粒子（显示中的雨滴 + 雪花） */
@@ -109,32 +144,53 @@ export class WeatherLayer {
     const resized = w !== this.viewW || h !== this.viewH;
     this.viewW = w;
     this.viewH = h;
-    this.el.setAttribute('viewBox', `${num(x)} ${num(y)} ${num(w)} ${num(h)}`);
-    this.followGroup.setAttribute('transform', `translate(${num(x)} ${num(y)})`);
-    const c = clip ?? { x, y, w, h };
-    this.clipRect.setAttribute('x', num(c.x));
-    this.clipRect.setAttribute('y', num(c.y));
-    this.clipRect.setAttribute('width', num(c.w));
-    this.clipRect.setAttribute('height', num(c.h));
-    // 天气雾铺满裁切区；晨雾贴着下半部分（草地 / 道路上浮一层）
-    this.fogBand.setAttribute('x', num(c.x));
-    this.fogBand.setAttribute('y', num(c.y));
-    this.fogBand.setAttribute('width', num(c.w));
-    this.fogBand.setAttribute('height', num(c.h));
-    this.morningBand.setAttribute('x', num(c.x));
-    this.morningBand.setAttribute('y', num(c.y + c.h * 0.32));
-    this.morningBand.setAttribute('width', num(c.w));
-    this.morningBand.setAttribute('height', num(c.h * 0.68));
-    const fallY = h + MARGIN_TOP + MARGIN_BOTTOM;
-    this.el.style.setProperty('--wl-fall-y', `${fallY.toFixed(1)}px`);
-    this.el.style.setProperty('--wl-top', `${MARGIN_TOP.toFixed(1)}px`);
-    this.el.style.setProperty('--wl-sway', `${SNOW_SWAY.toFixed(1)}px`);
-    this.rainGroup.style.setProperty('--wl-drift', `${(-fallY * RAIN_DRIFT).toFixed(1)}px`);
-    this.rainGroup.style.setProperty('--wl-speed', `${(fallY / (this.rainSpeed * UNIT_PER_PX)).toFixed(3)}s`);
-    this.snowGroup.style.setProperty('--wl-speed', `${(fallY / (this.snowSpeed * UNIT_PER_PX)).toFixed(2)}s`);
+    const dx = num(x), dy = num(y);
+    setAttrIfChanged(this.el, 'viewBox', `${dx} ${dy} ${num(w)} ${num(h)}`);
+    const following = clip ? this.particleGroup : this.followGroup;
+    if (following !== this.following) {
+      this.following?.removeAttribute('transform');
+      this.following = following;
+    }
+    setAttrIfChanged(following, 'transform', `translate(${dx} ${dy})`);
+    // 全屏的雾与裁切框共享视口局部坐标，不随每一步平移重建 clipPath。
+    if (clip) this.setClip(clip.x, clip.y, clip.w, clip.h);
+    else this.setClip(0, 0, w, h);
+    if (this.fallHeight !== h) this.setFall(this.rainSpeed, this.snowSpeed);
     if (resized && this.planKey) {
       this.setRain(this.rainOn, this.rainSize);
       this.setSnow(this.snowOn, this.snowSize);
+    }
+  }
+
+  private setClip(x: number, y: number, w: number, h: number): void {
+    const old = this.clip;
+    if (old && old.x === x && old.y === y && old.w === w && old.h === h) return;
+    this.clip = { x, y, w, h };
+    for (const rect of [this.clipRect, this.fogBand, this.morningBand]) {
+      const morning = rect === this.morningBand;
+      setAttrIfChanged(rect, 'x', num(x));
+      setAttrIfChanged(rect, 'y', num(morning ? y + h * 0.32 : y));
+      setAttrIfChanged(rect, 'width', num(w));
+      setAttrIfChanged(rect, 'height', num(morning ? h * 0.68 : h));
+    }
+  }
+
+  /** 首次视口可能正好等于默认尺寸，天气计划也可能先于视口到达。 */
+  private setFall(rainSpeed: number, snowSpeed: number): void {
+    const resized = this.fallHeight !== this.viewH;
+    const fallY = this.viewH + MARGIN_TOP + MARGIN_BOTTOM;
+    if (resized) {
+      this.fallHeight = this.viewH;
+      this.el.style.setProperty('--wl-fall-y', `${fallY.toFixed(1)}px`);
+      this.rainGroup.style.setProperty('--wl-drift', `${(-fallY * RAIN_DRIFT).toFixed(1)}px`);
+    }
+    if (resized || this.rainSpeed !== rainSpeed) {
+      this.rainSpeed = rainSpeed;
+      this.rainGroup.style.setProperty('--wl-speed', `${(fallY / (rainSpeed * UNIT_PER_PX)).toFixed(3)}s`);
+    }
+    if (resized || this.snowSpeed !== snowSpeed) {
+      this.snowSpeed = snowSpeed;
+      this.snowGroup.style.setProperty('--wl-speed', `${(fallY / (snowSpeed * UNIT_PER_PX)).toFixed(2)}s`);
     }
   }
 
@@ -144,21 +200,28 @@ export class WeatherLayer {
     this.planKey = plan.key;
     this.el.dataset.weather = plan.rain && plan.snow ? 'sleet' : plan.rain ? 'rain' : plan.snow ? 'snow' : plan.fog > 0 || plan.morningFog > 0 ? 'fog' : 'clear';
     this.el.dataset.particles = String(plan.particles);
-    const fallY = this.viewH + MARGIN_TOP + MARGIN_BOTTOM;
-    // 雨
+    this.setFall(plan.rain?.speed ?? 240, plan.snow?.speed ?? 40);
+    // 雨（GPU 模式下计算与 PixiFxLayer 存活时长匹配的发射率：rain*110/s * 1.2s = count，snow*32/s * 7s = count）
     const rain = plan.rain;
-    this.rainSpeed = rain?.speed ?? 240;
-    this.rainGroup.style.setProperty('--wl-speed', `${(fallY / (this.rainSpeed * UNIT_PER_PX)).toFixed(3)}s`);
     this.rainGroup.style.setProperty('--wl-opacity', String(rain?.opacity ?? 0));
-    this.rainGroup.style.setProperty('--wl-drift', `${(-fallY * RAIN_DRIFT).toFixed(1)}px`);
     this.rainGroup.classList.toggle('is-on', Boolean(rain));
-    this.setRain(rain?.count ?? 0, rain?.size ?? 0);
     // 雪
     const snow = plan.snow;
-    this.snowSpeed = snow?.speed ?? 40;
-    this.snowGroup.style.setProperty('--wl-speed', `${(fallY / (this.snowSpeed * UNIT_PER_PX)).toFixed(2)}s`);
     this.snowGroup.style.setProperty('--wl-opacity', String(snow?.opacity ?? 0));
     this.snowGroup.classList.toggle('is-on', Boolean(snow));
+    if (this.ambientSink) {
+      this.lastAmbient = {
+        rain: rain ? Math.min(1.4, (rain.count / 132) * (0.85 + (rain.size ?? 12) * 0.012)) : 0,
+        snow: snow ? Math.min(1.5, snow.count / 224) : 0,
+      };
+      this.ambientSink(this.lastAmbient);
+      this.fogGroup.style.opacity = (plan.fog * 0.28).toFixed(3);
+      this.morningGroup.style.opacity = (plan.morningFog * 0.24).toFixed(3);
+      this.el.classList.toggle('is-foggy', plan.fog > 0 || plan.morningFog > 0);
+      return;
+    }
+    this.lastAmbient = {};
+    this.setRain(rain?.count ?? 0, rain?.size ?? 0);
     this.setSnow(snow?.count ?? 0, snow?.size ?? 0);
     // 雾：透明度直接写在组上，CSS 给 3 秒过渡
     this.fogGroup.style.opacity = plan.fog.toFixed(3);
@@ -222,6 +285,8 @@ export class WeatherLayer {
   }
 
   dispose(): void {
+    if (this.ambientSink) this.ambientSink({ rain: 0, snow: 0 });
+    this.ambientSink = undefined;
     this.el.remove();
     this.drops.length = 0;
     this.flakes.length = 0;

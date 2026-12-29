@@ -4,7 +4,7 @@ import type { Vec2 } from '../../core/home/roomNav';
 export const MARKET_LIGHT = {
   shadow: '#ba765e',
   shadowOpacity: .18,
-  shadowX: 3,
+  shadowX: 0,
   shadowY: 4,
   outline: '#d99162',
   highlight: '#fffaf0',

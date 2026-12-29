@@ -78,13 +78,31 @@ test('客厅泰迪熊抱抱与背向沙发朝电视坐姿遮挡 @home', async ({
   await sofa.dispatchEvent('click');
   await expect(seated).toHaveCount(0, { timeout: scaledTimeout('UI_READY', 8_000) });
 
-  // 点客厅泰迪熊 → 单动作直接执行 Hug，期间原家具隐藏、主角双手抱熊，结束后原家具恢复
+  // 点客厅泰迪熊 → 单动作直接执行 Hug，期间原家具隐藏、主角双手抱熊，结束后原家具恢复。
+  // 抱抱手势窗口固定 1.5s，慢帧软件渲染 CI 上 CDP 轮询间隔可达 ~0.8s，等第 84 行返回后再启动 20s 轮询可能已错过窗口；
+  // 改在点击前于页面内挂 30ms 定时器 + MutationObserver，亲眼见证「抱熊标记存在期间泰迪 computed visibility 为 hidden」，断言强度不降。
+  await page.evaluate(() => {
+    const w = window as unknown as { __teddyHiddenDuringHug?: boolean; __teddyWitnessStop?: () => void };
+    w.__teddyHiddenDuringHug = false;
+    const check = () => {
+      const el = document.querySelector('.furn[data-id="welcome_teddy"]');
+      if (el && getComputedStyle(el).visibility === 'hidden' && document.querySelector('[data-hug-teddy="true"]')) {
+        w.__teddyHiddenDuringHug = true;
+      }
+    };
+    const mo = new MutationObserver(check);
+    mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    const iv = window.setInterval(check, 30);
+    w.__teddyWitnessStop = () => { mo.disconnect(); window.clearInterval(iv); };
+    check();
+  });
   const teddy = page.locator('.furn[data-id="welcome_teddy"]');
   await teddy.dispatchEvent('click');
   await expect(page.locator('[data-hug-teddy="true"]:visible')).toBeVisible({ timeout: scaledTimeout('ACTOR_ARRIVED', 15_000) });
-  await expect(teddy).toHaveCSS('visibility', 'hidden');
+  await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __teddyHiddenDuringHug?: boolean }).__teddyHiddenDuringHug)), { timeout: scaledTimeout('UI_READY', 5_000) }).toBe(true);
   await expect(page.locator('[data-hug-teddy="true"]')).toHaveCount(0, { timeout: scaledTimeout('UI_READY', 5_000) });
   await expect(teddy).toHaveCSS('visibility', 'visible');
+  await page.evaluate(() => (window as unknown as { __teddyWitnessStop?: () => void }).__teddyWitnessStop?.());
 });
 
 test('54 T18/T16/T19：Motion Lab 实时运动测量、结构化证据导出、35 行为与 point 第 10 种握法 @motion-lab', async ({ page }) => {

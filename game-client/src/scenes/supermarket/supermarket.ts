@@ -16,10 +16,11 @@ import { formatMinuteOfDay } from '../../../../shared/clock/worldSchedule';
 import type { Game } from '../../game';
 import type { Scene } from '../../ui/shell';
 import { adaptiveLevelOf } from '../../core/education/difficulty';
-import { humanPresetLook, resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
+import { resolveEffectiveNpcLook } from '../../core/actor/humanLooks';
 import { marketVisitorTalk } from '../../core/scene/supermarket/marketVisitorPlan';
 import { MARKET_SHELF_CAPACITY, expandClerkCargoSkus } from '../../core/scene/supermarket/marketNpcWork';
-import { MARKET_GATE_OPENINGS, MARKET_NPC_STANDS, MARKET_RESTROOM_STALLS, marketRoomsAt, restroomGenderAt, type MarketRoom } from '../../core/scene/supermarket/marketLayout';
+import { MARKET_CHECKOUT_WORKSPACE, MARKET_GATE_OPENINGS, MARKET_NPC_STANDS, MARKET_RESTROOM_STALLS, MARKET_STATION_LAYOUT, marketRoomsAt, restroomGenderAt, type MarketRoom } from '../../core/scene/supermarket/marketLayout';
+import { PixiDropHitBridge } from '../../ui/scene/interaction/pixiDropHitBridge';
 import { MARKET_STAFF, MARKET_STAFF_IDS } from '../../core/scene/actor/npcSchedules';
 import { HOME_INDOOR_PROFILE } from '../../core/scene/actor/indoorActorProfile';
 import { actorWorldBounds } from '../../ui/scene/actor/worldActorNode';
@@ -123,7 +124,7 @@ import { showWorldBubble } from '../../ui/interaction/worldBubble';
 import { bindIndoorControls, indoorGroundTap } from '../../ui/scene/interaction/indoorControls';
 import { createItemOutlines } from '../../ui/scene/interaction/itemOutlines';
 import { ItemMotionController } from '../../ui/scene/interaction/itemMotionController';
-import { createSceneOpacityPulse } from '../../ui/motion/workbenchMotion';
+import { createSceneOpacityPulse } from '../../ui/motion/motionTimeline';
 import { createVisibleTimedState } from '../../ui/scene/service/serviceEvents';
 import { mountMarketForeground, syncMarketFocus } from '../../ui/scene/supermarket/marketForeground';
 import { SceneZoneNavigation } from '../../ui/scene/navigation/sceneZoneNavigation';
@@ -139,6 +140,8 @@ import { diningSeatMenuActionIds, diningTableTapMode, marketSeatSpecForStation, 
 import { checkoutShoppingBagFee } from '../../core/inventory/inventory';
 import { SceneVoiceQueue } from '../../ui/scene/voice/voiceQueue';
 import { registerMapOverviewProvider } from '../../ui/scene/navigation/mapOverview';
+import { observeObject } from '../../ui/scene/interaction/observeObject';
+import { residentQuestActions } from '../../ui/scene/interaction/residentQuestActions';
 import { registerSceneStatusSource, type SceneStatus } from '../../ui/scene/sceneStatusSlot';
 import { createSceneServiceHost } from '../../ui/scene/service/serviceRuntime';
 import { createServiceProjectionBinding, type ServiceProjectionBinding } from '../../ui/scene/service/serviceProjection';
@@ -475,15 +478,15 @@ export function supermarketScene(game: Game): Scene {
     closeOverlays();
     releaseStationToken();
     runtime.actions.cancelActor('player', 'cancel');
-    // 其他在店的人（来采购的实名居民、匿名顾客）：走近打招呼
+    // 走近这位居民，再根据此刻的购物路线或工作状态打招呼。
     const line = game.content.npcs.get(id)?.hello[0];
-    if (view.kind === 'resident') void game.emit({ type: 'talk', npc: id });
     sim.approachNpc(id, {
       walkTo: (target, onArrive, onCancel) => sim.walkPlayerTo(target, { onArrive, onCancel }),
       onArrive: (live) => {
+        if (live.kind === 'resident') void game.emit({ type: 'talk', npc: id });
         const activity = live.placement.kind === 'act' ? live.placement.leg : null;
-        const visitor = marketVisitorTalk(id, live.activity, activity?.kind === 'act' ? activity.at.anchorId : undefined);
-        if (visitor) {
+        if (worldNpcs.marketRouteOf(id)) {
+          const visitor = marketVisitorTalk(live.activity, activity?.kind === 'act' ? activity.at.anchorId : undefined);
           showBubbleAt(live.x, live.y - MARKET_HEAD_OFFSET, visitor.en, visitor.zh, '💬', 'npc-talk');
         } else if (MARKET_STAFF_IDS.includes(id)) {
           showBubbleAt(live.x, live.y - MARKET_HEAD_OFFSET, 'Take your time! Shout if you need a hand.', '慢慢逛，需要帮忙叫我一声哦！', '😊', 'staff');
@@ -639,6 +642,11 @@ export function supermarketScene(game: Game): Scene {
     onNpcTap,
     keepStaffAtPost: (id) => id === manager.id && (leoApproachActive || waitLeoAtPost || checkoutLocked || objectMenu.targetId === 'checkout_counter'),
   });
+
+  // 76 号单轨：小物品持握预览走 GPU drag-preview，购物车篮投放走 SpatialHitResolver 纯数学查询（废除每帧 elementsFromPoint）
+  const pixiDropBridge = new PixiDropHitBridge(() => sim.getRenderer().getPixiWorld());
+  pixiDropBridge.bindItemMotion(itemMotion);
+  scope.own(() => pixiDropBridge.dispose());
 
   // 57 号 H-07：超市全部站点、SKU 挑选、阿阳接洽、门户统一切入公共交互生命周期
   marketInteraction = new InteractionLifecycle({
@@ -1424,6 +1432,33 @@ export function supermarketScene(game: Game): Scene {
     });
   };
 
+  let coinFlySeq = 0;
+  const flyCoinsToWallet = () => {
+    const pw = sim.getRenderer().getPixiWorld();
+    const svg = sim.getRenderer().getPixiWorld()?.worldSvg;
+    if (!pw || !svg) return;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    // 右上角钱包按钮区域屏幕坐标 → 世界坐标
+    const walletPt = new DOMPoint(Math.min(window.innerWidth - 270, window.innerWidth * 0.78), 52).matrixTransform(ctm.inverse());
+    const start = { x: MARKET_CHECKOUT_WORKSPACE.handoff.x, y: MARKET_CHECKOUT_WORKSPACE.handoff.y - 16 };
+    const seq = ++coinFlySeq;
+    const coinArt = '<circle cx="0" cy="0" r="11" fill="#FFD86B" stroke="#C98A2B" stroke-width="2.4"/><circle cx="0" cy="0" r="7.2" fill="none" stroke="#FFF3B8" stroke-width="1.6"/><text x="0" y="4" text-anchor="middle" font-size="11" font-weight="900" fill="#A96B1E">★</text>';
+    for (let i = 0; i < 5; i += 1) {
+      const dx = (i - 2) * 7;
+      itemMotion.play({
+        itemKey: `wallet-coin:${seq}:${i}`, token: coinFlySeq * 100 + i,
+        artworkSvg: coinArt,
+        from: { x: start.x + dx, y: start.y - (i % 2) * 8 },
+        to: { x: walletPt.x + (i - 2) * 3, y: walletPt.y + (i % 2) * 3 },
+        durationMs: 520 + i * 55, arcHeight: 46,
+        onComplete: () => {
+          if (i === 4) for (let k = 0; k < 5; k += 1) pw.worldFx.emitSparkle(walletPt.x + (Math.random() - 0.5) * 28, walletPt.y + (Math.random() - 0.5) * 20);
+        },
+      });
+    }
+  };
+
   const startRealCheckout = (
     lines: readonly PricedCartLine[],
     packing: CheckoutPackingPlan,
@@ -1466,6 +1501,9 @@ export function supermarketScene(game: Game): Scene {
         customerSession = null;
         exitPermit = 'paid';
         game.audio.sparkle();
+        flyCoinsToWallet();
+        const pwNow = sim.getRenderer().getPixiWorld();
+        pwNow?.worldFx.emitConfetti({ x: MARKET_CHECKOUT_WORKSPACE.handoff.x, y: MARKET_CHECKOUT_WORKSPACE.handoff.y - 30 }, { tag: 'market-checkout' });
         showSuccessToast('结账成功！还车后可以从出口回小镇。', 3800);
         syncStatusSlot();
         draw();
@@ -1580,7 +1618,9 @@ export function supermarketScene(game: Game): Scene {
   // ── 老板阿阳互动菜单（结账 / 空车放行 / 入职 / 选岗 / 离职） ──
   const openLeoMenu = () => {
     openMenu(() => {
-      const actions: ObjectMenuAction[] = [];
+      const actions: ObjectMenuAction[] = sim.staffAtPost(manager.id, manager.post)
+        ? residentQuestActions(game, 'supermarket', manager.id, { runtime, renderer: sim.getRenderer() })
+        : [];
       if (role === 'customer') {
         if (totalCartCount() > 0) {
           actions.push({
@@ -1761,6 +1801,20 @@ export function supermarketScene(game: Game): Scene {
       cartTransfers.delete(itemKey);
       draw();
     };
+    const onArrive = () => {
+      finish();
+      // 车篮落位果冻微震 + 星点尘埃（76 号 GSAP + PixiFxLayer）
+      const pw = sim.getRenderer().getPixiWorld();
+      if (!pw) return;
+      const land = adding ? cargo : shelf;
+      pw.worldFx.emitDust(land.x, land.y + 4);
+      for (let k = 0; k < 3; k += 1) pw.worldFx.emitSparkle(land.x + (k - 1) * 9, land.y - 8);
+      if (adding) {
+        const playerRoot = sim.getRenderer().getNode('player');
+        const cartCont = playerRoot ? pw.getEntityJuiceNodeByDomRoot(playerRoot.querySelector('[data-shopping-cart]')) : null;
+        if (cartCont) pw.motion.squish(cartCont, 'tap');
+      }
+    };
     itemMotion.play({
       itemKey, token,
       artworkSvg: skuTransferArt(skuId, icon),
@@ -1768,7 +1822,7 @@ export function supermarketScene(game: Game): Scene {
       to: adding ? cargo : shelf,
       durationMs: 260,
       arcHeight: 13,
-      onComplete: finish,
+      onComplete: onArrive,
       onCancel: finish,
     });
   };
@@ -1837,6 +1891,10 @@ export function supermarketScene(game: Game): Scene {
       isCurrent: () => scope.active && runtime.lifecycle === 'active' && !viewedRoom && !hasOpenModal(),
       perform: () => {
         if (drop) return addToCart(drop, 1);
+        // The physical fruit bin keeps its illustrated label even at zero stock.
+        observeObject(game, voiceQueue, skuId,
+          (en, zh) => showBubbleAt(slot.x, slot.y - 36, en, zh, slot.item.icon, 'inspect'),
+          'supermarket', true);
         openSkuMenu(skuId);
         return true;
       },
@@ -2772,7 +2830,7 @@ export function supermarketScene(game: Game): Scene {
       let node = beltItemNodes.get(item.key);
       if (!node) {
         // 贴带面与居中：原画幅约 48 宽、中心 x=24、底边约 py=42；s=0.52 时 translate(-12.48, -21.84) 把中心映射到 x=0、底边映射到外层原点(皮带顶面 y=-85)
-        node = svgGroup(`<g transform="translate(-12.48 -21.84) scale(0.52)">${item.artwork}</g>`, { 'data-belt-item': item.skuId.replace(/[^a-zA-Z0-9_-]/g, '') });
+        node = svgGroup(`<g transform="translate(-12.48 -21.84) scale(0.52)">${item.artwork}</g>`, { 'data-belt-item': item.skuId.replace(/[^a-zA-Z0-9_-]/g, ''), 'data-gpu-subpart': '' });
         beltItemNodes.set(item.key, node);
         host.appendChild(node);
       }
@@ -3241,21 +3299,9 @@ export function supermarketScene(game: Game): Scene {
         canRestock: (sku: string) => !session.task?.restock?.lines.some((line) => line.skuId === sku),
         onChanged: draw,
       }));
-      scope.own(worldNpcs.bindMarketCarts({
-        rackCount: () => cartPool.rackCount,
-        returnCount: () => cartPool.returnCount,
-        needsReplenish: () => cartPool.needsReplenish(),
-        visitorBorrow: (id: string) => cartPool.borrowFromRack(id),
-        visitorReturn: (id: string) => cartPool.depositToReturn(id),
-        visitorHasCart: (id: string) => cartPool.hasHeld(id),
-        staffPick: (id: string) => cartPool.staffPickFromReturn(id),
-        staffDeposit: (id: string) => cartPool.staffDepositOneToRack(id),
-        staffCarrying: (id: string) => cartPool.carryingCount(id),
-        release: (id: string) => cartPool.releaseActorToReturn(id),
-        onChanged: draw,
-      }));
+      scope.own(worldNpcs.bindMarketCarts({ pool: cartPool, onChanged: draw }));
       registerShopVisit(game, scope, 'supermarket', {
-        onRegistered: (instance) => worldNpcs.beginMarketVisit(instance, (id) => Boolean(humanPresetLook(game.content, id))),
+        onRegistered: (instance) => worldNpcs.beginMarketVisit(instance, game.content.npcs),
 
         // 59 号补充 1：每份登记答复交给打工会话——先挑出本店的打工任务（最新的一张，内容从会话记忆补回），再由宿主恢复工单 / 票 / 截止时刻；
         // 这次登记的会话结束（切换 / 退出 / 被接管）时宿主按 takeover 逆序释放
@@ -3350,6 +3396,7 @@ export function supermarketScene(game: Game): Scene {
         const point = sim.getPlayerPose();
         const room = marketRoomsAt(point);
         if (room !== viewedRoom) {
+          const hadRoom = viewedRoom !== null || room !== null;
           viewedRoom = room;
           root.dataset.marketRoom = room ?? 'main';
           zoneNav.el.hidden = Boolean(room);
@@ -3361,6 +3408,7 @@ export function supermarketScene(game: Game): Scene {
           }
           sim.getRenderer().setCameraRect(runtime.getCameraViewRect(), true);
           measureNavClearance();
+          if (hadRoom) sim.getRenderer().getPixiWorld()?.playTransitionVeil(340);
         }
         foreground?.update(point);
         for (const id of MARKET_AUTO_DOOR_IDS) foreground?.updateDoor(id, sim.doors.openness(id));
@@ -3388,7 +3436,35 @@ export function supermarketScene(game: Game): Scene {
       );
 
       // 推车架槽位平滑补位 / 店员推进、收银传送带滚动：都挂在场景公共运行时上（页面隐藏自动冻结），不另起 rAF
-      scope.own(runtime.onTick((dtMs) => paintCheckoutBelt(dtMs)));
+      let scannerGlowAcc = 0;
+      let mistAcc = 0;
+      const pwTick = () => sim.getRenderer().getPixiWorld();
+      scope.own(runtime.onTick((dtMs) => {
+        paintCheckoutBelt(dtMs);
+        const pw = pwTick();
+        if (!pw) return;
+        if (scannerActive && !viewedRoom) {
+          scannerGlowAcc += dtMs;
+          if (scannerGlowAcc >= 180) {
+            scannerGlowAcc = 0;
+            pw.worldFx.emitGlowPulse(MARKET_CHECKOUT_WORKSPACE.scanner.x, MARKET_CHECKOUT_WORKSPACE.scanner.y - 4, { color: 0x62f4a8, scale: 0.85, lifeMs: 420, alpha: 0.85 });
+          }
+        } else scannerGlowAcc = 0;
+        // 冷链柜极轻冷气微雾（仅镜头附近冷柜，低频低开销）
+        if (!viewedRoom) {
+          mistAcc += dtMs;
+          if (mistAcc >= 480) {
+            mistAcc = 0;
+            const vb = pw.currentViewWorldBox;
+            for (const cid of ['fridge_meat', 'freezer_seafood', 'fridge_dairy'] as const) {
+              const st = MARKET_STATION_LAYOUT[cid];
+              if (!st || st.at.x < vb.minX - 40 || st.at.x > vb.maxX + 40 || st.at.y < vb.minY - 60 || st.at.y > vb.maxY + 80) continue;
+              pw.worldFx.emitSteam(st.at.x - 34, st.at.y - 6, { scale: 0.75, alpha: 0.13, color: 0xe6f8ff });
+              pw.worldFx.emitSteam(st.at.x + 28, st.at.y - 10, { scale: 0.7, alpha: 0.12, color: 0xe6f8ff });
+            }
+          }
+        }
+      }));
       scope.own(runtime.onCommit((dtMs) => {
         syncRackSlots(dtMs);
         syncStaffCartGlides();

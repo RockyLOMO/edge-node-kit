@@ -46,7 +46,9 @@ import {
 } from '../../storage/economyGateway';
 import { bilingual } from '../../ui/education/bilingual';
 import { h, mount, svgNode } from '../../ui/dom';
-import { candyBtn, celebrate, closeModal, flyCoinsFrom, openModal, type ModalHandle } from '../../ui/feedback';
+import { candyBtn, closeModal, flyCoinsFrom, openModal, type ModalHandle } from '../../ui/feedback';
+import { triggerCelebration } from '../../ui/motion/celebration';
+import { SceneScope, type Disposer } from '../../ui/scope';
 import { operationIdFor, rememberOperation } from '../../ui/scene/service/shopOperation';
 
 export interface CheckoutItem {
@@ -211,7 +213,8 @@ export function openCheckoutCounter(game: Game, opts: CheckoutOptions): ModalHan
   let feedbackText = '';
   let gatewayError: Extract<EconomyGatewayResult, { ok: false }> | null = null;
   let actualChangeBag: CashBag = emptyCashBag();
-  let completeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  const modalScope = new SceneScope();
+  let cancelCompleteTimer: Disposer | null = null;
   let notifiedDone = false;
   let completedCustomerPayload: { total: number; paid: number; change: number; orderId: string } | null = null;
   let completedWorkPayload: { orderId: string; total: number; change: number } | null = null;
@@ -482,7 +485,7 @@ export function openCheckoutCounter(game: Game, opts: CheckoutOptions): ModalHan
 
     step = 'done';
     completedCustomerPayload = { total, paid: paidAmount, change, orderId };
-    if (!opts.receiptOnly) celebrate();
+    if (!opts.receiptOnly) triggerCelebration();
     if (change > 0) {
       if (!opts.receiptOnly) flyCoinsFrom(body, Math.min(8, Math.max(3, Math.ceil(change / 5))));
       game.speakPrompt('Here is your change! Thank you! See you next time!');
@@ -490,11 +493,12 @@ export function openCheckoutCounter(game: Game, opts: CheckoutOptions): ModalHan
       game.speakPrompt('Thank you! See you next time!');
     }
     render();
-    completeTimer = globalThis.setTimeout(() => {
-      completeTimer = null;
+    cancelCompleteTimer?.();
+    cancelCompleteTimer = modalScope.after(opts.receiptOnly ? 450 : 1150, () => {
+      cancelCompleteTimer = null;
       closeModal(handle);
       notifyCompleteOnce();
-    }, opts.receiptOnly ? 450 : 1150);
+    });
   };
 
   const finishWork = async () => {
@@ -552,16 +556,17 @@ export function openCheckoutCounter(game: Game, opts: CheckoutOptions): ModalHan
     completedWorkPayload = { orderId, total, change: Math.max(0, workPaidAmount - total) };
     // 打工进度只由服务端结算派生。
     if (!opts.receiptOnly) {
-      celebrate();
+      triggerCelebration();
       flyCoinsFrom(body, 6);
       game.speakPrompt('Great job! Here is your pay!');
     }
     render();
-    completeTimer = globalThis.setTimeout(() => {
-      completeTimer = null;
+    cancelCompleteTimer?.();
+    cancelCompleteTimer = modalScope.after(1150, () => {
+      cancelCompleteTimer = null;
       closeModal(handle);
       notifyCompleteOnce();
-    }, 1150);
+    });
   };
 
   const renderReceipt = (): HTMLElement =>
@@ -944,10 +949,9 @@ export function openCheckoutCounter(game: Game, opts: CheckoutOptions): ModalHan
     content: body,
     actions: [],
     onClose: () => {
-      if (completeTimer != null) {
-        globalThis.clearTimeout(completeTimer);
-        completeTimer = null;
-      }
+      cancelCompleteTimer?.();
+      cancelCompleteTimer = null;
+      modalScope.dispose();
       game.voice.stop();
       if (step === 'done') notifyCompleteOnce();
       else opts.onCancel?.();

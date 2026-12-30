@@ -9,6 +9,7 @@
  */
 import type { ArmAngles, Vec3 } from './upperLimb';
 import type { GaitKind, GaitView } from './gait';
+import type { Vec2 } from '../../home/roomNav';
 
 /** 2.5D 场景地面俯视纵横透视比（屏幕纵向 1 单位对应的地面视觉缩减系数） */
 export const PERSPECTIVE_Y_SCALE = 0.78;
@@ -17,23 +18,10 @@ export const PERSPECTIVE_Y_SCALE = 0.78;
 export const CHIBI_LEG_EXCURSION_SCALE = 0.78;
 
 /**
- * 2.5D 俯仰镜头下正/背面手臂前后摆动投射到屏幕纵轴的比例：前摆的手离镜头近、在屏幕上微沉，后摆微抬。
- * 取 0.38 让正/背面行走两手交替起落约 12~18 画布单位，既能看清大臂带动整臂的对侧摆动，又不会把前摆手臂拉长出橡皮感。
+ * 2.5D 俯仰镜头下正/背面手臂前后摆动投射到屏幕纵轴的正弦系数（对应约 19.9° 俯视角）：
+ * 配合余弦纵向透视缩短（cos α），前摆离镜头近略沉但不超真实臂长、后摆远离镜头微收，保持自然对侧协调。
  */
-export const FRONT_BACK_ARM_ELEVATION_SIN = 0.38;
-
-/**
- * 2.5D 俯仰镜头下正/背面脚步前后支撑与迈步投射到屏幕纵轴的比例：迈向镜头的脚在屏幕上下沉、蹬地后撤的脚上收，
- * 幅度控制在角色脚下阴影椭圆的纵向半径（12 画布单位）以内，脚看起来仍踩在同一片阴影里。
- */
-export const FRONT_BACK_FOOT_DEPTH_SIN = 0.28;
-
-/**
- * 正/背面解腿时，前后位移折算进矢状面的比例。前后方向在正/背面是景深而不是屏幕位移，
- * 按全步距解算会让髋为了够到「前方的脚」下沉 14 画布单位（裙摆盖住鞋子）；折半后只沉约 3，
- * 其余的纵深由 FRONT_BACK_FOOT_DEPTH_SIN 在解算之后以屏幕纵向位移补足。
- */
-export const FRONT_BACK_SAGITTAL_SCALE = 0.5;
+export const FRONT_BACK_ARM_ELEVATION_SIN = 0.34;
 
 /** 四足正/背面：抬脚高度画到屏幕上的比例（抬脚主要是离地，正/背面只露一点） */
 export const QUADRUPED_FRONT_BACK_LIFT_SCALE = 0.3;
@@ -69,6 +57,21 @@ export function perspectiveSpeedScale(dx: number, dy: number, yScale = PERSPECTI
   return 1 / Math.sqrt(ux * ux + invY * invY);
 }
 
+/** 小跑的水平、纵向速度与步幅共用同一组倍率。 */
+export type RunScale = Readonly<Vec2>;
+
+/** Lab 与预览的默认小跑倍率；实景移动默认不传 runScale（横纵各向同速）。 */
+export const DEFAULT_HUMAN_RUN_SCALE: RunScale = { x: 1.1, y: 1 };
+
+/** 按当前路径段的方向余弦平方插值。只返回标量，斜跑不偏转，折返不改变速度。 */
+export function runScaleOf(scale: RunScale | undefined, dx: number, dy: number): number {
+  if (!scale) return 1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-12) return 1;
+  const gain = scale.y + (scale.x - scale.y) * (dx * dx / len2);
+  return Number.isFinite(gain) && gain > 0 ? gain : 1;
+}
+
 /**
  * 将屏幕平面位移 (dx, dy) 还原为 2.5D 地面真实三维路程：
  * 与 perspectiveSpeedScale 配对后，水平走与上下走的步频（步/秒）严格一致。
@@ -91,10 +94,12 @@ export function project25dArmDepthY(
 ): number {
   if (view === 'side' || weight <= 0.002) return 0;
   const camSign = view === 'front' ? 1 : -1;
-  // SVG 屏幕 +Y 向下：面向镜头 (front) 时 +Z（前摆）离镜头更近、在俯视镜头中向屏幕下方微沉 (+Y)，后摆 (-Z) 上抬 (-Y)；
-  // 背向镜头 (back) 时 +Z 远离镜头而上抬 (-Y)、后摆 (-Z) 靠近镜头而下沉 (+Y)，与对侧腿的 2.5D 景深保持对侧协调。
+  // 正交俯视投影：y' = y·cos(α) + camSign·z·sin(α)，增量 = (cos(α) − 1)·y + camSign·z·sin(α)。
+  // 面向镜头 (front) 时前摆 (+Z) 离镜头近而微沉、后摆 (-Z) 上抬，且总投影臂长不超过真实骨长；
+  // 背向镜头 (back) 符号相反，与对侧腿的 2.5D 景深保持对侧协调。
   const elev = FRONT_BACK_ARM_ELEVATION_SIN * (1 - 0.85 * runBlend);
-  return camSign * joint3d.z * elev * weight;
+  const cosElev = Math.sqrt(Math.max(0, 1 - elev * elev));
+  return ((cosElev - 1) * joint3d.y + camSign * joint3d.z * elev) * weight;
 }
 
 /**

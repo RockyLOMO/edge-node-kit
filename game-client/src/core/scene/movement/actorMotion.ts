@@ -10,9 +10,15 @@ import {
   type FootprintSurface,
   type MotionContactEvent,
 } from './footsteps';
-import { perspectiveGroundDistance } from './biomechanics';
-import { GAIT_BLEND_MS, GAIT_SPECS, gaitSpecForDirection, type GaitKind, type GaitSpec } from './gait';
+import { perspectiveGroundDistance, runScaleOf, type RunScale } from './biomechanics';
+import { GAIT_BLEND_MS, type GaitKind, type GaitSpec } from './gait';
+import { profile, type ContactProfile } from './motionProfile';
+import { DUCK_SWIM_PROFILE, PET_FAMILIES_V2_PROFILES } from './petGaitFamilies';
+export { validateProfile, type ContactProfile } from './motionProfile';
 import type { MoveAction } from './gaitCompat';
+import { HUMAN_GAIT3D_SPECS, reachableHumanStride } from './humanGait3d';
+
+import { WORLD_HUMAN_FRAME } from '../actor/indoorActorProfile';
 
 const QUADRUPED_LIMB_IDS: readonly [ContactLimbId, ContactLimbId, ContactLimbId, ContactLimbId] = ['FL', 'FR', 'HL', 'HR'];
 export function limbIdOf(species: PetKind | undefined, index: number): ContactLimbId {
@@ -22,28 +28,23 @@ export function limbIdOf(species: PetKind | undefined, index: number): ContactLi
   return index === 0 ? 'L' : 'R';
 }
 
-function profile(distance: number, times: number[], stance: number, lift: number, bob: number, hind = stance) {
-  return { distance, lift, bob, feet: times.map((at, i) => ({ at, index:i, stance: i < 2 ? stance : hind, side: (i % 2 ? 1 : -1) as 1 | -1 })).sort((a,b) => a.at-b.at) };
+export function human(kind: GaitKind, spec = HUMAN_GAIT3D_SPECS[kind]) {
+  const first = spec.contactAt / 2;
+  const times = kind === 'skip' ? [first, .5 + first] : [.5 + first, first];
+  return profile(2 * spec.stride, times, spec.stance, spec.lift, spec.bob);
 }
-export type ContactProfile = ReturnType<typeof profile>;
-export function validateProfile(p: ContactProfile, count: number) {
-  if (![p.distance,p.lift,p.bob].every(Number.isFinite) || p.distance<=0 || p.lift<0 || p.bob<0 ||
-      p.feet.length!==count || new Set(p.feet.map(f=>f.index)).size!==count ||
-      p.feet.some(f=>!Number.isInteger(f.index)||f.index<0||f.index>=count||
-        !(f.at>=0 && f.at<1 && f.stance>0 && f.stance<1))) throw new RangeError('Invalid motion contact profile');
+export function resolvedHumanSpec(kind: 'walk' | 'run', scale: number, factor: number, base: GaitSpec = HUMAN_GAIT3D_SPECS[kind]): GaitSpec {
+  const spec = { ...base, stride: base.stride * factor, stance: base.stance / Math.max(1, factor) };
+  return { ...spec, stride: reachableHumanStride(kind, spec, scale) };
 }
-export const animals = {
-  cat: [profile(30,[.25,.75,0,.5],.65,1.5,.6,.60), profile(42,[.48,.60,0,.10],.27,3.8,2)],
-  dog: [profile(36,[.25,.75,0,.5],.65,1.8,.8), profile(44,[0,.5,.5,0],.4,3.5,2)],
-  rabbit: [profile(44,[.58,.66,0,.03],.34,3.5,3,.22), profile(54,[.55,.63,0,.03],.37,5.5,5,.17)],
-  duck: [profile(26,[0,.5],.65,1.4,.7), profile(30,[0,.5],.55,2.2,1.2)],
-};
-for (const [pet,pair] of Object.entries(animals)) for(const p of pair) validateProfile(p,pet==='duck'?2:4);
-export function human(kind: GaitKind, spec = GAIT_SPECS[kind]) {
-  return profile(2*spec.stride,[spec.contactAt/2,.5+spec.contactAt/2],spec.stance,spec.lift,spec.bob);
-}
+
 const people = { walk: human('walk'), run: human('run'), skip: human('skip') };
+
 export interface MotionInput extends Vec2 {
+  /** 人物 SVG 的世界缩放，用于同时求可达步距与接触相位。 */
+  readonly humanScale?: number;
+  /** 小跑的速度与步距共用的方向倍率。 */
+  readonly runScale?: RunScale;
   readonly key: string;
   readonly kind: FootprintKind;
   readonly moving: boolean;
@@ -93,7 +94,35 @@ export interface ActorGaitState {
   frequency?: number;
   tailAmplitude?: number;
   earAmplitude?: number;
+  /** 单位相位地面路程对应的根屏幕纵向位移比 Σ|dy|/ΣgroundLen（120ms 指数平滑；正/背面景深步幅与真实屏幕纵向行程同源） */
+  screenYRatio?: number;
 }
+
+/** 外部 profile 优先。切档或进出水时，旧的自动可达行程不能覆盖新档落印与姿态。 */
+const installedPetProfiles = new WeakMap<ActorGaitState, { source: ContactProfile; profile: ContactProfile }>();
+export function petMotionProfile(kind: PetKind, state: ActorGaitState, sourceOnly = false): ContactProfile {
+  const own = installedPetProfiles.get(state);
+  if (state.profile && state.profile !== own?.profile) return state.profile;
+  const source = kind === 'duck' && state.swimming ? DUCK_SWIM_PROFILE
+    : PET_FAMILIES_V2_PROFILES[kind][+(state.kind === 'run')];
+  if (!sourceOnly && own?.source === source && state.profile) return state.profile;
+  return source;
+}
+
+export function installReachablePetProfile(state: ActorGaitState, source: ContactProfile, reachable: ContactProfile) {
+  const own = installedPetProfiles.get(state);
+  if (state.profile && state.profile !== own?.profile) return;
+  if (state.swimming) {
+    if (own) {
+      delete state.profile;
+      installedPetProfiles.delete(state);
+    }
+  } else if (state.profile !== reachable || own?.source !== source) {
+    state.profile = reachable;
+    installedPetProfiles.set(state, { source, profile: reachable });
+  }
+}
+
 function stationaryActionRate(actionAnim: string | undefined, duckSwim: boolean): number {
   if (duckSwim || actionAnim === 'swim') return 0.0007;
   if (!actionAnim) return 0;
@@ -131,8 +160,18 @@ export class ActorMotionController {
   private y = 0;
   /** 控制器自己写进 state.spec 的方向有效步距规格：用来区分调用方自定义 spec / profile，不覆盖外部值 */
   private installedSpec?: GaitSpec;
-  /** 人物方向步距缓存：同一步态同一方向（直线每帧）复用同一份 spec / profile，只在起步或转向时重建 */
-  private directionCache?: { kind: GaitKind; horizontal: number; spec: GaitSpec; profile: ContactProfile };
+  private strideCache?: { kind: GaitKind; scale: number; factor: number; spec: GaitSpec; profile: ContactProfile };
+
+  /** 速度倍率、可达步距与支撑时间共同决定当前相位和脚印位置。 */
+  private reachableStride(kind: 'walk' | 'run', scale: number, factor: number): ContactProfile {
+    let cached = this.strideCache;
+    if (!cached || cached.kind !== kind || cached.scale !== scale || Math.abs(cached.factor - factor) > 1e-9) {
+      const spec = resolvedHumanSpec(kind, scale, factor);
+      cached = this.strideCache = { kind, scale, factor, spec, profile: human(kind, spec) };
+    }
+    this.state.spec = this.installedSpec = cached.spec;
+    return cached.profile;
+  }
 
   advance(input: MotionInput, now: number, emitOrOpts?: ((sample: FootprintSample) => void) | MotionAdvanceOptions) {
     const emit = typeof emitOrOpts === 'function' ? emitOrOpts : emitOrOpts?.emit;
@@ -154,16 +193,17 @@ export class ActorMotionController {
       this.epoch += 1;
       this.contactSeq = 0;
       state.cumulativePhase = 0;
+      state.screenYRatio = undefined;
     }
     state.epoch = this.epoch;
     state.seq = this.contactSeq;
     state.secondary = !input.distant || Math.floor(now*.03)!==Math.floor(this.lastSeenMs*.03);
     this.lastSeenMs = now;
     state.species = input.kind.startsWith('human_') ? undefined : input.kind as PetKind;
-    state.swimming = input.swimming;
+    state.swimming = state.species === 'duck' && (input.swimming || input.actionAnim === 'swim' || input.actionAnim === 'splash');
     state.actionAnim = input.actionAnim;
-    // 宠物 / 自定义 profile / 跳跃步态不走方向有效步距：把控制器自己装过的那份 spec 摘掉，不干扰调用方的 spec
-    if (this.installedSpec && (state.species || state.profile !== undefined || state.kind === 'skip')) {
+    // 只摘除控制器安装的规格，调用方显式传入的规格仍然优先。
+    if (this.installedSpec && (state.species || state.profile || state.spec !== this.installedSpec)) {
       if (state.spec === this.installedSpec) delete state.spec;
       this.installedSpec = undefined;
     }
@@ -181,17 +221,26 @@ export class ActorMotionController {
       state.dragHand=input.dragHand??(state.pull?state.dragHand:undefined);
     }
     state.kind=next;
-    if (state.kind === 'skip' && this.installedSpec) {
-      if (state.spec === this.installedSpec) delete state.spec;
+    if (next === 'skip' && state.spec === this.installedSpec) {
+      delete state.spec;
       this.installedSpec = undefined;
     }
-    const p = state.profile ?? (state.species ? animals[state.species][+(state.kind==='run')] : people[state.kind]);
+    const useDefaultStride = !state.species && next !== 'skip' && !state.profile
+      && (!state.spec || state.spec === this.installedSpec);
+    const artScale = typeof input.humanScale === 'number' && input.humanScale > 0 && Number.isFinite(input.humanScale)
+      ? input.humanScale : WORLD_HUMAN_FRAME.scale;
+    const runScale = next === 'run' ? input.runScale : undefined;
+    if (useDefaultStride && (reset || !state.spec || this.strideCache?.kind !== next || this.strideCache.scale !== artScale)) {
+      this.reachableStride(next as 'walk' | 'run', artScale, runScale?.y ?? 1);
+    }
+    const p = state.species ? petMotionProfile(state.species, state)
+      : state.profile ?? (useDefaultStride ? this.strideCache!.profile : state.spec ? human(state.kind, state.spec) : people[state.kind]);
     if(reset) state.time=state.energy=0;
     const duckWater = Boolean(state.species === 'duck' && (input.swimming || input.actionAnim === 'swim' || input.actionAnim === 'splash'));
     const stationaryAction = Boolean(!input.moving && !reset && state.species && (duckWater || input.actionAnim));
     if (reset || (!input.moving && !stationaryAction)) {
       if (reset) {
-        state.phase = state.species ? 0 : .5;
+        state.phase = state.species || next !== 'skip' ? 0 : .5;
         this.lastTurn = -Infinity;
       }
       state.blend = reset ? 0 : Math.max(0,state.blend-elapsed/GAIT_BLEND_MS);
@@ -243,7 +292,7 @@ export class ActorMotionController {
     }
     let moved = false;
     const contactKind: ContactKind =
-      input.swimming && input.kind === 'duck'
+      state.swimming
         ? 'water'
         : input.airborne || input.attached
           ? 'air'
@@ -258,53 +307,37 @@ export class ActorMotionController {
       input.surface !== 'water' &&
       contactKind === 'ground';
     const trace = input.trace;
+    let sumAbsDy = 0, sumGroundLen = 0;
     for (let i=0; i<=(trace?.length ?? 0); i++) {
       const to = trace?.[i] ?? input;
       const dx=to.x-this.x, dy=to.y-this.y;
       const length=Math.hypot(dx,dy);
       if (length<1e-6) continue;
       moved=true;
-      const horizontal=state.facing==='right'||state.facing==='left';
-      const dir = Math.abs(dx) > Math.abs(dy)*(horizontal?.83:1.2) ? dx>0?'right':'left' : dy>0?'down':'up';
+      const horizontal = state.facing === 'right' || state.facing === 'left';
+      // 朝向迟滞带（|dx|/|dy| ∈ [2/3, 1.1] 保持原朝向）：离开上下步态需 |dx| > 1.1|dy|，离开水平步态需 |dy| > 1.5|dx|，
+      // 45° 附近斜向优先保持 / 进入水平侧视，减少斜向走误入上下步态；首次无朝向时 |dx| >= |dy| 取水平
+      const dir = state.facing
+        ? horizontal
+          ? Math.abs(dy) > Math.abs(dx) * 1.5 ? (dy > 0 ? 'down' : 'up') : dx >= 0 ? 'right' : 'left'
+          : Math.abs(dx) > Math.abs(dy) * 1.1 ? (dx > 0 ? 'right' : 'left') : dy >= 0 ? 'down' : 'up'
+        : Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'down' : 'up';
       if (!state.facing || (dir!==state.facing && now-this.lastTurn>=90)) {
         state.facing=dir;
         this.lastTurn=now;
       }
-      const use25d = Boolean(input.perspective25d) && (Boolean(state.species) || state.kind !== 'run');
+      // 与 actorMovement.stepActorMotion 的 m.frameTravel.ground 同一口径：walk / skip 按透视还原地面路程
+      // （移动层屏幕纵移乘 perspectiveSpeedScale），run 按屏幕路程（宠物跟随 catch_up m.jogging=true 与 petAi 快跑
+      // 都按未缩放屏幕速度推进，人物 run 同样不乘 0.78）。否则宠物 run 纵向 groundLen = dy/0.78 比横向快 28%，步频分裂。
+      const use25d = Boolean(input.perspective25d) && state.kind !== 'run';
       // 人物（无自定义 profile）走 / 跑按这一段的移动方向取有效步距：相位、落脚、IK 的 state.spec 同一个数；
-      // 宠物、自定义 profile、skip 保持原有 2.5D 地面路程与 profile 不变。
-      const externalSpec = state.spec !== undefined && state.spec !== this.installedSpec;
-      let groundLen: number;
-      let profile: ContactProfile;
-      if (!state.species && state.profile === undefined && !externalSpec && (state.kind === 'walk' || state.kind === 'run')) {
-        // 人物按这一段移动方向取有效步距（走水平 26 垂直 24、跑水平 48 垂直 40），相位、落脚与 IK 的 state.spec 同一个数；
-        // 直线每帧复用同一份 spec / profile，只有首次、转向或换步态时才重建。
-        const horizontalShare = Math.abs(dx) / length;
-        const cached = this.directionCache;
-        let spec: GaitSpec;
-        if (cached && cached.kind === state.kind && Math.abs(cached.horizontal - horizontalShare) <= 1e-6) {
-          spec = cached.spec;
-          profile = cached.profile;
-        } else {
-          spec = gaitSpecForDirection(state.kind, dx, dy, GAIT_SPECS[state.kind]);
-          // 方向只改步距（distance = 2 × 有效步距）；落脚相位、支撑比例和起伏仍取同一档基准，不另建 profile
-          profile = { ...people[state.kind], distance: 2 * spec.stride };
-          this.directionCache = { kind: state.kind, horizontal: horizontalShare, spec, profile };
-        }
-        // 2.5D 下步行屏幕速度按透视缩放（垂直 ×0.78），相位仍按真实地面路程推进：
-        // 垂直坐标还原 1/0.78 后配合垂直有效步距 24，步频比基准约提高 4%；跑步不透视，直接用屏幕路程。位移本身不变。
-        groundLen = use25d ? perspectiveGroundDistance(dx, dy) : length;
-        state.spec = spec;
-        this.installedSpec = spec;
-      } else if (!state.species && state.profile === undefined && externalSpec) {
-        // 调用方显式设了自己的 spec 且没给 profile：用它的步距做落脚和相位，不覆盖调用方的规格
-        this.installedSpec = undefined;
-        profile = human(state.kind, state.spec!);
-        groundLen = use25d ? perspectiveGroundDistance(dx, dy) : length;
-      } else {
-        profile = p;
-        groundLen = use25d ? perspectiveGroundDistance(dx, dy) : length;
-      }
+      // 宠物、自定义 profile、skip 使用各自 profile 计算步距与落脚点（不套人形方向步距；groundLen 口径统一由上方 use25d 决定）。
+      const groundLen = use25d ? perspectiveGroundDistance(dx, dy) : length;
+      const profile = useDefaultStride
+        ? this.reachableStride(next as 'walk' | 'run', artScale, runScaleOf(runScale, dx, dy))
+        : p;
+      sumAbsDy += Math.abs(dy);
+      sumGroundLen += groundLen;
       const deltaPhase = groundLen / profile.distance;
       const startPhase = state.phase;
       const end = startPhase + deltaPhase;
@@ -315,7 +348,7 @@ export class ActorMotionController {
           const t=cycle+foot.at;
           if (t<=startPhase+1e-12 || t>end+1e-12) continue;
           // Contact is ahead of the moving root at touchdown, then stays fixed in world space.
-          const ahead = profile.distance * foot.stance * (state.species ? .5 : GAIT_SPECS[state.kind].brake);
+          const ahead = profile.distance * foot.stance * (state.species ? .5 : (state.spec ?? HUMAN_GAIT3D_SPECS[state.kind]).brake);
           const u=((t-startPhase)*profile.distance+ahead)/groundLen;
           const lateral=foot.side*FOOTPRINT_SHAPES[input.kind].lateral/length;
           const cx = this.x+dx*u-dy*lateral;
@@ -365,6 +398,10 @@ export class ActorMotionController {
       this.y=to.y;
     }
     if(moved){
+      if (sumGroundLen > 1e-9) {
+        const ratioY = sumAbsDy / sumGroundLen;
+        state.screenYRatio = reset || state.screenYRatio === undefined ? ratioY : state.screenYRatio + (ratioY - state.screenYRatio) * (-Math.expm1(-Math.max(0, elapsed) / 120));
+      }
       state.time=(state.time??0)+elapsed/1000;
       const target=state.kind==='run'?1:.55;
       state.energy=(state.energy??0)+(target-(state.energy??0))*(-Math.expm1(-elapsed/160));

@@ -543,14 +543,14 @@ describe('43 号 R09 / §14.2：跨午夜、来客按日、公寓错峰、编译
     expect(ids.every((id) => parseVisitorId(id)?.dateKey === '2026-12-10')).toBe(true);
   });
 
-  it('公寓 8 户出门错峰：单元号（homeUnitNo）决定延后秒数；unitId 恒为 home_<npcId>，不参与错峰', () => {
-    expect(APARTMENT_STAGGER_SEC).toEqual({ '101': 0, '102': 3, '103': 6, '201': 9, '202': 12, '203': 15, '301': 18, '302': 21 });
+  it('公寓 14 户出门错峰：单元号（homeUnitNo）决定延后秒数；unitId 恒为 home_<npcId>，不参与错峰', () => {
+    expect(APARTMENT_STAGGER_SEC).toEqual({ '101': -60, '102': 0, '103': 60, '201': 0, '202': 0, '203': 0, '301': -60, '302': 0, '401': 0, '402': 0, '403': 0, '501': 0, '502': 0, '503': 0 });
     const claire = scheduleOf('claire')!;
     const base = compileSchedule(claire);
     const firstWalk = base.legs.find((l) => l.kind === 'walk')!;
-    const late = compileSchedule({ ...claire, homeUnitId: 'home_claire', homeUnitNo: '203' });
+    const late = compileSchedule({ ...claire, homeUnitId: 'home_claire', homeUnitNo: '103' });
     expect(late.homeUnitId).toBe('home_claire');
-    expect(late.legs.find((l) => l.kind === 'walk')!.start).toBeCloseTo(firstWalk.start + 15, 6);
+    expect(late.legs.find((l) => l.kind === 'walk')!.start).toBeCloseTo(firstWalk.start + 60, 6);
     expect(late.warnings).toEqual([]);
     // 43-A4 更正：错峰按单元号，不按 unitId（43 号 §14.2）——unitId 写成别的数字不改变出门时刻
     const byUnitId = compileSchedule({ ...claire, homeUnitId: '203' });

@@ -248,12 +248,13 @@ async function startStaticServer(dist, labDist) {
 }
 
 async function runLab(browser, baseUrl, rounds) {
-  log(`lab: open ${baseUrl}/lab/`);
+  const captureUrl = `${baseUrl}/lab/?mode=capture`;
+  log(`lab: open ${captureUrl}`);
   const context = await browser.newContext({ ...VIEWPORT, acceptDownloads: true });
   await addInstrumentation(context);
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
-  await page.goto(`${baseUrl}/lab/`);
+  await page.goto(captureUrl);
   await page.waitForSelector('html[data-lab="ready"]', { timeout: 120000 });
   const countSelect = page.locator('select[aria-label="数量"]');
   const measureButton = page.getByRole('button', { name: /测量 30 秒/ });

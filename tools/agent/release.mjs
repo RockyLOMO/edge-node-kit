@@ -7,9 +7,12 @@ import { defaultWorktreeRoot, exists, git } from './state.mjs';
 import { lifecycleAllows } from './task-policy.mjs';
 import { checkedWorktree, listTasks, readTask } from './tasks.mjs';
 import {
-  assertSourceCommit, assertSourceEvidence, blocked, buildCandidate, candidateGate, candidateRef, candidateVerify, checkoutState, fetchedRef, fetchOrigin, integratedSha, isAncestor,
-  mergeTree, pushFastForward, regressionId, remoteTip, repoOf, requireMainPermission, reuseCandidateEvidence, reuseSourceEvidence, rev, stale, updateTask, verifyCandidate, withCandidateWorktree,
+  assertSourceCommit, blocked, buildCandidate, candidateRef, checkoutState, fetchedRef, fetchOrigin, integratedSha, isAncestor,
+  mergeTree, pushFastForward, regressionId, remoteTip, repoOf, requireMainPermission, rev, stale, updateTask, withCandidateWorktree,
 } from './integration.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { planTestHubReleaseCandidate, verifyCandidateOnTestHub } from './testhub-verify.mjs';
 
 const short = sha => String(sha ?? '').slice(0, 12);
 const MAX_MOVES = 3;
@@ -65,7 +68,8 @@ async function integrationInputs(cwd, taskId, target, { push }) {
   if (!PROMOTABLE.includes(task.status)) throw blocked(`Cannot promote a ${task.status} task`);
   const source = assertSourceCommit(cwd, task);
   if (source.head !== head) throw stale(`Task ${taskId} changed while checking its source`);
-  const proof = await assertSourceEvidence(task, source);
+  // 正式 main 候选统一认 TestHub 结果：源侧只核对干净提交与用户验收绑定，候选侧在 verifyOnCandidate 中跑 TestHub 门禁
+  const proof = { plan: null, evidence: null, gate: { ok: true, source: 'testhub', mandatory: [] } };
   const tasks = await listTasks(cwd, repo);
   const dependencies = task.dependsOn.map(id => {
     const merged = integratedSha(tasks.find(entry => entry.taskId === id), target);
@@ -130,18 +134,17 @@ function planOf(facts, push) {
   };
 }
 
-/** 正式候选使用目标提交作为专项验证基线。 */
-async function verifyOnCandidate({ repo, task, kind, target, source, proof, verify, worktreeRoot }, { targetSha, candidateSha, prepared }) {
-  return withCandidateWorktree(repo, candidateSha, worktreeRoot, async path => {
-    const inputs = { taskId: task.taskId, kind, baseSha: targetSha, sourceBaseSha: task.baseSha, headSha: candidateSha, sourceSha: source.head, phase: target, coverage: COVERAGE };
-    const reused = await reuseSourceEvidence(path, source, proof, inputs)
-      ?? (prepared ? await reuseCandidateEvidence(path, source, inputs) : null);
-    if (reused) return reused;
-    await verifyCandidate(verify, path, task.taskId, targetSha, {
-      kind, phase: target, target, regressionTask: regressionId(path, task.taskId) ? [task.taskId] : null,
-      sourceSha: source.head, candidateSha, coverage: COVERAGE,
+/** 正式 main 候选在干净候选工作区核对 TestHub 在精确候选 SHA 上的结果；不认本机 npm run verify 报告库。 */
+async function verifyOnCandidate({ repo, task, kind, target, source, testhubBatch, testhubReader, testhubRunner }, { targetSha, candidateSha, prepared, record }, worktreeRoot) {
+  if (target !== 'main') throw blocked(`Unsupported verification target for TestHub gate: ${target}`);
+  return withCandidateWorktree(repo, candidateSha, worktreeRoot, async (path) => {
+    const explicit = Array.isArray(testhubBatch) && testhubBatch.length ? testhubBatch : null;
+    const saved = prepared && Array.isArray(record?.testhubBatchIds) ? record.testhubBatchIds : null;
+    return verifyCandidateOnTestHub(path, {
+      taskId: task.taskId, kind, baseSha: targetSha, sourceBaseSha: task.baseSha,
+      headSha: candidateSha, sourceSha: source.head, phase: target, coverage: COVERAGE,
+      batchIds: explicit ?? saved ?? [], testhubReader, testhubRunner, dependencyRoot: source.path,
     });
-    return candidateGate(path, inputs);
   });
 }
 
@@ -160,7 +163,7 @@ function assertCurrentSource(task, { repo, source, target, push }) {
 
 /** 落实集成：建候选、验证、过门禁、记录；要推送就普通快进推送，目标在验证期间动了或推送被抢先就在新的目标提交上重建、重验 */
 async function promote(context) {
-  const { cwd, repo, task, kind, target, source, push, probe, now, gate } = context;
+  const { cwd, repo, task, kind, target, source, push, probe, now, gate, worktreeRoot } = context;
   const taskId = task.taskId;
   const lifecycle = `${target}-integrated`;
   let moves = 0;
@@ -172,6 +175,8 @@ async function promote(context) {
   let candidateSha;
   let targetSha;
   let evidenceKey;
+  let verifiedBatchIds = [];
+  let verifiedMandatory = [];
   for (let round = 0; ; round++) {
     if (round > MAX_MOVES * 2) throw stale(`origin/${target} keeps changing while ${taskId} is being integrated; retry later`);
     // 第一轮用刚才核对过的目标提交，不重复 fetch；之后每一轮（目标动过、推送被拒）重新 fetch
@@ -193,8 +198,10 @@ async function promote(context) {
       git(repo.root, ['update-ref', candidateRef(taskId, target), candidateSha]);
     }
     if (gate) {
-      const result = await verifyOnCandidate(context, { targetSha, candidateSha, prepared });
+      const result = await verifyOnCandidate(context, { targetSha, candidateSha, prepared, record }, worktreeRoot);
       evidenceKey = result.evidence.key;
+      verifiedBatchIds = result.batchIds ?? [];
+      verifiedMandatory = result.gate?.mandatory ?? [];
       reused = result.reused === true;
     }
     if (remoteTip(repo.root, `refs/heads/${target}`) !== targetSha) {
@@ -222,7 +229,8 @@ async function promote(context) {
       entry[target] = { sourceSha: source.head, candidateSha, mergedSha: push ? candidateSha : null,
         status: !push && target === 'main' ? 'prepared' : 'integrated', targetSha,
         ...(push && { pushedAt: now().toISOString() }),
-        ...(gate && { verified: true, evidenceKey, coverage: COVERAGE, attempts, verifiedAt: now().toISOString() }) };
+        ...(gate && { verified: true, evidenceKey, coverage: COVERAGE, attempts, verifiedAt: now().toISOString() }),
+        ...(target === 'main' && verifiedBatchIds.length ? { testhubBatchIds: verifiedBatchIds, verificationSource: 'testhub' } : {}) };
       if ((target === 'main' && push && PROMOTABLE.includes(entry.status)) ||
           (target === 'preview' && ['running', 'verifying', 'ready', 'preview-integrated', 'preview-deployed'].includes(entry.status))) {
         entry.status = lifecycle;
@@ -251,7 +259,8 @@ async function promote(context) {
   if (push) git(repo.root, ['update-ref', '-d', candidateRef(taskId, target), candidateSha], { optional: true });
   return {
     taskId, kind, target, sourceSha: source.head, targetSha, candidateSha, mergedSha: push ? candidateSha : record.mergedSha,
-    status: record.status, applied: true, pushed: push, ...(gate && { reused, coverage: COVERAGE, attempts, mandatory: gate.mandatory }),
+    status: record.status, applied: true, pushed: push, ...(gate && { reused, coverage: COVERAGE, attempts, mandatory: verifiedMandatory }),
+    ...(target === 'main' && verifiedBatchIds.length ? { testhubBatchIds: verifiedBatchIds, verificationSource: 'testhub' } : {}),
   };
 }
 
@@ -259,13 +268,53 @@ async function promote(context) {
  * 把一个任务进灰度（preview）或发布到 main。不带 --apply 只检查；只带 --apply 可准备本地候选。
  * main 走 focused 验证，已绑定具体提交的用户授权仍只对该提交有效。灰度直接处理 Git 合并。
  */
-export async function promoteTask(cwd, taskId, target, { apply = false, push = false, verify = candidateVerify, probe = null, now = () => new Date(), worktreeRoot = defaultWorktreeRoot() } = {}) {
-  const facts = await integrationInputs(cwd, taskId, target, { push: apply && push });
+export async function promoteTask(cwd, taskId, target, {
+  apply = false, push = false, probe = null, now = () => new Date(), worktreeRoot = defaultWorktreeRoot(),
+  testhubBatch = [], testhubPrepare = false, testhubReader = null, testhubRunner = null,
+} = {}) {
+  const batches = testhubBatch == null ? [] : (Array.isArray(testhubBatch) ? testhubBatch : [testhubBatch]);
+  if (target !== 'main' && (testhubPrepare || batches.length)) {
+    throw blocked('--testhub-prepare / --testhub-batch 只适用于 --target main 的正式候选 TestHub 验证');
+  }
+  const facts = await integrationInputs(cwd, taskId, target, { push: apply && push && !testhubPrepare });
   if (facts.done) {
     const { taskId: id, kind, target: to, source, record } = facts;
     return { taskId: id, kind, target: to, sourceSha: source.head, mergedSha: record.mergedSha, status: record.status, applied: false, already: true, dryRun: !apply, would: [] };
   }
-  return apply ? promote({ ...facts, push, verify, probe, now, worktreeRoot }) : planOf(facts, push);
+  if (testhubPrepare) {
+    const { repo } = facts;
+    const built = buildFor(repo.root, facts, facts.targetSha);
+    const info = await planTestHubReleaseCandidate(repo, built.sha, taskId, facts.targetSha, worktreeRoot, facts.source.path);
+    const remoteBranch = `refs/heads/${info.branch}`;
+    const existingTip = remoteTip(repo.root, remoteBranch);
+    if (existingTip && existingTip !== built.sha) throw stale(`Remote candidate branch ${info.branch} points at ${existingTip}, not candidate ${built.sha}`);
+    let pushed = false;
+    if (apply && existingTip !== built.sha && !info.blockers.length) {
+      pushed = pushFastForward(repo.root, built.sha, remoteBranch);
+      if (!pushed) throw stale(`Failed to fast-forward push candidate branch ${info.branch}`);
+    }
+    if (apply) git(repo.root, ['update-ref', candidateRef(taskId, 'main'), built.sha]);
+    const selectorsFile = join(repo.runtime, 'testhub-release', `${built.sha}-selectors.json`);
+    mkdirSync(join(repo.runtime, 'testhub-release'), { recursive: true });
+    writeFileSync(selectorsFile, JSON.stringify({ candidateSha: built.sha, branch: info.branch, targetSha: facts.targetSha, selectors: info.selectors }, null, 2) + '\n', 'utf8');
+    if (apply) {
+      await updateTask(cwd, taskId, () => ({ type: 'testhub-candidate-prepared', target: 'main', candidateSha: built.sha, targetSha: facts.targetSha, branch: info.branch }), { repo });
+    }
+    const runCmd = `node test-hub/cli.mjs run --branch ${info.branch} --tests-file ${selectorsFile}${info.retainVisualEvidence ? ' --retain-visual-evidence' : ''}`;
+    return {
+      taskId, kind: facts.kind, target: 'main', sourceSha: facts.source.head, targetSha: facts.targetSha,
+      candidateSha: built.sha, branch: info.branch, selectorsFile,
+      selectors: info.selectors, retainVisualEvidence: info.retainVisualEvidence,
+      readyToRun: info.blockers.length === 0, blockers: info.blockers,
+      dryRun: !apply, applied: apply, pushed,
+      nextSteps: [
+        ...(pushed || existingTip === built.sha ? [] : [`推送候选分支：git push origin ${built.sha}:${remoteBranch}（或加 --apply 让 prepare 推送）`]),
+        `提交 TestHub 跑候选（预估 >30 分钟须先确认再加 --yes）：${runCmd}`,
+        `核验并合入：npm run agent:integrate -- ${taskId} --target main --testhub-batch <批号> --apply（加 --push 快进推送 main）`,
+      ],
+    };
+  }
+  return apply ? promote({ ...facts, push, probe, now, worktreeRoot, testhubBatch: batches, testhubReader, testhubRunner }) : planOf(facts, push);
 }
 
 /** 用普通 Git 逆向合并撤回灰度提交。 */

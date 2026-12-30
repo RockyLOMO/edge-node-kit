@@ -1,3 +1,4 @@
+import { MotionLabSupport } from './motionLabSupport';
 import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../../core/scene/navigation/spatialAnchors';
 import { GRIP_IDS, PALM_OFFSET, limbScaleFor, type GripId } from '../../../renderers/actor/limbs';
 import { BONES, REST,type ArmSolution,type HandSide } from '../../../core/scene/movement/upperLimb';
@@ -6,13 +7,20 @@ import type { ActorGesture, CharacterProp } from '../../../renderers/actor/chara
 import type { Content } from '../../../core/content';
 import type { Appearance, FacingDir, HumanBodyProfileId, Outfit, PetKind } from '../../../core/types';
 import { DEFAULT_OUTFIT } from '../../../core/save/default';
-import { ActorMotionController, human, validateProfile, animals } from '../../../core/scene/movement/actorMotion';
+import { ActorMotionController, human, limbIdOf, resolvedHumanSpec, validateProfile, type ActorGaitState, type ContactProfile } from '../../../core/scene/movement/actorMotion';
 import { animalPose, petLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
-import { GAIT_SPECS, type GaitKind } from '../../../core/scene/movement/gait';
-import { PET_SPECIES_GAIT, PET_ALL_ACTIONS } from '../../../core/scene/actor/petSpecies';
+import { DEFAULT_HUMAN_RUN_SCALE, perspectiveSpeedScale, runScaleOf } from '../../../core/scene/movement/biomechanics';
+import { DUCK_SWIM_PROFILE, PET_FAMILIES_V2_PROFILES, petGaitTuningOf } from '../../../core/scene/movement/petGaitFamilies';
+import { HUMAN_GAIT3D_SPECS } from '../../../core/scene/movement/humanGait3d';
+import type { GaitKind } from '../../../core/scene/movement/gait';
+import { PET_SPECIES_GAIT, PET_ALL_ACTIONS, PET_CANVAS_UNITS_PER_WORLD } from '../../../core/scene/actor/petSpecies';
 import { HUMAN_BODY_PROFILES, renderCharacter4DirInner } from '../../../renderers/actor/character';
 import { renderPet4DirInner } from '../../../renderers/actor/pets';
-import { ActorGaitRig, armHandMappingForFacing } from '../actor/actorGaitRig';
+import { ActorGaitRig, DEFAULT_ARM_GAIN, armHandMappingForFacing, pxPerUnitOf } from '../actor/actorGaitRig';
+import { h } from '../../dom';
+import { SceneScope } from '../../scope';
+import { mountMotionLabSandbox, type MotionLabSandboxHandle } from './motionLabSandbox';
+import { LAB_TAB_STYLES } from './motionLabSandboxView';
 
 declare const __MOTION_COMMIT_SHA__: string | undefined;
 declare const __MOTION_SOURCE_DIGEST__: string | undefined;
@@ -25,7 +33,14 @@ export interface LabTelemetry {
   readonly supportLimbs: readonly string[];
   readonly airborne: boolean;
   readonly unprojectedBoneLengths: Readonly<Record<string, number>>;
+  /** 支撑期足端相对触地点的最大二维世界漂移（世界单位，同时含 worldX / worldY） */
   readonly supportFootDriftU: number;
+  readonly supportFootDriftXU: number;
+  readonly supportFootDriftYU: number;
+  /** 支撑滑步占比（%）：已完成支撑窗内「足端最大二维世界漂移 / 该窗根的屏幕世界行程」均值 */
+  readonly supportFootSlipPct: number;
+  /** 各展示朝向的支撑统计（driftU 世界单位，slipPct 为 %；尚无完成支撑窗时 slipPct 为 null） */
+  readonly supportByDir: Readonly<Record<string, { readonly driftU: number; readonly slipPct: number | null }>>;
   readonly jointConnectionError: number | null;
   readonly gripPointError: number | null;
   readonly domWrites: number;
@@ -209,7 +224,110 @@ export interface LabPetObservation {
 /** 连续录像的标称帧率 */
 const CLIP_FPS = 60;
 
-export function mountMotionLab(app: HTMLElement, content:Content) {
+type LabView = 'sandbox' | 'capture';
+type CaptureBridge = ReturnType<typeof mountCapture>;
+
+/** 独立 /lab/ 默认沙盒；主入口仅 ?motionLab=1 时切沙盒，显式 capture 优先。 */
+export function motionLabViewOf(search: string, fallback: LabView = 'capture'): LabView {
+  const query = new URLSearchParams(search);
+  if (query.get('mode') === 'capture') return 'capture';
+  return query.get('motionLab') === '1' ? 'sandbox' : fallback;
+}
+
+// 编译期校验本表与采集桥一一对应。只有实际调用采集方法才同步切模式，
+// 检查属性、获取 sandbox 句柄、浏览器探测 then/toJSON 等都不会触发采集。
+const CAPTURE_METHODS: Record<keyof CaptureBridge, true> = {
+  setOutfit: true, setAppearance: true, setWho: true, setBehavior: true, setMode: true,
+  setGait: true, setEquipment: true, setPreset: true, setView: true, setPlaying: true,
+  seek: true, advance: true, phase: true, renderSeq: true, state: true, telemetry: true,
+  exportEvidence: true, svg: true, viewSvg: true, anchors: true, petObservation: true,
+  layerEvidence: true, marks: true, points: true, frame: true, record: true,
+};
+
+function captureMethods(getCapture: () => CaptureBridge): CaptureBridge {
+  const keys = Object.keys(CAPTURE_METHODS) as (keyof CaptureBridge)[];
+  return Object.fromEntries(keys.map(name => [name, (...args: unknown[]) => {
+    const method = getCapture()[name] as (...values: unknown[]) => unknown;
+    return method(...args);
+  }])) as CaptureBridge;
+}
+
+const LAB_LAYOUT = `
+.motion-lab-shell{position:fixed;inset:0;z-index:99999;overflow:auto;background:#fff8ed}
+.lab-tabs{position:absolute;z-index:100000;display:flex;gap:8px;top:6px;left:max(12px,calc(50% - 578px));font:15px/1.3 var(--font-cute)}
+.lab-tabs button{width:90px;height:46px}
+[data-lab-view="capture"] .lab-tabs{position:fixed;left:auto;right:4vw}
+`;
+
+const mountedLabs = new WeakMap<HTMLElement, () => void>();
+
+export function mountMotionLab(app: HTMLElement, content: Content, opts?: { initialView?: LabView }) {
+  mountedLabs.get(app)?.();
+  const search = typeof window !== 'undefined' && typeof window.location?.search === 'string'
+    ? window.location.search : '';
+  const shell = h('div', { class: 'motion-lab-shell' });
+  const host = h('div');
+  const tabs = h('nav', { class: 'lab-tabs', 'aria-label': '实验室模式' });
+  const buttons = (['sandbox', 'capture'] as const).map(view => {
+    const button = h('button', { type: 'button', dataset: { labTab: view }, text: view === 'sandbox' ? '沙盒实操' : '60号采集' });
+    button.onclick = () => setLabView(view);
+    tabs.append(button);
+    return button;
+  });
+  shell.append(h('style', { text: LAB_TAB_STYLES + LAB_LAYOUT }), tabs, host);
+  app.replaceChildren(shell);
+
+  let capture: CaptureBridge | null = null;
+  let sandbox: MotionLabSandboxHandle | null = null;
+  let captureScope: SceneScope | null = null;
+  let disposed = false;
+  function unmountView() {
+    captureScope?.dispose();
+    captureScope = capture = null;
+    sandbox?.dispose();
+    sandbox = null;
+    host.replaceChildren();
+  }
+  function setLabView(view: LabView) {
+    if (disposed) throw new Error('Motion Lab: disposed');
+    if (view !== 'sandbox' && view !== 'capture') throw new RangeError('Motion Lab: unknown view');
+    if (view === 'sandbox' ? sandbox : capture) return;
+    unmountView();
+    app.dataset.labView = view;
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.labTab === view));
+    if (view === 'sandbox') sandbox = mountMotionLabSandbox(host, content);
+    else {
+      captureScope = new SceneScope();
+      capture = mountCapture(host, content, captureScope);
+    }
+  }
+  const bridge = {
+    ...captureMethods(() => { setLabView('capture'); return capture!; }),
+    setLabView,
+    get sandbox() { return sandbox; },
+  };
+  const owner = typeof window === 'undefined' ? null : window as Window & { motionLab?: typeof bridge };
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    unmountView();
+    if (owner?.motionLab === bridge) delete owner.motionLab;
+    mountedLabs.delete(app);
+    delete app.dataset.labView;
+    app.replaceChildren();
+  }
+  mountedLabs.set(app, dispose);
+  try {
+    setLabView(opts?.initialView ?? motionLabViewOf(search));
+    if (owner) owner.motionLab = bridge;
+    return dispose;
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+
+function mountCapture(app: HTMLElement, content: Content, scope: SceneScope) {
   const panel=document.createElement('section');
   panel.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff8ed;color:#39325c;padding:4vh 4vw;overflow:auto;font:16px system-ui';
   panel.innerHTML=`<h1>Motion Lab · 步态观察</h1><style>section[data-lab] :is(button,select){margin:4px;padding:10px;border-radius:12px;background:white;border:1px solid #99659b;color:#563556;font:inherit}section[data-lab]>svg{overflow:hidden}section[data-lab] .room-character,section[data-lab] .room-pet{animation:none}</style>`;
@@ -226,7 +344,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const b=document.createElement('button');
     b.textContent=name;b.onclick=run;panel.append(b);return b;
   }
-  const who=select('角色',['player','boy',...Object.keys(HUMAN_BODY_PROFILES),...Object.keys(animals)]);
+  const who=select('角色',['player','boy',...Object.keys(HUMAN_BODY_PROFILES),...Object.keys(PET_FAMILIES_V2_PROFILES)]);
   const gestures:ActorGesture[]=['none','cover_eyes','pat','brush','bath_scrub','hug_teddy','give_toy','hold_box','scan','offer_cash','laser_point','point','steer','tap_card'];
   const mode=select('动作',['walk','run','skip','swim','hug','sit','stand','wave','jump','twirl','floorSit','hold_hand',...gestures.slice(1)]);
   const equipment=select('装备',['none','left open','right open','left folded','right folded','left wand','right wand','left rocket','right rocket','bag L','bag R','both','back','cart','basket','tray','box','trolley']);
@@ -263,8 +381,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
   let renders=0;
   const controller=new ActorMotionController();
   let phase=0,playing=true,prev=0;
-  const species=()=>Object.hasOwn(animals,who.value)?who.value as PetKind:undefined;
-  const kind=():GaitKind=>mode.value==='run'?'run':mode.value==='skip'&&!species()?'skip':'walk';
+  const species=()=>Object.hasOwn(PET_FAMILIES_V2_PROFILES,who.value)?who.value as PetKind:undefined;
   const shoes=select('鞋袜',['默认','bare','sock','shoe','sock_shoe']);
   const tone=select('肤色',['peach','cream','honey','cocoa']);
   const eyeTone=select('瞳色',['violet','brown','blue','green']);
@@ -277,6 +394,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
   const controls=document.createElement('details');
   controls.innerHTML='<summary>运动参数</summary>';
   panel.append(controls);
+  const tuned=new Set<HTMLInputElement>();
   function range(label:string,min:number,max:number,step:number,value:number){
     const el=document.createElement('input');
     el.type='range';el.ariaLabel=label;
@@ -286,7 +404,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     row.style.display='inline-block';
     row.append(label,el,out);
     controls.append(row);
-    el.oninput=()=>{out.value=el.value;build();};
+    el.oninput=()=>{tuned.add(el);out.value=el.value;build();};
     return el;
   }
   function handControls(side:string){
@@ -298,7 +416,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const twist=range(side+'前臂轴旋',-90,90,1,REST.twist);
     const wrist=range(side+'腕屈',-20,20,1,0);
     const curl=range(side+'指卷曲',0,1,.01,REST.curl);
-    for(const el of [abduction,swing,flex,twist,wrist,curl]) el.addEventListener('input',()=>{intent.value='自定义';},true);
+    for(const el of [abduction,swing,flex,twist,wrist,curl]) scope.listen(el,'input',()=>{intent.value='自定义';},true);
     intent.onchange=build;
     return {intent,angles:()=>intent.value==='自定义'?{abduction:+abduction.value,swing:+swing.value,flex:+flex.value,twist:+twist.value,wrist:+wrist.value,curl:+curl.value}:undefined};
   }
@@ -309,14 +427,14 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const grips={left:custom(left),right:custom(right)};
     return {angles:angles.left||angles.right?angles:undefined,grips:grips.left||grips.right?grips:undefined};
   }
-  const stride=range('步距',19,36,1,GAIT_SPECS.walk.stride), rate=range('速度%',75,110,1,100);
-  const arm=range('摆臂',0,45,1,GAIT_SPECS.walk.armSwing), elbow=range('屈肘',0,100,1,GAIT_SPECS.walk.elbow), lag=range('滞后',0,.15,.01,GAIT_SPECS.walk.lag??0);
-  const wrist=range('腕角',-12,12,1,GAIT_SPECS.walk.wrist??1), palm=range('掌宽',.5,1,.05,.65);
-  const bob=range('起伏',0,7,.1,GAIT_SPECS.walk.bob), sway=range('重心',0,4,.1,GAIT_SPECS.walk.sway??1.5);
+  const stride=range('步距',19,36,1,HUMAN_GAIT3D_SPECS.walk.stride), rate=range('速度%',75,110,1,100);
+  const arm=range('摆臂',0,45,1,HUMAN_GAIT3D_SPECS.walk.armSwing), elbow=range('屈肘',0,100,1,HUMAN_GAIT3D_SPECS.walk.elbow), lag=range('滞后',0,.15,.01,HUMAN_GAIT3D_SPECS.walk.lag??0);
+  const wrist=range('腕角',-12,12,1,HUMAN_GAIT3D_SPECS.walk.wrist??1), palm=range('掌宽',.5,1,.05,.65);
+  const bob=range('起伏',0,13,.05,HUMAN_GAIT3D_SPECS.walk.bob), sway=range('重心',0,4,.1,HUMAN_GAIT3D_SPECS.walk.sway??1.5);
   let customWidth=false;
-  palm.addEventListener('input',()=>{customWidth=true;},true);
+  scope.listen(palm,'input',()=>{customWidth=true;},true);
   const stance=range('前足支撑',.1,.95,.01,.65), hind=range('后足支撑',.1,.95,.01,.65);
-  const ears=range('耳幅',0,30,1,12), tail=range('尾幅',0,30,1,11), hz=range('次级 Hz',0,2,.01,.67);
+  const ears=range('耳幅',0,30,1,12), tail=range('尾幅',0,30,1,11), hz=range('次级 Hz',0,3,.01,.67);
 
   /**
    * 侧视腿的静止几何，按物种缓存：和 animalRig.bind 读同一组 data-*（data-origin / data-socket / data-bone / data-ankle-off，
@@ -338,19 +456,18 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     sideLegs.set(pet,legs);
     return legs;
   }
+  let petProfile:ContactProfile|undefined;
   function resetControls(){
+    tuned.clear();
     const k=kind(), pet=species(), baseline=preset.value==='54';
-    const spec=GAIT_SPECS[k];
-    const p=pet?animals[pet][+(k==='run')]:undefined;
+    const spec=HUMAN_GAIT3D_SPECS[k];
     const old={walk:[24,25,25,1.2],run:[34,40,95,2.6],skip:[26,45,65,6]}[k];
-    // 宠物的默认步距 = 腿够得着的行程：游戏里 animalRig.useReachableProfile 把 petLegReach 的结果装进控制器（03b8cb54），
-    // 原始行程够不着的档位（猫走 30 → 27.65、狗走 36 → 27.41 ……）周期被缩短、步频提高、地面速度不变。Lab 里 configure()
-    // 显式设了 profile，rig 只夹爪的摆幅、不改行程——滑块停在 animals 表的原始值时，读数（行程 · 速度 · 步/s）是原始数，
-    // 腿却只扫够得着的那一段。默认值改成同一个 petLegReach 的 distance，读数和腿才是一回事。
-    // 滑块还得停得住这个数：下限不能高于它（鸭走 19.79 < 20 会被夹成 20）、步进细到 0.01（整数步进会把 27.65 取成 28）。
-    // 鸭泳例外：没有地面支撑，游戏里不装可达行程、按 animals 表原来的周期游，这里也照原始值
-    const swim=mode.value==='swim';
-    const strideDefault=pet&&p?(swim?p.distance:petLegReach(pet,k==='run',legsOf(pet)).distance):baseline?old[0]:spec.stride;
+    const run=k==='run', swim=swimming();
+    // 与实景一致：陆地按真实腿长裁剪周期，游泳按水面行程。默认值保留完整精度，只有人工调过的滑块参与覆盖。
+    const p=pet?(swim?DUCK_SWIM_PROFILE:petLegReach(pet,run,legsOf(pet)).profile):undefined;
+    petProfile=p;
+    const tuning=pet&&petGaitTuningOf(pet,run,swim);
+    const strideDefault=p?.distance??(baseline?old[0]:spec.stride);
     const [min,max]=p?[Math.min(20,Math.floor(strideDefault)),54]:k==='walk'?[19,28]:k==='run'?[28,Math.max(36,spec.stride)]:[23,30];
     Object.assign(stride,{min,max,step:p?.01:1,value:strideDefault});
     arm.value=String(baseline?old[1]:spec.armSwing);
@@ -359,34 +476,53 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     lag.value=baseline?'0':String(spec.lag??0);wrist.value=baseline?'0':String(spec.wrist??0);sway.value=baseline?'0':String(spec.sway??0);
     stance.value=String(p?.feet.find(f=>f.index===0)?.stance??spec.stance);
     hind.value=String(p?.feet.find(f=>f.index===2)?.stance??.6);
-    ears.value=pet==='rabbit'?'18':pet==='dog'?'12':'4';
-    tail.value=pet==='dog'?'21':pet==='cat'?'11':'4';
-    hz.value=pet==='dog'?'.94':'.67';
+    ears.value=String(tuning?.earAmplitude??0);
+    tail.value=String(tuning?.tailAmplitude??0);
+    hz.value=String(tuning?.frequency??0);
     for(const el of [arm,elbow,lag,wrist,sway,palm]) el.disabled=!!pet;
-    for(const el of [stance,hind,ears,tail,hz]) el.disabled=!pet;
+    stance.disabled=!pet||swim;
     hind.disabled=!pet||pet==='duck';
+    ears.disabled=!tuning?.earAmplitude;
+    tail.disabled=!tuning;
+    hz.disabled=!tuning?.frequency;
     for(const el of controls.querySelectorAll('input')) el.nextElementSibling!.textContent=el.value;
   }
-  function configure(){
-    const pet=species(),k=kind(),state=controller.state;
-    state.spec={...GAIT_SPECS[k],stride:+stride.value,armSwing:+arm.value,elbow:+elbow.value,lag:+lag.value,
-      wrist:+wrist.value,sway:+sway.value,bob:+bob.value};
-    if(preset.value==='54') state.spec={...state.spec,backSwing:k==='walk'?22:k==='run'?35:30};
-    state.frequency=+hz.value;state.earAmplitude=+ears.value;state.tailAmplitude=+tail.value;
-    if(pet){
-      const p=animals[pet][+(k==='run')];
-      state.profile={...p,distance:+stride.value,bob:+bob.value,feet:p.feet.map(f=>({...f,stance:f.index<2?+stance.value:+hind.value}))};
+  function configureState(state:ActorGaitState,index:number){
+    const pet=species(),k=kind();
+    state.frequency=tuned.has(hz)?+hz.value:undefined;
+    state.earAmplitude=tuned.has(ears)?+ears.value:undefined;
+    state.tailAmplitude=tuned.has(tail)?+tail.value:undefined;
+    if(pet&&petProfile){
+      const p=petProfile;
+      state.spec=undefined;
+      state.profile=[stride,bob,stance,hind].some(el=>tuned.has(el))?{
+        ...p,distance:tuned.has(stride)?+stride.value:p.distance,bob:tuned.has(bob)?+bob.value:p.bob,
+        feet:p.feet.map(f=>{
+          const slider=f.index<2?stance:hind;
+          return tuned.has(slider)?{...f,stance:+slider.value}:f;
+        }),
+      }:p;
       validateProfile(state.profile,pet==='duck'?2:4);
-    }else state.profile=human(k,state.spec);
+      return;
+    }
+    const base={...HUMAN_GAIT3D_SPECS[k],stride:+stride.value,armSwing:+arm.value,elbow:+elbow.value,lag:+lag.value,
+      wrist:+wrist.value,sway:+sway.value,bob:+bob.value};
+    if(preset.value==='54') base.backSwing=k==='walk'?22:k==='run'?35:30;
+    state.spec=k==='skip'?base:resolvedHumanSpec(k,rigWorldPerCanvas[index],runFactor(rigDirs[index]),base);
+    state.profile=human(k,state.spec);
   }
+  /** 每个展示画面按各自朝向的真实 (dx, dy) 驱动独立控制器。 */
+  interface RigSim { ctrl:ActorMotionController; x:number; y:number; now:number; ground:number }
+  const DIR_VEC:Readonly<Record<FacingDir,readonly [number,number]>>={right:[1,0],left:[-1,0],down:[0,1],up:[0,-1]};
+  let rigSims:RigSim[]=[];
+  let rigWorldPerCanvas:number[]=[];
   let elapsed=0,travel=0;
   let lastOutfit: Outfit = { ...DEFAULT_OUTFIT };
   let lastHeld: { left: string | null; right: string | null; back: string | null; equipment: string; prop: string | null } = { left: null, right: null, back: null, equipment: 'none', prop: null };
   let lastFrameDomWrites = 0;
   let totalDomWrites = 0;
   let svgRebuilds = 0;
-  let supportFootDriftMax = 0;
-  const stanceTouchdowns = new Map<string, number>();
+  const support = new MotionLabSupport();
   const domObserver = typeof MutationObserver !== 'undefined'
     ? new MutationObserver((records) => {
         for (const r of records) {
@@ -396,6 +532,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       })
     : null;
   domObserver?.observe(scene, { subtree: true, childList: true, attributes: true });
+  if (domObserver) scope.own(() => domObserver.disconnect());
   const drainDomRecords = (): { attrs: number; children: number } => {
     if (!domObserver) return { attrs: 0, children: 0 };
     let attrs = 0;
@@ -410,13 +547,19 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const pet = species();
     return pet ? PET_ALL_ACTIONS.find((a) => a.id === behavior.value && a.species === pet) : undefined;
   };
+  const kind=():GaitKind=>activeBehaviorAction()?.anim==='run'||mode.value==='run'?'run':mode.value==='skip'&&!species()?'skip':'walk';
+  function swimming(){
+    const action=activeBehaviorAction();
+    return species()==='duck'&&(action?action.anim==='swim'||action.anim==='splash':mode.value==='swim');
+  }
   const motionCommitSha = (): string => (typeof __MOTION_COMMIT_SHA__ !== 'undefined' ? __MOTION_COMMIT_SHA__ : '');
   const motionSourceDigest = (): string => {
     const injected = typeof __MOTION_SOURCE_DIGEST__ !== 'undefined' ? __MOTION_SOURCE_DIGEST__ : '';
     if (injected) return injected;
     const raw = JSON.stringify({
-      gaitSpecs: GAIT_SPECS,
-      petAnimals: animals,
+      gaitSpecs: HUMAN_GAIT3D_SPECS,
+      petFamilies: PET_FAMILIES_V2_PROFILES,
+      duckSwim: DUCK_SWIM_PROFILE,
       bones: BONES,
       grips: GRIP_IDS,
     });
@@ -444,18 +587,16 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
   const canvasOrigin=():readonly [number,number]=>species()?[50,95]:[160,378];
   const PET_LEG_PATH = /^M\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)\s+Q\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)$/;
   const distance=()=>controller.state.profile!.distance;
-  const velocity=()=>{
+  const runFactor=(dir:FacingDir)=>!species()&&kind()==='run'?runScaleOf(DEFAULT_HUMAN_RUN_SCALE,...DIR_VEC[dir]):1;
+  const velocity=(dir=rigDirs.find(dir=>dir===direction.value)??rigDirs[0])=>{
     const pet=species();
-    const action=activeBehaviorAction();
-    const g=action?.anim==='run'?'run':kind();
-    return (pet?PET_SPECIES_GAIT[pet][g==='run'?'run':'walk']:g==='run'?ACTOR_JOG_SPEED:ACTOR_WALK_SPEED)*Number(rate.value)/100;
+    const g=kind();
+    return (pet?PET_SPECIES_GAIT[pet][g==='run'?'run':'walk']:g==='run'?ACTOR_JOG_SPEED*runFactor(dir):ACTOR_WALK_SPEED)*Number(rate.value)/100;
   };
   function build(){
     drainDomRecords();
-    configure();
     svgRebuilds += 1;
-    supportFootDriftMax = 0;
-    stanceTouchdowns.clear();
+    support.reset();
     const factor=focus.value.endsWith('3')?3:2;
     const cy=focus.value.includes('臂')?392-124*.265*Number(zoom.value):focus.value.startsWith('腕')?392-28*Number(zoom.value):385;
     const w=1120/factor,h=460/factor;
@@ -476,7 +617,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       const unit=10*Number(zoom.value);
       for(let x=0;x<=1120;x+=unit) scene.insertAdjacentHTML('beforeend',`<path d="M${x} 392v8" stroke="#80503d"/>`);
     }
-    const action=PET_ALL_ACTIONS.find(a=>a.id===behavior.value && a.species===pet);
+    const action=activeBehaviorAction();
     const grid=count.value!=='四向';
     const total=soloDir?1:grid?Number(count.value):4;
     const cols=Math.ceil(Math.sqrt(total*2));
@@ -545,14 +686,13 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     });
     lastOutfit = recordedOutfit;
     lastHeld = recordedHeld;
-    rigDirs=builtDirs;rigRoots=builtRoots;
+    rigDirs=builtDirs;rigRoots=builtRoots;rigWorldPerCanvas=rigRoots.map((el)=>pet?PET_CANVAS_UNITS_PER_WORLD:1/pxPerUnitOf(el));
+    // 主展示朝向（特写朝向，缺省回退第一个）共用主 controller，使 telemetry / exportEvidence 与该画面严格对应
+    const mainIdx=Math.max(0,rigDirs.indexOf(direction.value as FacingDir));
+    rigSims=rigDirs.map((_,i)=>({ctrl:i===mainIdx?controller:new ActorMotionController(),x:0,y:0,now:0,ground:0}));
+    rigSims.forEach((sim,i)=>configureState(sim.ctrl.state,i));
     drainDomRecords();
     draw(phase);
-  }
-  function limbLabelsOf(pet: PetKind | undefined, idx: number): string {
-    if (!pet) return idx === 0 ? 'L' : 'R';
-    if (pet === 'duck') return idx === 0 ? 'L' : 'R';
-    return (['HL', 'HR', 'FL', 'FR'] as const)[idx] ?? `L${idx}`;
   }
   function computeTelemetry(): LabTelemetry {
     const pet = species();
@@ -560,16 +700,16 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const actionMoving = action ? action.anim === 'run' : false;
     const isMovingNow = pet && action ? actionMoving : moving();
     const speedU = isMovingNow ? velocity() : 0;
-    const profile = controller.state.profile ?? (pet ? animals[pet][+(kind() === 'run')] : human(kind(), controller.state.spec));
+    const profile = controller.state.profile!;
     const feet = profile.feet;
     const cadenceHz = isMovingNow && profile.distance > 0 ? (speedU * feet.length) / profile.distance : 0;
-    const isSwim = Boolean(pet === 'duck' && (mode.value === 'swim' || action?.anim === 'swim' || action?.anim === 'splash'));
+    const isSwim = swimming();
     const inBinkyAir = Boolean(action?.anim === 'binky' && phase >= 0.2 && phase < 0.72);
     const supportLimbs = isSwim || inBinkyAir
       ? []
       : isMovingNow
-        ? feet.filter((f) => (phase - f.at + 1) % 1 < f.stance).map((f) => limbLabelsOf(pet, f.index))
-        : feet.map((f) => limbLabelsOf(pet, f.index));
+        ? feet.filter((f) => (phase - f.at + 1) % 1 < f.stance).map((f) => limbIdOf(pet, f.index))
+        : feet.map((f) => limbIdOf(pet, f.index));
     const airborne = isMovingNow ? (feet.length > 0 && supportLimbs.length === 0 && !isSwim) : inBinkyAir;
 
     const facing = (rigDirs.includes(direction.value as FacingDir) ? direction.value : rigDirs[0] ?? 'right') as FacingDir;
@@ -679,7 +819,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       supportLimbs,
       airborne,
       unprojectedBoneLengths: unprojected,
-      supportFootDriftU: Number(supportFootDriftMax.toFixed(4)),
+      ...support.summary(rigDirs),
       jointConnectionError,
       gripPointError,
       domWrites: lastFrameDomWrites,
@@ -690,30 +830,15 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
   function updateSupportDrift(): void {
     const pet = species();
     const action = activeBehaviorAction();
-    const actionMoving = action ? action.anim === 'run' : false;
-    const isMovingNow = pet && action ? actionMoving : moving();
-    if (!isMovingNow || (pet === 'duck' && (mode.value === 'swim' || action?.anim === 'swim' || action?.anim === 'splash'))) {
-      stanceTouchdowns.clear();
+    const walking = pet && action ? action.anim === 'run' : moving();
+    if (!walking || swimming()) {
+      support.endStances();
       return;
     }
-    const facing = (rigDirs.includes(direction.value as FacingDir) ? direction.value : rigDirs[0] ?? 'right') as FacingDir;
-    const anchors = anchorsOf(facing);
-    if (!anchors.length) return;
-    const profile = controller.state.profile ?? (pet ? animals[pet][+(kind() === 'run')] : human(kind(), controller.state.spec));
-    const scale = pet ? 0.54 : 0.265;
-    for (const f of profile.feet) {
-      const inStance = (phase - f.at + 1) % 1 < f.stance;
-      const key = `${facing}:${f.index}`;
-      const id = pet ? `paw_${f.index}` : `leg:${f.index === 0 ? 'a' : 'b'}:ankle`;
-      const anchor = anchors.find((a) => a.id === id && a.visible);
-      if (!inStance || !anchor || !Number.isFinite(anchor.x)) {
-        stanceTouchdowns.delete(key);
-        continue;
-      }
-      const worldX = travel + anchor.x * scale;
-      const td = stanceTouchdowns.get(key);
-      if (td === undefined) stanceTouchdowns.set(key, worldX);
-      else supportFootDriftMax = Math.max(supportFootDriftMax, Math.abs(worldX - td));
+    for (let i = 0; i < rigRoots.length; i++) {
+      const root = rigRoots[i], sim = rigSims[i];
+      if (!root || !sim) continue;
+      support.sample(i, root, sim, rigDirs[i] ?? 'right', sim.ctrl.state, rigWorldPerCanvas[i]!);
     }
   }
   function buildEvidencePayload() {
@@ -751,36 +876,63 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const action=activeBehaviorAction();
     const actionMoving=action?action.anim==='run':false;
     const isMovingNow=pet&&action?actionMoving:moving();
-    const isSwimNow=Boolean(pet&&(action?action.anim==='swim'||action.anim==='splash':mode.value==='swim'));
-    const gaitNow:GaitKind=actionMoving?'run':kind();
-    const input={key:'demo',kind:pet??'human_shoe',moving:isMovingNow,visible:true,surface:ground.value as 'home_wood'|'indoor_tile'|'paving',gait:gaitNow,swimming:isSwimNow,actionAnim:action?.anim,x:0,y:0} as const;
+    const isSwimNow=swimming();
+    const gaitNow=kind();
+    const perspective25d=Boolean(pet)||gaitNow==='skip';
+    const baseInput={key:'demo',kind:pet??'human_shoe',moving:isMovingNow,visible:true,surface:ground.value as 'home_wood'|'indoor_tile'|'paving',gait:gaitNow,swimming:isSwimNow,actionAnim:action?.anim,perspective25d} as const;
     if(dt===undefined){
-      elapsed=isMovingNow||action?0:p*duration();travel=0;
-      controller.advance({...input,discontinuity:'pose'},0);
-      controller.state.phase=(p+1)%1;
-      controller.state.blend=1;
-      controller.state.actionAnim=action?.anim;
+      elapsed=isMovingNow||action?0:p*duration();
+      travel=0;
+      for(let i=0;i<rigSims.length;i++){
+        const sim=rigSims[i]!,dir=rigDirs[i]??(direction.value as FacingDir);
+        sim.x=0;sim.y=0;sim.now=0;sim.ground=0;
+        sim.ctrl.advance({...baseInput,humanScale:pet?undefined:rigWorldPerCanvas[i],x:0,y:0,discontinuity:'pose'},0);
+        sim.ctrl.state.phase=(p+1)%1;
+        sim.ctrl.state.blend=1;
+        sim.ctrl.state.actionAnim=action?.anim;
+        sim.ctrl.state.facing=dir;
+      }
     }else{
       elapsed+=dt;
-      if(isMovingNow) travel+=dt*velocity()/1000;
-      controller.advance({...input,x:travel},elapsed);
+      const stepSec=dt/1000;
+      // 与实景共用方向倍率，横跑时速度与有效步距同时增加，保持四向同频。
+      for(let i=0;i<rigSims.length;i++){
+        const sim=rigSims[i]!,dir=rigDirs[i]??'right';
+        const [ux,uy]=DIR_VEC[dir]??[1,0];
+        const vGround=velocity(dir);
+        const vScreen=isMovingNow?vGround*(perspective25d&&gaitNow!=='run'?perspectiveSpeedScale(ux,uy):1):0;
+        sim.x+=ux*vScreen*stepSec;
+        sim.y+=uy*vScreen*stepSec;
+        if(isMovingNow)sim.ground+=vGround*stepSec;
+        sim.now+=dt;
+        sim.ctrl.advance({...baseInput,humanScale:pet?undefined:rigWorldPerCanvas[i],x:sim.x,y:sim.y},sim.now);
+      }
+      const mainSim=rigSims[Math.max(0,rigDirs.indexOf(direction.value as FacingDir))]??rigSims[0]!;
+      travel=mainSim.ground;
     }
-    phase=isMovingNow||action?controller.state.phase:(elapsed/duration())%1;
-    q=isMovingNow?(phase-(controller.state.spec?.contactAt??0)/2+.46)%1:phase;
+    const primarySim=rigSims[Math.max(0,rigDirs.indexOf(direction.value as FacingDir))]??rigSims[0]!;
+    phase=isMovingNow||action?primarySim.ctrl.state.phase:(elapsed/duration())%1;
+    q=isMovingNow?(phase-(primarySim.ctrl.state.spec?.contactAt??0)/2+.46)%1:phase;
     const hasCustomPetMismatch=Boolean(pet)&&behavior.value!=='默认'&&!action;
     const locked=(!isMovingNow&&!action)||hasCustomPetMismatch;
-    const state=controller.state;
-    if(locked)state.blend=0;
-    if(mode.value==='hold_hand'){state.dragHand='left';state.pull=1;}
+    for(const sim of rigSims){
+      if(locked)sim.ctrl.state.blend=0;
+      if(mode.value==='hold_hand'){sim.ctrl.state.dragHand='left';sim.ctrl.state.pull=1;}
+    }
     live.left=live.right=undefined;
     drainDomRecords();
-    rigs.forEach((rig,i)=>rig.apply((locked&&pet)||left.intent.value==='自定义'||right.intent.value==='自定义'?null:state,rigDirs[i],elapsed%duration()));
+    const armGain=!pet&&gaitNow!=='skip'&&(tuned.has(arm)||preset.value==='54')
+      ? DEFAULT_ARM_GAIN[gaitNow]*Number(arm.value)/HUMAN_GAIT3D_SPECS[gaitNow].armSwing:undefined;
+    rigs.forEach((rig,i)=>{
+      const sim=rigSims[i]??primarySim;
+      rig.apply((locked&&pet)||left.intent.value==='自定义'||right.intent.value==='自定义'?null:sim.ctrl.state,rigDirs[i],elapsed%duration(),armGain);
+    });
     const { attrs } = drainDomRecords();
     lastFrameDomWrites = attrs;
     renders+=1;
     updateSupportDrift();
     const tel=computeTelemetry();
-    const metricSummary = `累计φ ${tel.cumulativePhase.toFixed(3)} · 支撑 [${tel.supportLimbs.join(',') || '腾空'}] · 漂移 ${tel.supportFootDriftU.toFixed(3)}u · 连接误差 ${tel.jointConnectionError ?? '-'} · 握点误差 ${tel.gripPointError ?? '-'} · DOM写 ${tel.domWrites} · SVG重建 ${tel.svgRebuilds}`;
+    const metricSummary = `累计φ ${tel.cumulativePhase.toFixed(3)} · 支撑 [${tel.supportLimbs.join(',') || '腾空'}] · 漂移 ${tel.supportFootDriftU.toFixed(3)}u (X ${tel.supportFootDriftXU.toFixed(3)} / Y ${tel.supportFootDriftYU.toFixed(3)}) · 滑步 ${tel.supportFootSlipPct.toFixed(1)}% · 连接误差 ${tel.jointConnectionError ?? '-'} · 握点误差 ${tel.gripPointError ?? '-'} · DOM写 ${tel.domWrites} · SVG重建 ${tel.svgRebuilds}`;
     if(rest&&count.value==='四向'){
       const fmt=(v:number)=>v.toFixed(2);
       details.textContent=(['left','right'] as const).map(side=>{
@@ -798,14 +950,16 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       }).join('\n') + `\n${metricSummary}`;
     }else details.textContent=metricSummary;
     slider.value=String(phase*1024);
-    const activeProfile = controller.state.profile ?? (pet ? animals[pet][+(gaitNow === 'run')] : human(gaitNow, controller.state.spec));
+    const activeProfile = controller.state.profile!;
     const feet=activeProfile.feet;
     const contact=feet.map(f=>!isSwimNow&&(phase-f.at+1)%1<f.stance?'●':'○').join(' ');
     readout.textContent=' q '+q.toFixed(3)+' · φ '+phase.toFixed(3)+' · '+activeProfile.distance+' u · '+tel.speedU.toFixed(1)+' u/s · '+tel.cadenceHz.toFixed(2)+' 步/s · '+travel.toFixed(1)+' u · '+contact+' · DOM '+tel.domWrites+' / '+tel.svgRebuilds;
   }
   function download(blob:Blob, name:string) {
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    const revoke = scope.own(() => URL.revokeObjectURL(a.href));
+    scope.after(5000, revoke);
   }
   const toggle=button('暂停',()=>{playing=!playing;toggle.textContent=playing?'暂停':'播放';});
   function seek(p:number){playing=false;toggle.textContent='播放';draw(p);}
@@ -829,6 +983,16 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
   }
 
 
+  // 录像等待当前场景的下一帧，不申请第二条 RAF。切换视图时立即结束等待、释放编码器与视频轨道。
+  let pendingFrame: { resolve(now: number): void; reject(reason: Error): void } | null = null;
+  const interrupted = () => new DOMException('Motion Lab: recording interrupted', 'AbortError');
+  function nextFrame() {
+    return new Promise<number>((resolve, reject) => {
+      if (!scope.active) reject(interrupted());
+      else pendingFrame = { resolve, reject };
+    });
+  }
+
   /**
    * 60 号 §4：录一段真实的连续画面——每个动画帧都把当下这一帧的画面画进 canvas，由 MediaRecorder 编码成视频
    * （不是拿静态帧拼的）。返回录像字节和每一帧的时序：实际到达的时刻、按标称帧率本该到达的时刻、序号。
@@ -836,13 +1000,26 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
    */
   async function recordClip(opts:{cycles?:number;speed?:number}={}):Promise<LabClip> {
     if(typeof MediaRecorder==='undefined') throw new Error('Motion Lab: MediaRecorder is unavailable');
+    if(record.disabled) throw new Error('Motion Lab: recording already in progress');
     const canvas=document.createElement('canvas');
     canvas.width=1120;canvas.height=460;
     const ctx=canvas.getContext('2d');
     if(!ctx) throw new Error('Motion Lab: 2D canvas is unavailable');
     const stream=canvas.captureStream(CLIP_FPS);
     const chunks:Blob[]=[];
-    const recorder=new MediaRecorder(stream,{videoBitsPerSecond:6_000_000});
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream,{videoBitsPerSecond:6_000_000});
+    } catch (error) {
+      stream.getTracks().forEach(track => track.stop());
+      throw error;
+    }
+    const release = scope.own(() => {
+      pendingFrame?.reject(interrupted());
+      pendingFrame = null;
+      if (recorder.state !== 'inactive') recorder.stop();
+      stream.getTracks().forEach(track => track.stop());
+    });
     let encodedBytes=0;
     recorder.ondataavailable=e=>{
       if(!e.data.size) return;
@@ -873,7 +1050,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       const startupDeadline=startedAtMs+10_000;
       recorder.start(160);
       while(panel.isConnected && !failure && elapsed-from<cycles*cycle+leadOut){
-        const now=await new Promise<number>(resolve=>requestAnimationFrame(resolve));
+        const now=await nextFrame();
         if(encodedBytes>1024) draw(phase,Math.min(100,Math.max(0,now-last))*rate);
         else if(now>=startupDeadline) throw new Error(`Motion Lab: encoder startup timed out (${encodedBytes} bytes)`);
         last=now;
@@ -881,6 +1058,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
         img.src=URL.createObjectURL(new Blob([snapshot()],{type:'image/svg+xml'}));
         try {
           await img.decode();
+          if (!scope.active) throw interrupted();
           ctx.fillStyle='#fff8ed';ctx.fillRect(0,0,1120,460);
           ctx.drawImage(img,0,0);
           ctx.font='17px monospace';ctx.fillStyle='#523856';
@@ -889,9 +1067,10 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
         } finally {URL.revokeObjectURL(img.src);}
         frames.push({tMs:performance.now()-startedAtMs,scheduledMs:frames.length*1000/CLIP_FPS,seq:frames.length});
       }
-      await new Promise(requestAnimationFrame);
+      await nextFrame();
       if(recorder.state!=='inactive') recorder.stop();
       await stopped;
+      if (!scope.active) throw interrupted();
       if(failure) throw failure;
       if(elapsed-from<cycles*cycle) throw new Error('Motion Lab: recording interrupted');
       const endedAtMs=performance.now();
@@ -902,15 +1081,20 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       return {bytes,bytesBase64:btoa(bytesBase64),mime:recorder.mimeType.split(';')[0]==='video/mp4'?'video/mp4':'video/webm',
         frames,nominalFps:CLIP_FPS,fps:frames.length*1000/Math.max(1,endedAtMs-startedAtMs),speed:rate,cycles,startedAtMs,endedAtMs};
     } finally {
-      if(recorder.state!=='inactive') recorder.stop();
-      stream.getTracks().forEach(track=>track.stop());
-      for(const el of inputs) el.removeAttribute('inert');
-      record.disabled=false;
-      seek(old);
+      release();
+      if (scope.active) {
+        for(const el of inputs) el.removeAttribute('inert');
+        record.disabled=false;
+        seek(old);
+      }
     }
   }
   const record=button('录制 3 周期',async()=>{
-    const clip=await recordClip();
+    const clip=await recordClip().catch(error => {
+      if (scope.active) throw error;
+      return null;
+    });
+    if (!clip || !scope.active) return;
     const name=[who.value,mode.value,equipment.value,shoes.value,speed.value].join('-');
     download(new Blob([clip.bytes as BlobPart],{type:clip.mime}),name+(clip.mime==='video/mp4'?'.mp4':'.webm'));
   });
@@ -948,6 +1132,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const observer=new MutationObserver(records=>{
       for(const r of records) if(r.type==='attributes') writes++; else changes++;
     });
+    const stopMeasure = scope.own(() => observer.disconnect());
     const size=rigs.length;
     measure.disabled=true;
     probe=(now,cost)=>{
@@ -956,7 +1141,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       frames.push(now-prev);
       commits.push(cost);
       if(now-started<35000) return;
-      observer.disconnect();
+      stopMeasure();
       probe=undefined;
       measure.disabled=false;
       const stats=(values:number[])=>{
@@ -968,15 +1153,15 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       download(new Blob([JSON.stringify(report)]),'metrics-'+size+'.json');
     };
   });
-  function frame(now:number){
-    if (!panel.isConnected) return;
+  scope.raf((_dt, now) => {
+    if (!panel.isConnected) { scope.dispose(); return; }
     const before=performance.now();
     if(playing && prev) draw(phase,Math.min(100,now-prev)*Number(speed.value));
     probe?.(now,performance.now()-before);
     prev=now;
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+    pendingFrame?.resolve(now);
+    pendingFrame = null;
+  });
 
   // ───────── 60 号 §4 采集桥的读出：关节、标记点、单朝向画面、单帧 ─────────
 
@@ -1018,8 +1203,8 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
    * 人——肩 / 肘 / 腕（骨骼层每帧重写皮肤两段的 d）、掌心、髋 / 膝 / 踝 / 脚底、头心；宠物——爪、头、耳、尾、身。
    * id 形如 arm:a:elbow、hand:left:palm、leg:b:knee、paw:0、pet:tail。
    */
-  function anchorsOf(facing:FacingDir):LabAnchor[] {
-    const root=rigRoots[rigDirs.indexOf(facing)];
+  function anchorsOf(facing:FacingDir,rootNode?:SVGGElement):LabAnchor[] {
+    const root=rootNode??rigRoots[rigDirs.indexOf(facing)];
     if(!root) return [];
     const shown=shownIn(root);
     // 按节点找同组的节点时只在它自己那个视图里找：四向的标记在同一个根节点里，按整个根节点找会拿到别的视图里的
@@ -1545,8 +1730,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
 
   // 60 号 §4：开发期采集桥。本模块只在开发构建里加载（main.ts 仅在 DEV 下动态 import），生产包里没有；
   // 逐帧视觉验收脚本用它固定外观 / 身形 / 动作 / 相位后截图或取 SVG，不写游戏存档，不另起动画引擎。
-  Object.assign(window, {
-    motionLab: {
+  return {
       setOutfit(patch: Partial<Outfit> | null) { outfitOverride = patch; build(); },
       setAppearance(patch: Partial<Appearance>) {
         if(patch.skin!==undefined){
@@ -1577,6 +1761,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
         for(const [key,value] of Object.entries(spec)){
           const input=GAIT_INPUTS[key as keyof LabGaitSpec];
           if(!input||typeof value!=='number'||!Number.isFinite(value)) throw new RangeError('Motion Lab: unknown gait parameter '+key);
+          tuned.add(input);
           input.value=String(value);
           if(key==='palmWidth') customWidth=true;
           input.nextElementSibling!.textContent=input.value;
@@ -1614,12 +1799,14 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       },
       setPlaying(on: boolean) { playing = on; },
       seek(p: number) { seek(p); },
+      /** 确定性推进一帧实时回放（走 draw(p, dt) 连续分支，供自动化与测试不依赖 RAF 驱动） */
+      advance(dtMs: number) { if (dtMs > 0) draw(phase, dtMs); },
       phase: () => phase,
       /** 到现在一共画了多少帧：取到的画面和同一帧的关节读数靠它对上 */
       renderSeq: () => renders,
       state: () => ({
         who: who.value, behavior: behavior.value, mode: mode.value, equipment: equipment.value, preset: preset.value, speed: Number(speed.value),
-        gait: controller.state.spec, facings: [...rigDirs],
+        gait: controller.state.spec ?? null, facings: [...rigDirs], simFacings: rigSims.map((sim) => sim.ctrl.state.facing ?? null), simPhases: rigSims.map((sim) => Number(sim.ctrl.state.phase.toFixed(4))),
       }),
       /** 54/56/60 号实时测量指标（直接来自 solver / rig / DOM 探针） */
       telemetry: computeTelemetry,
@@ -1643,6 +1830,5 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       frame: frameAt,
       /** 真实连续录像：每个动画帧都录进去，带回每帧时序 */
       record: recordClip,
-    },
-  });
+  };
 }

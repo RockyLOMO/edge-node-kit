@@ -11,7 +11,7 @@ export type ToastKind = 'info' | 'gentle' | 'success';
 
 let toastTimer: number | null = null;
 /** message 可以是字符串，也可以是已经拼好的双语节点 */
-export function toast(message: Child, kind: ToastKind = 'info', ms = 2400, opts: { suppressCelebration?: boolean } = {}): void {
+export function toast(message: Child, kind: ToastKind = 'info', ms = 2400): void {
   if (kind === 'gentle') {
     const existing = stack[stack.length - 1];
     if (existing?.el.dataset.overlay === 'notice') {
@@ -46,12 +46,11 @@ export function toast(message: Child, kind: ToastKind = 'info', ms = 2400, opts:
   el.style.left = inHud ? `${Math.round((left.right + right.left) / 2)}px` : '';
   if (toastTimer !== null) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(dismiss, ms);
-  if (kind === 'success' && !opts.suppressCelebration) celebrate();
 }
 
-/** Successful status text without a particle effect. A caller can apply its own eligible feedback. */
+/** Successful status toast text. Callers trigger celebrations explicitly via ui/motion/celebration.ts. */
 export function showSuccessToast(message: Child, ms = 2400): void {
-  toast(message, 'success', ms, { suppressCelebration: true });
+  toast(message, 'success', ms);
 }
 
 // ───────────────────── 弹窗 ─────────────────────
@@ -215,52 +214,13 @@ export function closeAllModals(): void {
   while (stack.length) closeModal(stack[stack.length - 1]);
 }
 
-// ───────────────────── 粒子特效 ─────────────────────
-const DEFAULT_SYMBOLS = ['✨', '⭐️', '💖', '🌸', '🌟'];
-
+// ───────────────────── 动效偏好开关 ─────────────────────
 const systemReducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** 是否播放粒子特效：系统开了「减少动效」或家长在设置里关掉动效时都不播 */
 export function motionOn(): boolean {
   return document.documentElement.dataset.motion !== 'off' && !systemReducedMotion();
-}
-
-/** 在某个元素（或页面坐标）周围绽开一圈星光 */
-export function burst(target: Element | { x: number; y: number }, symbols: string[] = DEFAULT_SYMBOLS, count = 14): void {
-  if (!motionOn()) return;
-  const layer = document.getElementById('fx-layer');
-  if (!layer) return;
-  let x: number;
-  let y: number;
-  if (target instanceof Element) {
-    const r = target.getBoundingClientRect();
-    x = r.left + r.width / 2;
-    y = r.top + r.height / 2;
-  } else {
-    x = target.x;
-    y = target.y;
-  }
-  if (layer.childElementCount > 140) return; // 低端设备保护：太多了就不再加
-  for (let i = 0; i < count; i++) {
-    const p = document.createElement('div');
-    p.className = 'fx-particle';
-    p.textContent = symbols[i % symbols.length];
-    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-    const dist = 55 + Math.random() * 95;
-    p.style.left = `${x}px`;
-    p.style.top = `${y}px`;
-    p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
-    p.style.setProperty('--dy', `${Math.sin(angle) * dist - 30}px`);
-    p.style.setProperty('--rot', `${Math.random() * 140 - 70}deg`);
-    layer.appendChild(p);
-    window.setTimeout(() => p.remove(), 1150);
-  }
-}
-
-export function celebrate(): void {
-  if (!motionOn()) return;
-  burst({ x: window.innerWidth * 0.5, y: window.innerHeight * 0.42 }, ['✨', '🎉', '⭐️', '💖', '👑', '🌸'], 24);
 }
 
 // ───────────────────── 金币飞向顶部栏 ─────────────────────

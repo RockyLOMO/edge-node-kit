@@ -196,7 +196,7 @@ describe('57 T11: 逐段时间预算与 2.5D 透视', () => {
     expect(h.walker.pos.x).toBeCloseTo(300, 9);
     expect(h.walker.pos.y).toBe(100);
     expect(h.walker.motion.walkPhase).toBeCloseTo(walkOff([{ x: 300, y: 100 }], 250, nav, { start }).m.walkPhase, 3);
-    // 不接入会话的小跑主角（41 号的旧用法）同理：整程 192，拐弯的纵段不折算
+    // 不接入会话的小跑主角（41 号的旧用法）同理：水平跑速 110%，纵向 100%，每段按真实耗时推进
     const jogWalker = new PlayerWalker({ x: 100, y: 100 }, { grid: nav });
     jogWalker.motion.jogging = true;
     jogWalker.motion.path = [{ x: 220, y: 100 }, { x: 220, y: 260 }];
@@ -204,7 +204,7 @@ describe('57 T11: 逐段时间预算与 2.5D 透视', () => {
     while (jogWalker.walking && jogTicks++ < 10_000) jogWalker.tick(100);
     expect(jogWalker.pos).toEqual({ x: 220, y: 260 });
     expect(jogWalker.motion.walkPhase).toBeCloseTo(
-      walkOff([{ x: 220, y: 100 }, { x: 220, y: 260 }], 250, nav, { start, jogging: true }).m.walkPhase,
+      (120 / 1.1 + 160) / ACTOR_JOG_SPEED * 1000 * JOG_PHASE_RATE,
       3,
     );
   });
@@ -297,27 +297,27 @@ describe('57 T11: 逐段时间预算与 2.5D 透视', () => {
     const nav = lab();
     const { registry } = world();
     const h = hero(registry, nav, { x: 100, y: 200 });
-    // 350 单位：前 5 帧（250ms × 192 = 48）跑掉 240，第 6 帧开始时还剩 110，其中 30 是跑、剩下 80 之后改走
+    // 350 单位：前 5 帧水平跑 264，第 6 帧开始时还剩 86，其中 6 是跑、剩下 80 之后改走
     h.go({ x: 450, y: 200 });
     expect(h.walker.gait).toBe('run');
     for (let i = 0; i < 5; i++) h.tick(250);
-    expect(h.walker.pos.x).toBeCloseTo(340, 6);
+    expect(h.walker.pos.x).toBeCloseTo(364, 6);
     expect(h.walker.gait).toBe('run');
     const staminaBefore = h.session.stamina(h.now());
     const walkedBefore = h.walker.motion.distanceWalked;
     h.tick(250);
-    const runMs = (30 / ACTOR_JOG_SPEED) * 1000;
+    const runMs = (6 / (ACTOR_JOG_SPEED * 1.1)) * 1000;
     const walkMs = 250 - runMs;
-    const walkSpeed = ACTOR_JOG_SPEED - ((ACTOR_JOG_SPEED - ACTOR_WALK_SPEED) * walkMs) / RAMP_DOWN_MS;
-    expect(h.walker.pos.x, '跑的 30 + 走的那一段').toBeCloseTo(100 + 240 + 30 + (walkSpeed * walkMs) / 1000, 6);
-    expect(h.walker.pos.x, '不是整帧都在跑').toBeLessThan(388);
+    const walkSpeed = ACTOR_JOG_SPEED - ((ACTOR_JOG_SPEED - ACTOR_WALK_SPEED) * Math.min(walkMs, RAMP_DOWN_MS)) / RAMP_DOWN_MS;
+    expect(h.walker.pos.x, '跑的 6 + 走的那一段').toBeCloseTo(100 + 264 + 6 + (walkSpeed * walkMs) / 1000, 6);
+    expect(h.walker.pos.x, '不是整帧都在跑').toBeLessThan(364 + .25 * ACTOR_JOG_SPEED * 1.1);
     expect(450 - h.walker.pos.x, '减速阈值以后的剩余路').toBeCloseTo(RUN_END_AT - (walkSpeed * walkMs) / 1000, 6);
     expect(h.walker.gait).toBe('walk');
     expect(h.session.isRunning).toBe(false);
     const travel = h.walker.motion.frameTravel!;
     expect(travel.moveTimeMs, '整帧都在移动（两段合起来）').toBeCloseTo(250, 6);
-    expect(travel.screen, '两段的屏幕路程合起来').toBeCloseTo(h.walker.pos.x - 340, 6);
-    expect(h.walker.motion.distanceWalked - walkedBefore).toBeCloseTo(h.walker.pos.x - 340, 6);
+    expect(travel.screen, '两段的屏幕路程合起来').toBeCloseTo(h.walker.pos.x - 364, 6);
+    expect(h.walker.motion.distanceWalked - walkedBefore).toBeCloseTo(h.walker.pos.x - 364, 6);
     expect(staminaBefore - h.session.stamina(h.now()), '体力只扣真的跑的那段时间').toBeCloseTo((STAMINA_DRAIN_PER_S * runMs) / 1000, 6);
     // 之后每帧都是走，一直到终点；回调只一次
     let ticks = 0;

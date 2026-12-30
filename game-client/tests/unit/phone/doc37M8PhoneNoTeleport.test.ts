@@ -9,10 +9,10 @@ import { PHONE_APPS, STAR_PHONE_CONTACTS } from '../../../src/activities/phone/s
 const content = loadContent();
 
 describe('Doc 37 M8 Client: 写实星光手机、真实人类联系人与零一键传送硬审计', () => {
-  it('星光手机桌面注册完整 10 个 App 容器（短信/联系人/心愿板/天气/贴纸/相册/食谱 + 儿童频道/相机/浏览器诚实占位）', () => {
+  it('星光手机桌面注册完整 10 个 App 容器（短信/联系人/心愿板/天气/贴纸/相册/食谱/相机 + 儿童频道/浏览器诚实占位）', () => {
     const ids = PHONE_APPS.map((a) => a.id);
     expect(ids).toEqual(['messages', 'contacts', 'wishes', 'weather', 'stickers', 'photos', 'recipes', 'kidsTv', 'camera', 'browser']);
-    expect(PHONE_APPS.filter((a) => a.placeholder).map((a) => a.id)).toEqual(['kidsTv', 'camera', 'browser']);
+    expect(PHONE_APPS.filter((a) => a.placeholder).map((a) => a.id)).toEqual(['kidsTv', 'browser']);
   });
 
   it('每位联系人在服务端都有人设和声音（短信聊天按它发给大模型；改联系人要两边一起改）', () => {

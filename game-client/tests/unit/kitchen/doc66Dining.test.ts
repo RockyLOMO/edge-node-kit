@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BAKERY_TREAT_PRICES, HOME_CONTAINER_SPECS, HOME_DISH_MAP, SUPERMARKET_SKU_CATALOG, containerAcceptsStack,
-  defaultPhysicalInventory, type InventoryStack,
+  defaultKitchenState, defaultPhysicalInventory, type InventoryStack,
 } from '../../../../shared/inventory/inventory';
 import { petCanEatMeal, picnicMeals } from '../../../src/activities/home/diningStage';
-import { bindMealVisits, carriedHumanMeals, inviteMeal, isHumanHomeMeal, tableFoodStacks, tableMealStacks } from '../../../src/activities/home/mealVisit';
+import { bindMealVisits, carriedHumanMeals, giftTableMeal, guestChair, inviteMeal, isHumanHomeMeal, mealInvitationStatus, seatedMealGuest, tableFoodStacks, tableMealStacks, type MealRoom } from '../../../src/activities/home/mealVisit';
+import { buildHomeEntityRegistry, HOME_CALIBRATED_INSTANCES, homeChairsFor } from '../../../src/core/scene/home/homeEntities';
+import { HOME_DINING_SEATS } from '../../../src/core/scene/navigation/worldAnchors';
+import { chooseChair, seatedFacingToward } from '../../../src/core/interaction/seats';
+import { humanActorInnerMarkup } from '../../../src/ui/scene/actor/worldActorNode';
 import { diningTableLabel, renderTableSettings } from '../../../src/renderers/home/roomScene';
 import { renderServedFoodSVG, type ServedFood } from '../../../src/renderers/inventory/servedFood';
 import type { Game } from '../../../src/game';
@@ -16,6 +20,18 @@ import { freshSave, loadContent } from '../../helpers';
 
 const content = loadContent();
 const ownerId = 'dining-test';
+
+function diningRoom() {
+  const registry = buildHomeEntityRegistry({ extendedHome: true, placed: [], defs: new Map() });
+  const host = { position: HOME_DINING_SEATS[0].seat, chair: undefined as string | undefined };
+  const room = {
+    hostPosition: () => host.position,
+    hostChair: () => host.chair,
+    registry: () => registry,
+    onMoment: vi.fn(),
+  } satisfies MealRoom;
+  return { registry, host, room };
+}
 
 function portion(stackId: string, location: InventoryStack['location'], sku = 'tomato_egg'): InventoryStack {
   return { stackId, location, sku, ownerId, itemKind: 'treat', quantity: 1 };
@@ -152,26 +168,176 @@ describe('66 号真实用餐入口', () => {
     const { game } = gameWithMeals();
     const scope = new SceneScope();
     vi.stubGlobal('window', { location: { hash: '#/home' } });
-    vi.spyOn(worldNpcs, 'hasLease').mockReturnValue(false);
-    vi.spyOn(worldNpcs, 'placement').mockReturnValue({
-      kind: 'act', mapId: 'town', x: 0, y: 0, facing: 'down', activity: 'observe', alpha: 1,
-      legIndex: 0, entryId: 'observe',
-      leg: { kind: 'act', mapId: 'town', at: { mapId: 'town', anchorId: 'door_home', x: 0, y: 0, facing: 'down' },
-        facing: 'down', activity: 'observe', start: 0, end: 10, entryId: 'observe' },
-    });
+    vi.spyOn(worldNpcs, 'visitAvailability').mockReturnValue('ready');
+    const leave = vi.spyOn(kitchenGateway, 'leaveKitchen').mockResolvedValue(undefined);
     const submit = vi.spyOn(kitchenGateway, 'submitKitchen');
     const participant = vi.spyOn(worldNpcs, 'requestParticipant');
     let finishAccess!: (receipt: EconomyGatewayResult) => void;
     const access = new Promise<EconomyGatewayResult>((resolve) => { finishAccess = resolve; });
     vi.spyOn(kitchenGateway, 'enterKitchen').mockReturnValue(access);
-    bindMealVisits(game, scope);
+    bindMealVisits(game, scope, diningRoom().room);
     const pending = inviteMeal(game, 'claire');
     scope.dispose();
     const projection = {} as Extract<EconomyGatewayResult, { ok: true }>['projection'];
     finishAccess({ ok: true, commandId: 'access', replayed: false, projection });
     await expect(pending).resolves.toBe(false);
+    expect(leave).toHaveBeenCalledExactlyOnceWith(game, 'home');
     expect(submit).not.toHaveBeenCalled();
     expect(participant).not.toHaveBeenCalled();
+  });
+
+  it('邀请回执迟到只取消本次邀约，离开时不借人、不消耗餐食', async () => {
+    const { game, inventory } = gameWithMeals();
+    const scope = new SceneScope();
+    vi.stubGlobal('window', { location: { hash: '#/home' } });
+    vi.spyOn(worldNpcs, 'visitAvailability').mockReturnValue('ready');
+    const participant = vi.spyOn(worldNpcs, 'requestParticipant');
+    const leave = vi.spyOn(kitchenGateway, 'leaveKitchen').mockResolvedValue(undefined);
+    const receipt = { ok: true, commandId: 'invitation', replayed: false, projection: {} } as EconomyGatewayResult;
+    vi.spyOn(kitchenGateway, 'enterKitchen').mockResolvedValue(receipt);
+    const submit = vi.spyOn(kitchenGateway, 'submitKitchen').mockImplementation(async (_, command) => {
+      if (command.kind !== 'kitchen_visit') throw new Error('Unexpected meal command');
+      if (command.op === 'invite') {
+        scope.dispose();
+        inventory.kitchenV1 = defaultKitchenState();
+        inventory.kitchenV1.visit = { id: 'late', npcId: command.npcId, status: 'invited', expiresAt: Date.now() + 600_000 };
+      }
+      return receipt;
+    });
+    bindMealVisits(game, scope, diningRoom().room);
+    await expect(inviteMeal(game, 'claire')).resolves.toBe(false);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenLastCalledWith(game, { kind: 'kitchen_visit', op: 'cancel', npcId: 'claire', visitId: 'late' });
+    expect(leave).toHaveBeenCalledExactlyOnceWith(game, 'home');
+    expect(participant).not.toHaveBeenCalled();
+    expect(tableMealStacks(game).filter(isHumanHomeMeal)).toHaveLength(1);
+  });
+});
+
+describe('74 小屋餐访与实际座位', () => {
+  it('主客用同一份实体选座，拒绝未关联、已搬走、占用或不可达的椅子', () => {
+    const [left, right] = HOME_DINING_SEATS;
+    const { registry, host, room } = diningRoom();
+    expect(homeChairsFor('vanity')).toEqual([]);
+    const availability = vi.spyOn(worldNpcs, 'visitAvailability').mockReturnValue('ready');
+    expect(chooseChair(HOME_DINING_SEATS, registry, host.position, 'sit', () => true)).toBe(left);
+    expect(guestChair(room, 'claire').chair).toBe(right);
+    host.position = right.seat;
+    expect(guestChair(room, 'claire').chair).toBe(left);
+    expect(seatedFacingToward(left.seat, right.seat)).toBe('right');
+    expect(seatedFacingToward(right.seat, left.seat)).toBe('left');
+    host.chair = right.owner;
+    availability.mockImplementation((_, stop) => stop.anchorId === left.approachId ? 'route' : 'ready');
+    expect(guestChair(room, 'claire')).toEqual({ state: 'route', chair: undefined });
+    host.chair = undefined;
+    expect(guestChair(room, 'claire').chair).toBe(right);
+    availability.mockReturnValue('ready');
+    const instance = HOME_CALIBRATED_INSTANCES.find(c => c.instanceId === left.instanceId)!;
+    registry.updateInstance({ ...instance, transform: { ...instance.transform, x: instance.transform.x - 45 } });
+    expect(guestChair(room, 'claire').chair).toBe(right);
+    registry.removeInstance(right.instanceId);
+    expect(guestChair(room, 'claire')).toEqual({ state: 'seat', chair: undefined });
+  });
+
+  it.each(['left','right'] as const)('坐姿 %s 侧的勺子握在近手，不抢双手已有物品，告别保持坐姿', facing => {
+    const art = { look: null, seated: true, seatedFacing: facing, seatContact: true } as const;
+    for (const gesture of ['scoop', 'taste'] as const) {
+      const html = humanActorInnerMarkup(content, { ...art, gesture });
+      expect(html).toContain('data-pose="sit"');
+      expect(html.match(/data-gesture-prop="spoon"/g)).toHaveLength(1);
+      expect(html).toContain(`data-hand-side="${facing}"`);
+      const occupied = humanActorInnerMarkup(content, { ...art, gesture, prop: 'tray' });
+      expect(occupied).not.toContain('data-gesture-prop="spoon"');
+    }
+    const waving = humanActorInnerMarkup(content, { ...art, gesture: 'wave' });
+    expect(waving).toContain('data-pose="sit"');
+    expect(waving).toContain('data-gesture="wave"');
+    expect(waving).not.toContain('data-gesture-prop="spoon"');
+  });
+
+  function invited() {
+    const { game, inventory } = gameWithMeals();
+    const { room, registry, host } = diningRoom();
+    const scope = new SceneScope();
+    vi.stubGlobal('window', { location: { hash: '#/home' } });
+    const lease = { npcId: 'claire', owner: 'home-meal', taskId: 'guest', serial: 47, kind: 'resident_customer', roleId: 'meal_guest' } as const;
+    vi.spyOn(worldNpcs, 'visitAvailability').mockReturnValue('ready');
+    const request = vi.spyOn(worldNpcs, 'requestParticipant').mockReturnValue({ ok: true, handle: lease });
+    vi.spyOn(worldNpcs, 'leaseHandle').mockReturnValue(lease);
+    const seated = vi.spyOn(worldNpcs, 'leaseSeated').mockReturnValue(false);
+    const release = vi.spyOn(worldNpcs, 'endLease').mockReturnValue(true);
+    const receipt = { ok: true, commandId: 'accepted', replayed: false, projection: {} } as EconomyGatewayResult;
+    vi.spyOn(kitchenGateway, 'enterKitchen').mockResolvedValue(receipt);
+    vi.spyOn(kitchenGateway, 'leaveKitchen').mockResolvedValue(undefined);
+    vi.spyOn(kitchenGateway, 'hasPendingKitchen').mockReturnValue(false);
+    const kitchen = inventory.kitchenV1 = defaultKitchenState();
+    const submit = vi.spyOn(kitchenGateway, 'submitKitchen').mockImplementation(async (_, command) => {
+      if (command.kind === 'kitchen_visit') {
+        if (command.op === 'invite') kitchen.visit = { id: lease.taskId, npcId: lease.npcId, status: 'invited', expiresAt: Date.now() + 600_000 };
+        else if (command.op === 'arrive') kitchen.visit = { ...kitchen.visit!, status: 'seated' };
+        else kitchen.visit = null;
+      } else if (command.kind === 'kitchen_gift') {
+        kitchen.visit = { ...kitchen.visit!, status: 'served' };
+        inventory.stacks = inventory.stacks.filter(s => s.stackId !== command.stackId);
+      }
+      return receipt;
+    });
+    const meals = bindMealVisits(game, scope, room);
+    return { game, scope, host, registry, room, request, meals, submit, release, seated, lease };
+  }
+
+  it('邀请后换椅立即撤销原预留，不能提前送餐或切图重复取消', async () => {
+    const { game, host, registry, meals, scope, request, submit, release, lease } = invited();
+    const [left, right] = HOME_DINING_SEATS;
+    host.position = right.seat;
+    host.chair = right.owner;
+    expect(await inviteMeal(game, lease.npcId)).toBe(true);
+    expect(request.mock.calls[0][0].stops[0].seat).toEqual(left.reservation);
+    expect(meals.reserved(left.owner)).toBe(true);
+    expect(meals.reserved(right.owner)).toBe(false);
+    expect(await giftTableMeal(game, 'table')).toBe(false);
+    registry.removeInstance(left.instanceId);
+    meals.tick(100);
+    expect(meals.reserved(left.owner)).toBe(false);
+    expect(release).toHaveBeenCalledExactlyOnceWith(lease.npcId, lease);
+    expect(submit).toHaveBeenLastCalledWith(game, expect.objectContaining({ op: 'cancel', visitId: lease.taskId }));
+    expect(tableMealStacks(game).filter(isHumanHomeMeal)).toHaveLength(1);
+    scope.dispose();
+    await Promise.resolve();
+    expect(submit).toHaveBeenCalledTimes(2);
+  });
+
+  it('主人变向，来客跟随；已坐稳才可赠餐，等回执后用勺、告别、只起身交还一次', async () => {
+    const { game, scope, host, room, meals, submit, release, seated, lease } = invited();
+    const [left, right] = HOME_DINING_SEATS;
+    const contact = () => meals.seatContact(right.reservation, lease.npcId);
+    expect(await inviteMeal(game, lease.npcId)).toBe(true);
+    expect(contact()?.facing).toBe('left');
+    host.position = { ...right.seat, x: right.seat.x + 80 };
+    expect(contact()?.facing).toBe('right');
+    expect(meals.seatContact(left.reservation, lease.npcId)).toBeUndefined();
+    seated.mockReturnValue(true);
+    meals.tick(100);
+    await vi.waitFor(() => expect(seatedMealGuest(game)?.status).toBe('seated'));
+    expect(mealInvitationStatus(game, lease.npcId).state).toBe('seated');
+    expect(contact()?.gesture).toBeUndefined();
+    const served = giftTableMeal(game, 'table');
+    expect(await giftTableMeal(game, 'table')).toBe(false);
+    expect(await served).toBe(true);
+    meals.tick(100);
+    expect(contact()?.gesture).toBe('taste');
+    meals.tick(1700);
+    expect(contact()?.gesture).toBe('scoop');
+    meals.tick(26_000);
+    expect(contact()?.gesture).toBe('wave');
+    expect(room.onMoment.mock.calls).toEqual([[lease.npcId, 'eating'], [lease.npcId, 'farewell']]);
+    expect(release).not.toHaveBeenCalled();
+    meals.tick(2300);
+    expect(release).toHaveBeenCalledExactlyOnceWith(lease.npcId, lease);
+    expect(meals.reserved(right.owner)).toBe(false);
+    expect(submit.mock.calls.map(([, c]) => c.kind === 'kitchen_visit' ? c.op : c.kind)).toEqual(['invite','arrive','kitchen_gift','leave']);
+    scope.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 });
 

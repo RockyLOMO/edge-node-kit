@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { constants, readFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants, readFileSync, realpathSync } from 'node:fs';
 import { access, copyFile, link, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { hostname, homedir, uptime } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -22,15 +22,26 @@ export function canonicalPath(path) {
   return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
 }
 
-export function repoContext(cwd = process.cwd()) {
-  // 一个进程同时取两个值（输出顺序跟参数顺序一致），少起一次 git
-  const [root, common] = git(cwd, ['rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir']).trimEnd().split('\n');
-  return { root, gitRoot: common, runtime: join(common, 'agent-runtime') };
-}
-
 export function machineRuntime() {
   const userState = process.env.LOCALAPPDATA || process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
   return resolve(process.env.XIAOWANG_AGENT_RUNTIME || join(userState, 'xiaowang-agent'));
+}
+
+/**
+ * 仓库在本机的运行时根目录（tasks.json、jobs/、reports/、regressions/ 等），统一放在 machineRuntime()/repos/<hash> 下：
+ * 不写进 .git 目录、不在 .worktrees 内，同一仓库的所有 worktree 共享同一运行时根。hash 键用 realpath 规范化，避免短路径/大小写分叉。
+ */
+export function repoRuntimeForGitDir(gitCommonDir) {
+  let p = resolve(String(gitCommonDir));
+  try { p = realpathSync.native ? realpathSync.native(p) : realpathSync(p); } catch { /* 目录不存在时退回 resolve */ }
+  const key = process.platform === 'win32' ? p.toLowerCase() : p;
+  return join(machineRuntime(), 'repos', createHash('sha256').update(key).digest('hex').slice(0, 16));
+}
+
+export function repoContext(cwd = process.cwd()) {
+  // 一个进程同时取两个值（输出顺序跟参数顺序一致），少起一次 git
+  const [root, common] = git(cwd, ['rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir']).trimEnd().split('\n');
+  return { root, gitRoot: common, runtime: repoRuntimeForGitDir(common) };
 }
 
 /** 主检出的路径：git worktree list 的第一项，和当前 cwd 在主检出还是某个 linked worktree 里无关 */

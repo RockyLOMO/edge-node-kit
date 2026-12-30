@@ -13,13 +13,15 @@ import {
 import { SceneRuntime } from '../../../src/ui/scene/sceneRuntime';
 import { SceneScope } from '../../../src/ui/scope';
 import { actorPoseSnapshot } from '../../../src/ui/scene/actor/npcProjection';
+import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import type { ActorGaitState } from '../../../src/core/scene/movement/actorMotion';
 import type { GeometryDef, GeometryInstance } from '../../../src/core/scene/navigation/entityGeometry';
 import { EntityGeometryRegistry } from '../../../src/core/scene/entityRegistry';
 import { DOUBLE_DOOR_THEMES, renderDoubleDoorSVG } from '../../../src/renderers/objects/door';
 import { renderMarketDoubleDoorSVG } from '../../../src/renderers/fixtures/marketFixtures';
 import { renderBankDoubleDoorSVG } from '../../../src/renderers/fixtures/bankFixtures';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
-import { FakeSvgEl, makeEntityNode, makeWorldSvg } from '../../fakeSvg';
+import { FakeSvgEl, makeEntityNode, makeWorldSvg, parseFakeSvg } from '../../fakeSvg';
 
 afterEach(() => {
   setRenderDiagnosticsEnabled(false);
@@ -336,6 +338,149 @@ describe('Doc 39 — SceneRenderer 稳定节点身份、脏位合并、姿态锁
     expect(visEvents).toEqual([true, false, true]);
 
     renderer.dispose();
+  });
+
+  it('同样 40 帧过树：屏内逐帧更新，屏外不写位置、不做深度排序，回屏首帧同步最新外观和遮挡', () => {
+    setRenderDiagnosticsEnabled(true);
+    const diag = new SceneRenderStatsCollector('town', 'walk-past-tree');
+    const svg = makeWorldSvg();
+    const layer = svg.querySelector('[data-layer="y-sorted"]')!;
+    const renderer = new SceneRenderer({ svg: svg as unknown as SVGSVGElement, diagnostics: diag });
+    const tree = makeEntityNode('tree');
+    const npc = makeEntityNode('npc');
+    const bounds = { offsetX: -10, offsetY: -10, width: 20, height: 20 };
+    const camera = { x: 0, y: 0, width: 400, height: 300 };
+    renderer.setCameraRect(camera);
+    renderer.add({ id: 'tree', assetId: 'tree', layer: 'y-sorted', x: 100, y: 150, sortY: 150, visible: true }, tree);
+    renderer.add({ id: 'npc', assetId: 'npc', layer: 'y-sorted', x: 100, y: 100, sortY: 100, visible: true, bounds }, npc);
+    renderer.flush();
+    const walk = (direction: 1 | -1) => {
+      diag.reset();
+      for (let i = 1; i <= 40; i++) {
+        const y = direction === 1 ? 100 + 2.5 * i : 200 - 2.5 * i;
+        renderer.update('npc', { y, sortY: y });
+        renderer.flush();
+      }
+    };
+    walk(1);
+    expect(diag.dirtyEntityFlushCount).toBe(40);
+    expect(diag.attrWriteCount).toBe(80);
+    expect(diag.sortMoveCount).toBeGreaterThan(0);
+    expect(layer.children).toEqual([tree.rawRoot, npc.rawRoot]);
+
+    renderer.setCameraRect({ ...camera, x: 800 });
+    renderer.flush();
+    const lastArt = vi.fn(() => '<circle/>');
+    renderer.updateAppearance('npc', 'new-coat', lastArt);
+    walk(-1);
+    expect(renderer.getSnapshot('npc')).toMatchObject({ y: 100, sortY: 100, appearanceKey: 'new-coat' });
+    expect(diag.dirtyEntityFlushCount).toBe(0);
+    expect(diag.attrWriteCount).toBe(0);
+    expect(diag.sortMoveCount + diag.sortSkipCount).toBe(0);
+    expect(npc.rawRoot.getAttribute('data-sort-y')).toBe('200.0');
+    expect(lastArt).not.toHaveBeenCalled();
+
+    renderer.setCameraRect(camera);
+    renderer.flush();
+    expect(diag.dirtyEntityFlushCount).toBe(1);
+    expect(lastArt).toHaveBeenCalledOnce();
+    expect(npc.rawRoot.getAttribute('transform')).toBe('translate(100.0 100.0)');
+    expect(npc.rawRoot.getAttribute('data-sort-y')).toBe('100.0');
+    expect(layer.children).toEqual([npc.rawRoot, tree.rawRoot]);
+    renderer.dispose();
+  });
+
+  it('站稳时同一份可变步态不反复求解，起步、收势、拖手和转身都会立刻恢复', () => {
+    setRenderDiagnosticsEnabled(true);
+    const diag = new SceneRenderStatsCollector('town', 'idle');
+    const renderer = new SceneRenderer({ svg: makeWorldSvg() as unknown as SVGSVGElement, diagnostics: diag });
+    const actor = makeEntityNode('actor');
+    const art = parseFakeSvg('<g class="rig-thigh" data-limb="a"/><g class="rig-shin" data-limb="a"><g class="rig-foot"/></g>');
+    (actor.artEl as unknown as FakeSvgEl).appendChild(art);
+    const gait: ActorGaitState = { kind: 'walk', phase: 0, blend: 0 };
+    const solve = vi.spyOn(ActorGaitRig.prototype, 'apply');
+    vi.stubGlobal('document', { documentElement: { dataset: { motion: 'on' } } });
+    vi.stubGlobal('window', {});
+    const tick = () => {
+      gait.elapsedMs = (gait.elapsedMs ?? 0) + 16;
+      renderer.update('actor', { gait });
+      renderer.flush();
+    };
+    try {
+      renderer.add({ id: 'actor', assetId: 'actor', layer: 'y-sorted', x: 120, y: 125, sortY: 125, visible: true, facing: 'down', gait }, actor);
+      renderer.flush();
+      expect(solve).toHaveBeenCalledOnce();
+      diag.reset();
+      solve.mockClear();
+      for (let i = 0; i < 60; i++) tick();
+      expect(diag.dirtyEntityFlushCount).toBe(0);
+      expect(diag.attrWriteCount).toBe(0);
+      expect(solve).not.toHaveBeenCalled();
+      gait.phase = .25;
+      gait.blend = .5;
+      tick();
+      expect(solve).toHaveBeenCalledOnce();
+      gait.blend = 0;
+      tick();
+      tick();
+      expect(solve).toHaveBeenCalledTimes(2);
+      gait.dragHand = 'left';
+      tick();
+      tick();
+      delete gait.dragHand;
+      tick();
+      expect(solve).toHaveBeenCalledTimes(5);
+      gait.facing = 'right';
+      tick();
+      expect(solve).toHaveBeenCalledTimes(6);
+      expect(actor.rawRoot.getAttribute('data-facing')).toBe('right');
+    } finally {
+      solve.mockRestore();
+      renderer.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('覆盖外景仅合并显示提交，保留最新位置、朝向包围盒与原地节点；恢复首帧补齐，销毁丢弃待提交外观', () => {
+    const svg = makeWorldSvg();
+    const renderer = new SceneRenderer({ svg: svg as unknown as SVGSVGElement, cullEnterMargin: 40, cullExitMargin: 100 });
+    const bus = makeEntityNode('bus');
+    renderer.setCameraRect({ x: 0, y: 0, width: 400, height: 300 });
+    renderer.add({ id: 'bus', assetId: 'bus', layer: 'y-sorted', x: 560, y: 100, sortY: 100, visible: true,
+      bounds: { offsetX: -20, offsetY: -20, width: 40, height: 40 } }, bus);
+    renderer.flush();
+    expect(bus.rawRoot.getAttribute('data-offscreen')).toBe('true');
+    renderer.update('bus', { bounds: { offsetX: -130, offsetY: -20, width: 260, height: 40 } });
+    renderer.flush();
+    expect(bus.rawRoot.getAttribute('data-offscreen')).toBeNull();
+    renderer.setPresentationActive(false);
+    const stale = vi.fn(() => '<rect/>');
+    const current = vi.fn(() => '<path/>');
+    renderer.updateAppearance('bus', 'opening', stale);
+    for (let i = 1; i <= 40; i++) {
+      renderer.update('bus', { x: 560 - 5 * i, y: 100 + i });
+      renderer.flush();
+    }
+    renderer.updateAppearance('bus', 'open', current);
+    renderer.flush();
+    expect(renderer.getNode('bus')).toBe(bus.root);
+    expect(renderer.getSnapshot('bus')).toMatchObject({ x: 360, y: 140, sortY: 140 });
+    expect(bus.rawRoot.getAttribute('transform')).toBe('translate(560.0 100.0)');
+    expect(current).not.toHaveBeenCalled();
+    renderer.setPresentationActive(true);
+    renderer.flush();
+    expect(current).toHaveBeenCalledOnce();
+    expect(stale).not.toHaveBeenCalled();
+    expect(bus.rawRoot.getAttribute('transform')).toBe('translate(360.0 140.0)');
+    expect(bus.rawRoot.getAttribute('data-sort-y')).toBe('140.0');
+    renderer.setPresentationActive(false);
+    renderer.updateAppearance('bus', 'closing', stale);
+    renderer.dispose();
+    renderer.setPresentationActive(true);
+    renderer.flush();
+    expect(stale).not.toHaveBeenCalled();
+    expect(renderer.entityCount).toBe(0);
+    expect(renderer.indexStats.indexed).toBe(0);
   });
 
   it('隐藏的实体重新显示时同步最新快照：加进来时就是隐藏的节点原地显示也有 transform，隐藏期间的位移不丢（48 号）', () => {

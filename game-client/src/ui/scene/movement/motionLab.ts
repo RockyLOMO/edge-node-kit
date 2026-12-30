@@ -6,13 +6,14 @@ import type { ActorGesture, CharacterProp } from '../../../renderers/actor/chara
 import type { Content } from '../../../core/content';
 import type { Appearance, FacingDir, HumanBodyProfileId, Outfit, PetKind } from '../../../core/types';
 import { DEFAULT_OUTFIT } from '../../../core/save/default';
-import { ActorMotionController, human, validateProfile, animals } from '../../../core/scene/movement/actorMotion';
+import { ActorMotionController, human, validateProfile, animals, type ActorGaitState } from '../../../core/scene/movement/actorMotion';
 import { animalPose, petLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
-import { GAIT_SPECS, type GaitKind } from '../../../core/scene/movement/gait';
-import { PET_SPECIES_GAIT, PET_ALL_ACTIONS } from '../../../core/scene/actor/petSpecies';
+import { perspectiveSpeedScale } from '../../../core/scene/movement/biomechanics';
+import { GAIT_SPECS, footCyclePhase, footGrounded, gaitViewOf, type GaitKind } from '../../../core/scene/movement/gait';
+import { PET_SPECIES_GAIT, PET_ALL_ACTIONS, PET_CANVAS_UNITS_PER_WORLD } from '../../../core/scene/actor/petSpecies';
 import { HUMAN_BODY_PROFILES, renderCharacter4DirInner } from '../../../renderers/actor/character';
 import { renderPet4DirInner } from '../../../renderers/actor/pets';
-import { ActorGaitRig, armHandMappingForFacing } from '../actor/actorGaitRig';
+import { ActorGaitRig, armHandMappingForFacing, pxPerUnitOf } from '../actor/actorGaitRig';
 
 declare const __MOTION_COMMIT_SHA__: string | undefined;
 declare const __MOTION_SOURCE_DIGEST__: string | undefined;
@@ -25,7 +26,14 @@ export interface LabTelemetry {
   readonly supportLimbs: readonly string[];
   readonly airborne: boolean;
   readonly unprojectedBoneLengths: Readonly<Record<string, number>>;
+  /** 支撑期足端相对触地点的最大二维世界漂移（世界单位，同时含 worldX / worldY） */
   readonly supportFootDriftU: number;
+  readonly supportFootDriftXU: number;
+  readonly supportFootDriftYU: number;
+  /** 支撑滑步占比（%）：已完成支撑窗内「足端最大二维世界漂移 / 该窗根的屏幕世界行程」均值 */
+  readonly supportFootSlipPct: number;
+  /** 各展示朝向的支撑统计（driftU 世界单位，slipPct 为 %；尚无完成支撑窗时 slipPct 为 null） */
+  readonly supportByDir: Readonly<Record<string, { readonly driftU: number; readonly slipPct: number | null }>>;
   readonly jointConnectionError: number | null;
   readonly gripPointError: number | null;
   readonly domWrites: number;
@@ -367,8 +375,8 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     hind.disabled=!pet||pet==='duck';
     for(const el of controls.querySelectorAll('input')) el.nextElementSibling!.textContent=el.value;
   }
-  function configure(){
-    const pet=species(),k=kind(),state=controller.state;
+  function configureState(state:ActorGaitState){
+    const pet=species(),k=kind();
     state.spec={...GAIT_SPECS[k],stride:+stride.value,armSwing:+arm.value,elbow:+elbow.value,lag:+lag.value,
       wrist:+wrist.value,sway:+sway.value,bob:+bob.value};
     if(preset.value==='54') state.spec={...state.spec,backSwing:k==='walk'?22:k==='run'?35:30};
@@ -379,14 +387,49 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       validateProfile(state.profile,pet==='duck'?2:4);
     }else state.profile=human(k,state.spec);
   }
+  function configure(){
+    configureState(controller.state);
+    for(const sim of rigSims) if(sim.ctrl!==controller) configureState(sim.ctrl.state);
+  }
+  /** 每个展示画面一套独立的模拟根与运动控制器：按各自朝向的真实 (dx, dy) 驱动 perspective25d 控制器 */
+  interface RigSim { ctrl:ActorMotionController; x:number; y:number; now:number; ground:number }
+  const DIR_VEC:Readonly<Record<FacingDir,readonly [number,number]>>={right:[1,0],left:[-1,0],down:[0,1],up:[0,-1]};
+  let rigSims:RigSim[]=[];
+  let rigWorldPerCanvas:number[]=[];
   let elapsed=0,travel=0;
   let lastOutfit: Outfit = { ...DEFAULT_OUTFIT };
   let lastHeld: { left: string | null; right: string | null; back: string | null; equipment: string; prop: string | null } = { left: null, right: null, back: null, equipment: 'none', prop: null };
   let lastFrameDomWrites = 0;
   let totalDomWrites = 0;
   let svgRebuilds = 0;
+  interface StanceRecord { wx:number; wy:number; rootX:number; rootY:number; maxD:number; maxDx:number; maxDy:number }
   let supportFootDriftMax = 0;
-  const stanceTouchdowns = new Map<string, number>();
+  let supportFootDriftXMax = 0;
+  let supportFootDriftYMax = 0;
+  let supportSlipSum = 0;
+  let supportSlipCount = 0;
+  const stanceTouchdowns = new Map<string, StanceRecord>();
+  const perDirDrift = new Map<FacingDir,{maxD:number;slipSum:number;count:number}>();
+  function resetSupportDriftStats(): void {
+    supportFootDriftMax = 0;
+    supportFootDriftXMax = 0;
+    supportFootDriftYMax = 0;
+    supportSlipSum = 0;
+    supportSlipCount = 0;
+    stanceTouchdowns.clear();
+    perDirDrift.clear();
+  }
+  function supportByDirSummary(): Record<string,{driftU:number;slipPct:number|null}> {
+    const out: Record<string,{driftU:number;slipPct:number|null}> = {};
+    for (const d of rigDirs) {
+      const stat = perDirDrift.get(d);
+      out[d] = {
+        driftU: Number((stat?.maxD ?? 0).toFixed(4)),
+        slipPct: stat && stat.count > 0 ? Number((stat.slipSum / stat.count).toFixed(2)) : null,
+      };
+    }
+    return out;
+  }
   const domObserver = typeof MutationObserver !== 'undefined'
     ? new MutationObserver((records) => {
         for (const r of records) {
@@ -454,8 +497,7 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     drainDomRecords();
     configure();
     svgRebuilds += 1;
-    supportFootDriftMax = 0;
-    stanceTouchdowns.clear();
+    resetSupportDriftStats();
     const factor=focus.value.endsWith('3')?3:2;
     const cy=focus.value.includes('臂')?392-124*.265*Number(zoom.value):focus.value.startsWith('腕')?392-28*Number(zoom.value):385;
     const w=1120/factor,h=460/factor;
@@ -545,7 +587,10 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     });
     lastOutfit = recordedOutfit;
     lastHeld = recordedHeld;
-    rigDirs=builtDirs;rigRoots=builtRoots;
+    rigDirs=builtDirs;rigRoots=builtRoots;rigWorldPerCanvas=rigRoots.map((el)=>pet?PET_CANVAS_UNITS_PER_WORLD:1/pxPerUnitOf(el));
+    // 主展示朝向（特写朝向，缺省回退第一个）共用主 controller，使 telemetry / exportEvidence 与该画面严格对应
+    const mainIdx=Math.max(0,rigDirs.indexOf(direction.value as FacingDir));
+    rigSims=rigDirs.map((_,i)=>({ctrl:i===mainIdx?controller:new ActorMotionController(),x:0,y:0,now:0,ground:0}));
     drainDomRecords();
     draw(phase);
   }
@@ -680,12 +725,63 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       airborne,
       unprojectedBoneLengths: unprojected,
       supportFootDriftU: Number(supportFootDriftMax.toFixed(4)),
+      supportFootDriftXU: Number(supportFootDriftXMax.toFixed(4)),
+      supportFootDriftYU: Number(supportFootDriftYMax.toFixed(4)),
+      supportFootSlipPct: Number((supportSlipCount > 0 ? supportSlipSum / supportSlipCount : 0).toFixed(2)),
+      supportByDir: supportByDirSummary(),
       jointConnectionError,
       gripPointError,
       domWrites: lastFrameDomWrites,
       totalDomWrites,
       svgRebuilds,
     };
+  }
+  type TfMat = readonly [number, number, number, number, number, number];
+  function mulTf(a: TfMat, b: TfMat): TfMat {
+    return [
+      a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1],
+      a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+      a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
+    ];
+  }
+  function tfAttr(text: string | null): TfMat {
+    let acc: TfMat = [1, 0, 0, 1, 0, 0];
+    for (const m of (text ?? '').matchAll(/(translate|rotate|scale)\(([^)]+)\)/g)) {
+      const args = m[2]!.trim().split(/[\s,]+/).map(Number);
+      let t: TfMat = [1, 0, 0, 1, 0, 0];
+      if (m[1] === 'translate') t = [1, 0, 0, 1, args[0]!, args[1] ?? 0];
+      else if (m[1] === 'scale') t = [args[0]!, 0, 0, args[1] ?? args[0]!, 0, 0];
+      else {
+        const rad = (args[0]! * Math.PI) / 180, c = Math.cos(rad), sn = Math.sin(rad);
+        if (args.length >= 3) {
+          const cx = args[1]!, cy = args[2]!;
+          t = mulTf([1, 0, 0, 1, cx, cy], mulTf([c, sn, -sn, c, 0, 0], [1, 0, 0, 1, -cx, -cy]));
+        } else t = [c, sn, -sn, c, 0, 0];
+      }
+      acc = mulTf(acc, t);
+    }
+    return acc;
+  }
+  /** 节点局部点 (x, y) 在 rig 根坐标系里的位置：纯 transform 属性链，不依赖 getCTM，Node 与浏览器同一结果 */
+  function inRigRoot(root: SVGGElement, node: Element, x: number, y: number): { x: number; y: number } {
+    let m: TfMat = [1, 0, 0, 1, 0, 0];
+    for (let el: Element | null = node; el && el !== root; el = el.parentElement ?? ((el as unknown as { parentNode?: Element | null }).parentNode ?? null)) {
+      m = mulTf(tfAttr(el.getAttribute('transform')), m);
+    }
+    return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+  }
+  /** 与 ActorGaitRig.pick 同一规则挑出 rig 内当前朝向实际显示的 .dir-view 容器 */
+  function activeDirView(root: SVGGElement, facing: FacingDir): Element | null {
+    const fOf = (el: Element): FacingDir => {
+      const c = el.getAttribute('class') ?? '';
+      return c.includes('dir-up') ? 'up' : c.includes('dir-side-left') ? 'left' : c.includes('dir-side') ? 'right' : 'down';
+    };
+    const views = Array.from(root.querySelectorAll('.dir-view'));
+    const target = gaitViewOf(facing);
+    return views.find((el) => gaitViewOf(fOf(el)) === target && fOf(el) === facing)
+      ?? views.find((el) => gaitViewOf(fOf(el)) === target)
+      ?? views[0]
+      ?? null;
   }
   function updateSupportDrift(): void {
     const pet = species();
@@ -696,24 +792,86 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       stanceTouchdowns.clear();
       return;
     }
-    const facing = (rigDirs.includes(direction.value as FacingDir) ? direction.value : rigDirs[0] ?? 'right') as FacingDir;
-    const anchors = anchorsOf(facing);
-    if (!anchors.length) return;
-    const profile = controller.state.profile ?? (pet ? animals[pet][+(kind() === 'run')] : human(kind(), controller.state.spec));
-    const scale = pet ? 0.54 : 0.265;
-    for (const f of profile.feet) {
-      const inStance = (phase - f.at + 1) % 1 < f.stance;
-      const key = `${facing}:${f.index}`;
-      const id = pet ? `paw_${f.index}` : `leg:${f.index === 0 ? 'a' : 'b'}:ankle`;
-      const anchor = anchors.find((a) => a.id === id && a.visible);
-      if (!inStance || !anchor || !Number.isFinite(anchor.x)) {
-        stanceTouchdowns.delete(key);
+    // 覆盖画面上每个实际展示的 rig：世界足端位置 = 该 rig 模拟根世界位置 (sim.x, sim.y) + 足端在根坐标系偏移 × 根比例。
+    // 人的鞋底用 rig 自身的 footCyclePhase / footGrounded 判定支撑窗（leg a 对应 limb 0），宠物按 animalRig 的 paw→foot 映射判定。
+    for (let ri = 0; ri < rigRoots.length; ri++) {
+      const root = rigRoots[ri];
+      const sim = rigSims[ri];
+      if (!root || !sim) continue;
+      const facing = rigDirs[ri] ?? 'right';
+      const st = sim.ctrl.state;
+      if (st.blend < 0.999) {
+        // 起步 blend 渐入段不计入稳态支撑滑步，清空未闭合支撑窗避免跨渐入结算
+        for (const key of [...stanceTouchdowns.keys()]) if (key.startsWith(`${ri}:`)) stanceTouchdowns.delete(key);
         continue;
       }
-      const worldX = travel + anchor.x * scale;
-      const td = stanceTouchdowns.get(key);
-      if (td === undefined) stanceTouchdowns.set(key, worldX);
-      else supportFootDriftMax = Math.max(supportFootDriftMax, Math.abs(worldX - td));
+      const worldPerCanvas = rigWorldPerCanvas[ri] ?? (pet ? PET_CANVAS_UNITS_PER_WORLD : 0.265);
+      const spec = st.spec ?? GAIT_SPECS[kind()];
+      const profile = st.profile ?? (pet ? animals[pet][+(st.kind === 'run')] : human(st.kind, spec));
+
+      let dirStat = perDirDrift.get(facing);
+      if (!dirStat) { dirStat = { maxD: 0, slipSum: 0, count: 0 }; perDirDrift.set(facing, dirStat); }
+
+      const watch: Array<{ key: string; inStance: boolean; node: Element | null; x: number; y: number }> = [];
+      if (pet) {
+        const viewName = facing === 'down' ? 'front' : facing === 'up' ? 'back' : 'side';
+        const view = root.querySelector(`.pet-view-${viewName}[data-pose="upright"]`);
+        if (!view) continue;
+        const groups = Array.from(view.querySelectorAll('g[data-paw]')).sort((a, b) => Number(a.getAttribute('data-paw')) - Number(b.getAttribute('data-paw')));
+        for (const group of groups) {
+          const pawIdx = Number(group.getAttribute('data-paw'));
+          const footIndex = facing === 'left' || facing === 'up' ? pawIdx ^ 1 : pawIdx;
+          const f = profile.feet.find((item) => item.index === footIndex);
+          const wrap = group.querySelector('.pet-paw-wrap');
+          if (!f || !wrap) continue;
+          const [ox0, oy0] = (group.getAttribute('data-origin') ?? '0,0').split(',').map(Number);
+          watch.push({ key: `${ri}:paw:${pawIdx}`, inStance: (st.phase - f.at + 1) % 1 < f.stance, node: wrap, x: ox0 ?? 0, y: oy0 ?? 0 });
+        }
+      } else {
+        const view = activeDirView(root, facing);
+        if (!view) continue;
+        for (const [limb, limbName] of [[0, 'a'], [1, 'b']] as const) {
+          const shin = view.querySelector(`.rig-shin[data-limb="${limbName}"]`);
+          const q = footCyclePhase(spec, st.phase, limb);
+          if (!shin) { watch.push({ key: `${ri}:leg:${limbName}:sole`, inStance: false, node: null, x: 0, y: 0 }); continue; }
+          const [sx, sy] = (shin.getAttribute('data-sole') ?? '160,378').split(',').map(Number);
+          watch.push({ key: `${ri}:leg:${limbName}:sole`, inStance: footGrounded(spec, q), node: shin, x: sx ?? 160, y: sy ?? 378 });
+        }
+      }
+
+      for (const item of watch) {
+        if (!item.inStance || !item.node) {
+          const td = stanceTouchdowns.get(item.key);
+          if (td) {
+            const rootScreenTravel = Math.hypot(sim.x - td.rootX, sim.y - td.rootY);
+            if (rootScreenTravel > 1e-3) {
+              const slip = (100 * td.maxD) / rootScreenTravel;
+              supportSlipSum += slip;
+              supportSlipCount += 1;
+              dirStat.slipSum += slip;
+              dirStat.count += 1;
+            }
+          }
+          stanceTouchdowns.delete(item.key);
+          continue;
+        }
+        const local = inRigRoot(root, item.node, item.x, item.y);
+        const wx = sim.x + local.x * worldPerCanvas;
+        const wy = sim.y + local.y * worldPerCanvas;
+        const td = stanceTouchdowns.get(item.key);
+        if (!td) {
+          stanceTouchdowns.set(item.key, { wx, wy, rootX: sim.x, rootY: sim.y, maxD: 0, maxDx: 0, maxDy: 0 });
+        } else {
+          const dx = Math.abs(wx - td.wx), dy = Math.abs(wy - td.wy), d = Math.hypot(dx, dy);
+          td.maxD = Math.max(td.maxD, d);
+          td.maxDx = Math.max(td.maxDx, dx);
+          td.maxDy = Math.max(td.maxDy, dy);
+          supportFootDriftMax = Math.max(supportFootDriftMax, d);
+          supportFootDriftXMax = Math.max(supportFootDriftXMax, dx);
+          supportFootDriftYMax = Math.max(supportFootDriftYMax, dy);
+          dirStat.maxD = Math.max(dirStat.maxD, d);
+        }
+      }
     }
   }
   function buildEvidencePayload() {
@@ -753,34 +911,61 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
     const isMovingNow=pet&&action?actionMoving:moving();
     const isSwimNow=Boolean(pet&&(action?action.anim==='swim'||action.anim==='splash':mode.value==='swim'));
     const gaitNow:GaitKind=actionMoving?'run':kind();
-    const input={key:'demo',kind:pet??'human_shoe',moving:isMovingNow,visible:true,surface:ground.value as 'home_wood'|'indoor_tile'|'paving',gait:gaitNow,swimming:isSwimNow,actionAnim:action?.anim,x:0,y:0} as const;
+    if(!rigSims.length) rigSims=[{ctrl:controller,x:0,y:0,now:0,ground:0}];
+    const baseInput={key:'demo',kind:pet??'human_shoe',moving:isMovingNow,visible:true,surface:ground.value as 'home_wood'|'indoor_tile'|'paving',gait:gaitNow,swimming:isSwimNow,actionAnim:action?.anim,perspective25d:true} as const;
+    for(const sim of rigSims) configureState(sim.ctrl.state);
     if(dt===undefined){
-      elapsed=isMovingNow||action?0:p*duration();travel=0;
-      controller.advance({...input,discontinuity:'pose'},0);
-      controller.state.phase=(p+1)%1;
-      controller.state.blend=1;
-      controller.state.actionAnim=action?.anim;
+      elapsed=isMovingNow||action?0:p*duration();
+      travel=0;
+      for(let i=0;i<rigSims.length;i++){
+        const sim=rigSims[i]!,dir=rigDirs[i]??(direction.value as FacingDir);
+        sim.x=0;sim.y=0;sim.now=0;sim.ground=0;
+        sim.ctrl.advance({...baseInput,x:0,y:0,discontinuity:'pose'},0);
+        sim.ctrl.state.phase=(p+1)%1;
+        sim.ctrl.state.blend=1;
+        sim.ctrl.state.actionAnim=action?.anim;
+        sim.ctrl.state.facing=dir;
+      }
     }else{
       elapsed+=dt;
-      if(isMovingNow) travel+=dt*velocity()/1000;
-      controller.advance({...input,x:travel},elapsed);
+      const vGround=velocity(),stepSec=dt/1000;
+      // 与 stepActorMotion 同一速度口径：非人形小跑屏幕速度 = 地面速度 × perspectiveSpeedScale，控制器经 perspectiveGroundDistance
+      // 还原地面路程 groundLen = vGround*dt；人形 run 屏幕速度不乘 0.78，控制器 use25d=false 时 groundLen = length 同样等于 vGround*dt。
+      const scaleToScreen=gaitNow==='run';
+      for(let i=0;i<rigSims.length;i++){
+        const sim=rigSims[i]!,dir=rigDirs[i]??'right';
+        const [ux,uy]=DIR_VEC[dir]??[1,0];
+        const vScreen=isMovingNow?vGround*(scaleToScreen?1:perspectiveSpeedScale(ux,uy)):0;
+        sim.x+=ux*vScreen*stepSec;
+        sim.y+=uy*vScreen*stepSec;
+        if(isMovingNow)sim.ground+=vGround*stepSec;
+        sim.now+=dt;
+        sim.ctrl.advance({...baseInput,moving:isMovingNow,x:sim.x,y:sim.y},sim.now);
+      }
+      const mainSim=rigSims[Math.max(0,rigDirs.indexOf(direction.value as FacingDir))]??rigSims[0]!;
+      travel=mainSim.ground;
     }
-    phase=isMovingNow||action?controller.state.phase:(elapsed/duration())%1;
-    q=isMovingNow?(phase-(controller.state.spec?.contactAt??0)/2+.46)%1:phase;
+    const primarySim=rigSims[Math.max(0,rigDirs.indexOf(direction.value as FacingDir))]??rigSims[0]!;
+    phase=isMovingNow||action?primarySim.ctrl.state.phase:(elapsed/duration())%1;
+    q=isMovingNow?(phase-(primarySim.ctrl.state.spec?.contactAt??0)/2+.46)%1:phase;
     const hasCustomPetMismatch=Boolean(pet)&&behavior.value!=='默认'&&!action;
     const locked=(!isMovingNow&&!action)||hasCustomPetMismatch;
-    const state=controller.state;
-    if(locked)state.blend=0;
-    if(mode.value==='hold_hand'){state.dragHand='left';state.pull=1;}
+    for(const sim of rigSims){
+      if(locked)sim.ctrl.state.blend=0;
+      if(mode.value==='hold_hand'){sim.ctrl.state.dragHand='left';sim.ctrl.state.pull=1;}
+    }
     live.left=live.right=undefined;
     drainDomRecords();
-    rigs.forEach((rig,i)=>rig.apply((locked&&pet)||left.intent.value==='自定义'||right.intent.value==='自定义'?null:state,rigDirs[i],elapsed%duration()));
+    rigs.forEach((rig,i)=>{
+      const sim=rigSims[i]??primarySim;
+      rig.apply((locked&&pet)||left.intent.value==='自定义'||right.intent.value==='自定义'?null:sim.ctrl.state,rigDirs[i],elapsed%duration());
+    });
     const { attrs } = drainDomRecords();
     lastFrameDomWrites = attrs;
     renders+=1;
     updateSupportDrift();
     const tel=computeTelemetry();
-    const metricSummary = `累计φ ${tel.cumulativePhase.toFixed(3)} · 支撑 [${tel.supportLimbs.join(',') || '腾空'}] · 漂移 ${tel.supportFootDriftU.toFixed(3)}u · 连接误差 ${tel.jointConnectionError ?? '-'} · 握点误差 ${tel.gripPointError ?? '-'} · DOM写 ${tel.domWrites} · SVG重建 ${tel.svgRebuilds}`;
+    const metricSummary = `累计φ ${tel.cumulativePhase.toFixed(3)} · 支撑 [${tel.supportLimbs.join(',') || '腾空'}] · 漂移 ${tel.supportFootDriftU.toFixed(3)}u (X ${tel.supportFootDriftXU.toFixed(3)} / Y ${tel.supportFootDriftYU.toFixed(3)}) · 滑步 ${tel.supportFootSlipPct.toFixed(1)}% · 连接误差 ${tel.jointConnectionError ?? '-'} · 握点误差 ${tel.gripPointError ?? '-'} · DOM写 ${tel.domWrites} · SVG重建 ${tel.svgRebuilds}`;
     if(rest&&count.value==='四向'){
       const fmt=(v:number)=>v.toFixed(2);
       details.textContent=(['left','right'] as const).map(side=>{
@@ -1018,8 +1203,8 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
    * 人——肩 / 肘 / 腕（骨骼层每帧重写皮肤两段的 d）、掌心、髋 / 膝 / 踝 / 脚底、头心；宠物——爪、头、耳、尾、身。
    * id 形如 arm:a:elbow、hand:left:palm、leg:b:knee、paw:0、pet:tail。
    */
-  function anchorsOf(facing:FacingDir):LabAnchor[] {
-    const root=rigRoots[rigDirs.indexOf(facing)];
+  function anchorsOf(facing:FacingDir,rootNode?:SVGGElement):LabAnchor[] {
+    const root=rootNode??rigRoots[rigDirs.indexOf(facing)];
     if(!root) return [];
     const shown=shownIn(root);
     // 按节点找同组的节点时只在它自己那个视图里找：四向的标记在同一个根节点里，按整个根节点找会拿到别的视图里的
@@ -1614,12 +1799,14 @@ export function mountMotionLab(app: HTMLElement, content:Content) {
       },
       setPlaying(on: boolean) { playing = on; },
       seek(p: number) { seek(p); },
+      /** 确定性推进一帧实时回放（走 draw(p, dt) 连续分支，供自动化与测试不依赖 RAF 驱动） */
+      advance(dtMs: number) { if (dtMs > 0) draw(phase, dtMs); },
       phase: () => phase,
       /** 到现在一共画了多少帧：取到的画面和同一帧的关节读数靠它对上 */
       renderSeq: () => renders,
       state: () => ({
         who: who.value, behavior: behavior.value, mode: mode.value, equipment: equipment.value, preset: preset.value, speed: Number(speed.value),
-        gait: controller.state.spec, facings: [...rigDirs],
+        gait: controller.state.spec, facings: [...rigDirs], simFacings: rigSims.map((sim) => sim.ctrl.state.facing ?? null), simPhases: rigSims.map((sim) => Number(sim.ctrl.state.phase.toFixed(4))),
       }),
       /** 54/56/60 号实时测量指标（直接来自 solver / rig / DOM 探针） */
       telemetry: computeTelemetry,

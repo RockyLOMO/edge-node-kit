@@ -13,6 +13,7 @@ import { estimatePhases } from '../../testing/estimate.mjs';
 import { assignPhases } from '../../testing/split.mjs';
 import { buildRunSpec, mandatoryGaps } from '../../testing/run-spec.mjs';
 import { isCase, readRegressionRecords } from '../../testing/regression-evidence.mjs';
+import { repoRuntimeForGitDir } from '../state.mjs';
 import { assertRegressionGate, mandatoryRegressionTests, manifestDigest, phaseFor, regressionManifestPath, regressionTaskFor, validateRegressionManifest } from '../../testing/regression-gate.mjs';
 import { quarantine } from '../../testing/registry.mjs';
 import { discard } from '../../testing/tests/support/discard.mjs';
@@ -420,7 +421,7 @@ test('T20: a diagnostic or narrowed run cannot supply missing cases; focused ver
   // 这里登记的 Bug / Feat 任务：runner 不带参数，计划里也自己带上强制用例；legacy 任务和没有 kind 的旧记录不带
   assert.deepEqual([regressionTaskFor({ kind: 'bug', taskId: 'b' }), regressionTaskFor({ kind: 'feat', taskId: 'f' }), regressionTaskFor({ kind: 'legacy', taskId: 'l' }), regressionTaskFor({ taskId: 'old' }), regressionTaskFor(null)], ['b', 'f', null, null, null]);
   const other = await selftestWorld();
-  const registry = join(other.root, '.git', 'agent-runtime', 'tasks.json');
+  const registry = join(repoRuntimeForGitDir(join(other.root, '.git')), 'tasks.json');
   const record = { schemaVersion: 2, taskId: other.taskId, kind: 'bug', status: 'running', baseSha: other.base, worktreePath: other.root, priority: 'normal' };
   mkdirSync(dirname(registry), { recursive: true });
   writeFileSync(registry, JSON.stringify({ schemaVersion: 2, tasks: [record] }));

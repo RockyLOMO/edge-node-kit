@@ -49,6 +49,13 @@ export const ACTION_SPEECH_GROUPS = {
       { id: 'here', en: 'Let me sit here.', zh: '我坐在这里吧。' },
     ],
   },
+  swing: {
+    id: 'swing', speaker: 'player', phase: 'start',
+    variants: [
+      { id: 'sit', en: 'Time to swing!', zh: '来荡秋千吧！' },
+      { id: 'higher', en: 'Higher! Whee!', zh: '荡高一点！哇！' },
+    ],
+  },
   stand: {
     id: 'stand', speaker: 'player', phase: 'start',
     variants: [
@@ -1208,7 +1215,7 @@ export const ACTION_SPEECH_GROUPS = {
     id: 'sm_water_restroom', speaker: 'player', phase: 'start',
     variants: [
       { id: 'water', en: "I'd like a cup of fresh water.", zh: '我来接一杯饮水机的清水。' },
-      { id: 'guide', en: "Let's read the town guide.", zh: '我们翻开梦幻小镇居民手册看看吧！' },
+      { id: 'guide', en: "Let's read the town guide.", zh: '我们翻开星语小镇居民手册看看吧！' },
     ],
   },
 };
@@ -1369,6 +1376,8 @@ export const EXTRA_OBJECT_NOUNS = [
   { key: 'garden-pool', en: 'Swimming Pool', zh: '泳池', tier: 1 },
   { key: 'garden-pet-house', en: 'Pet House', zh: '宠物小屋', tier: 1 },
   { key: 'garden-bench', en: 'Bench', zh: '长椅', tier: 1 },
+  { key: 'swing', en: 'Swing', zh: '秋千', tier: 1 },
+  { key: 'white-bunny', en: 'White Bunny', zh: '小白兔玩偶', tier: 1 },
   { key: 'garden-wish-fountain', en: 'Wish Fountain', zh: '许愿池', tier: 1 },
   { key: 'garden-shady-tree', en: 'Shady Tree', zh: '大树', tier: 1 },
   { key: 'garden-blossom-tree', en: 'Blossom Tree', zh: '花树', tier: 1 },
@@ -1416,11 +1425,16 @@ export class SpeechVariantRotator {
 
   /** @param {string} groupId @param {{ firstOnly?: boolean }} [opts] */
   next(groupId, opts = {}) {
-    const group = ACTION_SPEECH_GROUPS[groupId];
-    if (!group || !group.variants.length) return null;
-    const count = group.variants.length;
+    return this.nextVariant(groupId, ACTION_SPEECH_GROUPS[groupId]?.variants, opts);
+  }
+
+  /** One stable key per semantic set. A dialogue can pair its response to the selected prompt.
+   * @param {string} groupId @param {readonly SpeechVariant[] | undefined} variants @param {{ firstOnly?: boolean }} [opts] */
+  nextVariant(groupId, variants, opts = {}) {
+    if (!variants?.length) return null;
+    const count = variants.length;
     if (opts.firstOnly || count === 1) {
-      const variant = group.variants[0];
+      const variant = variants[0];
       this.lastPlayed = { groupId, variant };
       return variant;
     }
@@ -1457,7 +1471,7 @@ export class SpeechVariantRotator {
     }
 
     entry.lastIndex = pickIdx;
-    const variant = group.variants[pickIdx];
+    const variant = variants[pickIdx];
     this.lastPlayed = { groupId, variant };
     return variant;
   }

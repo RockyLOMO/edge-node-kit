@@ -7,6 +7,8 @@
  */
 import type { FacingDir, FurnitureDef, PlacedFurniture } from '../types';
 import { CELL, WALL_ROWS, artTransform, sizeOf, zoneForX, type HomeZoneId } from '../home/room';
+import { GARDEN, HOME_PROP_ORIGINS } from '../scene/home/homeLayout';
+import { isSmallPlaceableVolume } from '../scene/navigation/placementVolume';
 
 export type ObjectRef = {
   kind: 'builtin' | 'furniture' | 'item' | 'actor';
@@ -60,6 +62,8 @@ export interface SceneItemDef {
   kind: 'plush' | 'ball' | 'book' | 'block' | 'music';
   color: string;
   accent: string;
+  /** 地面/桌面占地体积（供 placementVolume.isSmallPlaceableVolume 统一判定是否可自由摆放） */
+  readonly footprint: { readonly width: number; readonly depth: number };
   capabilities: readonly Capability[];
   pickLineEn: string;
   useLineEn: string;
@@ -81,6 +85,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'plush',
     color: '#D97706',
     accent: '#FEF3C7',
+    footprint: { width: 22, depth: 14 },
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A soft teddy bear!',
     useLineEn: 'Hug the teddy bear!',
@@ -91,12 +96,30 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     ],
   },
   {
+    id: 'white_bunny',
+    en: 'White Bunny',
+    zh: '小白兔玩偶',
+    kind: 'plush',
+    color: '#FFFFFF',
+    accent: '#FBCFE8',
+    footprint: { width: 22, depth: 14 },
+    capabilities: ['pickable', 'usable', 'speakable'],
+    pickLineEn: 'A soft white bunny!',
+    useLineEn: 'Hug the white bunny!',
+    tapLines: [
+      { en: 'A soft white bunny!', zh: '一只软软的小白兔玩偶！' },
+      { en: 'Hug the white bunny!', zh: '抱抱小白兔玩偶！' },
+      { en: "I'd like to hug the white bunny.", zh: '我想抱抱小白兔玩偶。' },
+    ],
+  },
+  {
     id: 'bouncy_ball',
     en: 'Blue Ball',
     zh: '蓝色皮球',
     kind: 'ball',
     color: '#38BDF8',
     accent: '#FEF08A',
+    footprint: { width: 22, depth: 16 },
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'Here is the blue ball!',
     useLineEn: 'Bounce the ball!',
@@ -113,6 +136,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'book',
     color: '#F472B6',
     accent: '#FEF08A',
+    footprint: { width: 24, depth: 16 },
     capabilities: ['pickable', 'readable', 'speakable'],
     pickLineEn: 'Open the storybook.',
     useLineEn: 'Read a story!',
@@ -129,6 +153,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'block',
     color: '#FB7185',
     accent: '#FFE4E6',
+    footprint: { width: 18, depth: 14 },
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A red block.',
     useLineEn: 'Stack the blocks!',
@@ -145,6 +170,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'block',
     color: '#60A5FA',
     accent: '#DBEAFE',
+    footprint: { width: 18, depth: 14 },
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A blue block.',
     useLineEn: 'Stack the blocks!',
@@ -161,6 +187,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'block',
     color: '#FBBF24',
     accent: '#FEF9C3',
+    footprint: { width: 18, depth: 14 },
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A yellow block.',
     useLineEn: 'Stack the blocks!',
@@ -177,6 +204,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'block',
     color: '#F472B6',
     accent: '#FCE7F3',
+    footprint: { width: 18, depth: 14 },
     capabilities: ['pickable', 'usable', 'speakable'],
     pickLineEn: 'A pink block.',
     useLineEn: 'Stack the blocks!',
@@ -193,6 +221,7 @@ export const SCENE_ITEM_DEFS: readonly SceneItemDef[] = [
     kind: 'music',
     color: '#C084FC',
     accent: '#FDE047',
+    footprint: { width: 22, depth: 14 },
     capabilities: ['pickable', 'toggleable', 'usable', 'speakable'],
     pickLineEn: 'Play the music box.',
     useLineEn: 'Play the music box.',
@@ -208,12 +237,19 @@ export const SCENE_ITEM_DEF_MAP = new Map<string, SceneItemDef>(
   SCENE_ITEM_DEFS.map((d) => [d.id, d]),
 );
 
+/** 按统一碰撞体积阈值判定该小物品能否在家中任意合法表面/地板自由摆放 */
+export function isFreelyPlaceableSmallItem(def: SceneItemDef | undefined): boolean {
+  return Boolean(def && isSmallPlaceableVolume(def.footprint));
+}
+
 export interface AnchorSpec {
   owner: ObjectRef;
   anchorId: string;
   zone: HomeZoneId;
   x: number;
   y: number;
+  /** 停放在此表面/容器上的小物品统一 depth-sort 基准（严格高于宿主家具，防遮挡） */
+  readonly sortY?: number;
   kind: 'surface' | 'container';
   capacity: number;
   labelEn: string;
@@ -221,14 +257,15 @@ export interface AnchorSpec {
   facing?: FacingDir;
 }
 
-/** 卧室内置设施常量锚点（渲染与拖放命中共用，禁止多处硬编码） */
-export const BEDROOM_BUILT_IN_ANCHORS: readonly AnchorSpec[] = [
+/** 全屋内置设施常量锚点（统一从 HOME_PROP_ORIGINS 与 GARDEN 派生，渲染/排序/拖放共用同一事实来源） */
+export const HOME_BUILT_IN_ANCHORS: readonly AnchorSpec[] = [
   {
     owner: { kind: 'builtin', id: 'bedroom_nightstand' },
     anchorId: 'top',
     zone: 'bedroom',
-    x: -334,
+    x: HOME_PROP_ORIGINS.bedroom_nightstand.x,
     y: 236,
+    sortY: 274,
     kind: 'surface',
     capacity: 2,
     labelEn: 'Nightstand',
@@ -238,10 +275,11 @@ export const BEDROOM_BUILT_IN_ANCHORS: readonly AnchorSpec[] = [
     owner: { kind: 'builtin', id: 'bedroom_bed' },
     anchorId: 'bed_top',
     zone: 'bedroom',
-    x: -90,
-    y: 256,
+    x: HOME_PROP_ORIGINS.bedroom_bed.x,
+    y: 248,
+    sortY: 286,
     kind: 'surface',
-    capacity: 2,
+    capacity: 3,
     labelEn: 'Bed',
     labelZh: '大床',
   },
@@ -249,14 +287,54 @@ export const BEDROOM_BUILT_IN_ANCHORS: readonly AnchorSpec[] = [
     owner: { kind: 'builtin', id: 'bedroom_toybox' },
     anchorId: 'inside',
     zone: 'bedroom',
-    x: -156,
+    x: HOME_PROP_ORIGINS.bedroom_toybox.x,
     y: 282,
+    sortY: 294,
     kind: 'container',
     capacity: 6,
     labelEn: 'Toy Box',
     labelZh: '玩具箱',
   },
+  {
+    owner: { kind: 'builtin', id: 'dining' },
+    anchorId: 'top',
+    zone: 'kitchen',
+    x: HOME_PROP_ORIGINS.dining.x,
+    y: 226,
+    sortY: 284,
+    kind: 'surface',
+    capacity: 4,
+    labelEn: 'Dining Table',
+    labelZh: '餐桌',
+  },
+  {
+    owner: { kind: 'builtin', id: 'entryway_shoe_cabinet' },
+    anchorId: 'top',
+    zone: 'entryway',
+    x: HOME_PROP_ORIGINS.entryway_shoe_cabinet.x,
+    y: 94,
+    sortY: 124,
+    kind: 'surface',
+    capacity: 2,
+    labelEn: 'Shoe Cabinet',
+    labelZh: '鞋柜',
+  },
+  {
+    owner: { kind: 'builtin', id: 'garden_bench' },
+    anchorId: 'top',
+    zone: 'garden',
+    x: Math.round((GARDEN.bench.minX + GARDEN.bench.maxX) / 2),
+    y: 286,
+    sortY: GARDEN.bench.sortY + 2,
+    kind: 'surface',
+    capacity: 2,
+    labelEn: 'Garden Bench',
+    labelZh: '院子长椅',
+  },
 ];
+
+/** 兼容既有单测导出名（指向全屋统一表） */
+export const BEDROOM_BUILT_IN_ANCHORS = HOME_BUILT_IN_ANCHORS;
 
 /** 故事书绘本短页（自然英语输入，不强制答题） */
 export const BEDROOM_STORY_PAGES: ReadonlyArray<{ en: string; zh: string; icon: string }> = [
@@ -326,14 +404,35 @@ export const BEDROOM_GENTLE_WISHES: readonly BedroomGentleWish[] = [
   },
 ];
 
+const SURFACE_FURNITURE_IDS = new Set([
+  'table',
+  'btable',
+  'berry_table',
+  'rainbow_desk',
+  'bookshelf',
+  'dresser',
+  'vanity',
+  'tv_console',
+  'counter',
+  'displayshelf',
+  'sofa',
+  'moon_sofa',
+  'cloud_chair',
+  'vanity_stool',
+  'cushion',
+  'petbed',
+  'dog_cushion',
+  'duck_nest',
+]);
+
 /**
- * 汇总当前房间内所有可供小物品放置的合法表面/容器锚点（卧室内置 + 已摆放家具）。
+ * 汇总当前房间内所有可供小物品放置的合法表面/容器锚点（全屋内置 + 已摆放家具）。
  */
 export function collectRoomAnchors(
   defs: Map<string, FurnitureDef>,
   placed: readonly PlacedFurniture[],
 ): AnchorSpec[] {
-  const out: AnchorSpec[] = [...BEDROOM_BUILT_IN_ANCHORS];
+  const out: AnchorSpec[] = [...HOME_BUILT_IN_ANCHORS];
   for (const p of placed) {
     const def = defs.get(p.furnitureId);
     if (!def || def.wall || def.layer === 'rug') continue;
@@ -350,6 +449,7 @@ export function collectRoomAnchors(
         zone,
         x: cx,
         y: bottom - 18,
+        sortY: bottom + 2,
         kind: 'container',
         capacity: 6,
         labelEn: def.en || 'Toy Box',
@@ -362,26 +462,20 @@ export function collectRoomAnchors(
         zone,
         x: cx,
         y: t.y + def.artH * 0.52,
+        sortY: bottom + 2,
         kind: 'surface',
-        capacity: 2,
+        capacity: 3,
         labelEn: def.en || 'Bed',
         labelZh: def.name,
       });
-    } else if (
-      def.id === 'table' ||
-      def.id === 'rainbow_desk' ||
-      def.id === 'bookshelf' ||
-      def.id === 'dresser' ||
-      def.id === 'vanity' ||
-      def.id === 'sofa' ||
-      def.id === 'moon_sofa'
-    ) {
+    } else if (SURFACE_FURNITURE_IDS.has(def.id)) {
       out.push({
         owner: { kind: 'furniture', id: p.instanceId },
         anchorId: 'top',
         zone,
         x: cx,
         y: t.y + def.artH * 0.42,
+        sortY: bottom + 2,
         kind: 'surface',
         capacity: 3,
         labelEn: def.en || def.name,

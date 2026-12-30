@@ -244,6 +244,7 @@ it('U56-A05 real inventory and every prop use the anatomical hand',()=>{
 it('U56-A06 exhaustive gesture, posture and pose mapping, including view-dependent visibility',()=>{
   const gestures:Record<ActorGesture,[GripId,GripId]>={
     none:['relaxed','relaxed'],cover_eyes:['open','open'],hug_teddy:['support','support'],give_toy:['support','support'],
+    wave:['open','relaxed'],scoop:['relaxed','grip'],taste:['relaxed','grip'],water:['relaxed','grip'],
     hold_box:['support','support'],pat:['open','relaxed'],brush:['grip','relaxed'],laser_point:['grip','relaxed'],point:['point','relaxed'],
     scan:['relaxed','grip'],bath_scrub:['open','open'],offer_cash:['relaxed','pinch'],tap_card:['relaxed','pinch'],steer:['steering','steering']
   };

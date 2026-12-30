@@ -54,6 +54,9 @@ import {
   type PetReactKind,
 } from '../../core/actor/petAi';
 import { isOutdoorTime, isWeatherHarsh, isWeatherWelcoming, worldEnvironment } from '../../core/scene/weather/worldEnvironment';
+import { weatherKindOf } from '../../core/scene/weather/weatherWords';
+import { gardenFlowerTargets } from '../../core/scene/home/homeLayout';
+import { PollinatorLayer, type PollinatorSelection } from '../../ui/scene/ambient/pollinatorLayer';
 import { worldClock } from '../../core/scene/clock/worldClock';
 import { motionOn } from '../../ui/feedback';
 import { FootprintLayer, type ActorGaitState } from '../../ui/scene/movement/footprintLayer';
@@ -145,6 +148,10 @@ export interface RoomSimCallbacks {
   onUnreachable?: (anchor: Vec2) => void;
   onCamera?: (x: number, y: number, w: number, h: number) => void;
   onFrame?: () => void;
+  /** 点选院子里的蜜蜂 / 蝴蝶（由外层接语音与气泡；模拟层不直接依赖 Game） */
+  onPollinatorSelect?: (selection: PollinatorSelection) => void;
+  /** 院子里除主角外的在场人物（如做客 NPC 人物）位置，用于人靠近惊飞传粉昆虫 */
+  getPeople?: () => readonly Vec2[];
 }
 
 interface FloatingBubble {
@@ -192,6 +199,7 @@ export class RoomSimulation {
   private walkNav: NavGrid | null = null;
   /** 57 号 §7：碰撞调试图层（只在开发构建挂；运行时模块是动态 import 进来的，这里只按用到的两个方法写类型） */
   private debugLayer: { sync(): void; dispose(): void } | null = null;
+  private pollinators: PollinatorLayer | null = null;
   private defs: Map<string, FurnitureDef>;
   private placed: readonly PlacedFurniture[];
   private pet: PetAiState;
@@ -1128,7 +1136,30 @@ export class RoomSimulation {
       });
     }
     this.syncPauseState();
+    this.mountPollinators();
     this.mountCollisionDebug();
+  }
+
+  private mountPollinators(): void {
+    if (!this.extendedHome || !this.svgEl) return;
+    const fx = this.renderer.getLayer('fx');
+    if (!fx) return;
+    if (!this.pollinators) {
+      this.pollinators = new PollinatorLayer({
+        parent: fx,
+        flowers: gardenFlowerTargets(),
+        butterflies: 2,
+        bees: 2,
+        maxHopDistance: 460,
+        seed: 20261227,
+        onSelect: (selection) => {
+          this.clearGroundTaps();
+          this.cb.onPollinatorSelect?.(selection);
+        },
+      });
+    } else {
+      this.pollinators.reattach(fx);
+    }
   }
 
   /**
@@ -2065,9 +2096,25 @@ export class RoomSimulation {
       );
     }
 
-    // 3) 洗澡泡泡漂浮物理
+    // 3) 洗澡泡泡漂浮物理 & 院子花间蝴蝶 / 蜜蜂（借用场景主时钟，晴天/多云白天出没）
     if (this.bubbles.length > 0) {
       this.stepBathBubbles(dtMs);
+    }
+    if (this.extendedHome && this.pollinators) {
+      const fx = this.renderer.getLayer('fx');
+      if (fx) this.pollinators.reattach(fx);
+      const env = worldEnvironment.snapshot;
+      const weather = weatherKindOf(env.effective);
+      const active =
+        isOutdoorTime(worldClock.now()) &&
+        (weather === 'sunny' || weather === 'cloudy' || weather === 'unknown') &&
+        !isWeatherHarsh(env.effective, env.effectiveTemperatureC);
+      const people: Vec2[] = [{ x: this.player.pos.x, y: this.player.pos.y }];
+      const extraPeople = active ? this.cb.getPeople?.() : undefined;
+      if (extraPeople?.length) {
+        for (const p of extraPeople) people.push({ x: p.x, y: p.y });
+      }
+      this.pollinators.tick(dtMs, { active, motion: allowMotion, people });
     }
 
     // 4) 更新公共 SceneRenderer 脏状态、同步相机（仅用户显式开启 autoFollowCamera 且未手动浏览时跟随）
@@ -2267,14 +2314,20 @@ export class RoomSimulation {
     this.lastPropKey = key;
 
     if (key === 'feed') {
-      // 落下粉色零食碗 + 草莓点心
-      slot.innerHTML = `<g class="pet-prop-bowl" transform="translate(${this.pet.facing * 24} -2)">
+      // 落下物种匹配的零食碗（鸭子玉米、兔子胡萝卜、猫咪小鱼、狗狗骨头）；与 pets.ts hideActionFx 配合绝不出现双碗
+      const food =
+        this.pet.species === 'duck'
+          ? `<g transform="rotate(-14 0 -5)"><ellipse cx="0" cy="-5.5" rx="6.2" ry="3.2" fill="#FDE047" stroke="#CA8A04" stroke-width="1"/><path d="M-3 -7.8V-3.2M0 -8.2V-2.8M3 -7.8V-3.2M-4.6 -5.5H4.6" stroke="#EAB308" stroke-width="0.9"/><path d="M-6.2 -5.5Q-8.2 -2 -4.8 -1.8M-5.2 -7.4Q-7.8 -8.2 -4.6 -8.4" stroke="#22C55E" stroke-width="1.4" stroke-linecap="round" fill="none"/></g>`
+          : this.pet.species === 'rabbit'
+            ? `<g><path d="M-5 -4 L0 -12 L5 -4 Z" fill="#FB923C" stroke="#C2410C" stroke-width="1"/><path d="M-2 -12 L1 -15 M0 -12 L0 -16 M2 -12 L4 -14" stroke="#22C55E" stroke-width="1.5" stroke-linecap="round"/></g>`
+            : this.pet.species === 'cat'
+              ? `<g><ellipse cx="0" cy="-5.5" rx="5.8" ry="2.9" fill="#FDBA74" stroke="#C2410C" stroke-width="1"/><path d="M5.5 -5.5 L9.5 -8.5 L9.5 -2.5 Z" fill="#FDBA74" stroke="#C2410C" stroke-width="1" stroke-linejoin="round"/><circle cx="-3.2" cy="-6" r="0.8" fill="#7C2D12"/></g>`
+              : `<g><line x1="-5.2" y1="-5.5" x2="5.2" y2="-5.5" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/><circle cx="-5.8" cy="-7" r="2.2" fill="#FFFFFF" stroke="#D6D3D1" stroke-width="0.8"/><circle cx="-5.8" cy="-4" r="2.2" fill="#FFFFFF" stroke="#D6D3D1" stroke-width="0.8"/><circle cx="5.8" cy="-7" r="2.2" fill="#FFFFFF" stroke="#D6D3D1" stroke-width="0.8"/><circle cx="5.8" cy="-4" r="2.2" fill="#FFFFFF" stroke="#D6D3D1" stroke-width="0.8"/></g>`;
+      slot.innerHTML = `<g class="pet-prop-bowl" data-pet-food="${this.pet.species}" transform="translate(${this.pet.facing * 24} -2)">
         <ellipse cx="0" cy="3" rx="13" ry="4" fill="rgba(91,46,72,0.16)"/>
         <path d="M-12 -3 Q-11 5 0 5 Q11 5 12 -3 Z" fill="#F472B6" stroke="#FFFFFF" stroke-width="1.6"/>
         <ellipse cx="0" cy="-3" rx="12" ry="3.6" fill="#FBCFE8" stroke="#EC4899" stroke-width="1.2"/>
-        <circle cx="-4" cy="-5" r="3" fill="#FB7185"/>
-        <circle cx="3" cy="-5.5" r="3" fill="#FBBF24"/>
-        <circle cx="0" cy="-7" r="2.6" fill="#F43F5E"/>
+        ${food}
       </g>`;
     } else if (key === 'pet') {
       // 发光抚摸小手 + 浮动爱心
@@ -2547,6 +2600,8 @@ export class RoomSimulation {
     this.disposed = true;
     this.debugLayer?.dispose();
     this.debugLayer = null;
+    this.pollinators?.dispose();
+    this.pollinators = null;
     this.unsubRuntimeTick?.();
     this.unsubRuntimeTick = null;
     this.unsubRuntimeCommit?.();

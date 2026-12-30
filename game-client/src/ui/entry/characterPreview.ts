@@ -15,10 +15,9 @@ import type { FacingDir, Look, PetKind } from '../../core/types';
 import { renderCharacter4DirInner } from '../../renderers/actor/character';
 import { renderPetSVG } from '../../renderers/actor/pets';
 import { renderRoomSVG } from '../../renderers/home/roomScene';
-import { ActorMotionController } from '../../core/scene/movement/actorMotion';
 import { humanFootprintKindOf, type FootprintKind } from '../../core/scene/movement/footsteps';
-import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../core/scene/navigation/spatialAnchors';
 import { ActorGaitRig } from '../scene/actor/actorGaitRig';
+import { HumanPreviewMotion } from '../scene/movement/previewMotion';
 import { h, svgNode } from '../dom';
 import { candyBtn } from '../feedback';
 
@@ -50,13 +49,6 @@ const FACING_LABELS: Record<FacingDir, { zh: string; en: string }> = {
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-/**
- * 预览用的小屋世界比例（roomScene 的 data-actor-scale）。
- * 步态位移按世界单位解算成角色画布像素，比例必须和角色真正生活的场景一致，否则迈步幅度会和游戏里不一样。
- */
-const PREVIEW_ACTOR_SCALE = 0.33;
-/** 预览里人物「原地走」的地面：不产脚印，只驱动相位 */
-const PREVIEW_SURFACE = 'home_wood' as const;
 
 const attr = (value: string): string =>
   value.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch] ?? ch);
@@ -115,14 +107,12 @@ export function createCharacterPreview(
   let facingIdx = 0;
   let motion: PreviewMotion = initial.motion ?? 'stand';
   /** 真实步态：和场景里同一个控制器 + 绑定器，预览只是不写存档、不产脚印 */
-  const controller = new ActorMotionController();
+  const preview = new HumanPreviewMotion('create-preview', 'home_wood');
   let rig: ActorGaitRig | null = null;
   let footprintKind: FootprintKind = 'human_shoe';
   let artKey = '';
   let rafId = 0;
   let lastMs = 0;
-  let clockMs = 0;
-  let travel = 0;
 
   const backdropHost = h('div', { class: 'create-preview-backdrop', 'aria-hidden': 'true' });
   const roomHost = h('div', { class: 'create-preview-room', 'aria-hidden': 'true' });
@@ -176,19 +166,14 @@ export function createCharacterPreview(
     lastMs = 0;
   };
 
-  /** 每帧按真实速度推进一段虚拟路程，步态相位、落脚、摆臂、服饰随动全部由 core/scene/gait.ts 解算 */
+  /** 沿当前朝向推进虚拟路程，按室内步幅同步骨骼与服饰。 */
   const frame = (now: number): void => {
     rafId = 0;
     if (!rig || motion === 'stand') return;
     const dt = lastMs ? Math.min(120, Math.max(0, now - lastMs)) : 0;
     lastMs = now;
-    clockMs += dt;
-    travel += (dt * (motion === 'run' ? ACTOR_JOG_SPEED : ACTOR_WALK_SPEED)) / 1000;
-    controller.advance(
-      { key: 'create-preview', kind: footprintKind, moving: true, visible: true, surface: PREVIEW_SURFACE, gait: motion, x: travel, y: 0 },
-      clockMs,
-    );
-    rig.apply(controller.state, FACINGS[facingIdx]);
+    const facing = FACINGS[facingIdx];
+    rig.apply(preview.advance(motion, facing, footprintKind, dt), facing);
     rafId = requestAnimationFrame(frame);
   };
 
@@ -257,7 +242,7 @@ export function createCharacterPreview(
         });
         charHost.innerHTML =
           `<svg viewBox="0 0 320 400" xmlns="${SVG_NS}" class="character-svg room-character" role="img">` +
-          `<g class="char-flip"><g class="char-anim"><g data-actor-scale="${PREVIEW_ACTOR_SCALE}">${art}</g></g></g></svg>`;
+          `<g class="char-flip"><g class="char-anim"><g data-actor-scale="${preview.scale}">${art}</g></g></g></svg>`;
         rig = new ActorGaitRig(charHost.querySelector('svg') as Element);
         footprintKind = humanFootprintKindOf(state.look?.outfit, content);
         errorNote.hidden = true;

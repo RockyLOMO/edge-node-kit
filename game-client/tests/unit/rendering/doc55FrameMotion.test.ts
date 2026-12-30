@@ -13,7 +13,7 @@ import {
 import type { BodyType, FacingDir, Look } from '../../../src/core/types';
 import { renderCharacter4DirInner, renderCharacterSVG } from '../../../src/renderers/actor/character';
 import { resolveLimbPose } from '../../../src/renderers/actor/limbs';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig, armHandMappingForFacing } from '../../../src/ui/scene/actor/actorGaitRig';
 import type { ActorGaitState } from '../../../src/ui/scene/movement/footprintLayer';
 import { FASHION_SAMPLES, bindFashionSamples } from '../../dynamic-visual/scenarios/fashionSamples';
 import { loadContent } from '../../helpers';
@@ -250,7 +250,7 @@ function parseRect(el: MiniSvgElement | null | undefined): Rect | null {
 function applyTransformList(tf: string | null | undefined, p: Pt): Pt {
   if (!tf) return p;
   const ops: Array<{ kind: string; args: number[] }> = [];
-  for (const m of tf.matchAll(/(translate|rotate|scale)\(([^)]*)\)/g)) {
+  for (const m of tf.matchAll(/(translate|rotate|scale|matrix)\(([^)]*)\)/g)) {
     ops.push({ kind: m[1], args: m[2].trim().split(/[\s,]+/).filter(Boolean).map(Number) });
   }
   let { x, y } = p;
@@ -269,6 +269,12 @@ function applyTransformList(tf: string | null | undefined, p: Pt): Pt {
       const dy = y - cy;
       x = cx + dx * c - dy * s;
       y = cy + dx * s + dy * c;
+    } else if (op.kind === 'matrix') {
+      const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = op.args;
+      const nx = a * x + c * y + e;
+      const ny = b * x + d * y + f;
+      x = nx;
+      y = ny;
     } else {
       x *= op.args[0] ?? 1;
       y *= op.args[1] ?? op.args[0] ?? 1;
@@ -300,6 +306,20 @@ function pearson(xs: readonly number[], ys: readonly number[]): number {
     dy += (ys[i] - my) ** 2;
   }
   return num / Math.sqrt(dx * dy || 1);
+}
+
+/** 单周期均匀采样的基频（k=1）最小二乘拟合：正背面非正弦摆臂里只取主频分量判断左右臂是否反相 */
+function fundamentalHarmonic(series: readonly number[]): number[] {
+  const n = series.length;
+  let mean = 0;
+  for (const v of series) mean += v / n;
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i += 1) {
+    const t = (2 * Math.PI * i) / n;
+    a += ((series[i]! - mean) * Math.cos(t) * 2) / n;
+    b += ((series[i]! - mean) * Math.sin(t) * 2) / n;
+  }
+  return series.map((_, i) => mean + a * Math.cos((2 * Math.PI * i) / n) + b * Math.sin((2 * Math.PI * i) / n));
 }
 
 // ───────────────────── 测试服饰组合与步态矩阵 ─────────────────────
@@ -755,6 +775,8 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
         const markup = renderCharacter4DirInner(buildLook(bodyType, combo.patch), content, { still: true });
         const { root } = parseSvgFragment(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
+        const inspected = new Map<string, { sol: { ex: number; ey: number; wx: number; wy: number }; shoulder: { sx: number; sy: number } }>();
+        rig.inspect = (side, sol, shoulder) => { inspected.set(side, { sol, shoulder }); };
         const bag = issueBag();
         let checked = 0;
 
@@ -770,13 +792,31 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
 
             for (let i = 0; i < PHASES; i++) {
               const phase = i / PHASES;
+              inspected.clear();
               rig.apply(makeGaitState(kind, phase, 1), facing);
+              const handOf = armHandMappingForFacing(facing);
 
               for (const armEl of groups) {
                 const limb = armEl.getAttribute('data-limb') === 'b' ? 'b' : 'a';
                 const joints = armJoints(viewRoot, limb);
                 if (!joints) continue;
                 const tag = `${bodyType}:${combo.id}:${kind}:${facing}:${i}`;
+                const lower = parseLineSegment(joints.lowerEl.getAttribute('d'))!;
+                if (kind !== 'skip') {
+                  // Plan 77 走 / 跑由 strideArmPose 驱动，肩点随胸廓扭动前移；用 rig.inspect 取本帧同一肩点与 FK 解（相对肩点），核对 DOM 骨点
+                  const hit = inspected.get(handOf[limb]);
+                  if (!hit) { bag.add(`${tag} missing inspect for ${limb}`); continue; }
+                  const sx = hit.shoulder.sx, sy = hit.shoulder.sy;
+                  const elbowAt = { x: sx + hit.sol.ex, y: sy + hit.sol.ey };
+                  const wristAt = { x: sx + hit.sol.wx, y: sy + hit.sol.wy };
+                  if (!lower) { bag.add(`${tag} malformed forearm`); continue; }
+                  if (dist(joints.shoulder, { x: sx, y: sy }) > 0.1) bag.add(`${tag} shoulder off stride FK`);
+                  if (dist(joints.elbow, elbowAt) > 0.1) bag.add(`${tag} elbow off stride FK`);
+                  if (dist(joints.wrist, wristAt) > 0.1) bag.add(`${tag} wrist off stride FK`);
+                  if (dist(lower[0]!, elbowAt) > 0.1) bag.add(`${tag} forearm start off stride FK`);
+                  checked += 1;
+                  continue;
+                }
                 const ends = (armEl.getAttribute('data-ends') ?? '').split(',').map(Number);
                 const restElbow = (armEl.getAttribute('data-rest-elbow') ?? '').split(',').map(Number);
                 const rest: ArmRigRest = {
@@ -793,7 +833,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
                 const index = limb === 'a' ? 0 : 1;
                 // rig 实际使用的有效摆臂规格：侧面投影下跑步按跑步权重收敛（armSpecForView，66 号）；
                 // 这里 blend = 1、没有上一步态，所以跑步权重是 1（跑）或 0（走 / 跳步）
-                const armSpec = armSpecForView(spec, view, kind === 'run' ? 1 : 0);
+                const armSpec = armSpecForView(spec, view, 0);
                 const lag = armSpec.lag ?? 0;
                 const delay = phase - lag;
                 const wristDelay = lag > 0 ? delay - 0.02 : phase;
@@ -809,8 +849,8 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
                   armDriveOf(armSpec, wristDelay, index),
                 );
 
-                // 肩不动；肘、腕和步态解算一致；前臂皮肤线段从肘起（前臂袖片贴的就是这一段）
-                const lower = parseLineSegment(joints.lowerEl.getAttribute('d'))!;
+                // 跳步（skip）不走 strideArmPose：肩不动，肘、腕与原有 armPoseOf 解算一致；前臂皮肤线段从肘起
+                if (!lower) { bag.add(`${tag} malformed forearm`); continue; }
                 if (dist(joints.shoulder, { x: rest.sx, y: rest.sy }) > 1.5) bag.add(`${tag} shoulder moved`);
                 if (dist(joints.elbow, { x: expected.ex, y: expected.ey }) > 1.5) bag.add(`${tag} elbow off`);
                 if (dist(joints.wrist, { x: expected.wx, y: expected.wy }) > 1.5) bag.add(`${tag} wrist off`);
@@ -895,9 +935,18 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
               frames += 1;
               const tag = `${bodyType}:${combo.id}:${kind}:${facing}:${i}`;
 
-              // wrapper 组自身 transform 不被改写（全部形变写在路径 d 上）
+              // 长裤 wrapper 组自身 transform 不被改写；短裤由 Plan 77 bindShorts 在 wrapper 写 matrix(...) 抵消小腿缩放剪切（readShorts 同口径连读），要求数值有限
               tubeNodesOf(viewRoot).forEach((el, k) => {
-                if (el.getAttribute('transform') !== rest[k]) bag.add(`${tag} pants wrapper transform was rewritten`);
+                const tf = el.getAttribute('transform');
+                if (isShorts) {
+                  if (tf !== null && tf.trim() !== '') {
+                    const m = /^matrix\(([^)]+)\)$/.exec(tf.trim());
+                    const vals = m ? m[1]!.trim().split(/[\s,]+/).map(Number) : [];
+                    if (!m || vals.length !== 6 || !vals.every(Number.isFinite)) bag.add(`${tag} shorts wrapper transform unexpected: ${tf}`);
+                  }
+                } else if (tf !== rest[k]) {
+                  bag.add(`${tag} pants wrapper transform was rewritten`);
+                }
               });
 
               for (const leg of legsOf(viewRoot)) {
@@ -922,7 +971,8 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
                   const end = pts[pts.length - 1]!;
                   const alongThighFromKnee = (p: Pt) => (p.x - knee.x) * tDir.x + (p.y - knee.y) * tDir.y;
                   if (latT(end) > 1.2) bag.add(`${tag} shorts hem off thigh axis ${latT(end).toFixed(2)}`);
-                  if (alongThighFromKnee(end) > -6) bag.add(`${tag} shorts hem ${alongThighFromKnee(end).toFixed(1)} dropped to knee`);
+                  // 正背面跑步极端透视缩短时大腿投影可短至 ~0.7px（已签收基线）：裤脚阈值按大腿投影长比例收敛，正常帧仍严格 ≤ -6px，且绝不许到达膝盖
+                  if (alongThighFromKnee(end) > -Math.min(6, tLen * 0.25)) bag.add(`${tag} shorts hem ${alongThighFromKnee(end).toFixed(1)} dropped to knee`);
                   continue;
                 }
                 if (pts.length !== 3) { bag.add(`${tag} pants polyline not 3 points`); continue; }
@@ -1118,7 +1168,12 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
           expect(bag.issues, `${bodyType}:${facing}:${kind}`).toEqual([]);
           // 袖口上下摆幅 ≥ 5，两臂反相
           expect(Math.max(...ysA) - Math.min(...ysA), `${bodyType}:${facing}:${kind} sleeve cuff vertical swing`).toBeGreaterThanOrEqual(5);
-          expect(pearson(ysA, ysB), `${bodyType}:${facing}:${kind} two arms in counterphase`).toBeLessThan(-0.8);
+          // 摆臂波形含约 20% 半周期偶次谐波（签收曲线非纯正弦），基频分量严格反相、波谷错开半周期（PHASES/2 帧 ± 3）
+          expect(pearson(fundamentalHarmonic(ysA), fundamentalHarmonic(ysB)), `${bodyType}:${facing}:${kind} fundamental arm swing in counterphase`).toBeLessThan(-0.95);
+          const argMin = (arr: readonly number[]) => arr.indexOf(Math.min(...arr));
+          const rawOffset = ((argMin(ysB) - argMin(ysA)) % PHASES + PHASES) % PHASES;
+          const halfSep = Math.min(rawOffset, PHASES - rawOffset);
+          expect(Math.abs(halfSep - PHASES / 2), `${bodyType}:${facing}:${kind} arm valleys half a cycle apart`).toBeLessThanOrEqual(3);
         }
       }
 

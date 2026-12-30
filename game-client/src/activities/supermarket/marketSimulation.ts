@@ -308,8 +308,12 @@ export class MarketSimulation {
       footsteps: { layer: () => this.footprints ?? null, visible: (x, y) => this.opts.runtime.isWorldPointOnScreen(x, 64, y) },
       resolveResidentLook: opts.resolveResidentLook,
       actorProfile: HOME_INDOOR_PROFILE,
-      attrsFor: (id) =>
-        worldNpcs.hasLease(id) && !STAFF_ATTR[id] ? { 'data-market-npc': 'work_customer', 'data-market-work-customer': id } : (STAFF_ATTR[id] ?? {}),
+      attrsFor: (id): Readonly<Record<string, string>> => {
+        if (STAFF_ATTR[id]) return STAFF_ATTR[id];
+        if (worldNpcs.hasLease(id)) return { 'data-market-npc': 'work_customer', 'data-market-work-customer': id };
+        const route = worldNpcs.marketRouteOf(id);
+        return route ? { 'data-market-npc': 'shopper', 'data-market-route': route } : {};
+      },
       onTap: (id) => opts.onNpcTap?.(id, this.npcLayer.viewOf(id)!),
     });
     if (typeof MutationObserver !== 'undefined') {
@@ -493,7 +497,7 @@ export class MarketSimulation {
     // 脚印层随 SVG 重挂载重建（旧印不会复活）
     this.footprints?.clear();
     const ground = svg.querySelector<SVGGElement>('[data-layer="ground-fx"]');
-    this.footprints = new FootprintLayer(ground);
+    this.footprints = new FootprintLayer(ground, HOME_INDOOR_PROFILE.human.scale);
 
     this.renderer.attachSvg(svg);
     this.renderer.add(
@@ -1243,7 +1247,9 @@ export class MarketSimulation {
       );
       if (this.opts.pet) {
         this.footprints.track(
-          { key: 'pet', kind: this.opts.pet.kind, x: this.pet.motion.x, y: this.pet.motion.y, moving: this.pet.motion.path.length > 0, surface: 'indoor_tile', visible: this.petInPlayerRoom() && onScreen(this.pet.motion.x, this.pet.motion.y), trace: this.pet.motion.trace },
+          { key: 'pet', kind: this.opts.pet.kind, x: this.pet.motion.x, y: this.pet.motion.y, moving: this.petWalking,
+            gait: this.pet.motion.jogging ? 'run' : 'walk', actionAnim: this.pet.animation, surface: 'indoor_tile',
+            visible: this.petInPlayerRoom() && onScreen(this.pet.motion.x, this.pet.motion.y), trace: this.pet.motion.trace },
           fpNow,
         );
       }
@@ -1297,6 +1303,10 @@ export class MarketSimulation {
     this.cb.onOpenStateChanged?.(open);
   }
 
+  private get petWalking(): boolean {
+    return (this.pet.motion.frameTravel?.screen ?? 0) > 0.01;
+  }
+
   private petInPlayerRoom(): boolean {
     return marketRoomsAt(this.pet.motion) === marketRoomsAt(this.walker.pos);
   }
@@ -1318,7 +1328,6 @@ export class MarketSimulation {
       skipping: !seat && walking && this.walker.skipping,
       gait: walking || gait?.facing === this.walker.facingDir ? gait ?? null : null,
     });
-    const petWalking = (this.pet.motion.frameTravel?.screen ?? 0) > 0.01;
     this.renderer.update('pet', {
       visible: this.petInPlayerRoom(),
       x: this.pet.motion.x,
@@ -1327,7 +1336,7 @@ export class MarketSimulation {
       sortY: this.pet.motion.y,
       facing: this.pet.motion.facingDir,
       flipX: this.pet.motion.facingDir === 'left' ? -1 : 1,
-      walking: petWalking,
+      walking: this.petWalking,
     });
   }
 

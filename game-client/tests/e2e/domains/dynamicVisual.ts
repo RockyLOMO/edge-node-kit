@@ -137,6 +137,8 @@ export interface LabBridge {
   setPreset(id: string): Promise<void>;
   setView(view: LabViewSpec): Promise<void>;
   setPlaying(on: boolean): Promise<void>;
+  /** 暂停态确定性推进固定运动量毫秒（走 motionLab.advance 的连续 draw 分支，不依赖 rAF 墙钟）；缺省表示宿主不支持 */
+  advance?(dtMs: number): Promise<void>;
   seek(p: number): Promise<void>;
   phase(): Promise<number>;
   renderSeq(): Promise<number>;
@@ -214,6 +216,7 @@ export function labBridge(page: Page): LabBridge {
     setPreset: (id) => call<void>('setPreset', id),
     setView: (view) => call<void>('setView', view),
     setPlaying: (on) => call<void>('setPlaying', on),
+    advance: (dtMs) => call<void>('advance', dtMs),
     seek: (p) => call<void>('seek', p),
     phase: () => call<number>('phase'),
     renderSeq: () => call<number>('renderSeq'),
@@ -246,9 +249,9 @@ export function labBridge(page: Page): LabBridge {
   };
 }
 
-/** 实验室宿主的地址：<游戏根>lab/（根部署 /lab/，子路径部署 /xiaowang/lab/）；内容从游戏 dist 根加载 */
+/** 保留根部署与子路径部署；自动化直接进入 60 号定帧采集，内容从游戏 dist 根加载。 */
 export function labUrl(base: string = SUB): string {
-  return `${base.endsWith('/') ? base : `${base}/`}lab/`;
+  return `${base.endsWith('/') ? base : `${base}/`}lab/?mode=capture`;
 }
 
 /**
@@ -452,6 +455,12 @@ export interface LabPageAdapterOptions {
    * 所以每一帧看到的运动量 = 这个窗口 × 回放倍速（默认 100 ms × 0.25 = 25 ms 的真实运动）
    */
   readonly playbackWindowMs?: number;
+  /**
+   * 可选：连续几何采样改为在暂停态用桥 `advance(dtMs)` 按固定运动量毫秒推进（数值或按 actionId 分档）。
+   * 不随墙钟 / IPC / 截图排队抖动改变单步运动量（D07 这类相邻帧连续性门量的就是固定步长曲线），
+   * 也不改动 1×/0.25× 真实 MediaRecorder 录像；未传时保持原有真实 rAF 窗口采样。
+   */
+  readonly fixedMotionStepMs?: number | Readonly<Record<string, number>>;
   /** 连续 case 采样前先录真实录像：Timeline.speeds 每档一段（默认开） */
   readonly recordClips?: boolean;
   /** 每段录像的周期数（默认取 Timeline.cycles，再至少 3） */
@@ -464,6 +473,9 @@ export class LabPageAdapter extends LabAdapterBase {
   protected readonly detailScale: 2 | 3 | false;
   protected readonly playbackSpeed: LabPlaybackSpeed;
   protected readonly playbackWindowMs: number;
+  protected readonly fixedMotionStepMs?: number | Readonly<Record<string, number>>;
+  private fixedStepMotionMs: number | null = null;
+  private fixedSampleClockMs = 0;
   protected readonly recordClips: boolean;
   protected readonly clipCycles: number | undefined;
   protected sink: PlaywrightCaptureSink | null = null;
@@ -485,6 +497,7 @@ export class LabPageAdapter extends LabAdapterBase {
     this.detailScale = opts.detailScale === undefined ? 3 : opts.detailScale;
     this.playbackSpeed = opts.playbackSpeed ?? 0.25;
     this.playbackWindowMs = opts.playbackWindowMs ?? 100;
+    this.fixedMotionStepMs = opts.fixedMotionStepMs;
     if (!Number.isFinite(this.playbackWindowMs) || this.playbackWindowMs < 0) throw new Error(`${opts.id}: playbackWindowMs must be a non-negative number of milliseconds`);
     this.recordClips = opts.recordClips ?? true;
     this.clipCycles = opts.clipCycles;
@@ -539,11 +552,51 @@ export class LabPageAdapter extends LabAdapterBase {
     // 先录真实录像（桥自己跑 rAF 循环画进 canvas，期间不截图，免得把录像拖慢），再开始逐帧采样；
     // runner 在第一步之前先 observe() 第 0 帧：第 0 帧就是回放起点（不等窗口），之后每一步放行一个窗口再采
     if (this.recordClips) await this.recordClipsFor(actionId);
+    const fixed = this.fixedStepFor(actionId);
+    if (fixed !== null) {
+      if (!b.advance) throw new Error(`${this.id}: bridge.advance is required for fixedMotionStepMs continuous sampling`);
+      await b.setPlaying(false);
+      this.fixedStepMotionMs = fixed;
+      this.fixedSampleClockMs = 0;
+      this.read = await b.read(this.facing, { pause: true, points: this.pointQuery() });
+      const phase = this.read.frame.phase;
+      this.prevPhase = phase;
+      this.wrappedThisStep = false;
+      this.note(
+        `continuous sampling (deterministic motion step): paused throughout geometry sampling; each step calls motionLab.advance(${fixed} ms of motion) once, so every pair of consecutive samples is exactly ${fixed} ms of motion apart regardless of IPC/screenshot latency; frame 0 sits at phase ${phase.toFixed(4)}; the real-time evidence is still the 1x and 0.25x clips recorded above`,
+      );
+      return;
+    }
     await b.setPlaybackSpeed(this.playbackSpeed);
     this.note(
       `continuous sampling: the lab plays back at ${this.playbackSpeed}x and is paused only while a frame is photographed; between two samples the real playback runs for ${this.playbackWindowMs} ms, so consecutive frames are ${(this.playbackWindowMs * this.playbackSpeed).toFixed(1)} ms of motion apart and arrive ~a screenshot apart (the runner's frame timing records that spacing honestly; the real-time evidence is the 1x clip)`,
     );
     await this.captureLiveFrame(0);
+  }
+
+  /** 解析当前 case 的固定运动量步长（毫秒）；未配置返回 null 走原墙钟窗口通道 */
+  private fixedStepFor(actionId: string): number | null {
+    const spec = this.fixedMotionStepMs;
+    if (spec === undefined) return null;
+    const v = typeof spec === 'number' ? spec : spec[actionId];
+    if (v === undefined) return null;
+    if (!Number.isFinite(v) || v <= 0) throw new Error(`${this.id}: fixedMotionStepMs for "${actionId}" must be a positive number of motion ms`);
+    return v;
+  }
+
+  /** 固定运动量采样的一步：全程保持暂停，只推进一次固定运动量后立刻读取（无 rAF 插入，renderSeq 恒定） */
+  private async captureFixedMotionFrame(stepMotionMs: number): Promise<void> {
+    const b = this.bridge;
+    if (!b.advance) throw new Error(`${this.id}: bridge.advance is missing`);
+    await b.setPlaying(false);
+    await b.advance(stepMotionMs);
+    this.read = await b.read(this.facing, { pause: true, points: this.pointQuery() });
+    const phase = this.read.frame.phase;
+    this.wrappedThisStep = this.prevPhase !== undefined && phase < this.prevPhase - 1e-9;
+    if (this.wrappedThisStep) this.cycle += 1;
+    this.prevPhase = phase;
+    const fps = this.testCase?.timeline.frameRate || 60;
+    this.fixedSampleClockMs += 1000 / fps;
   }
 
   /** Timeline.speeds 每档一段真实录像：1× 原速；其余是用桥以 speed 真实录的慢放（第二段录像，不是拉长 1× 的视频） */
@@ -580,6 +633,10 @@ export class LabPageAdapter extends LabAdapterBase {
 
   /** 连续模式的一步：放行回放一个窗口 → 在读到相位 / 关节 / renderSeq 的同一调用里暂停（截图期间不重绘） */
   protected override async stepFrame(_dtMs: number): Promise<void> {
+    if (this.fixedStepMotionMs !== null) {
+      await this.captureFixedMotionFrame(this.fixedStepMotionMs);
+      return;
+    }
     await this.captureLiveFrame(this.playbackWindowMs);
   }
 
@@ -636,7 +693,7 @@ export class LabPageAdapter extends LabAdapterBase {
       cycle,
       renderSeq: read.renderSeq,
       anchors: [...converted.anchors],
-      ...(continuous ? { timing: { scheduledMs: 0, actualMs: read.nowMs, droppedBefore: 0 } } : {}),
+      ...(continuous ? { timing: { scheduledMs: 0, actualMs: this.fixedStepMotionMs !== null ? this.fixedSampleClockMs : read.nowMs, droppedBefore: 0 } } : {}),
       state: {
         who: state.who,
         mode: state.mode,

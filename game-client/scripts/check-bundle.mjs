@@ -15,6 +15,10 @@ const MARKERS = [
   'mountMotionLab',
   'motionLab=1',
   'Motion Lab ·',
+  // 2026-12-30：彻底清理 Pixi 与 fast-check 后，生产包禁止混入未批准图形/属性测试库
+  'pixi.js',
+  'PIXI_VERSION',
+  'fast-check',
 ];
 
 function walk(dir, out = []) {

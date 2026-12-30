@@ -46,7 +46,7 @@ export const BANK_BOUNDS = { minX: 68.5, maxX: 1553.5, minY: 200.5, maxY: 353.5 
 /**
  * 62 号 V3 六区大宅全部阻挡行走的实体（世界矩形；独立 fixture 只收矩形，圆 / 多边形 / 椭圆按它们的外接矩形写）：
  * 固定家具按实物底座外接范围记录；格位只保留摆放限制
- * + 校准过的餐桌 (1024,282) 和左右餐椅 (960,280) / (1090,280)（worldEntityDefs 的 dining_table 72×24、kitchen_chair 32×18）
+ * + 校准过的餐桌 (1024,282) 和左右餐椅（拉开与餐桌间距后中心 (942,280) / (1106,280)，占地 32×18；全图共 34 块：原 30 块 + 上方 3 座新花坛 + 秋千）
  * + 57 号 Lane C 的真实落地形状（院子整体右移 +280u）：树干是脚点半径 9 的圆、泳池是池沿 1400..1640 × 150..245 的圆角八边形、
  *   许愿池是池盘椭圆（中心 (1695,310)、49×17）、长椅是座面占地 1280..1360 × 290..318（摆放占地仍是格位）、
  *   自动门下方隔墙与门叶同一条斜放直线（中心线 x=1244+0.2*(y-200)，66 号把门洞下移 20u 到 y 140..260）：下段隔墙厚 10u、y 260..360，
@@ -81,10 +81,14 @@ export const HOME_OBSTACLES: readonly Obstacle[] = [
   { kind: 'rect', minX: 1400, minY: 326, maxX: 1464, maxY: 346 }, // garden_flower_02
   { kind: 'rect', minX: 1612, minY: 326, maxX: 1676, maxY: 346 }, // garden_flower_03
   { kind: 'rect', minX: 1836, minY: 329, maxX: 1884, maxY: 347 }, // garden_flower_04
+  { kind: 'rect', minX: 1424, minY: 122, maxX: 1502, maxY: 142 }, // garden_flower_05：院子上方新增花坛
+  { kind: 'rect', minX: 1538, minY: 122, maxX: 1614, maxY: 142 }, // garden_flower_06：院子上方新增花坛
+  { kind: 'rect', minX: 1714, minY: 122, maxX: 1756, maxY: 140 }, // garden_flower_07：院子上方新增花坛
+  { kind: 'rect', minX: 1798, minY: 282, maxX: 1866, maxY: 294 }, // garden_swing：新增院子秋千底座
   { kind: 'rect', minX: 1646, minY: 293, maxX: 1744, maxY: 327 }, // garden_wish_fountain：池盘椭圆（中心 (1695,310)、49×17 的外接矩形）
   { kind: 'rect', minX: 988, minY: 258, maxX: 1060, maxY: 282 }, // home_dining：餐桌桌腿 72×24，脚点 (1024,282)
-  { kind: 'rect', minX: 944, minY: 262, maxX: 976, maxY: 280 }, // home_chair_l：左餐椅椅腿 32×18
-  { kind: 'rect', minX: 1074, minY: 262, maxX: 1106, maxY: 280 }, // home_chair_r：右餐椅椅腿（水平镜像）
+  { kind: 'rect', minX: 926, minY: 262, maxX: 958, maxY: 280 }, // home_chair_l：左餐椅椅腿 32×18（拉开餐桌间距后中心 x=942）
+  { kind: 'rect', minX: 1090, minY: 262, maxX: 1122, maxY: 280 }, // home_chair_r：右餐椅椅腿（拉开餐桌间距后中心 x=1106）
 ];
 
 /** 星光银行室内实体（bankSceneDef 的取号机、三张等候长椅、两个柜台）：独立 fixture，测试核对 */
@@ -295,20 +299,20 @@ export const WORLD_TRACE_ROUTES: readonly WorldTraceRouteDef[] = [
     deps: [...HOME_DEPS, `${P}scene/interaction/autoDoor.ts`],
   },
   {
-    route: { id: 'obstacle-stop', scene: 'home', grid: 'layout', actor: 'player', start: { x: 1090, y: 340 }, target: { x: 1090, y: 265 }, facing: 'up' },
-    title: '碰撞停止：布局格里「可走」（col 27）、其实在右餐椅精确碰撞体里的目标——扫掠停在椅腿外侧，100 ms 去抖重规划，再 200 ms 挤不动如实报去不了',
+    route: { id: 'obstacle-stop', scene: 'home', grid: 'layout', actor: 'player', start: { x: 1106, y: 340 }, target: { x: 1106, y: 265 }, facing: 'up' },
+    title: '碰撞停止：布局格里「可走」、其实在右餐椅精确碰撞体里的目标——扫掠停在椅腿外侧，100 ms 去抖重规划，再 200 ms 挤不动如实报去不了',
     contract: walkContract(),
     durationMs: 2500,
     // 250 ms 的帧：重规划后下一帧就满 200 ms 放弃、路径已清空，探针记的是 stop 不是 stall——stall 不是四种帧长都能看到的，不进必看事件
     events: ['start', 'blocked', 'replan', 'unreachable'],
     assertions: [D03, D04, D05, D10, D11],
-    bounds: { minX: 1087, maxX: 1093, minY: TABLE_CONTACT_Y - 0.1, maxY: 342 },
+    bounds: { minX: 1103, maxX: 1109, minY: TABLE_CONTACT_Y - 0.1, maxY: 342 },
     ...tableDeviation(265),
     crossSlice: EXACT,
     deps: [...HOME_DEPS, `${P}scene/navigation/collision.ts`],
   },
   {
-    route: { id: 'slide', scene: 'home', grid: 'layout', actor: 'player', start: { x: 1060, y: 344 }, target: { x: 1102, y: 265 }, facing: 'right' },
+    route: { id: 'slide', scene: 'home', grid: 'layout', actor: 'player', start: { x: 1076, y: 344 }, target: { x: 1118, y: 265 }, facing: 'right' },
     title: '沿椅沿滑移：斜着走进右餐椅南沿，法向分量被吃掉、切向分量继续，贴着椅沿滑到目标正下方才挤不动',
     contract: walkContract(),
     durationMs: 2500,
@@ -316,7 +320,7 @@ export const WORLD_TRACE_ROUTES: readonly WorldTraceRouteDef[] = [
     events: ['start', 'blocked', 'slide', 'replan', 'unreachable'],
     // 滑移的速度是切向分量（随瞄准角度变），不是合同量：这一条不做速度同步
     assertions: [D03, D04, D05, D11],
-    bounds: { minX: 1058, maxX: 1104, minY: TABLE_CONTACT_Y - 0.1, maxY: 346 },
+    bounds: { minX: 1074, maxX: 1120, minY: TABLE_CONTACT_Y - 0.1, maxY: 346 },
     ...tableDeviation(265),
     crossSlice: {
       endpoint: 0.3,
@@ -362,10 +366,10 @@ export const WORLD_TRACE_ROUTES: readonly WorldTraceRouteDef[] = [
       scene: 'home',
       grid: 'layout',
       actor: 'player',
-      start: { x: 1090, y: 340 },
-      target: { x: 1090, y: 265 },
+      start: { x: 1106, y: 340 },
+      target: { x: 1106, y: 265 },
       facing: 'up',
-      recover: { target: { x: 1090, y: 343 }, facing: 'down', idleFrames: 3 },
+      recover: { target: { x: 1106, y: 343 }, facing: 'down', idleFrames: 3 },
     },
     title: '被挡放弃后的恢复：撞右餐椅如实报去不了，站 3 帧后再派一程向南 50 单位，真实到达',
     contract: walkContract(),
@@ -373,7 +377,7 @@ export const WORLD_TRACE_ROUTES: readonly WorldTraceRouteDef[] = [
     events: ['start', 'blocked', 'replan', 'unreachable', 'start', 'arrive', 'stop'],
     forbidDuplicates: false,
     assertions: [D03, D04, D05, D10, D11],
-    bounds: { minX: 1087, maxX: 1093, minY: TABLE_CONTACT_Y - 0.1, maxY: 345 },
+    bounds: { minX: 1103, maxX: 1109, minY: TABLE_CONTACT_Y - 0.1, maxY: 345 },
     ...tableDeviation(265),
     crossSlice: EXACT,
     deps: [...HOME_DEPS, `${P}scene/navigation/collision.ts`],

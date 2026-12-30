@@ -418,6 +418,43 @@ export interface CharacterEquippedBagsView {
   readonly rightHandheldId?: string | null;
 }
 
+type BagArtworkPieceRef = Pick<BagInstance, 'instanceId' | 'defId' | 'skinId'>;
+
+export function renderHandBagMarkup(bag: BagArtworkPieceRef, hand: AnatomicalSide, x: number, y: number, scale = 1.28): string {
+    const inner = scopeIds(renderBagArtworkInner(bag.defId, bag.skinId), svgUid());
+    return `<g class="layer-equipped-handbag" data-bag-id="${bag.instanceId}" data-grip="${HANDBAG_GRIP.kind}" data-grip-point="${HANDBAG_GRIP.localGripPoint.x},${HANDBAG_GRIP.localGripPoint.y}" data-hand="${hand}" transform="translate(${x} ${y}) scale(${scale}) translate(${-HANDBAG_GRIP.localGripPoint.x} ${-HANDBAG_GRIP.localGripPoint.y})">${inner}</g>`;
+}
+
+export function handheldGripPointOf(itemId: string): { readonly x: number; readonly y: number } {
+    if (
+      itemId === 'wand_star' ||
+      itemId === 'wand_heart' ||
+      itemId === 'wand_rainbow' ||
+      itemId === 'wand_moon' ||
+      itemId === 'wand_flower' ||
+      itemId === 'wand_snow'
+    ) {
+      return { x: 18, y: 44 };
+    }
+    if (itemId === 'wand_butterfly') return { x: 27, y: 44 };
+    return HANDHELD_GRIP.localGripPoint;
+}
+
+export function renderHandheldMarkup(itemId: string, hand: AnatomicalSide, x: number, y: number, mirrorX: boolean, scale = 1.38): string {
+    if (itemId==='umbrella_basic'||itemId==='umbrella_folded') {
+      const canopy = itemId==='umbrella_basic' ?
+        '<path d="M-108 -205Q-82 -262 0 -262T108 -205Q81 -220 54 -205Q27 -220 0 -205Q-27 -220 -54 -205Q-81 -220 -108 -205Z" fill="#6ADADF" stroke="#387A98" stroke-width="3"/><path d="M-54 -205Q-46 -249 0 -262Q-17 -236 0 -205Q-27 -220 -54 -205M54 -205Q46 -249 0 -262Q17 -236 0 -205Q27 -220 54 -205" fill="#FFF5B8"/><path d="M0 -259V-268" stroke="#387A98" stroke-width="6"/>' :
+        '<path d="M-12 9L0 72L12 9Q0 17 -12 9" fill="#6ADADF" stroke="#387A98" stroke-width="3"/>';
+      const lift = itemId === 'umbrella_basic' ? 18 : 0;
+      return `<g class="layer-equipped-handheld" data-handheld-id="${itemId}" data-grip-point="0,0" pointer-events="none" data-hand="${hand}" transform="translate(${x} ${y})"><path d="M0 ${lift ? lift - 257 : -16}V${itemId==='umbrella_basic'?10:23}q0 15 12 10" fill="none" stroke="#665B78" stroke-width="6" stroke-linecap="round"/><g transform="translate(0 ${lift})">${canopy}</g></g>`;
+    }
+    const inner = scopeIds(renderHandheldArtworkInner(itemId), svgUid());
+    const sx = mirrorX ? -scale : scale;
+    const grip = handheldGripPointOf(itemId);
+    return `<g class="layer-equipped-handheld" data-handheld-id="${itemId}" data-grip="${HANDHELD_GRIP.kind}" data-grip-point="${grip.x},${grip.y}" data-hand="${hand}" transform="translate(${x} ${y}) scale(${sx} ${scale}) translate(${-grip.x} ${-grip.y})">${inner}</g>`;
+}
+
+
 /** 某只解剖手此刻拿着什么：手提包（handle）、手持物（grip）还是空手（null） */
 export function heldInHand(bags: CharacterEquippedBagsView | undefined, side: AnatomicalSide): 'bag' | 'handheld' | null {
   if (!bags) return null;
@@ -485,39 +522,10 @@ export function renderEquippedBagsLayers(
   }
 
   // 49 号 §5：手里拿的东西带 data-hand，走路时跟真实掌心一起动（渲染层只给这个组加增量 transform，不重建）
-  const drawHandBagAt = (bag: BagArtwork, hand: AnatomicalSide, x: number, y: number, scale = 1.28): string => {
-    const inner = scopeIds(renderBagArtworkInner(bag.defId, bag.skinId), svgUid());
-    return `<g class="layer-equipped-handbag" data-bag-id="${bag.instanceId}" data-grip="${HANDBAG_GRIP.kind}" data-grip-point="${HANDBAG_GRIP.localGripPoint.x},${HANDBAG_GRIP.localGripPoint.y}" data-hand="${hand}" transform="translate(${x} ${y}) scale(${scale}) translate(${-HANDBAG_GRIP.localGripPoint.x} ${-HANDBAG_GRIP.localGripPoint.y})">${inner}</g>`;
-  };
-
-  const handheldGripPoint = (itemId: string): { readonly x: number; readonly y: number } => {
-    if (
-      itemId === 'wand_star' ||
-      itemId === 'wand_heart' ||
-      itemId === 'wand_rainbow' ||
-      itemId === 'wand_moon' ||
-      itemId === 'wand_flower' ||
-      itemId === 'wand_snow'
-    ) {
-      return { x: 18, y: 44 };
-    }
-    if (itemId === 'wand_butterfly') return { x: 27, y: 44 };
-    return HANDHELD_GRIP.localGripPoint;
-  };
-
-  const drawHandheldAt = (itemId: string, hand: AnatomicalSide, x: number, y: number, mirrorX: boolean, scale = 1.38): string => {
-    if (itemId==='umbrella_basic'||itemId==='umbrella_folded') {
-      const canopy = itemId==='umbrella_basic' ?
-        '<path d="M-108 -205Q-82 -262 0 -262T108 -205Q81 -220 54 -205Q27 -220 0 -205Q-27 -220 -54 -205Q-81 -220 -108 -205Z" fill="#6ADADF" stroke="#387A98" stroke-width="3"/><path d="M-54 -205Q-46 -249 0 -262Q-17 -236 0 -205Q-27 -220 -54 -205M54 -205Q46 -249 0 -262Q17 -236 0 -205Q27 -220 54 -205" fill="#FFF5B8"/><path d="M0 -259V-268" stroke="#387A98" stroke-width="6"/>' :
-        '<path d="M-12 9L0 72L12 9Q0 17 -12 9" fill="#6ADADF" stroke="#387A98" stroke-width="3"/>';
-      const lift = itemId === 'umbrella_basic' ? 18 : 0;
-      return `<g class="layer-equipped-handheld" data-handheld-id="${itemId}" data-grip-point="0,0" pointer-events="none" data-hand="${hand}" transform="translate(${x} ${y})"><path d="M0 ${lift ? lift - 257 : -16}V${itemId==='umbrella_basic'?10:23}q0 15 12 10" fill="none" stroke="#665B78" stroke-width="6" stroke-linecap="round"/><g transform="translate(0 ${lift})">${canopy}</g></g>`;
-    }
-    const inner = scopeIds(renderHandheldArtworkInner(itemId), svgUid());
-    const sx = mirrorX ? -scale : scale;
-    const grip = handheldGripPoint(itemId);
-    return `<g class="layer-equipped-handheld" data-handheld-id="${itemId}" data-grip="${HANDHELD_GRIP.kind}" data-grip-point="${grip.x},${grip.y}" data-hand="${hand}" transform="translate(${x} ${y}) scale(${sx} ${scale}) translate(${-grip.x} ${-grip.y})">${inner}</g>`;
-  };
+  const drawHandBagAt = (bag: BagArtwork, hand: AnatomicalSide, x: number, y: number, scale = 1.28): string =>
+    renderHandBagMarkup(bag, hand, x, y, scale);
+  const drawHandheldAt = (itemId: string, hand: AnatomicalSide, x: number, y: number, mirrorX: boolean, scale = 1.38): string =>
+    renderHandheldMarkup(itemId, hand, x, y, mirrorX, scale);
 
   // 解剖左右手映射（锚点来自 resolveLimbPose：side / slot / palm 已经按朝向与姿势解析好）
   if (facing === 'down') {

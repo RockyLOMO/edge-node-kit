@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * TestHub 前端 CLI（面向主模型）：只提交、查节点/批次、按批号查询与等待，私库模式通过本机 Git 核对 origin。
+ * TestHub 纯 HTTP 轻量 CLI：默认入口 `run` 一键提交并等到最终结果；分支与测试逻辑全部归 TestHub 服务端。
  *
  * 用法：
- *   node cli.mjs submit --repo xiaowang --branch main [--branch ...] --test path [--test ...] [--id uuid] [--full]
+ *   node cli.mjs submit --repo xiaowang --branch main [--branch ...] (--test path [--test ...] | --suite full) [--id uuid] [--full]
  *   node cli.mjs nodes [--full]
  *   node cli.mjs list [--full]
  *   node cli.mjs status <id> [--full]
@@ -20,6 +20,7 @@
  *   124 wait 到达 --timeout 仍未终态且无告警（作业仍在健康排队/运行，可用 --after <cursor> 续等，未取消作业）
  */
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,7 +44,10 @@ const RUNNING_UNIT_STATES = new Set(['running', 'started', 'committing']);
 const MAX_WAIT_SECONDS = 600;
 const DEFAULT_WAIT_SECONDS = 600;
 const HTTP_TIMEOUT_MS = 30_000;
-const SUBMIT_TIMEOUT_MS = 60_000;
+const SUBMIT_TIMEOUT_MS = 120_000;
+export const EXIT_NEED_CONFIRMATION = 3;
+const RUN_DEFAULT_TIMEOUT_SECONDS = 1800;
+const MAX_RUN_AUTO_INFRA_RETRIES = 2;
 const RESULT_TIMEOUT_MS = 180_000;
 const LONG_POLL_GRACE_MS = 15_000;
 const MAX_CONFIG_BYTES = 1024 * 1024;
@@ -58,9 +62,9 @@ const TOKEN_RE = /^[\x21-\x7e]+$/;
 const CURSOR_RE = /^[\x21-\x7e]+$/;
 
 const COMMAND_SPECS = new Map([
-  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', 'tests-file': 'one', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
-  ['estimate', { positionals: 0, flags: { repo: 'one', test: 'many', 'tests-file': 'one', prefer: 'one' } }],
-  ['sync', { positionals: 0, flags: { repo:'one', branch:'one', base:'one' } }],
+  ['submit', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', 'tests-file': 'one', suite: 'one', id: 'one', 'after-job':'one', prefer: 'one', domains: 'many', 'visual-shard': 'many', 'visual-cases': 'many', 'retry-failed-from': 'one', 'no-balance': 'bool', 'warm-server': 'bool', 'no-warm-server': 'bool', full: 'bool' } }],
+  ['run', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', 'tests-file': 'one', suite: 'one', id: 'one', prefer: 'one', domains: 'many', resume: 'one', yes: 'bool', timeout: 'one', full: 'bool' } }],
+  ['estimate', { positionals: 0, flags: { repo: 'one', branch: 'many', test: 'many', 'tests-file': 'one', suite: 'one', prefer: 'one' } }],
   ['nodes', { positionals: 0, flags: { full: 'bool' } }],
   ['list', { positionals: 0, flags: { full: 'bool' } }],
   ['status', { positionals: 1, flags: { full: 'bool' } }],
@@ -74,41 +78,27 @@ const COMMAND_SPECS = new Map([
   ['labels', { positionals: 1, flags: { add: 'many', remove: 'many', set: 'many' } }],
   ['cancel', { positionals: 1, flags: {} }],
   ['ga-config', { positionals: 0, flags: { weight: 'one', 'max-parallel': 'one', owner: 'one', repo: 'one', 'workflow-id': 'one', ref: 'one' } }],
+  ['seeds', { positionals: 0, flags: { enabled: 'one', auto: 'one', branch: 'one', watch: 'bool', timeout: 'one' } }],
+  ['seed-refresh', { positionals: 0, flags: { branch: 'one', machines: 'one', reinstall: 'bool', watch: 'bool', timeout: 'one' } }],
 ]);
 
-const USAGE = `TestHub CLI（轻量 HTTP 客户端：调度与预估全部归 TestHub server，本地不做选机/估时）
-  estimate --repo <repo=xiaowang> --test <path|@docs> ... [--tests-file <列表文件>] [--prefer ga|physical]（调用 Hub 历史数据预估接口；只算不跑）
-  submit --repo <repo> --branch <b> [--branch ...] [--test <path|@docs|@game-build> ...最多512个] [--tests-file <列表文件>] [--id <uuid>] [--after-job <uuid>]
-  --tests-file 支持每行一个选择器的文本文件（空行与 # 注释行忽略）或 JSON 字符串数组文件，与 --test 合并去重；分支只需先 git push 到远端即可，无需配置 mirrorRoots
-         [--prefer ga|physical]（优先非必须，最终由服务端按权重决定；唯一提交入口，不传机器/GA 指定参数）
-         [--domains home,supermarket,boutique,...] [--visual-shard <spec.ts>=0,3,...] [--visual-cases <spec.ts>=<64位hash>,...]
-         [--retry-failed-from <原批uuid>]（重跑：只重跑原批 failed/blocked/cancelled 单元，不填 --test 也可）
-  sync --repo <repo> --branch test/<branch> [--base <SHA>]
-  nodes
-  list
-  status <id> [--full]
-  result <id> [--full] [--dry-run] [--domains home,supermarket,...]
-  report <id>
-  watch <id> [--after <cursor>] [--full]
-  wait <id> [--after <cursor>] [--timeout 1..600]
-  logs <批号> [--unit <id前缀或文件名子串> ...] [--all] [--out <目录>] [--full]
-  evidence <批号> [--unit <id前缀或文件名子串> ...] [--all] --out <目录>
-  cpu-budget [--enabled true|false] [--target-percent 65] [--hard-cap-percent 70] [--max-instances 3]
-             [--deadband-percent 10] [--min-expand-interval-ms 15000] [--min-free-mem-mb 2048]
-  labels <machineId> [--add <标签> ...] [--remove <标签> ...] | [--set <标签> ...]（不带标签参数时查询该机标签）
-  cancel <批号>
-  ga-config [--weight 100] [--max-parallel 5] [--owner O] [--repo R] [--workflow-id test.yml] [--ref main]（管理端 GA 设置：weight 默认 100，0 表示不按权重派 GA；maxParallel 默认 5（1..20），为 GA 全局并发预算上限；管理页 GA 设置弹框也可改）
-纪律与推荐姿势：
-  1) 预估：本地 Agent 不做测试估时，先调 estimate；estimatedLocalSeconds>300（requiresTestHub=true）必须走 submit 到 TestHub，本地不跑；estimatedHubSeconds>1800（requiresUserConfirmation=true）必须先询问用户确认后再提交。
-  2) 执行与实时通知：submit 拿批号 id → watch <id> 挂为后台任务（HTTP 长轮询由服务端挂起，新增失败或批次终态一出立即返回唤醒，超时内部静默续等、不轮询打扰模型）→ result <id> 取报告；重跑 submit --retry-failed-from <id>。
-诊断与预算说明：
-  logs / evidence：默认选失败/阻塞/取消单元（--all 全部；--unit 按单元 id 前缀或文件路径子串筛选）。成功取数退出码均为 0。
-  cpu-budget：不带参数查询 Hub 当前 CPU 预算配置；带任一参数则合并修改并持久化（立即对后续调度生效，无需重启）。多实例仍需机器有 multi-instance 标签（labels <machineId> --add multi-instance）。
-submit 增量选项：
-  --domains：按测试文件归属域过滤。--retry-failed-from 不带 --test 时只挑该批 failed/blocked/cancelled 单元，动态视觉自动只带失败分片。
-  --visual-shard / --visual-cases：显式指定分片或用例子集；请求的 index 或 hash 不存在时服务端报 400，不静默少跑。
-result：默认对比最新 SHA 按 SHA 幂等追加最小增量提交（body 支持 {"dryRun":true} 只预览不建单、{"domains":[...]} 限定域；--dry-run 同样不会触发 mirror 同步写操作），返回 increments[{branch,base,head,changed,jobId,review}]；网络超时时用同一 id 重试即可（幂等不重复追加）。
-通用：--full 输出服务端完整 JSON（默认输出精简摘要，result 精简输出同样保留 increments）。配置：TESTHUB_CONFIG 或 ~/.testhub/cli.json {url, adminToken}。`;
+const USAGE = `TestHub CLI（纯轻量 HTTP 客户端：所有测试在 TestHub 执行，调度/分片/估时/分支拉取全部归 Hub 服务端）
+  run --branch <已推送分支> [--branch ...] ([--test <path|@token> ...] [--tests-file <列表文件>] | --suite full) [--prefer ga|physical] [--yes] [--timeout <秒，默认1800>] [--resume <批次id>] [--full]
+         （推荐 Agent 默认入口：一条命令完成 预估（>30分钟未加 --yes 时返回退出码3提示确认）→ 幂等提交 → 服务端长轮询等到终态 → 基础设施未执行自动补跑 → 只输出一份合并全部批次的最终结果 JSON）
+         默认 compact 摘要的 failures 最多展示 20 条（带真实失败文件 file、组内 files 与失败 outputTail 尾部）；加 --full 输出 Hub 完整原始摘要（不截断失败列表，不含 outputTail）
+         --suite full：由 Hub 服务端枚举该分支全部测试文件（game-unit/server-unit/game-e2e/tooling，不受 512 上限约束），不能与 --test/--tests-file/--retry-failed-from 同用；与 --full（输出不截断）含义不同
+         退出码：0 全部通过；1 真实测试失败/阻塞/取消；3 需用户确认（>30分钟，确认后加 --yes 重跑）；124 等待超时（可用 --resume <id> 续等，不重新提交）；2 参数或接口错误
+  estimate (--repo <repo=xiaowang> --test <path|@docs> ... [--tests-file <列表文件>] | --suite full [--branch <b> ...]) [--prefer ga|physical]（只读预估；Agent 不需要按 estimatedLocalSeconds 选择执行位置，所有测试都走 TestHub）
+  submit --repo <repo> --branch <b> [--branch ...] ([--test <path|@token> ...最多512个] [--tests-file <列表文件>] | --suite full) [--id <uuid>] [--after-job <uuid>]
+  --tests-file 支持每行一个选择器的文本文件（空行与 # 注释行忽略）或 JSON 字符串数组文件，与 --test 合并去重；分支只需先 git push 到远端（由 Hub 服务端拉取），submit 自动带幂等 id 并在瞬时网络/超时错误时自动重试
+         [--prefer ga|physical]（physical：物理池可用时全部排物理池，物理池全离线才回退 GA；ga：GA 权重倾向，最终由服务端决定） [--domains home,supermarket,...] [--visual-shard <spec.ts>=0,3,...] [--visual-cases <spec.ts>=<64位hash>,...]
+         [--retry-failed-from <原批uuid>]（只重跑原批 failed/blocked/cancelled 单元，不填 --test 也可）
+  nodes | list | status <id> [--full] | result <id> [--full] [--dry-run] | report <id>
+  watch <id> [--after <cursor>] [--full] | wait <id> [--after <cursor>] [--timeout 1..600]（手工分步调试接口；日常 Agent 优先用 run 一条命令）
+  logs <批号> [--unit <前缀或文件名子串> ...] [--all] [--out <目录>] [--full]
+  evidence <批号> [--unit <前缀或文件名子串> ...] [--all] --out <目录>
+  cpu-budget [...] | labels <machineId> [...] | cancel <批号> | ga-config [...]（管理端命令，参数见 API.md）
+  seeds [--watch] [--timeout 1..1200] [--enabled true|false] [--auto true|false] [--branch <b>] | seed-refresh [--branch <b>] [--machines m1,m2] [--reinstall] [--watch] [--timeout 1..1200]（专用种子自动刷新：查询/设置/手动下发）`;
 
 export class CliError extends Error {
   constructor(message, details = {}) {
@@ -185,11 +175,6 @@ export async function loadConfig({ env = process.env, homedir = os.homedir } = {
   }
   const prefix = url.pathname.replace(/\/+$/, '');
   const config = { base: url.origin + prefix, origin: url.origin, token };
-  if (parsed.mirrorRoots !== undefined) {
-    if (!isPlainObject(parsed.mirrorRoots) || Object.entries(parsed.mirrorRoots).some(([k,v]) =>
-      !validRepo(k) || typeof v !== 'string' || !path.isAbsolute(v))) throw new CliError('mirrorRoots 应为仓库到本机绝对路径的映射');
-    config.mirrorRoots = parsed.mirrorRoots;
-  }
   return config;
 }
 
@@ -324,10 +309,6 @@ function specMapping(values, label) {
 export function buildRequest(parsed) {
   const { command, opts, positionals } = parsed;
   const full = opts.full === true;
-  if (command === 'sync') {
-    if (!validRepo(opts.repo)||!validBranch(opts.branch)|| (opts.base!==undefined&&!/^[0-9a-f]{40}$/.test(opts.base))) throw new CliError('sync 参数无效');
-    return {kind:'sync', ...opts};
-  }
   if (command === 'nodes') return { method: 'GET', route: '/v1/nodes', kind: 'nodes', full };
   if (command === 'list') return { method: 'GET', route: '/v1/jobs', kind: 'list', full };
   if (command === 'submit') {
@@ -338,20 +319,24 @@ export function buildRequest(parsed) {
     for (const branch of opts.branch) {
       if (!validBranch(branch)) throw new CliError(`--branch 非法：${short(branch, 80)}`);
     }
-    const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
+    const suiteFull = opts.suite !== undefined;
+    if (suiteFull && opts.suite !== 'full') throw new CliError('--suite 目前只支持 full');
+    if (suiteFull && opts['retry-failed-from'] !== undefined) throw new CliError('--suite full 不能与 --retry-failed-from 同用');
+    if (suiteFull && (opts.test !== undefined || opts['tests-file'] !== undefined)) throw new CliError('--suite full 由服务端枚举全部测试文件，不能与 --test / --tests-file 同用');
+    const fileTests = !suiteFull && opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
     if (opts.test !== undefined && (!Array.isArray(opts.test) || opts.test.length > MAX_TESTS)) {
       throw new CliError(`--test 最多 ${MAX_TESTS} 个`);
     }
-    if (opts.test === undefined && !fileTests.length && opts['retry-failed-from'] === undefined) {
-      throw new CliError('submit 至少给一个 --test 或 --tests-file，或用 --retry-failed-from 指定失败批');
+    if (!suiteFull && opts.test === undefined && !fileTests.length && opts['retry-failed-from'] === undefined) {
+      throw new CliError('submit 至少给一个 --test 或 --tests-file、--suite full，或用 --retry-failed-from 指定失败批');
     }
-    const mergedTests = [...(opts.test ?? []), ...fileTests];
+    const mergedTests = suiteFull ? [] : [...(opts.test ?? []), ...fileTests];
     if (mergedTests.length > 10_000) throw new CliError('输入测试选择器数量异常（原始超过 10000 项）');
     const tests = [...new Set(mergedTests.map(normalizeTestPath))];
     if (tests.length > MAX_TESTS) throw new CliError(`测试选择器去重后超过 ${MAX_TESTS} 个`);
     if (opts.id !== undefined && !UUID_RE.test(opts.id)) throw new CliError('--id 必须是合法 UUID');
-    const body = { repo: opts.repo, branches: [...opts.branch], tests };
-    if (opts.id !== undefined) body.id = opts.id;
+    const body = { repo: opts.repo, branches: [...opts.branch], tests, ...(suiteFull ? { suite: 'full' } : {}) };
+    body.id = opts.id !== undefined ? opts.id : randomUUID();
     if(opts['after-job']!==undefined){
       if(!UUID_RE.test(opts['after-job']))throw new CliError('前序批号必须为 UUID');
       body.afterJob=opts['after-job'];
@@ -390,13 +375,52 @@ export function buildRequest(parsed) {
     else if (opts['warm-server'] === true) body.warmServer = true;
     return { method: 'POST', route: '/v1/jobs', body, kind: 'submit', full, timeoutMs: SUBMIT_TIMEOUT_MS };
   }
+  if (command === 'run') {
+    const maxWaitSeconds = opts.timeout !== undefined ? Number(opts.timeout) : RUN_DEFAULT_TIMEOUT_SECONDS;
+    if (!Number.isFinite(maxWaitSeconds) || maxWaitSeconds < 10 || maxWaitSeconds > 24 * 3600) {
+      throw new CliError('--timeout 必须是 10..86400 秒');
+    }
+    if (opts.resume !== undefined) {
+      if (!JOB_ID_RE.test(opts.resume)) throw new CliError('--resume 批次号格式非法');
+      if (opts.test !== undefined || opts['tests-file'] !== undefined || opts.branch !== undefined || opts.suite !== undefined) {
+        throw new CliError('--resume 只续等已有批次，不接受 --test / --tests-file / --branch / --suite');
+      }
+      return { kind: 'run', maxWaitSeconds: Math.floor(maxWaitSeconds), resume: opts.resume, full: opts.full === true };
+    }
+    const sub = buildRequest({
+      command: 'submit',
+      positionals: [],
+      opts: { ...opts, repo: opts.repo ?? 'xiaowang' },
+    });
+    return {
+      kind: 'run', body: sub.body, repo: sub.body.repo, branches: sub.body.branches, prefer: sub.body.prefer,
+      confirmYes: opts.yes === true, maxWaitSeconds: Math.floor(maxWaitSeconds), timeoutMs: SUBMIT_TIMEOUT_MS,
+      full: opts.full === true,
+    };
+  }
   if (command === 'estimate') {
-    if (opts.test !== undefined && !Array.isArray(opts.test)) throw new CliError('--test 参数格式错误');
-    const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
-    const tests = [...new Set([...(opts.test ?? []), ...fileTests].map(normalizeTestPath))];
-    if (!tests.length) throw new CliError('estimate 至少给一个 --test 或 --tests-file');
-    if (tests.length > MAX_TESTS) throw new CliError(`estimate --test 最多 ${MAX_TESTS} 个`);
-    const body = { repo: opts.repo !== undefined ? String(opts.repo) : 'xiaowang', tests };
+    if (opts.repo !== undefined && !validRepo(opts.repo)) throw new CliError(`--repo 非法：${short(opts.repo, 40)}`);
+    const suiteFull = opts.suite !== undefined;
+    if (suiteFull && opts.suite !== 'full') throw new CliError('--suite 目前只支持 full');
+    if (suiteFull && (opts.test !== undefined || opts['tests-file'] !== undefined)) throw new CliError('estimate --suite full 不能与 --test / --tests-file 同用');
+    const body = { repo: opts.repo !== undefined ? String(opts.repo) : 'xiaowang' };
+    if (suiteFull) {
+      body.suite = 'full';
+      if (opts.branch !== undefined) {
+        if (!Array.isArray(opts.branch) || !opts.branch.length || opts.branch.length > 8 || opts.branch.some((b) => !validBranch(b))) {
+          throw new CliError('--branch 非法（1..8 个分支名）');
+        }
+        body.branches = [...new Set(opts.branch)];
+      }
+    } else {
+      if (opts.branch !== undefined) throw new CliError('estimate --branch 只在 --suite full 时可用');
+      if (opts.test !== undefined && !Array.isArray(opts.test)) throw new CliError('--test 参数格式错误');
+      const fileTests = opts['tests-file'] !== undefined ? readTestsFileList(opts['tests-file']) : [];
+      const tests = [...new Set([...(opts.test ?? []), ...fileTests].map(normalizeTestPath))];
+      if (!tests.length) throw new CliError('estimate 至少给一个 --test 或 --tests-file，或用 --suite full');
+      if (tests.length > MAX_TESTS) throw new CliError(`estimate --test 最多 ${MAX_TESTS} 个`);
+      body.tests = tests;
+    }
     if (opts.prefer !== undefined) {
       if (opts.prefer !== 'ga' && opts.prefer !== 'physical') throw new CliError('--prefer 只能是 ga 或 physical');
       body.prefer = opts.prefer;
@@ -445,6 +469,42 @@ export function buildRequest(parsed) {
     }
     const hasBody = Object.keys(body).length > 0;
     return { kind: 'cpu-budget', method: hasBody ? 'POST' : 'GET', route: '/v1/cpu-budget', ...(hasBody ? { body } : {}) };
+  }
+  if (command === 'seeds') {
+    const cfgBody = {};
+    for (const k of ['enabled', 'auto']) {
+      if (opts[k] !== undefined) {
+        if (opts[k] !== 'true' && opts[k] !== 'false') throw new CliError(`--${k} 只能是 true 或 false`);
+        cfgBody[k] = opts[k] === 'true';
+      }
+    }
+    if (opts.branch !== undefined) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9/_-]{0,119}$/.test(opts.branch) || opts.branch.includes('..')) throw new CliError('--branch 非法');
+      cfgBody.branch = opts.branch;
+    }
+    const isCfg = Object.keys(cfgBody).length > 0;
+    const timeoutSeconds = opts.timeout !== undefined ? Number(opts.timeout) : 600;
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 1200) throw new CliError('--timeout 必须是 1..1200 的整数秒');
+    return {
+      kind: 'seeds', method: isCfg ? 'POST' : 'GET', route: isCfg ? '/v1/seeds/config' : '/v1/seeds',
+      ...(isCfg ? { body: cfgBody } : {}), watch: opts.watch === true, timeoutSeconds,
+    };
+  }
+  if (command === 'seed-refresh') {
+    const body = {};
+    if (opts.branch !== undefined) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9/_-]{0,119}$/.test(opts.branch) || opts.branch.includes('..')) throw new CliError('--branch 非法');
+      body.branch = opts.branch;
+    }
+    if (opts.machines !== undefined) {
+      const ids = csvValues([opts.machines]);
+      if (!ids.length || ids.some((id) => !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id))) throw new CliError('--machines 机器名格式非法');
+      body.machineIds = [...new Set(ids)];
+    }
+    if (opts.reinstall === true) body.npmCi = 'always';
+    const timeoutSeconds = opts.timeout !== undefined ? Number(opts.timeout) : 600;
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 1200) throw new CliError('--timeout 必须是 1..1200 的整数秒');
+    return { kind: 'seed-refresh', method: 'POST', route: '/v1/seeds/refresh', body, watch: opts.watch === true, timeoutSeconds };
   }
   if (command === 'labels') {
     const machineId = positionals[0];
@@ -636,7 +696,24 @@ function compactCounts(summary) {
   return counts;
 }
 
-export function compactSummary(summary) {
+/** 组内多文件时从 outputTail/error 文本中挑出真正失败的文件，匹配不到回退组首 unit.file */
+export function pickFailureFile(unit, outputTail = '') {
+  if (!isPlainObject(unit)) return null;
+  const candidates = Array.isArray(unit.files) && unit.files.length
+    ? unit.files.filter((f) => typeof f === 'string' && f)
+    : (typeof unit.file === 'string' && unit.file ? [unit.file] : []);
+  if (!candidates.length) return unit.unitId ?? null;
+  if (candidates.length === 1) return candidates[0];
+  const hay = `${typeof outputTail === 'string' ? outputTail : ''}\n${typeof unit.error === 'string' ? unit.error : ''}`;
+  for (const file of candidates) {
+    const base = file.split('/').pop();
+    if (hay.includes(file) || (base && (hay.includes(base) || hay.includes(base.replace(/\./g, '\\.'))))) return file;
+  }
+  return (typeof unit.file === 'string' && unit.file) ? unit.file : candidates[0];
+}
+
+export function compactSummary(summary, opts = {}) {
+  const fullResults = opts && opts.fullResults && typeof opts.fullResults === 'object' ? opts.fullResults : null;
   if (!isPlainObject(summary)) throw new CliError('服务端作业摘要不是 JSON 对象');
   const out = {};
   if (summary.id !== undefined) out.id = summary.id;
@@ -661,11 +738,19 @@ export function compactSummary(summary) {
     const failed = summary.units.filter(isNonPassingUnit);
     if (failed.length) {
       out.failures = failed.slice(0, MAX_FAILURES_SHOWN).map((unit) => {
+        const full = fullResults && typeof unit.unitId === 'string'
+          ? (fullResults instanceof Map ? fullResults.get(unit.unitId) : fullResults[unit.unitId])
+          : null;
+        const tailRaw = typeof unit.outputTail === 'string' && unit.outputTail ? unit.outputTail : (typeof full?.outputTail === 'string' ? full.outputTail : '');
+        const tail = tailRaw ? tailRaw.slice(-2000) : '';
+        const errDetail = unit.error ?? full?.error ?? null;
         const item = {
-          file: typeof unit.file === 'string' && unit.file ? unit.file : (unit.unitId ?? null),
+          file: pickFailureFile({ ...unit, error: typeof errDetail === 'string' ? errDetail : formatErrorDetail(errDetail) }, tail),
           state: String(unit.state ?? 'failed'),
-          error: formatErrorDetail(unit.error),
+          error: formatErrorDetail(errDetail),
         };
+        if (Array.isArray(unit.files) && unit.files.length > 1) item.files = unit.files.slice(0, 16);
+        if (tail) item.outputTail = tail;
         if (typeof unit.branch === 'string' && unit.branch) item.branch = unit.branch;
         if (typeof unit.machineKind === 'string' && unit.machineKind) item.machineKind = unit.machineKind;
         return item;
@@ -874,6 +959,267 @@ async function runAdminTool(request, config, fetchImpl) {
   return { code: EXIT_OK, payload: { batchId: request.batchId, out: outRoot, units: unitCount, files: fileCount, bytes: totalBytes } };
 }
 
+export function isTransientHttpError(error) {
+  if (!error) return false;
+  if (error.transient === true) return true;
+  return [408, 429, 500, 502, 503, 504].includes(Number(error.status));
+}
+
+/** 带幂等重试的 HTTP 请求：仅用于携带幂等 id 的 POST /v1/jobs，瞬时网络/超时/503 自动退避重试，绝不重试 4xx 参数/冲突错误。 */
+export async function apiRequestWithRetry(config, spec, fetchImpl, sleep, maxAttempts = 4) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await apiRequest(config, spec, fetchImpl);
+    } catch (error) {
+      lastError = error;
+      if (!isTransientHttpError(error) || attempt === maxAttempts) throw error;
+      await sleep(Math.min(8000, 800 * (2 ** (attempt - 1))));
+    }
+  }
+  throw lastError;
+}
+
+/** 仅当所有 blocked 单元都是“未开跑（started:false）”的纯基础设施空结果时才允许 run 内部自动补跑。 */
+export function isInfraOnlyBlockedSummary(summary) {
+  if (!isPlainObject(summary) || !isPlainObject(summary.counts)) return false;
+  const blocked = Number(summary.counts.blocked) || 0;
+  if (blocked <= 0 || (Number(summary.counts.failed) || 0) !== 0 || (Number(summary.counts.cancelled) || 0) !== 0) return false;
+  if (!Array.isArray(summary.units)) return false;
+  const blockedUnits = summary.units.filter((u) => u && u.state === 'blocked');
+  if (blockedUnits.length !== blocked) return false;
+  return blockedUnits.every((u) => u.started === false);
+}
+
+const UNIT_TERMINAL_STATES = new Set(['passed', 'pass', 'ok', 'passed-alone', 'failed', 'fail', 'error', 'failed-alone', 'blocked', 'cancelled', 'canceled']);
+
+function unitCoverageKeys(unit) {
+  if (unit.visual && Number.isSafeInteger(unit.visual.index)) return [`v:${unit.file}#${unit.visual.index}`];
+  const fs = Array.isArray(unit.files) && unit.files.length ? unit.files.filter((f) => typeof f === 'string' && f) : (unit.file ? [unit.file] : []);
+  if (fs.length) return fs.map((f) => `f:${f}`);
+  return [`u:${unit.unitId ?? ''}`];
+}
+
+/**
+ * 合并原批与 infra-only 自动补跑批的单元视图（纯函数）：补跑批覆盖的同一文件/视觉分片覆盖原批未执行 blocked 单元，
+ * 原批已 passed 但补跑批不含的单元保留，重算 counts/total/status。返回最后一棒的顶层元数据（id 保持最后一棒批次号）。
+ */
+export function mergeRetrySummaries(summaries) {
+  const list = (Array.isArray(summaries) ? summaries : []).filter((s) => isPlainObject(s));
+  if (!list.length) return { id: null, status: 'failed', done: true, total: 0, counts: {}, units: [] };
+  const covered = new Set();
+  const keptRev = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const units = Array.isArray(list[i].units) ? list[i].units : [];
+    for (let j = units.length - 1; j >= 0; j--) {
+      const u = units[j];
+      if (!isPlainObject(u)) continue;
+      const keys = unitCoverageKeys(u);
+      const remaining = keys.filter((k) => !covered.has(k));
+      if (!remaining.length) continue;
+      for (const k of remaining) covered.add(k);
+      if (remaining.length === keys.length) {
+        keptRev.push(u);
+      } else {
+        const remFiles = remaining.filter((k) => k.startsWith('f:')).map((k) => k.slice(2));
+        keptRev.push(remFiles.length ? { ...u, files: remFiles, file: remFiles[0] } : u);
+      }
+    }
+  }
+  const mergedUnits = keptRev.reverse();
+  const counts = {};
+  for (const u of mergedUnits) {
+    const state = String(u.state ?? 'unknown');
+    counts[state] = (counts[state] ?? 0) + 1;
+  }
+  const failed = (counts.failed ?? 0) + (counts.fail ?? 0) + (counts.error ?? 0);
+  const blocked = counts.blocked ?? 0;
+  const cancelled = (counts.cancelled ?? 0) + (counts.canceled ?? 0);
+  const nonTerminal = mergedUnits.some((u) => !UNIT_TERMINAL_STATES.has(String(u.state ?? '').toLowerCase()));
+  const status = blocked ? 'blocked' : failed ? 'failed' : cancelled ? 'cancelled' : nonTerminal ? 'running' : 'passed';
+  return {
+    ...list[list.length - 1],
+    status,
+    done: UNIT_TERMINAL_STATES.has(status) || isTerminalStatus(status),
+    total: mergedUnits.length,
+    counts,
+    units: mergedUnits,
+  };
+}
+
+async function fetchFailureFullResults(summary, config, fetchImpl, limit = MAX_FAILURES_SHOWN) {
+  const map = new Map();
+  const failed = (Array.isArray(summary?.units) ? summary.units : [])
+    .filter((u) => isNonPassingUnit(u) && typeof u.unitId === 'string' && u.unitId)
+    .slice(0, limit);
+  await Promise.all(failed.map(async (u) => {
+    try {
+      const info = await apiRequest(config, { method: 'GET', route: `/v1/units/${encodeURIComponent(u.unitId)}/result`, timeoutMs: HTTP_TIMEOUT_MS }, fetchImpl);
+      if (info && isPlainObject(info.full)) map.set(u.unitId, info.full);
+    } catch { /* 拉取 outputTail 失败不影响主结果 */ }
+  }));
+  return map;
+}
+
+function finalRunPayload(summary, reason, autoInfraRetries, startedMs, nowFn, fullResults = null, extra = {}) {
+  const base = compactSummary(summary, { fullResults });
+  delete base.cursor;
+  return {
+    ...base,
+    id: summary.id,
+    status: summary.status,
+    done: true,
+    reason,
+    autoInfraRetries,
+    elapsedSeconds: Math.max(0, Math.round((nowFn() - startedMs) / 1000)),
+    ...extra,
+  };
+}
+
+/**
+ * 一键跑到终态（封装 estimate 确认门禁 → 幂等 submit → /wait 服务端长轮询（内部自管 cursor 与瞬时断线重连）→
+ * infra-only blocked 自动补跑）：调用方只拿一份最终结果 JSON，不需理解游标、分片或跳片。
+ */
+export async function executeRunToTerminal(request, config, fetchImpl, sleep, nowFn = () => Date.now()) {
+  const startedMs = nowFn();
+  const deadline = startedMs + request.maxWaitSeconds * 1000;
+  let currentId = null;
+  let cursor = null;
+  let autoInfraRetries = 0;
+  let submitRepo = request.repo ?? 'xiaowang';
+  let submitBranches = Array.isArray(request.branches) ? [...request.branches] : null;
+  let lastSummary = null;
+
+  if (request.resume) {
+    currentId = request.resume;
+    lastSummary = await apiRequest(config, { method: 'GET', route: `/v1/jobs/${encodeURIComponent(currentId)}` }, fetchImpl);
+    cursor = lastSummary?.cursor ?? null;
+    submitRepo = lastSummary?.repo ?? submitRepo;
+    if (Array.isArray(lastSummary?.units)) {
+      submitBranches = [...new Set(lastSummary.units.map((u) => u?.branch).filter((b) => typeof b === 'string' && b))];
+    }
+  } else {
+    if ((Array.isArray(request.body.tests) && request.body.tests.length > 0 && !request.body.retryFailedFrom) || request.body.suite === 'full') {
+      const estBody = request.body.suite === 'full'
+        ? { repo: request.repo, suite: 'full', branches: request.body.branches, ...(request.prefer ? { prefer: request.prefer } : {}) }
+        : { repo: request.repo, tests: request.body.tests, ...(request.prefer ? { prefer: request.prefer } : {}) };
+      const estimate = await apiRequest(config, { method: 'POST', route: '/v1/estimates', body: estBody, timeoutMs: HTTP_TIMEOUT_MS }, fetchImpl);
+      if (estimate?.requiresUserConfirmation === true && !request.confirmYes) {
+        return {
+          code: EXIT_NEED_CONFIRMATION,
+          payload: {
+            ok: false,
+            code: 'NEED_USER_CONFIRMATION',
+            estimatedHubSeconds: estimate.estimatedHubSeconds ?? null,
+            thresholds: estimate.thresholds ?? null,
+            message: 'TestHub 预估执行超过 30 分钟：请先询问用户；确认后加 --yes 重跑同一命令（可指定同一 --id 幂等）',
+          },
+        };
+      }
+    }
+    lastSummary = await apiRequestWithRetry(
+      config,
+      { method: 'POST', route: '/v1/jobs', body: request.body, timeoutMs: request.timeoutMs ?? SUBMIT_TIMEOUT_MS },
+      fetchImpl, sleep,
+    );
+    currentId = lastSummary.id ?? request.body.id;
+    cursor = lastSummary.cursor ?? null;
+    if (!cursor) {
+      lastSummary = await apiRequest(config, { method: 'GET', route: `/v1/jobs/${encodeURIComponent(currentId)}` }, fetchImpl);
+      cursor = lastSummary.cursor;
+    }
+  }
+
+  const chainIds = currentId ? [currentId] : [];
+  const chainSummaries = [];
+  const summaryView = () => (chainSummaries.length > 1 ? mergeRetrySummaries(chainSummaries) : lastSummary);
+  const chainExtra = () => (chainIds.length > 1 ? { originalJobId: chainIds[0], batchChain: [...chainIds] } : {});
+  let consecutiveNetErrors = 0;
+  for (;;) {
+    if (!lastSummary) {
+      lastSummary = await apiRequest(config, { method: 'GET', route: `/v1/jobs/${encodeURIComponent(currentId)}` }, fetchImpl);
+      if (lastSummary?.cursor !== undefined && lastSummary.cursor !== null) cursor = lastSummary.cursor;
+    }
+    const isDone = lastSummary.done === true || TERMINAL_SET.has(lastSummary.status);
+    if (isDone) {
+      const existingIdx = chainSummaries.findIndex((x) => x && x.id === lastSummary.id);
+      if (existingIdx >= 0) chainSummaries[existingIdx] = lastSummary; else chainSummaries.push(lastSummary);
+      if (lastSummary.status === 'passed') {
+        const view = summaryView();
+        const fullResults = await fetchFailureFullResults(view, config, fetchImpl);
+        return { code: EXIT_OK, payload: finalRunPayload(view, 'passed', autoInfraRetries, startedMs, nowFn, fullResults, chainExtra()) };
+      }
+      const branches = (submitBranches && submitBranches.length)
+        ? submitBranches
+        : [...new Set((lastSummary.units ?? []).map((u) => u?.branch).filter((b) => typeof b === 'string' && b))];
+      if (autoInfraRetries < MAX_RUN_AUTO_INFRA_RETRIES && isInfraOnlyBlockedSummary(lastSummary) && branches.length > 0) {
+        const retryBody = {
+          repo: lastSummary.repo || submitRepo,
+          branches,
+          retryFailedFrom: currentId,
+          prefer: 'physical',
+          id: randomUUID(),
+        };
+        const submitted = await apiRequestWithRetry(
+          config,
+          { method: 'POST', route: '/v1/jobs', body: retryBody, timeoutMs: SUBMIT_TIMEOUT_MS },
+          fetchImpl, sleep,
+        );
+        lastSummary = submitted;
+        currentId = lastSummary.id ?? retryBody.id;
+        chainIds.push(currentId);
+        cursor = lastSummary.cursor ?? null;
+        autoInfraRetries += 1;
+        consecutiveNetErrors = 0;
+        continue;
+      }
+      const view = summaryView();
+      const fullResults = await fetchFailureFullResults(view, config, fetchImpl);
+      const reason = view.status;
+      return { code: EXIT_FAILED, payload: finalRunPayload(view, reason, autoInfraRetries, startedMs, nowFn, fullResults, chainExtra()) };
+    }
+
+    const remainMs = deadline - nowFn();
+    if (remainMs <= 0) {
+      const view = summaryView();
+      const base = compactSummary(view);
+      delete base.cursor;
+      return {
+        code: EXIT_WAIT_TIMEOUT,
+        payload: {
+          ...base,
+          id: currentId,
+          reason: 'timeout',
+          autoInfraRetries,
+          resumeHint: `node test-hub/cli.mjs run --resume ${currentId}`,
+        },
+      };
+    }
+    if (!cursor) {
+      lastSummary = null;
+      continue;
+    }
+
+    const waitSec = Math.min(480, Math.max(5, Math.floor(remainMs / 1000)));
+    const waitRoute = `/v1/jobs/${encodeURIComponent(currentId)}/wait?after=${encodeURIComponent(cursor)}&timeout=${waitSec}`;
+    try {
+      const next = await apiRequest(config, { method: 'GET', route: waitRoute, timeoutMs: waitSec * 1000 + LONG_POLL_GRACE_MS }, fetchImpl);
+      consecutiveNetErrors = 0;
+      const advanced = next?.cursor !== undefined && next.cursor !== cursor;
+      if (next?.cursor !== undefined && next.cursor !== null) cursor = next.cursor;
+      lastSummary = next;
+      if (next && next.done !== true && !TERMINAL_SET.has(next.status) && !advanced) {
+        await sleep(200);
+      }
+    } catch (error) {
+      if (!isTransientHttpError(error)) throw error;
+      consecutiveNetErrors += 1;
+      if (consecutiveNetErrors >= 12) throw error;
+      await sleep(1500);
+    }
+  }
+}
+
 export function runCli(argv = process.argv.slice(2), io = {}) {
   return runWithTrace(newTraceId(), () => runCliInScope(argv, io));
 }
@@ -898,30 +1244,29 @@ async function runCliInScope(argv, io) {
     const config = await loadConfig({ env, homedir });
     token = config.token;
 
-    const roots=config.mirrorRoots??{};
-    const sync=async(repo,branch,base)=>{
-      if(!Object.hasOwn(roots,repo)) throw new CliError('仓库未设置 mirrorRoots');
-      try { const {syncMirror}=await import('./mirror.mjs'); return await syncMirror({config,repo,branch,base,root:roots[repo]}); }
-      catch { throw new CliError('无法核实 origin 或同步测试分支，请检查分支、快进基线及连接。已有批次可用 status 查询'); }
-    };
-    if(request.kind==='sync'){
-      writeOut(JSON.stringify(await sync(request.repo,request.branch,request.base))+'\n');
+    let result;
+    if (request.kind === 'seeds' || request.kind === 'seed-refresh') {
+      const data = await apiRequest(
+        config,
+        { method: request.method, route: request.route, ...(request.body ? { body: request.body } : {}), timeoutMs: 120_000 },
+        fetchImpl,
+      );
+      let payload = data;
+      if (request.watch) {
+        const started = Date.now();
+        for (;;) {
+          const view = await apiRequest(config, { method: 'GET', route: '/v1/seeds' }, fetchImpl);
+          const mrows = Array.isArray(view?.machines) ? view.machines : [];
+          const anyPending = mrows.some((m) => m && (m.pending || m.seedState?.inFlight));
+          payload = view;
+          if (!anyPending && Date.now() - started > 2000) break;
+          if (Date.now() - started > request.timeoutSeconds * 1000) break;
+          await sleep(5000);
+        }
+      }
+      writeOut(redactText(JSON.stringify(payload), token) + '\n');
       return EXIT_OK;
     }
-    // 自动镜像上传只针对旧 test/* 本地镜像分支；feat/* 等任意分支直接由 Hub 服务端 branchRemotes/remote 拉取，
-    // 不再因调用方本机配了 mirrorRoots 而在客户端误报「无法核实 origin」。
-    const needLocalMirrorSync=(b)=>typeof b==='string' && /^test\/[\w-]{1,160}$/.test(b);
-    if(request.kind==='submit' && Object.hasOwn(roots,request.body.repo)){
-      for(const branch of request.body.branches) if(needLocalMirrorSync(branch)) await sync(request.body.repo,branch);
-    }
-    if(request.kind==='result' && !request.body?.dryRun && Object.keys(roots).length){
-      const job=await apiRequest(config,{method:'GET',route:request.route.slice(0,-7),timeoutMs:HTTP_TIMEOUT_MS},fetchImpl);
-      if(TERMINAL_STATUSES.includes(job.status)&&Object.hasOwn(roots,job.repo)){
-        if(!job.inputs?.length)throw new CliError('未取得批次输入，使用 status 查询原始结果');
-        for(const input of job.inputs) if(needLocalMirrorSync(input.branch)) await sync(job.repo,input.branch);
-      }
-    }
-    let result;
     if (request.kind === 'cpu-budget' || request.kind === 'labels' || request.kind === 'logs' || request.kind === 'evidence') {
       const toolResult = await runAdminTool(request, config, fetchImpl);
       writeOut(redactText(JSON.stringify(toolResult.payload), token) + '\n');
@@ -944,12 +1289,20 @@ async function runCliInScope(argv, io) {
       }
     } else if (request.kind === 'wait') {
       result = await runWait(request, config, { fetchImpl, sleep });
+    } else if (request.kind === 'run') {
+      result = await executeRunToTerminal(request, config, fetchImpl, sleep);
     } else {
-      const data = await apiRequest(
-        config,
-        { method: request.method, route: request.route, body: request.body, timeoutMs: request.timeoutMs ?? HTTP_TIMEOUT_MS },
-        fetchImpl,
-      );
+      const data = request.kind === 'submit'
+        ? await apiRequestWithRetry(
+          config,
+          { method: request.method, route: request.route, body: request.body, timeoutMs: request.timeoutMs ?? SUBMIT_TIMEOUT_MS },
+          fetchImpl, sleep,
+        )
+        : await apiRequest(
+          config,
+          { method: request.method, route: request.route, body: request.body, timeoutMs: request.timeoutMs ?? HTTP_TIMEOUT_MS },
+          fetchImpl,
+        );
       if (request.kind === 'estimate' || request.kind === 'ga-config') {
         result = { code: EXIT_OK, payload: request.kind === 'ga-config' ? (data?.config ?? data) : data };
       } else if (request.kind === 'nodes' || request.kind === 'list') {

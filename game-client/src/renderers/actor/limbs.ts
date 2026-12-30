@@ -198,6 +198,9 @@ const ACTIONS:Record<ArmAction,Recipe>={
   sit:{grip:'relaxed',target:[-13,54,26],angles:{twist:-54}},
   sitFloor:{grip:'relaxed',target:[-19,58,23],angles:{twist:-58}},
   wave:{hand:'left',grip:'open',target:[42,-25,9],angles:{twist:18,curl:0}},
+  scoop:{hand:'right',grip:'grip',target:[-7,37,48],angles:{twist:-34,curl:.8}},
+  taste:{hand:'right',grip:'grip',target:[-12,-13,33],angles:{twist:-10,curl:.8}},
+  water:{hand:'right',grip:'grip',target:[42,-40,29],angles:{twist:-12,curl:.84}},
   jump:{grip:'open',angles:{swing:28,abduction:64,flex:42,yaw:-40,twist:28,curl:.1}},
   twirl:{grip:'open',angles:{swing:6,abduction:68,flex:14,yaw:-24,twist:-25,curl:.1}},
   small:{grip:'support',target:[14,41,38],angles:{twist:62}},
@@ -263,7 +266,12 @@ function intentFor(input:LimbPoseInput,side:AnatomicalSide,key:PoseKey):Intent {
   const held=input.carry?.[side];
   const prop=input.prop!=='none'?input.prop:undefined;
   const gesture=input.gesture!=='none'?input.gesture:undefined;
-  const eligible=(id:ArmAction)=>!ACTIONS[id].hand||ACTIONS[id].hand===side;
+  const eligible=(id:ArmAction)=>{
+    // A side-facing seated actor uses the visible hand. Occupied hands keep their original grips.
+    if (key==='sit' && (id==='scoop'||id==='taste'||id==='wave') &&
+        (input.facing==='left'||input.facing==='right')) return input.facing===side;
+    return !ACTIONS[id].hand||ACTIONS[id].hand===side;
+  };
   const conflict=gesture&&!ACTIONS[gesture].hand&&(input.carry?.left||input.carry?.right);
   const action=prop&&eligible(prop)?prop:held??(gesture&&!conflict&&eligible(gesture)?gesture:eligible(key)?key:'stand');
   return {...ACTIONS[action],action};
@@ -768,7 +776,15 @@ function designedSockPattern(pattern: SockPattern, sock: ItemDef, part: 'foot' |
   }
 }
 
-/** 沿可见小腿画袜筒 / 靴筒；返回 { top, tube }（top = 袜口 y）。inner 是画在筒里的图案，跟着筒一起转 */
+/** 高帮 / 短靴 / 中筒靴的靴筒筒高（与 renderFootArt 中 legTube 入参同源） */
+export function bootShaftTubeHeight(cut: FootwearCut, legH: number): number {
+  if (cut === 'boot') return Math.min(22, Math.max(12, legH - 6));
+  if (cut === 'high') return Math.max(10, Math.round(legH * 0.3));
+  if (cut === 'mid') return 7;
+  return 0;
+}
+
+/** 沿可见小腿画袜筒 / 靴筒 */
 function legTube(anchor: FootAnchor, height: number, fill: string, stroke: string, band: string | null, inner = ''): string {
   const l = anchor.leg;
   if (!l) return '';
@@ -882,11 +898,11 @@ export function renderFootArt(input: FootArtInput): FootArt {
     const shaftStroke = shoe.shade ?? (cut === 'boot' ? '#92400E' : '#1E3A8A');
     // 彩虹雨靴：靴筒上几道彩虹条
     const shaftInner = shoeStyle === 'rainbow_boot' && anchor.leg
-      ? rainbowShaft(anchor.leg, anchor.sole.y - 3, Math.min(22, Math.max(12, legH - 6)))
+      ? rainbowShaft(anchor.leg, anchor.sole.y - 3, bootShaftTubeHeight('boot', legH))
       : '';
-    if (cut === 'boot') over.push(legTube(anchor, Math.min(22, Math.max(12, legH - 6)), shoe.color ?? '#FBBF24', shaftStroke, shoe.accent ?? null, shaftInner));
-    else if (cut === 'high') over.push(legTube(anchor, highCutH, shoe.color ?? '#2563EB', shaftStroke, shoe.accent ?? '#FFFFFF'));
-    else if (cut === 'mid') over.push(legTube(anchor, 7, shoe.color ?? '#60A5FA', shaftStroke, shoe.accent ?? null));
+    if (cut === 'boot') over.push(legTube(anchor, bootShaftTubeHeight(cut, legH), shoe.color ?? '#FBBF24', shaftStroke, shoe.accent ?? null, shaftInner));
+    else if (cut === 'high') over.push(legTube(anchor, bootShaftTubeHeight(cut, legH), shoe.color ?? '#2563EB', shaftStroke, shoe.accent ?? '#FFFFFF'));
+    else if (cut === 'mid') over.push(legTube(anchor, bootShaftTubeHeight(cut, legH), shoe.color ?? '#60A5FA', shaftStroke, shoe.accent ?? null));
     under.push(shoeArt(shoe, anchor, scale, cut, state));
   }
   return { under: under.join(''), over: over.join('') };

@@ -5,6 +5,7 @@ import { draftOf } from '../../core/education/quests';
 import { bilingual } from '../../ui/education/bilingual';
 import { h, mount, type Child } from '../../ui/dom';
 import { candyBtn, openModal } from '../../ui/feedback';
+import { SceneScope } from '../../ui/scope';
 
 export function availableActivity(game: Game, mode: PlayQuestMode) {
   for (const quest of game.s.quests) {
@@ -21,7 +22,8 @@ export interface PlayPanelOptions {
 }
 
 export function playPanel(game: Game, title: [string, string], render: (panel: ReturnType<typeof makePanel>) => Child[], opts: PlayPanelOptions = {}): void {
-  const panel = makePanel(game);
+  const scope = new SceneScope();
+  const panel = makePanel(game, scope);
   openModal({
     kind: 'activity',
     title: title.join(' / '),
@@ -29,6 +31,7 @@ export function playPanel(game: Game, title: [string, string], render: (panel: R
     closeContent: panel.label('Close', '关闭'),
     className: 'modal-wide',
     onClose: () => {
+      scope.dispose();
       game.voice.stop();
       opts.onClose?.();
     },
@@ -38,7 +41,7 @@ export function playPanel(game: Game, title: [string, string], render: (panel: R
   panel.draw();
 }
 
-function makePanel(game: Game) {
+function makePanel(game: Game, scope: SceneScope) {
   const body = h('div', { class: 'play-activity' });
   let draw = () => {};
   const label = (en: string, zh: string) => bilingual(en, zh, game.s.settings.languageMode);
@@ -54,5 +57,5 @@ function makePanel(game: Game) {
     toggle('Free Play', '自由玩', () => choose('free'), level === 'free'),
     toggle('Challenge', '闯关挑战', () => choose(adaptiveTier), level !== 'free'),
   );
-  return { body, label, button, toggle, levels, draw: () => draw(), setDraw: (next: () => void) => { draw = next; } };
+  return { body, scope, label, button, toggle, levels, draw: () => draw(), setDraw: (next: () => void) => { draw = next; } };
 }

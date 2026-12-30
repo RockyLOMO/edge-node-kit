@@ -71,6 +71,57 @@ test('A-03 subscription sharing executes unit once and delivers same result to a
   });
 });
 
+test('#unitsOf 索引缓存：跨订阅/取消/closeRequest 直接改写/快照重载后与全量扫描口径完全一致', (t) => {
+  const dir = tempDir(t, 'xw-led-idx-');
+  const l = new SchedulerLedger({ dir, policy: POLICY }).load();
+  const mkUnit = (unitId) => ({ unitId, key: `game-e2e#${unitId}`, phaseId: 'game-e2e', phaseKind: 'e2e', kind: 'batch', files: [`t/${unitId}.spec.ts`], category: 'e2e', standardSeconds: 10 });
+  const shared = mkUnit('u-share'), onlyA = mkUnit('u-a'), onlyB = mkUnit('u-b'), onlyC = mkUnit('u-c');
+  l.submitRequest({ request: { requestId: 'rA', runId: 'runA' }, units: [shared, onlyA] });
+  l.submitRequest({ request: { requestId: 'rB', runId: 'runB' }, units: [shared, onlyB] });
+  l.submitRequest({ request: { requestId: 'rC', runId: 'runC' }, units: [onlyC] });
+
+  // 与实现无关的全量参照：直接读 ledger.state 计算期望归属。
+  const checkConsistent = (label) => {
+    const snapshot = l.getQueueSnapshot();
+    const byId = new Map(snapshot.requests.map((r) => [r.requestId, r]));
+    for (const requestId of Object.keys(l.state.requests)) {
+      const bruteMine = Object.values(l.state.units).filter((u) => (u.requests ?? []).includes(requestId));
+      const byState = {};
+      for (const u of bruteMine) byState[u.state] = (byState[u.state] ?? 0) + 1;
+      const got = l.getRequestStatus(requestId);
+      assert.equal(got.total, bruteMine.length, `${label}: ${requestId} total`);
+      assert.deepEqual(got.byState, byState, `${label}: ${requestId} byState`);
+      assert.equal(got.active, bruteMine.filter((u) => u.state !== 'passed' && u.state !== 'failed' && u.state !== 'blocked' && u.state !== 'cancelled').length, `${label}: ${requestId} active`);
+      const fromQueue = byId.get(requestId);
+      assert.ok(fromQueue, `${label}: queue snapshot contains ${requestId}`);
+      assert.equal(fromQueue.total, bruteMine.length, `${label}: queue total for ${requestId}`);
+      const expectedResults = bruteMine.filter((u) => ['passed', 'failed', 'blocked', 'cancelled'].includes(u.state)).map((u) => u.unitId).sort();
+      assert.deepEqual(l.getRequestResults(requestId).map((r) => r.unit.unitId).sort(), expectedResults, `${label}: getRequestResults for ${requestId}`);
+    }
+    assert.equal(byId.size, Object.keys(l.state.requests).length, `${label}: queue snapshot request count`);
+  };
+
+  checkConsistent('after submit');
+  l.cancelRequest('rA');
+  checkConsistent('after cancel rA');
+  l.closeRequest('rA');
+  assert.equal(l.state.units['u-a'], undefined, 'closeRequest 删除已无订阅者的 u-a');
+  assert.ok(l.state.units['u-share'], 'u-share 仍被 rB 订阅而保留');
+  checkConsistent('after closeRequest rA (index must be invalidated outside #apply)');
+  l.closeRequest('rB');
+  assert.equal(l.state.units['u-share'], undefined, 'rA 关闭后 rB 是 u-share 最后订阅者');
+  assert.equal(l.state.units['u-b'], undefined, 'u-b 唯一的订阅者 rB 已关闭');
+  assert.ok(l.state.units['u-c'], 'u-c 仍被 rC 订阅');
+  checkConsistent('after closeRequest rB');
+  const reloaded = new SchedulerLedger({ dir, policy: POLICY }).load();
+  for (const requestId of Object.keys(reloaded.state.requests)) {
+    const brute = Object.values(reloaded.state.units).filter((u) => (u.requests ?? []).includes(requestId));
+    assert.equal(reloaded.getRequestStatus(requestId).total, brute.length, `reloaded ${requestId} total`);
+    const byId = new Map(reloaded.getQueueSnapshot().requests.map((r) => [r.requestId, r]));
+    assert.equal(byId.get(requestId)?.total, brute.length, `reloaded queue snapshot ${requestId} total`);
+  }
+});
+
 test('A-12 health probe: 2 failures still not lost, 3rd marks lost; recovery clears lost; reservation expiry bumps epoch', (t) => {
   let clock = 1_000_000;
   const l = new SchedulerLedger({ dir: tempDir(t, 'xw-led-h-'), policy: POLICY, now: () => clock }).load();

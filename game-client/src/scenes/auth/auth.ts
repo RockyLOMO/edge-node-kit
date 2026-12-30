@@ -6,6 +6,7 @@ import type { Game } from '../../game';
 import { ApiError, NetworkError } from '../../auth/api';
 import { h, mount } from '../../ui/dom';
 import { candyBtn } from '../../ui/feedback';
+import { SceneScope } from '../../ui/scope';
 import { createEntryShell, type EntryShellHandle } from '../../ui/entry/entryShell';
 import { createGameShowcase, type ShowcaseHandle } from '../../ui/entry/gameShowcase';
 import { createEntryVoiceScope, type EntryVoiceScope } from '../../ui/entry/entryVoice';
@@ -31,7 +32,7 @@ export function authScene(game: Game): Scene {
   let message = '';
   let busy = false;
   let unreachableNote: HTMLElement | null = null;
-  let probe: number | null = null;
+  let scope: SceneScope | null = null;
   let offAccount: (() => void) | null = null;
 
   const field = (
@@ -282,20 +283,22 @@ export function authScene(game: Game): Scene {
       offAccount = game.account.subscribe(() => {
         if (!game.account.serverUnreachable) withdrawNote();
       });
-      probe = window.setInterval(() => {
+      scope?.dispose();
+      scope = new SceneScope();
+      scope.every(PROBE_INTERVAL_MS, () => {
         const signedOut = game.account.status === 'signed-out' || game.account.status === 'revoked';
         if (signedOut && (game.account.serverUnreachable || message === UNREACHABLE_TEXT)) {
           void game.account.probeServer().then((ok) => {
             if (ok) withdrawNote();
           });
         }
-      }, PROBE_INTERVAL_MS);
+      });
     },
     unmount() {
       formHost = null;
       unreachableNote = null;
-      if (probe !== null) window.clearInterval(probe);
-      probe = null;
+      scope?.dispose();
+      scope = null;
       offAccount?.();
       offAccount = null;
       entryVoice?.dispose();

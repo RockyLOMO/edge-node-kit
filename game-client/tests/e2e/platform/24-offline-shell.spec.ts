@@ -35,6 +35,45 @@ rawTest('静态资源已缓存时断网可在当前页玩，刷新或新标签�
 
 // 第一次就断网、没有任何缓存：连 index.html 都取不到，浏览器直接显示自己的断网页（应用没有机会显示任何东西）。
 // 这一条会有意失败的网络请求，所以不用带「零错误」断言的 test。
+// 根作用域游戏 SW 不能劫持同域其它应用（如 /testhub/ 看板）的导航：
+// 生产正式入口游戏挂在根 `/`（SW 作用域 `/`），E2E 根路径同样挂 dist。
+// 若 SW 仍回退缓存的游戏 index.html，Playwright 的 route 收不到请求且页面不会渲染 stub 标记。
+rawTest('根作用域游戏 Service Worker 接管后，访问同域 /testhub/ 直达服务端而不是游戏 app shell', async ({ page }) => {
+  rawTest.setTimeout(scaledTimeout('TEST_TOTAL', 120_000));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('./sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+  });
+  await rawExpect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker?.controller)),
+    { timeout: scaledTimeout('UI_READY', 20_000) }).toBe(true);
+
+  const seenUrls: string[] = [];
+  await page.context().route('**/testhub/**', async route => {
+    seenUrls.push(route.request().url());
+    await route.fulfill({
+      status: 200, contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html><head><title>TestHub Stub</title></head><body><div id="th-direct-marker">testhub-network</div></body></html>',
+    });
+  });
+
+  // 确认游戏外壳 ./index.html 确实已进 SW 预缓存（保证「走缓存路径就能返回游戏 HTML」的前提成立）
+  const shellHit = await page.evaluate(async () => {
+    const keys = await caches.keys();
+    for (const key of keys) {
+      if (!key.startsWith('dreamtown-shell-')) continue;
+      if (await (await caches.open(key)).match('./index.html')) return true;
+    }
+    return false;
+  });
+  rawExpect(shellHit).toBe(true);
+
+  await page.goto('/testhub/');
+  await rawExpect(page.locator('#th-direct-marker')).toHaveText('testhub-network');
+  await rawExpect(page.locator('#loading-root, .room-editor, .profiles')).toHaveCount(0);
+  rawExpect(seenUrls.some(url => url.endsWith('/testhub/'))).toBe(true);
+});
+
 rawTest('第一次就断网、没有任何缓存：打不开（浏览器报断网），不会假装成功', async ({ browser, baseURL }) => {
   const context = await newIpadContext(browser);
   try {

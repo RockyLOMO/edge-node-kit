@@ -25,6 +25,8 @@ import {
 } from '../../../src/core/scene/movement/movementIntent';
 
 const DT = 10;
+// 用户验收的水平跑速独立合同。起跑后按基础速度渐变，跑步段再乘方向倍率。
+const RUN_X = ACTOR_JOG_SPEED * 1.1;
 
 function grid(blocked: readonly NavRect2D[] = [], w = 800): NavGrid {
   return build2DNavGrid({ originX: 0, originY: 0, cols: w / 20, rows: 20, cellSize: 20, defaultWalkable: true, blockedRects: blocked });
@@ -265,7 +267,7 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     expect(h.walker.gait).toBe('run');
     expect(h.session.isRunning).toBe(true);
     h.tick();
-    expect(h.walker.pos.x - 100, 'first frame at full run speed').toBeCloseTo(perFrame(ACTOR_JOG_SPEED), 6);
+    expect(h.walker.pos.x - 100, 'first frame at full run speed').toBeCloseTo(perFrame(RUN_X), 6);
     let switchAt = -1;
     h.finish((w) => {
       if (switchAt < 0 && w.gait === 'walk') switchAt = w.pos.x;
@@ -276,9 +278,8 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     expect(arrived).toBe(1);
     expect(h.session.isRunning).toBe(false);
     expect(h.walker.pos.x).toBeCloseTo(500, 5);
-    // 这一段跑了约 320 单位 ≈ 1.74 秒，扣了约 17.4 点
-    expect(h.session.stamina(h.now())).toBeGreaterThan(80);
-    expect(h.session.stamina(h.now())).toBeLessThan(84);
+    // 体力按实际跑步耗时扣除，进入减速区之后不再消耗。
+    expect(h.session.stamina(h.now())).toBeCloseTo(100 - (400 - RUN_END_AT) / RUN_X * 10, 5);
   });
 
   it('220 以内单击只走；正好 220 也不跑', () => {
@@ -370,7 +371,9 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     const h = hero(6000);
     let arrived = 0;
     const segs: string[] = [];
-    h.moveTo({ x: 3537, y: 200 }, { onArrive: () => void (arrived += 1) });
+    // 保留 14 秒的两段跑程，避免到达终点提前截断最后的步行恢复窗口。
+    const targetX = 3537 + (RUN_X - ACTOR_JOG_SPEED) * 14;
+    h.moveTo({ x: targetX, y: 200 }, { onArrive: () => void (arrived += 1) });
     let t = 0;
     let exhaustedAt = -1;
     h.finish((w) => {
@@ -380,12 +383,12 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     });
     expect(h.walker.walking).toBe(false);
     expect(arrived).toBe(1);
-    expect(h.walker.pos.x).toBeCloseTo(3537, 4);
+    expect(h.walker.pos.x).toBeCloseTo(targetX, 4);
     expect(exhaustedAt).toBeGreaterThan(9.9);
     expect(exhaustedAt).toBeLessThan(10.1);
     // 跑 → 走 →（冷却 3 秒 + 恢复到 40 的 3.2 秒，剩余还很多）又跑 → 又见底 → 走到
     expect(segs.slice(0, 3)).toEqual(['run', 'walk', 'run']);
-    // 两段小跑共约 14 秒，终点随提速延长 112u，保留最后一段步行恢复窗口，不会第三次起跑
+    // 两段小跑共约 14 秒，保留最后一段步行恢复窗口，不会第三次起跑
     expect(segs).toEqual(['run', 'walk', 'run', 'walk']);
     expect(h.session.stamina(h.now())).toBeGreaterThan(38);
     expect(h.session.stamina(h.now())).toBeLessThan(55);
@@ -413,10 +416,10 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     h.tick(100);
     const moved = h.walker.pos.x - 100;
     expect(moved).toBeGreaterThan(ACTOR_WALK_SPEED * 0.1);
-    expect(moved).toBeLessThan(ACTOR_JOG_SPEED * 0.1);
-    // 跑的 50 毫秒全速 9.6；走的 50 毫秒还在从 192 减速（120 毫秒到 60）
+    expect(moved).toBeLessThan(RUN_X * 0.1);
+    // 跑的 50 毫秒全速 10.56；走的 50 毫秒还在从 192 减速（120 毫秒到 60）
     const slowing = ACTOR_JOG_SPEED - ((ACTOR_JOG_SPEED - ACTOR_WALK_SPEED) * 50) / 120;
-    expect(moved).toBeCloseTo(ACTOR_JOG_SPEED * 0.05 + slowing * 0.05, 6);
+    expect(moved).toBeCloseTo(RUN_X * 0.05 + slowing * 0.05, 6);
     expect(h.session.stamina(h.now())).toBe(0);
     expect(h.session.exhausted).toBe(true);
     expect(h.walker.gait).toBe('walk');
@@ -439,7 +442,7 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     expect(h.session.stamina(h.now())).toBeGreaterThan(40);
   });
 
-  it('走途中升级为跑：0.18 秒内从 60 升到 192；跑途中降走：0.12 秒内回到 60，不会冲过终点', () => {
+  it('走途中升级为跑：0.18 秒内从 60 升到水平 211.2；跑途中降走：0.12 秒内回到 60，不会冲过终点', () => {
     const h = hero();
     h.moveTo({ x: 300, y: 200 });
     h.run(0.3);
@@ -449,8 +452,8 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
     h.tick();
     const first = h.walker.pos.x - before;
     expect(first).toBeGreaterThan(perFrame(ACTOR_WALK_SPEED));
-    expect(first).toBeLessThan(perFrame(ACTOR_JOG_SPEED));
-    expect(first).toBeCloseTo(perFrame(ACTOR_WALK_SPEED + ((ACTOR_JOG_SPEED - ACTOR_WALK_SPEED) * DT) / 180), 6);
+    expect(first).toBeLessThan(perFrame(RUN_X));
+    expect(first).toBeCloseTo(perFrame((ACTOR_WALK_SPEED + ((ACTOR_JOG_SPEED - ACTOR_WALK_SPEED) * DT) / 180) * 1.1), 6);
     const frames: number[] = [];
     let prev = h.walker.pos.x;
     h.run(0.4, (w) => {
@@ -458,7 +461,7 @@ describe('49 号 §3：接入 MoveSession 的主角移动', () => {
       prev = w.pos.x;
     });
     expect(h.walker.gait, 'still running: 25 % of 200 units is far away').toBe('run');
-    expect(frames[frames.length - 1], 'after 0.18 s every frame is a full-speed run').toBeCloseTo(perFrame(ACTOR_JOG_SPEED), 6);
+    expect(frames[frames.length - 1], 'after 0.18 s every frame is a full-speed run').toBeCloseTo(perFrame(RUN_X), 6);
 
     const k = hero();
     k.moveTo({ x: 500, y: 200 });
@@ -586,7 +589,7 @@ describe('49 号：不接入会话时保持原来的行为', () => {
       long.tick(DT);
       sawWalk ||= long.walking && long.gait === 'walk';
     }
-    expect(sawWalk, 'legacy walkers run the whole 5000 units (27 s, longer than the stamina bar)').toBe(false);
+    expect(sawWalk, 'legacy walkers run the whole 5000 units (24 s, longer than the stamina bar)').toBe(false);
     expect(long.gait).toBe('walk');
     expect(long.pos.x).toBeCloseTo(5100, 4);
   });

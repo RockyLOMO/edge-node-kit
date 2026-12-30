@@ -25,6 +25,7 @@ import {
   tapHomeProp,
   tapWhenClear,
   test,
+  waitAnimationFrames,
   waitForSceneCameraSettled,
 } from '../helpers';
 import { enterTownBuilding, leaveBank, leaveHome, sprintTownNearBuilding } from '../domains/portals';
@@ -99,7 +100,7 @@ async function dismissUpperModals(page: Page): Promise<void> {
     const btn = top.locator('.modal-actions button, .modal-header button').first();
     if (await btn.isVisible().catch(() => false)) await btn.click();
     else await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await expect(top).toBeHidden({ timeout: scaledTimeout('UI_READY', 3_000) }).catch(() => waitAnimationFrames(page, 3));
   }
 }
 
@@ -205,7 +206,7 @@ test.describe('55 号 T06（E05）：六场景实景门户穿行、四方向、�
     await expect(skipBtn).toBeVisible();
     await skipBtn.tap();
     await expect(playerMenu).toBeHidden({ timeout: scaledTimeout('UI_READY', 8_000) });
-    await page.waitForTimeout(150);
+    await waitAnimationFrames(page, 4, 150);
 
     // 到卧室衣柜左手拿起星星魔法棒 wand_star
     await goHomeZone(page, 'bedroom');

@@ -58,7 +58,7 @@ export function openSharing(game: Game, recipeId = 'cookie', toppings: string[] 
         const pattern = game.content.pattern(SHARING_PATTERN_ID);
         if (pattern) {
           saidPair = true;
-          window.setTimeout(() => { if (panel.body.isConnected) game.speakAction(pattern.en); }, 700);
+          panel.scope.after(700, () => { if (panel.body.isConnected) game.speakAction(pattern.en); });
         }
       }
       panel.draw();

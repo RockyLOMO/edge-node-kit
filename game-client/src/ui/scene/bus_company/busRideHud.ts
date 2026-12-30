@@ -1,47 +1,12 @@
-/**
- * 48 号 §5 / §11.7：乘车 HUD 与公交状态条（小镇舞台顶部的轻量卡片，不占中央画面）。
- *
- * - 乘车卡：线路色块 + 线路名、目的站 / 下一站、车内小视图（坐着的主角、宠物和其它乘客的小圆点）、
- *   「下车」（只在车停稳开门时可点）和「跟车视角」开关（上车默认开，拖镜头即松开，见 AGENTS §2.1 第 3 条）；
- * - 状态条：等车时（面板被关掉也看得见：去哪一站、下一班多久，可取消）和上次留下的乘车（取消并退钱 / 了结）；
- * - 车内小视图只是一张静态插画：人物用公共角色渲染器的坐姿（司机在岗时加司机制服和握方向盘手势），
- *   外观没变就不重画；人物在场景里的那个节点此时是隐藏的（乘车不走路、不产脚印）；
- * - 位置在顶部 HUD 下方的正中，左右让开四角分区导航；高度随顶部 HUD 重算，不在帧循环里读布局。
- * 这里不碰存档、网络和车辆模拟：按钮把意图交回给小镇的公交控制器。
- */
-import type { BusRouteId } from '../../../core/scene/bus_company/busContracts';
+/** Passenger room and route, waiting chips and shared driver controls. The host owns the bus. */
+import { BUS_ROUTE_SEEDS, BUS_STOP_SEEDS, type BusStopId, type BusRouteId } from '../../../core/scene/bus_company/busContracts';
 import { h, mount } from '../../dom';
 import { candyBtn } from '../../feedback';
 import type { LanguageMode } from '../interaction/objectActionMenu';
 import type { SceneScope } from '../../scope';
 import { busLineBadgeSvg } from './busPanels';
 
-/** 车内小视图的画布尺寸（CSS 像素） */
-export const BUS_CABIN_W = 216;
-export const BUS_CABIN_H = 90;
-const EDGE = '#0F2A4A';
-const SEAT = '#FDE68A';
-const SEAT_LINE = '#D97706';
-/** 8 个客座的中心（车头在右）：乘车时宠物坐左下那一个 */
-const SEATS: ReadonlyArray<readonly [number, number]> = [[76, 32], [102, 32], [128, 32], [154, 32], [76, 62], [102, 62], [128, 62], [154, 62]];
-const DOT_COLORS = ['#F472B6', '#60A5FA', '#34D399', '#FBBF24', '#A78BFA', '#FB7185', '#22D3EE'];
-
 export type BusRideHudState = 'none' | 'waiting' | 'aboard' | 'alighting' | 'leftover';
-
-export interface BusCabinArt {
-  /** 变了才重画车内小视图 */
-  readonly key: string;
-  readonly color: string;
-  readonly doorOpen: boolean;
-  /** 车上除主角以外的乘客数 */
-  readonly riders: number;
-  /** true = 主角坐在驾驶座（司机任务），宠物坐客座 */
-  readonly driving: boolean;
-  /** 主角的坐姿 <svg>（公共角色渲染器的输出） */
-  readonly playerSvg: string;
-  /** 宠物的 <svg>；没有宠物为 null */
-  readonly petSvg: string | null;
-}
 
 export interface BusChipArgs {
   readonly icon: string;
@@ -113,52 +78,24 @@ export class BusFollowToggle {
   }
 }
 
-/**
- * 车内小视图的车体（纯 SVG 字符串，不含人物）：车厢、客座、驾驶座、靠人行道一侧的两扇门（开门时是深色门洞和门灯）。
- * 方向盘只在没有司机坐着的时候画在这里：主角当司机时，轮圈由人物渲染器的握方向盘手势围着两只手掌画出来。
- * 没有滤镜、没有逐帧动画。
- */
-export function busCabinMarkup(o: { readonly color: string; readonly doorOpen: boolean; readonly riders: number; readonly driving: boolean }): string {
-  // 宠物坐的那个客座不画乘客圆点：乘车时是左下 (76, 62)，司机模式时是它右边一个 (102, 62)
-  const free = SEATS.filter((_, i) => i !== (o.driving ? 5 : 4));
-  const dots = free
-    .slice(0, Math.min(o.riders, free.length))
-    .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="5.6" fill="${DOT_COLORS[i % DOT_COLORS.length]}" stroke="#FFFFFF" stroke-width="1.4"/>`)
-    .join('');
-  const door = (cx: number): string =>
-    o.doorOpen
-      ? `<rect x="${cx - 11}" y="77" width="22" height="8" rx="2" fill="#1E293B" opacity="0.85"/><ellipse cx="${cx}" cy="85" rx="15" ry="4.5" fill="#FFE9A8" opacity="0.7"/>`
-      : `<rect x="${cx - 11}" y="77" width="22" height="8" rx="3" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.2"/>`;
-  return `<svg class="bus-cabin-svg" width="${BUS_CABIN_W}" height="${BUS_CABIN_H}" viewBox="0 0 ${BUS_CABIN_W} ${BUS_CABIN_H}" aria-hidden="true">
-    <ellipse cx="${BUS_CABIN_W / 2}" cy="86" rx="104" ry="5" fill="rgba(60,60,70,0.2)"/>
-    <rect x="3" y="7" width="210" height="76" rx="18" fill="${o.color}" stroke="${EDGE}" stroke-width="2.4"/>
-    <rect x="11" y="15" width="194" height="60" rx="12" fill="#FFF7E6"/>
-    <rect x="205" y="22" width="6" height="50" rx="3" fill="#E0F2FE" stroke="#0284C7" stroke-width="1"/>
-    <rect x="12" y="50" width="52" height="9" rx="4" fill="${SEAT}" stroke="${SEAT_LINE}" stroke-width="1.4"/>
-    ${SEATS.map(([x, y]) => `<rect x="${x - 11}" y="${y - 8}" width="22" height="16" rx="5" fill="${SEAT}" stroke="${SEAT_LINE}" stroke-width="1.4"/>`).join('')}
-    <rect x="171" y="36" width="22" height="22" rx="6" fill="${SEAT}" stroke="${SEAT_LINE}" stroke-width="1.4"/>
-    ${o.driving ? '' : '<circle cx="201" cy="47" r="6.5" fill="none" stroke="' + EDGE + '" stroke-width="2.6"/>'}
-    ${dots}
-    ${door(70)}${door(138)}
-  </svg>`;
-}
-
 export class BusRideHud {
   readonly el: HTMLElement;
   readonly follow: BusFollowToggle;
   private readonly card: HTMLElement;
-  private readonly cabin: HTMLElement = h('div', { class: 'bus-cabin' });
-  private readonly cabinArt: HTMLElement = h('div', { class: 'bus-cabin-art' });
-  private readonly cabinPlayer: HTMLElement = h('div', { class: 'bus-cabin-actor bus-cabin-player' });
-  private readonly cabinPet: HTMLElement = h('div', { class: 'bus-cabin-actor bus-cabin-pet' });
+  private readonly cabin = h('div', { class: 'transit-stage' });
+  private readonly stops = h('nav', { class: 'transit-route', 'aria-label': 'Listen to the stops 听站名' });
+  private readonly view: HTMLButtonElement;
+  private readonly viewLabel: BusText;
+  private readonly onListen: (stop: BusStopId) => void;
+  private readonly onInterior: (inside: boolean) => void;
   private readonly badge: HTMLElement = h('span', { class: 'bus-hud-badge', 'aria-hidden': 'true' });
   private readonly route: BusText;
   private readonly next: BusText;
+  private readonly requested: BusText;
   private readonly getOff: HTMLButtonElement;
   private readonly chips = new Map<string, { el: HTMLElement; text: BusText; key: string }>();
   private readonly chipHost: HTMLElement;
   private readonly lang: () => LanguageMode;
-  private cabinKey = '';
   private badgeKey = '';
   private canGetOff: boolean | null = null;
   private state: BusRideHudState = 'none';
@@ -168,11 +105,18 @@ export class BusRideHud {
     readonly scope: SceneScope;
     readonly lang: () => LanguageMode;
     readonly onGetOff: () => void;
+    readonly onListen: (stop: BusStopId) => void;
+    readonly onInterior: (inside: boolean) => void;
     readonly onToggleFollow: (next: boolean) => void;
   }) {
     this.lang = opts.lang;
+    this.onListen = opts.onListen;
+    this.onInterior = opts.onInterior;
     this.route = new BusText(opts.lang, 'bus-hud-route');
     this.next = new BusText(opts.lang, 'bus-hud-next');
+    this.requested = new BusText(opts.lang, 'transit-request');
+    this.requested.el.setAttribute('role', 'status');
+    this.requested.el.hidden = true;
     this.follow = new BusFollowToggle(opts.lang, opts.onToggleFollow);
     const getOffLabel = new BusText(opts.lang, 'bus-btn-label');
     getOffLabel.set('Get off', '下车');
@@ -182,12 +126,16 @@ export class BusRideHud {
       disabled: true,
       'aria-label': 'Get off 下车',
     });
-    this.cabin.append(this.cabinArt, this.cabinPet, this.cabinPlayer);
+    this.viewLabel = new BusText(opts.lang, 'bus-btn-label');
+    this.view = candyBtn(this.viewLabel.el, 'cream', () => this.setInterior(!!this.cabin.hidden), {
+      class: 'btn-sm transit-view-toggle', 'aria-label': 'Switch view 切换车内外视角',
+    });
     this.card = h(
       'div',
       { class: 'bus-hud-card' },
-      h('div', { class: 'bus-hud-head' }, this.badge, this.route.el, this.next.el),
-      h('div', { class: 'bus-hud-body' }, this.cabin, h('div', { class: 'bus-hud-actions' }, this.getOff, this.follow.el)),
+      h('div', { class: 'bus-hud-head' }, this.badge, this.route.el, this.next.el, this.requested.el,
+        h('div', { class: 'bus-hud-actions' }, this.view, this.follow.el, this.getOff)),
+      this.stops, this.cabin,
     );
     this.chipHost = h('div', { class: 'bus-chips' });
     this.el = h(
@@ -228,7 +176,28 @@ export class BusRideHud {
     this.card.hidden = true;
   }
 
-  /** 乘车卡：线路、下一站、车内小视图、下车按钮（文字与插画都是变了才写） */
+  mountCabin(svg: SVGSVGElement | null): void {
+    this.cabin.replaceChildren(...(svg ? [svg] : []));
+    this.showRequest(null);
+    this.setInterior(!!svg);
+  }
+
+  showRequest(id: BusStopId | null): void {
+    const stop = id && BUS_STOP_SEEDS.find(s => s.id === id);
+    this.requested.el.hidden = !stop;
+    if (stop) this.requested.set('Stop at ' + stop.en, '已按铃，到' + stop.zh + '下车');
+  }
+
+  private setInterior(inside: boolean): void {
+    this.onInterior(inside);
+    this.el.dataset.interior = String(inside);
+    this.stops.hidden = this.cabin.hidden = !inside;
+    this.viewLabel.set(inside ? 'Outside' : 'Inside', inside ? '车外' : '车内');
+    this.view.setAttribute('aria-pressed', String(inside));
+    this.view.hidden = !this.cabin.firstChild;
+  }
+
+  /** The stop strip uses the actual route order. Tapping a name replays its recorded voice. */
   update(a: {
     readonly state: BusRideHudState;
     readonly routeId: BusRouteId;
@@ -239,7 +208,9 @@ export class BusRideHud {
     readonly nextEn: string;
     readonly nextZh: string;
     readonly canGetOff: boolean;
-    readonly cabin: BusCabinArt;
+    readonly current: BusStopId | null;
+    readonly next: BusStopId | null;
+    readonly destination: BusStopId;
   }): void {
     this.setState(a.state);
     this.card.hidden = false;
@@ -259,15 +230,27 @@ export class BusRideHud {
       this.routeId = a.routeId;
       this.el.dataset.rideRoute = a.routeId;
     }
-    if (this.cabinKey !== a.cabin.key) {
-      this.cabinKey = a.cabin.key;
-      this.cabin.dataset.doorOpen = a.cabin.doorOpen ? 'true' : 'false';
-      this.cabin.dataset.driving = a.cabin.driving ? 'driver' : 'rider';
-      this.cabinArt.innerHTML = busCabinMarkup(a.cabin);
-      this.cabinPlayer.innerHTML = a.cabin.playerSvg;
-      this.cabinPet.innerHTML = a.cabin.petSvg ?? '';
-      this.cabinPet.hidden = !a.cabin.petSvg;
+    if (this.stops.dataset.route !== a.routeId) {
+      this.stops.dataset.route = a.routeId;
+      const route = BUS_ROUTE_SEEDS.find(r => r.id === a.routeId)!;
+      this.stops.style.setProperty('--line', route.color);
+      this.stops.replaceChildren(...route.stopOrder.map(id => {
+        const stop = BUS_STOP_SEEDS.find(s => s.id === id)!;
+        const label = new BusText(this.lang, 'transit-stop-name');
+        label.set(stop.en, stop.zh);
+        const button = h('button', {
+          type: 'button', 'data-route-stop': id, 'aria-label': stop.en + ' ' + stop.zh,
+        }, h('span', { class: 'transit-stop-dot', 'aria-hidden': 'true' }), label.el);
+        button.addEventListener('click', () => this.onListen(id));
+        return button;
+      }));
     }
+    this.stops.querySelectorAll<HTMLElement>('[data-route-stop]').forEach(button => {
+      const id = button.dataset.routeStop;
+      button.setAttribute('aria-current', id === a.current ? 'step' : 'false');
+      button.dataset.next = String(id === a.next);
+      button.dataset.destination = String(id === a.destination);
+    });
   }
 
   /** 状态条：同一个 id 反复调用只在文字变了的时候改 */

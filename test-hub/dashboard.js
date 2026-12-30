@@ -8,7 +8,7 @@
   const BATCHES_ENDPOINT = './api/batches';
   const RUNS_PAGE_SIZE = 30;
   // 管理设置写请求收口于 settingsWrite（白名单设置路径）；页面错误自动上报走固定错误遥测端点 reportPageError（不带任何凭据）
-  const SETTINGS_WRITE_PATH_RE = /^\.\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|ga-config)$/;
+  const SETTINGS_WRITE_PATH_RE = /^\.\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels|cli-config)|ga-config|data-retention)$/;
   const ERROR_REPORT_ENDPOINT = './v1/error-logs';
   const MAX_BATCH_ITEMS = 150;
   const DEFAULT_UNIT_LIMIT = 200;
@@ -154,6 +154,11 @@
     virtual: { label: '虚拟显卡', cls: 'gpu-kind-virtual' },
     unknown: { label: '显卡', cls: 'gpu-kind-unknown' },
   };
+  const CAM_KIND_META = {
+    physical: { label: '物理摄像头', cls: 'gpu-kind-discrete' },
+    virtual: { label: '虚拟摄像头', cls: 'gpu-kind-virtual' },
+    none: { label: '无摄像头', cls: 'gpu-kind-unknown' },
+  };
 
   const FAILURE_KIND_LABELS = {
     product: '产品断言失败',
@@ -193,7 +198,6 @@
   let currentJob = null;
   let lastDetailJobId = null;
   let lastFilteredUnits = [];
-  let lastSidebarSelectedId = null;
   let currentParentId = null;
   let currentWaitingId = null;
   let toastTimer = null;
@@ -419,7 +423,7 @@
     return m ? `约 ${h} 小时 ${m} 分` : `约 ${h} 小时`;
   }
 
-  // 已历时是已发生的跨度，绝不能复用 ETA 的「即将完成」文案；0ms 显示「0 秒」
+  // 耗时是已发生的跨度（运行中为截至当前的跨度），绝不能复用 ETA 的「即将完成」文案；0ms 显示「0 秒」
   function fmtSpanMs(ms) {
     if (num(ms) === null || ms < 0) return '—';
     const sec = Math.floor(ms / 1000);
@@ -741,8 +745,12 @@
     setBtn.title = '修改备注、派单策略、标签与 CPU 预算';
     setBtn.append(iconSvg('settings'), el('span', '', '设置'));
     setBtn.addEventListener('click', () => openNodeSettings(root.dataset.machineId || ''));
-    actions.append(filterBtn, runsBtn, setBtn);
-    return { actions, filterBtn };
+    const cliCfgBtn = el('button', 'btn btn-xs btn-outline node-act-btn node-cli-cfg-btn', '分发配置');
+    cliCfgBtn.type = 'button';
+    cliCfgBtn.title = '由 Hub 把 cli.json（url + adminToken）安全分发到本机 ~/.testhub/cli.json，分发成功后本机 agent 可直接使用 cli.mjs';
+    cliCfgBtn.addEventListener('click', () => distributeCliConfig(root.dataset.machineId || '', cliCfgBtn));
+    actions.append(filterBtn, runsBtn, cliCfgBtn, setBtn);
+    return { actions, filterBtn, cliCfgBtn };
   }
 
   function makeGpuLine() {
@@ -769,6 +777,35 @@
     setClass(gpuLineObj.badge, `gpu-kind-chip ${meta.cls}`);
     setHidden(gpuLineObj.badge, false);
     gpuLineObj.line.title = `显卡型号：${model} · 分类：${meta.label}`;
+  }
+
+  function makeCameraLine() {
+    const line = el('div', 'node-sub-line node-cam-line');
+    const text = el('span', 'node-cam-text', '摄像头：待上报');
+    const badge = el('span', 'gpu-kind-chip gpu-kind-unknown', '摄像头');
+    line.append(text, badge);
+    return { line, text, badge };
+  }
+
+  function updateCameraLine(camLineObj, node) {
+    if (!camLineObj) return;
+    const cam = node && node.camera && typeof node.camera === 'object' ? node.camera : null;
+    const model = cam ? str(cam.model).trim() : '';
+    if (!cam || !model) {
+      setText(camLineObj.text, '摄像头：待上报（新版 TestAgent 上线后显示）');
+      setHidden(camLineObj.badge, true);
+      setHidden(camLineObj.line, false);
+      return;
+    }
+    const meta = CAM_KIND_META[cam.kind] ?? CAM_KIND_META.none;
+    const countText = cam.kind === 'none' ? '' : (Number.isInteger(cam.count) && cam.count > 1 ? ` ×${cam.count}` : '');
+    const sessionNote = cam.interactive === false ? '（Session 0 非交互会话）' : '';
+    setText(camLineObj.text, `摄像头：${cam.kind === 'none' ? '无物理摄像头' : model}${countText}`);
+    setText(camLineObj.badge, meta.label);
+    setClass(camLineObj.badge, `gpu-kind-chip ${meta.cls}`);
+    setHidden(camLineObj.badge, false);
+    setHidden(camLineObj.line, false);
+    camLineObj.line.title = `摄像头：${model} · ${meta.label}${sessionNote}`;
   }
 
   function machineKindOf(node) {
@@ -831,6 +868,17 @@
 
     const subtype = el('div', 'node-subtype');
     const gpu = makeGpuLine();
+    const cam = makeCameraLine();
+    const versionLine = el('div', 'node-sub-line node-agent-version');
+    const versionText = el('span', 'node-version-text', '版本：待上报');
+    versionLine.append(versionText);
+    const cliCfgLine = el('div', 'node-sub-line node-cli-config-line');
+    const cliCfgBadge = el('span', 'status-badge b-muted', '未分发');
+    const cliCfgText = el('span', 'node-cli-config-text', ' cli.json');
+    cliCfgLine.append(cliCfgBadge, cliCfgText);
+    const cleanupLine = el('div', 'node-sub-line node-cleanup-line');
+    const cleanupText = el('span', 'node-cleanup-text', '');
+    cleanupLine.append(cleanupText);
     const cpuModelLine = el('div', 'node-sub-line node-cpu-model');
     const gaLine = el('div', 'node-sub-line node-ga-info');
     const gaRunLine = el('div', 'node-sub-line node-ga-run');
@@ -839,16 +887,18 @@
     gaRunLine.append(gaRunText, gaRunLink);
     const budgetLine = el('div', 'node-sub-line node-budget');
     const workDirLine = el('div', 'node-sub-line node-work-dir');
-    subtype.append(cpuModelLine, gpu.line, gaLine, gaRunLine, budgetLine, workDirLine);
+    subtype.append(cpuModelLine, gpu.line, cam.line, versionLine, cliCfgLine, cleanupLine, gaLine, gaRunLine, budgetLine, workDirLine);
 
-    const { actions, filterBtn } = buildNodeActions(root);
+    const { actions, filterBtn, cliCfgBtn } = buildNodeActions(root);
     root.dataset.machineId = key;
     root.append(top, cpu, stats, resources, foot, labelsLine, subtype, actions);
     return {
       root, dot, name, remarkTag, onlineBadge, policyBadge, cpuVal, meterFill, cpuSub,
       runVal: sRun.val, resVal: sRes.val, freeVal: sFree.val, memVal: sMem.val, diskVal: sDisk.val, diskLab: sDisk.lab,
       labelsLine, reason, delivery, actions, filterBtn,
-      subtype, cpuModelLine, gpuLine: gpu.line, gpuText: gpu.text, gpuBadge: gpu.badge, budgetLine, workDirLine, gaLine, gaRunLine, gaRunText, gaRunLink,
+      cliCfgBtn, cliCfgLine, cliCfgBadge, cliCfgText,
+      subtype, cpuModelLine, gpuLine: gpu.line, gpuText: gpu.text, gpuBadge: gpu.badge,
+      camLine: cam.line, camText: cam.text, camBadge: cam.badge, versionLine, versionText, cleanupLine, cleanupText, budgetLine, workDirLine, gaLine, gaRunLine, gaRunText, gaRunLink,
     };
   }
 
@@ -950,6 +1000,7 @@
     item.delivery.title = `投递方式：${DELIVERY_LABELS[deliveryRaw] || deliveryRaw}`;
 
     setHidden(item.actions, false);
+    setHidden(item.cliCfgBtn, false);
     setHidden(item.filterBtn, !currentJob);
 
     // 备注直接展示在标题旁；未设置时隐藏不占位
@@ -963,6 +1014,58 @@
     setText(item.cpuModelLine, cpuModelText + (cpuCores !== null ? ` · ${cpuCores} 线程` : ''));
     item.cpuModelLine.title = cpuModelRaw ? `CPU 型号：${cpuModelRaw} · 逻辑线程数：${cpuCores !== null ? cpuCores : '未知'}` : cpuModelText;
     updateGpuLine({ line: item.gpuLine, text: item.gpuText, badge: item.gpuBadge }, node, false);
+    if (ctx.kind === 'ga' || machineKindOf(node) === 'ga') {
+      setHidden(item.camLine, true);
+      setHidden(item.versionLine, true);
+      setHidden(item.cleanupLine, true);
+      setHidden(item.cliCfgLine, true);
+    } else {
+      setHidden(item.cliCfgLine, false);
+      updateCameraLine({ line: item.camLine, text: item.camText, badge: item.camBadge }, node);
+      setHidden(item.versionLine, false);
+      setHidden(item.cleanupLine, false);
+      const cl = node && node.agentCleanup && typeof node.agentCleanup === 'object' ? node.agentCleanup : null;
+      if (cl && typeof cl.at === 'string') {
+        const dt = new Date(cl.at);
+        const stamp = Number.isFinite(dt.getTime()) ? dt.toLocaleString('zh-CN', { hour12: false }) : cl.at.slice(0, 16);
+        setText(item.cleanupText, `清理：${stamp} · 清 ${Number(cl.removedCount) || 0} 项${Number(cl.errors) ? ' · 异常 ' + Number(cl.errors) : ''}`);
+        item.cleanupLine.title = `最近一次测试数据保留清理（${stamp}）：清理 ${Number(cl.removedCount) || 0} 个超期目录，异常 ${Number(cl.errors) || 0}；平时每 24 小时（一天）自动清理一次，改设置或手动立即清理会马上执行`;
+      } else {
+        setText(item.cleanupText, '清理：待 Hub 下发策略后执行');
+        item.cleanupLine.title = 'TestAgent 收到 Hub 数据保留策略后执行超期测试数据清理并在此上报结果；平时每 24 小时（一天）自动清理一次';
+      }
+      const av = node && typeof node.agentVersion === 'string' ? node.agentVersion.trim() : '';
+      setText(item.versionText, av ? `版本：${av.slice(0, 12)}` : '版本：待上报（自更新同步中）');
+      item.versionLine.title = av ? `TestAgent 版本：${av}` : 'TestAgent 尚未上报版本（自更新同步到 Hub 版本后显示）';
+      const cc = node && node.cliConfig && typeof node.cliConfig === 'object' ? node.cliConfig : null;
+      const ccState = cc && typeof cc.state === 'string' ? cc.state : 'not-distributed';
+      if (cc && cc.synced === true) {
+        setText(item.cliCfgBadge, '✓ 已分发');
+        setClass(item.cliCfgBadge, 'status-badge b-passed');
+        setText(item.cliCfgBtn, '重新分发');
+      } else if (ccState === 'dispatching' || ccState === 'pending') {
+        setText(item.cliCfgBadge, '分发中…');
+        setClass(item.cliCfgBadge, 'status-badge b-running');
+        setText(item.cliCfgBtn, '分发配置');
+      } else if (ccState === 'error') {
+        setText(item.cliCfgBadge, '分发失败');
+        setClass(item.cliCfgBadge, 'status-badge b-failed');
+        setText(item.cliCfgBtn, '重试分发');
+      } else {
+        setText(item.cliCfgBadge, '未分发');
+        setClass(item.cliCfgBadge, 'status-badge b-muted');
+        setText(item.cliCfgBtn, '分发配置');
+      }
+      const ccTips = [
+        cc && cc.synced === true ? 'cli.json 已由 Hub 分发并确认一致（✓ 已分发），本机 agent 可直接运行 cli.mjs' : 'cli.json 尚未完成分发；点击「分发配置」由 Hub 下发到 ~/.testhub/cli.json',
+        cc && cc.path ? `路径：${cc.path}` : '',
+        cc && cc.url ? `地址：${cc.url}` : '',
+        cc && cc.appliedAt ? `最近写入：${cc.appliedAt}` : (cc && cc.lastDispatchedAt ? `最近下发：${cc.lastDispatchedAt}` : ''),
+        cc && cc.error ? `错误：${cc.error}` : '',
+      ].filter(Boolean).join('\n');
+      item.cliCfgLine.title = ccTips;
+      item.cliCfgBtn.title = ccTips;
+    }
     const freeText = node.freeSlots === null || node.freeSlots === undefined ? '—' : String(node.freeSlots);
 
     setHidden(item.gaLine, true);
@@ -996,6 +1099,8 @@
     setClass(item.onlineBadge, 'status-badge b-passed');
     setHidden(item.policyBadge, false);
     setText(item.policyBadge, '仅展示·不接入');
+    setHidden(item.cliCfgLine, true);
+    setHidden(item.cliCfgBtn, true);
     setClass(item.policyBadge, 'status-badge b-muted');
 
     const cpuVal = num(node.cpuPercent);
@@ -1035,6 +1140,9 @@
     setHidden(item.workDirLine, false);
     setText(item.workDirLine, node.hubVersion ? `Hub 版本 ${str(node.hubVersion)}` : 'Hub 宿主机');
     setHidden(item.gpuLine, true);
+    setHidden(item.camLine, true);
+    setHidden(item.versionLine, true);
+    setHidden(item.cleanupLine, true);
     const cpuModelRaw = node.cpuModel && str(node.cpuModel).trim() ? str(node.cpuModel).trim() : '';
     setText(item.cpuModelLine, cpuModelRaw ? `CPU：${cpuModelRaw}` : 'CPU：待采样');
     item.cpuModelLine.title = cpuModelRaw;
@@ -1234,13 +1342,18 @@
     });
   }
 
+  const batchElapsedRefs = new Map();
+
   function createBatchItem(job, key) {
     const root = el('button', 'batch-item');
     root.type = 'button';
     const top = el('div', 'batch-top');
+    const topLeft = el('span', 'batch-top-left');
+    const pool = el('span', 'batch-pool batch-pool-physical', '物理机');
     const short = el('span', 'batch-short mono');
+    topLeft.append(pool, short);
     const badge = el('span', 'status-badge b-muted');
-    top.append(short, badge);
+    top.append(topLeft, badge);
 
     const mid = el('div', 'batch-mid');
     const branch = el('span', 'batch-branch');
@@ -1248,13 +1361,20 @@
     mid.append(branch, sha);
 
     const bottom = el('div', 'batch-bottom');
+    const metaLeft = el('span', 'batch-meta-left');
+    const created = el('span', 'batch-created');
+    created.appendChild(document.createTextNode('创建时间 '));
     const time = el('span', 'batch-time mono');
+    created.appendChild(time);
+    const elapsed = el('span', 'batch-elapsed mono');
+    metaLeft.append(created, elapsed);
+    elapsed.title = '耗时：终态批次为完成时间 − 提交时间；进行中批次为当前时间 − 提交时间';
     const fracWrap = el('span', null);
     const alertDot = el('span', 'batch-alert-dot');
     alertDot.title = '该批次存在运行告警';
     const frac = el('span', 'batch-frac mono');
     fracWrap.append(alertDot, frac);
-    bottom.append(time, fracWrap);
+    bottom.append(metaLeft, fracWrap);
 
     const miniBar = el('div', 'batch-mini-bar');
     const miniFill = el('div', 'batch-mini-fill seg-running');
@@ -1262,10 +1382,11 @@
 
     root.append(top, mid, bottom, miniBar);
     root.addEventListener('click', () => selectJob(key, false));
-    return { root, short, badge, branch, sha, time, frac, alertDot, miniFill };
+    return { root, pool, short, badge, branch, sha, time, elapsed, frac, alertDot, miniFill };
   }
 
   function renderBatchList(sortedJobs, selectedId) {
+    batchElapsedRefs.clear();
     setText(els.batchCountLabel, String(sortedJobs.length));
     const filtersActive = Boolean(state.jobSearch.trim()) || state.jobStatusFilter !== 'all';
     setText(els.batchFilterNote, filtersActive ? '' : sortedJobs.length > MAX_BATCH_ITEMS ? `显示前 ${MAX_BATCH_ITEMS} 个` : '');
@@ -1280,18 +1401,26 @@
         const nc = normalizeCounts(j);
         const inputs = inputsOf(j);
         const first = inputs[0] || { branch: '', sha: '' };
-        setClass(item.root, `batch-item${j.source === 'ga-ci' ? ' is-ga' : ''}${selectedId && key === selectedId ? ' is-selected' : ''}`);
+        const poolInfo = batchPoolInfo(j);
+        setClass(item.root, `batch-item${poolInfo.key === 'ga' ? ' is-ga' : ''}${poolInfo.key === 'mixed' ? ' is-mixed' : ''}${selectedId && key === selectedId ? ' is-selected' : ''}`);
         setAttr(item.root, 'aria-current', selectedId && key === selectedId ? 'true' : 'false');
-        const isGaBatch = j.source === 'ga-ci';
-        item.root.title = isGaBatch ? `GA 批次：${str(j.title || key)}\n批号：${key}` : `批号：${key}`;
-        setText(item.short, isGaBatch ? (j.runNumber ? `GA #${j.runNumber}` : `GA ·${key.slice(-5)}`) : shortId(key));
+        setText(item.pool, poolInfo.label);
+        setClass(item.pool, `batch-pool batch-pool-${poolInfo.key}`);
+        item.pool.title = `执行池：${poolInfo.label}（按本批次实际执行单元归属统计）`;
+        const elapsedLabel = batchElapsedText(j);
+        setText(item.elapsed, elapsedLabel);
+        const baseTitle = `执行池：${poolInfo.label}\n批号：${key}`;
+        const createdTitle = num(j.submittedAt) !== null ? `\n创建时间：${fmtFullTime(num(j.submittedAt))}` : '';
+        item.root.title = `${baseTitle}${createdTitle}\n${elapsedLabel}`;
+        batchElapsedRefs.set(key, { job: j, elapsed: item.elapsed });
+        setText(item.short, j.source === 'ga-ci' ? (j.runNumber ? `GA #${j.runNumber}` : `GA ·${key.slice(-5)}`) : shortId(key));
         setText(item.badge, meta.label);
         setClass(item.badge, `status-badge ${meta.cls}`);
-        setText(item.branch, isGaBatch ? (str(j.title) || first.branch || 'GitHub Actions') : (first.branch || str(j.repo || '—')));
-        setText(item.sha, isGaBatch
+        setText(item.branch, j.source === 'ga-ci' ? (str(j.title) || first.branch || 'GitHub Actions') : (first.branch || str(j.repo || '—')));
+        setText(item.sha, j.source === 'ga-ci'
           ? `${first.branch || ''}${first.sha ? ` @${shortSha(first.sha)}` : ''}`
           : (first.sha ? `@${shortSha(first.sha)}${inputs.length > 1 ? ` +${inputs.length - 1}` : ''}` : (inputs.length > 1 ? `共 ${inputs.length} 个输入` : '')));
-        setText(item.time, fmtClock(num(j.submittedAt)));
+        setText(item.time, fmtFullTime(num(j.submittedAt)));
         setText(item.frac, `${nc.done}/${nc.total}`);
         setHidden(item.alertDot, visibleAlertsOf(j).length === 0);
         const pct = nc.total > 0 ? Math.max(0, Math.min(100, (nc.done * 100) / nc.total)) : 0;
@@ -1314,15 +1443,7 @@
       setHidden(footer, true);
     }
 
-    if (selectedId && selectedId !== lastSidebarSelectedId) {
-      lastSidebarSelectedId = selectedId;
-      const selectedItem = batchView.get(selectedId);
-      if (selectedItem && !state.batchListCollapsed) {
-        try { selectedItem.root.scrollIntoView({ block: 'nearest' }); } catch { /* ignore */ }
-      }
-    } else if (!selectedId) {
-      lastSidebarSelectedId = null;
-    }
+    // 自动刷新/后台轮询绝不滚动页面或侧栏列表，避免看其它信息时被拉回批次区。
 
     setText(els.btnFollowLatest, state.followLatest ? '跟随最新中' : '切回最新批次');
     els.btnFollowLatest.disabled = state.followLatest;
@@ -1338,10 +1459,23 @@
     if (notify) showToast('已切换到所选批次');
   }
 
+  function keepSelectedBatchVisibleInList() {
+    // 仅在用户主动点击「切回最新批次」时调用：只滚 #batch-list 内部 scrollTop，绝不动 window 滚动位置
+    if (!els.batchList || state.batchListCollapsed) return;
+    const selectedId = state.selectedJobId ? str(state.selectedJobId) : '';
+    const selectedItem = selectedId ? batchView.get(selectedId) : null;
+    if (!selectedItem || !selectedItem.root) return;
+    const box = els.batchList.getBoundingClientRect();
+    const rect = selectedItem.root.getBoundingClientRect();
+    if (rect.top < box.top) els.batchList.scrollTop -= (box.top - rect.top);
+    else if (rect.bottom > box.bottom) els.batchList.scrollTop += (rect.bottom - box.bottom);
+  }
+
   function followLatestNow() {
     state.followLatest = true;
     state.selectedJobId = null;
     renderJobsArea();
+    keepSelectedBatchVisibleInList();
     if (state.data) renderNodes(state.data);
   }
 
@@ -1674,7 +1808,7 @@
     bar.replaceChildren(...segs);
   }
 
-  // 批次已历时（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / GA Job 完成最大值，运行中取当前时间）
+  // 批次耗时跨度（物理与 GA 统一口径）：提交时间 → 结束时间（终态取 finishedAt / 单元完成 / GA Job 完成最大值，运行中取当前时间）
   function jobElapsedSpanMs(job, nowMs = Date.now()) {
     const t0 = num(job && job.submittedAt);
     if (t0 === null || t0 <= 0) return null;
@@ -1705,6 +1839,36 @@
     return Math.max(0, t1 - t0);
   }
 
+  // 批次执行池标签（物理机 / GA / 物理机+GA）：按实际归集单元 machineKind / machineId 判定；
+  // GA 派发自创建起单元 machineKind 即为 'ga'（未关联 runId 时 machineId 仍为 null），因此排队期也能准确标出 GA。
+  function batchPoolInfo(job) {
+    const j = job && typeof job === 'object' ? job : {};
+    if (str(j.source) === 'ga-ci') return { key: 'ga', label: 'GA' };
+    const units = Array.isArray(j.units) ? j.units : [];
+    let hasGa = false;
+    let hasPhys = false;
+    for (const u of units) {
+      if (!u || typeof u !== 'object') continue;
+      const mid = str(u.machineId);
+      if (u.machineKind === 'ga' || mid === 'ga-ci' || mid.startsWith('ga-ci:')) hasGa = true;
+      else if (u.machineKind === 'physical' || mid !== '') hasPhys = true;
+    }
+    const nodes = Array.isArray(j.nodes) ? j.nodes : [];
+    if (!hasGa && (nodes.some((n) => n && n.machineKind === 'ga') || (Array.isArray(j.ciJobs) && j.ciJobs.length > 0))) hasGa = true;
+    if (!hasPhys && nodes.some((n) => n && n.machineKind === 'physical' && n.machineId !== 'ga-ci' && !str(n.machineId).startsWith('ga-ci:'))) hasPhys = true;
+    if (hasGa && hasPhys) return { key: 'mixed', label: '物理机+GA' };
+    if (hasGa) return { key: 'ga', label: 'GA' };
+    if (hasPhys) return { key: 'physical', label: '物理机' };
+    if (j.prefer === 'ga') return { key: 'ga', label: 'GA' };
+    return { key: 'physical', label: '物理机' };
+  }
+
+  // 统一耗时文案：终态与进行中均称「耗时」（终态 = 完成 − 提交；进行中 = 当前 − 提交，每秒刷新）
+  function batchElapsedText(job, nowMs = Date.now()) {
+    const span = jobElapsedSpanMs(job, nowMs);
+    return span === null ? '耗时：—' : `耗时：${fmtSpanMs(span)}`;
+  }
+
   function updateKpiSubmittedSub(job) {
     if (!job) return;
     const ts = num(job.submittedAt);
@@ -1714,10 +1878,10 @@
       els.kpiSubmittedSub.title = '';
       return;
     }
-    setText(els.kpiSubmittedSub, `已历时 ${fmtSpanMs(span)}`);
+    setText(els.kpiSubmittedSub, batchElapsedText(job));
     els.kpiSubmittedSub.title = TERMINAL_JOB_STATES.has(str(job.status))
-      ? `提交时间：${fmtFullTime(ts)} · 完成时间：${fmtFullTime(ts + span)}（终态批次已历时 = 完成时间 − 提交时间）`
-      : `提交时间：${fmtFullTime(ts)}`;
+      ? `提交时间：${fmtFullTime(ts)} · 完成时间：${fmtFullTime(ts + span)}（耗时 = 完成时间 − 提交时间）`
+      : `提交时间：${fmtFullTime(ts)}（进行中耗时 = 当前时间 − 提交时间）`;
   }
 
   function renderActiveSummary(job, nc) {
@@ -2290,7 +2454,7 @@
     return items.map((b) => {
       const nc = normalizeCounts(b);
       const jobSig = Array.isArray(b.ciJobs) ? b.ciJobs.map((j) => `${j.status}:${j.conclusion || ''}`).join(',') : '';
-      return `${b.id}|${b.status}|${b.paused ? 1 : 0}|${nc.done}|${nc.total}|${b.nodes ? b.nodes.length : 0}|${jobSig}`;
+      return `${b.id}|${b.status}|${b.paused ? 1 : 0}|${nc.done}|${nc.total}|${b.nodes ? b.nodes.length : 0}|${batchPoolInfo(b).key}|${b.finishedAt || 0}|${jobSig}`;
     }).join('\n');
   }
 
@@ -2632,7 +2796,7 @@
           linkCell,
         ];
       });
-      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '执行耗时', '外链'], rows));
+      jobSec.appendChild(ubRenderTable(['执行任务', '状态', '执行机器（CPU · 内存）', '文件结果', '耗时', '外链'], rows));
       container.appendChild(jobSec);
     }
 
@@ -2719,6 +2883,9 @@
     if (useEl) setAttr(useEl, 'href', state.userPaused ? '#i-play' : '#i-pause');
 
     if (currentJob && !els.jobContent.hidden) updateKpiSubmittedSub(currentJob);
+    for (const ref of batchElapsedRefs.values()) {
+      if (!TERMINAL_JOB_STATES.has(str(ref.job && ref.job.status))) setText(ref.elapsed, batchElapsedText(ref.job));
+    }
   }
 
   function clearNextTimer() {
@@ -2929,6 +3096,22 @@
       return data;
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  async function distributeCliConfig(machineId, buttonEl) {
+    const id = str(machineId).trim();
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(id) || id.startsWith('__')) { showToast('机器名非法'); return; }
+    if (buttonEl) buttonEl.disabled = true;
+    try {
+      showToast(`正在向 ${id} 下发 cli.json 配置…`);
+      await settingsWrite('./v1/nodes/' + id + '/cli-config', {});
+      showToast(`已向 ${id} 下发配置，等待 TestAgent 写入确认`);
+    } catch (err) {
+      showToast(`分发配置失败：${str(err && err.message ? err.message : err).slice(0, 80)}`);
+    } finally {
+      if (buttonEl) buttonEl.disabled = false;
+      if (state.data) poll();
     }
   }
 
@@ -3175,6 +3358,47 @@
         requests.push({ path: `${basePath}/labels`, body: labelBody });
       }
       return requests;
+    });
+  }
+
+  async function openHubSettings() {
+    let current = { retentionDays: 3, workDir: null, defaultWorkDir: 'D:\\.runtime\\testhub\\work', updatedAt: null };
+    try {
+      const resp = await fetch('./v1/data-retention', { cache: 'no-store', credentials: 'same-origin', redirect: 'manual' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && typeof data === 'object') {
+          if (Number.isInteger(data.retentionDays)) current.retentionDays = data.retentionDays;
+          if (typeof data.workDir === 'string' && data.workDir) current.workDir = data.workDir;
+          if (typeof data.defaultWorkDir === 'string' && data.defaultWorkDir) current.defaultWorkDir = data.defaultWorkDir;
+          current.updatedAt = data.updatedAt || null;
+        }
+      }
+    } catch { /* 读取失败仍打开默认 3 天，保存时由服务端校验 */ }
+    const defaultWd = current.defaultWorkDir || 'D:\\.runtime\\testhub\\work';
+    const initialWd = current.workDir || defaultWd;
+    const daysInput = makeTextInput(String(current.retentionDays), { maxLength: 3, inputMode: 'numeric' });
+    const workDirInput = makeTextInput(initialWd, { maxLength: 240, placeholder: defaultWd });
+    const runNow = makeModalCheck('保存后立即触发一次清理（通知在线 TestAgent 与 Hub 自身马上清扫超期与临时数据）', false,
+      '不勾选时也会通过下一次心跳（几秒内）把保留天数与工作目录下发给 TestAgent；平时每 24 小时（一天）按该策略自动滚动清理一次。');
+    const updatedText = current.updatedAt ? `当前配置最后更新：${current.updatedAt}` : '当前为默认配置';
+    openSettingsShell('TestHub 设置', [
+      el('p', 'modal-section-note', '持久测试数据（证据、检出）统一放工作目录（默认 D:\\.runtime\\testhub\\work）；临时文件统一放系统临时目录下的 testhub 子目录（<系统tmp>/testhub），随时可能被清理、丢了不影响。清理逻辑共用，两边与历史遗留临时孤儿都扫。' + updatedText),
+      makeModalField('TestAgent 工作目录（默认 D:\\.runtime\\testhub\\work）', workDirInput,
+        '修改后保存即下发所有在线 TestAgent（约几秒内切换并写回本机 agent.json 持久化；正在跑的任务继续用旧目录跑完不串目录，两边旧/新目录都会被清理）。留空表示恢复默认工作目录。'),
+      makeModalField('测试数据保留天数（1..90 天，默认 3 天）', daysInput,
+        '工作目录下的测试证据 evidence/ 与过期检出 checkouts/（含 <sha> 与 slot-*）按该天数保留；临时目录（<系统tmp>/testhub 及系统 tmp 下的 dreamtown-e2e-* 孤儿）由 holder 存活与短保护期控制，在每日定时清理或手动立即清理时清扫。在跑任务与热备服务占用的目录绝不清理。'),
+      runNow.wrap,
+    ], () => {
+      const raw = str(daysInput.value).trim();
+      if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 90) throw new Error('保留天数必须是 1..90 的整数');
+      const retentionDays = Number(raw);
+      const wdRaw = str(workDirInput.value).trim();
+      const body = { retentionDays };
+      if (!wdRaw) body.workDir = null;
+      else if (wdRaw !== initialWd) body.workDir = wdRaw;
+      if (runNow.checkbox.checked) body.runNow = true;
+      return [{ path: './v1/data-retention', body, successMessage: body.runNow ? '已保存设置并触发立即清理' : 'TestHub 设置已保存并下发' }];
     });
   }
 
@@ -3660,6 +3884,7 @@
 
     // 设置弹框与统一搜索事件
     if (els.btnGaPoolSettings) els.btnGaPoolSettings.addEventListener('click', () => openGaPoolSettings());
+    if (els.btnHubSettings) els.btnHubSettings.addEventListener('click', () => { void openHubSettings(); });
     els.settingsClose.addEventListener('click', closeSettingsModal);
     els.settingsCancel.addEventListener('click', closeSettingsModal);
     els.settingsSave.addEventListener('click', () => { void handleSettingsSave(); });
@@ -3779,7 +4004,7 @@
       'units-list', 'units-filtered-empty', 'units-footer', 'toast',
       'deploy-sync-note', 'deploy-card-game-server', 'deploy-game-badge', 'deploy-game-time', 'deploy-game-ago',
       'deploy-game-wf', 'deploy-game-link', 'deploy-card-test-hub', 'deploy-hub-badge', 'deploy-hub-time',
-      'deploy-hub-ago', 'deploy-hub-wf', 'deploy-hub-link', 'btn-ga-pool-settings',
+      'deploy-hub-ago', 'deploy-hub-wf', 'deploy-hub-link', 'btn-ga-pool-settings', 'btn-hub-settings',
       'deploy-game-live-version', 'deploy-game-live-time', 'deploy-hub-live-version', 'deploy-hub-live-time',
       'runs-search-section', 'runs-total-tag', 'runs-machine-kind', 'runs-machine', 'runs-status', 'runs-kind',
       'runs-query', 'btn-runs-search', 'btn-runs-reset', 'runs-meta', 'runs-auto-refresh', 'runs-error',

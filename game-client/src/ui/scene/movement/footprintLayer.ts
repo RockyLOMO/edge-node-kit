@@ -17,6 +17,7 @@ import {
   type FootprintSample,
   type MotionContactEvent,
 } from '../../../core/scene/movement/footsteps';
+import { WORLD_HUMAN_FRAME } from '../../../core/scene/actor/indoorActorProfile';
 export type { ActorGaitState, MotionInput as FootprintActorInput } from '../../../core/scene/movement/actorMotion';
 
 export const FOOTPRINT_POOL_LIMIT = 96;
@@ -70,7 +71,7 @@ export class FootprintLayer {
   private created = 0;
   private splashCreated = 0;
 
-  constructor(parent: Element | null) {
+  constructor(parent: Element | null, private readonly humanScale: number = WORLD_HUMAN_FRAME.scale) {
     this.el = document.createElementNS(SVG_NS, 'g');
     this.el.setAttribute('class', 'footprint-layer');
     this.el.setAttribute('data-layer', 'ground-fx');
@@ -115,7 +116,12 @@ export class FootprintLayer {
     if (!actor) this.actors.set(input.key, (actor = new ActorMotionController()));
     let count = 0;
     let splashCount = 0;
-    const motionInput = input.perspective25d === undefined ? { ...input, perspective25d: true } : input;
+    const human = input.kind.startsWith('human_');
+    const motionInput = {
+      ...input,
+      humanScale: input.humanScale ?? this.humanScale,
+      perspective25d: input.perspective25d ?? (!human || input.gait === 'skip'),
+    };
     const canDecorateGround = Boolean(
       input.moving &&
         input.visible &&

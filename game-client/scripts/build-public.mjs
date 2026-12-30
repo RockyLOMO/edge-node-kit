@@ -26,6 +26,9 @@ if (!excluded.length) {
 run('npm', ['run', 'typecheck']);
 // VITE_PUBLIC_BUILD=1：运行时（src/core/release.ts）据此不把 public: false 的声音列进菜单、不预加载它们的音频
 run('npx', ['vite', 'build'], { VITE_PUBLIC_BUILD: '1' });
+// 公开构建额外构建纯 2D SVG Motion Lab 宿主到 dist-lab/（与 dist 平级、不进游戏 dist 主包，也不进 sw.js 预缓存）。
+// 发布 tar 带上 game-client/dist-lab，由 game-server 在 /lab/ 与 <BASE_PATH>/lab/ 按 GM 角色鉴权后才发文件。
+run('npx', ['vite', 'build', '--config', 'vite.lab.config.ts'], { VITE_PUBLIC_BUILD: '1' });
 
 const manifestFile = new URL('assets/manifest.json', dist);
 const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));

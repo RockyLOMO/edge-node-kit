@@ -7,7 +7,7 @@
  *    怎么按 case 和场景声明的 dependencies 命中。core/planner.ts 的 resolveAffectedCases 不再自己实现，而是把索引整理成
  *    这里的输入再调用（game-client/tests/unit/rendering/dynamicVisualSelection.test.ts 在几百组改动上逐项核对两边一致）；
  * 2. 用例清单 manifest.json 的读写与过期核对（readCaseIndex / buildCaseManifest / sourcesDigestOf）：清单由
- *    game-client/tests/unit/rendering/dynamicVisualSelection.test.ts 从真实场景生成（UPDATE_DYNAMIC_VISUAL_MANIFEST=1），默认只核对不过期；
+ *    game-client/tests/dynamic-visual/manifest-source.ts 从真实场景生成（重录：node tools/testing/update-baselines.mjs dynamic-manifest），测试默认只核对不过期；
  *    场景、adapter、框架协议这些源文件一改，摘要就对不上，计划就 BLOCKED，直到重新生成；
  * 3. 把选中的 case 交给 spec 的合同（shardCases / planDynamicRunners / dynamicSelectionKey / specKey）和 case 输入指纹
  *    （visualInputFingerprint）：e2e/domains/dynamicVisual.ts 的读取端和 runner.mjs 的写入端用的是同一个字段名和同一条分片规则。

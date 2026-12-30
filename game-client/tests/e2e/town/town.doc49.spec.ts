@@ -10,6 +10,7 @@ import {
   gotoScene,
   openApp,
   test,
+  waitAnimationFrames,
 } from '../helpers';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 
@@ -34,10 +35,8 @@ test.describe('49 号小镇步态、脚印与建筑门户回归（1180×820）',
     expect(box).not.toBeNull();
     const tx = box!.x + box!.width * 0.68;
     const ty = box!.y + box!.height * 0.58;
-    await page.mouse.click(tx, ty);
-    await page.waitForTimeout(90);
-    await page.mouse.click(tx, ty);
-    await page.waitForTimeout(450);
+    await page.mouse.dblclick(tx, ty, { delay: 90 });
+    await waitAnimationFrames(page, 6, 450);
 
     // 验证星光美容院建筑已登记在小地图/建筑层中
     await expect(page.locator('[data-town-building="hair_salon"]')).toHaveCount(1);

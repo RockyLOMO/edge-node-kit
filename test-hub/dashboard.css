@@ -648,6 +648,11 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
 .batch-item:hover { background: #f8fafc; }
 .batch-item.is-selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .batch-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.batch-top-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.batch-pool { flex-shrink: 0; font-size: 10px; font-weight: 650; line-height: 1.5; padding: 0 6px; border-radius: 999px; letter-spacing: 0.2px; }
+.batch-pool-physical { color: #334155; background: #eef2f7; border: 1px solid #dbe3ee; }
+.batch-pool-ga { color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; }
+.batch-pool-mixed { color: #6d28d9; background: #f5f3ff; border: 1px solid #ddd6fe; }
 .batch-short { font-weight: 650; font-size: 12.5px; color: var(--text); }
 .batch-mid {
   margin-top: 4px;
@@ -668,6 +673,10 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
   font-size: 10.5px;
   color: var(--muted);
 }
+.batch-meta-left { display: inline-flex; align-items: center; flex-wrap: wrap; column-gap: 8px; row-gap: 2px; min-width: 0; }
+.batch-created { color: var(--muted); white-space: nowrap; }
+.batch-created .batch-time { color: var(--text-2); }
+.batch-elapsed { color: var(--text-2); font-weight: 600; white-space: nowrap; }
 .batch-frac { font-weight: 600; color: var(--text-2); }
 .batch-alert-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); display: inline-block; margin-right: 4px; }
 .batch-mini-bar { height: 3px; background: #eef2f7; border-radius: 2px; margin-top: 6px; overflow: hidden; }
@@ -1668,6 +1677,7 @@ body {
 /* ---------- 统一批次列表与统一批次详情（物理机 + GA 抽象一致） ---------- */
 .batch-item.is-ga { border-left: 3px solid #3b82f6; }
 .batch-item.is-ga .batch-short { color: #1d4ed8; font-weight: 600; }
+.batch-item.is-mixed { border-left: 3px solid #8b5cf6; }
 .ub-detail { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .ub-detail[hidden] { display: none; }
 .ub-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

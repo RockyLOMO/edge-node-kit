@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   waitForTestCpu, compileThreadEnv, createUnitGate, concurrencyForPhase, onlineConcurrencyCap,
   MAX_WORKERS, MIN_FREE_MB_PER_WORKER, MIN_FREE_MB_TO_START_UNIT, resolveWorkerPolicy, WorkerPolicyError,
@@ -94,18 +96,15 @@ test('first command and follow-ups queue at 80%, resume below it, and fail close
   await assert.rejects(waitForTestCpu({ signal: controller.signal, pause: async () => controller.abort() }), { name: 'AbortError' });
 });
 
-test('Vitest and Playwright require a REAL verified local lease before starting tests (fake token rejected STALE_LEASE)', async () => {
-  const { default: requireTestQueue } = await import('../require-queue.mjs');
-  const original = process.env.XIAOWANG_HEAVY_LEASE;
-  try {
-    delete process.env.XIAOWANG_HEAVY_LEASE;
-    assert.throws(requireTestQueue, /CPU queue required/);
-    process.env.XIAOWANG_HEAVY_LEASE = 'test-lease';
-    assert.throws(requireTestQueue, (err) => err.code === 'STALE_LEASE' || /STALE_LEASE/.test(err.message));
-  } finally {
-    if (original === undefined) delete process.env.XIAOWANG_HEAVY_LEASE;
-    else process.env.XIAOWANG_HEAVY_LEASE = original;
-  }
+test('Vitest, server Vitest and Playwright server configs do not mount require-queue or local heavy lease gates', () => {
+  const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  assert.equal(existsSync(fileURLToPath(new URL('../require-queue.mjs', import.meta.url))), false, 'require-queue.mjs is removed');
+  assert.ok(!read('../../../game-client/vite.config.ts').includes('require-queue'));
+  assert.ok(!read('../../../game-server/vitest.config.ts').includes('require-queue'));
+  assert.ok(!read('../../../game-client/tests/e2e/start-server.mjs').includes('require-queue'));
+  assert.ok(!read('../phase-exec.mjs').includes('require-queue'));
+  const commandSource = read('../command.mjs');
+  assert.ok(!commandSource.includes('withHeavyLease') && !commandSource.includes('require-queue'), 'command.mjs does not queue on local heavy lease');
 });
 
 test('A-07: cold first probe rejects 80/97/79/74/74 and admits on the 6th sample (3s <75%); memory shortfall / stale sample / 85% external block', () => {

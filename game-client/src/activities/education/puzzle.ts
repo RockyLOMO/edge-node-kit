@@ -247,7 +247,7 @@ export function openPuzzle(game: Game, resumePuzzle = false): void {
                       });
                     }
                     // 拼完之后点播图里真实的那一样（甜品名 / 水果 / 家具 / 数字），说完「拼好啦」再读
-                    window.setTimeout(() => { if (panel.body.isConnected) game.speakAction(subjectWord); }, 1700);
+                    panel.scope.after(1700, () => { if (panel.body.isConnected) game.speakAction(subjectWord); });
                   }
                 }
                 if (panel.body.isConnected) game.speakPrompt(retry ? 'Try the picture again.' : solved ? `Puzzle complete! You matched ${pieces.length} pieces.` : 'Swap the pieces.');

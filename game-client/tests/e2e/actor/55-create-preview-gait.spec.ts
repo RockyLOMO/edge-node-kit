@@ -10,7 +10,7 @@
  * 截图留证：站立 / 走 / 跑各若干帧，供人工复核肢体连接、服饰随动和穿模。
  */
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
-import { expect, openApp, test } from '../helpers';
+import { expect, openApp, test, waitAnimationFrames } from '../helpers';
 
 test.describe('55 号创建页预览真实步态（1180×820）', () => {
   test('站 / 走 / 跑驱动真实骨骼、无 CSS 动画、回到站立恢复静止、四向只显示一层', async ({ page }, testInfo) => {
@@ -48,7 +48,7 @@ test.describe('55 号创建页预览真实步态（1180×820）', () => {
     await page.locator('[data-preview-motion="walk"]').click();
     const walkSamples: string[][] = [];
     for (let i = 0; i < 8; i += 1) {
-      await page.waitForTimeout(70);
+      await waitAnimationFrames(page, 4, 70);
       walkSamples.push(await rigSample());
       if (i === 2 || i === 5) await page.screenshot({ path: testInfo.outputPath(`55-preview-walk-${i}.png`) });
     }
@@ -60,7 +60,7 @@ test.describe('55 号创建页预览真实步态（1180×820）', () => {
     await page.locator('[data-preview-motion="run"]').click();
     const runSamples: string[][] = [];
     for (let i = 0; i < 8; i += 1) {
-      await page.waitForTimeout(60);
+      await waitAnimationFrames(page, 4, 60);
       runSamples.push(await rigSample());
       if (i === 2 || i === 5) await page.screenshot({ path: testInfo.outputPath(`55-preview-run-${i}.png`) });
     }
@@ -70,8 +70,7 @@ test.describe('55 号创建页预览真实步态（1180×820）', () => {
 
     // 回到站立：骨骼写回静止值，不是停在半步姿势
     await page.locator('[data-preview-motion="stand"]').click();
-    await page.waitForTimeout(400);
-    expect(await rigSample()).toEqual(restSample);
+    await expect.poll(rigSample, { timeout: scaledTimeout('UI_READY', 5_000) }).toEqual(restSample);
 
     // 朝向：rotate 只切显示层，不重画人物
     const rotate = page.locator('.create-rotate-btn');

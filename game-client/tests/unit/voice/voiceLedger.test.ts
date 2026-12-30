@@ -2,7 +2,8 @@
  * 真实声包、生成账本、素材清单三者的核对（只读：不生成、不改任何文件）：
  * - 账本记着来源提交和生成参数；每条 legacy-baseline 记录都对应语音目录里的一条片段，文本指纹、清单用的哈希、生成参数签名都对得上；
  * - 磁盘上每个 mp3 的字节数和 SHA-256 都和账本一致；
- * - 主声音 maisie 和 cori-bright 的目录片段全部 ready；cori 是旧声音，只保留最早的 344 段；没有孤儿、过期、损坏、未验证；
+ * - 主声音 maisie 的目录片段全部 ready；可选第二套 cori-bright（GPU 按需补）已入库片段逐条 ready 且账本/磁盘/清单一致，
+ *   尚未生成第二套的片段只允许是 missing 且必须有 maisie ready 兜底（voice.ts speechPack 同句回退 maisie，不退设备语音）；cori 只保留最早的 344 段；没有孤儿、过期、损坏、未验证；
  * - maisie 的片段分两代生成参数，都是原来的声音：Edge 时代的原声（2026-12-12 及以前入库）和经 Azure 官方接口重做的；
  * - 清单里的语音条目和账本一致。
  * 这是「历史音频一个字节都没变」的常驻门禁：以后有人改了音频文件、文本或生成参数却没走生成脚本（没记账本），这里会红。
@@ -70,12 +71,13 @@ describe('生成账本（voice-ledger/）', () => {
     expect(maisie.clips[SAMPLE_WORD][RECORD.generation]).toBe(EDGE_ERA);
   });
 
-  it('每条记录都对应语音目录里的一条片段，文本指纹、清单用的哈希、生成参数签名对得上，来源都是基线迁入', () => {
+  it('每条记录都对应语音目录里的一条片段，文本指纹、清单用的哈希、生成参数签名对得上', () => {
     const byId = new Map(catalog.map((item) => [item.id, item]));
-    let records = 0;
+    const perVoice: Record<string, number> = {};
     for (const voice of VOICES) {
       const ledger = ledgers.get(voice.id)!;
       const generations = voiceGenerations(voice);
+      let count = 0;
       for (const [clipId, record] of Object.entries(ledger.clips)) {
         const entry = byId.get(clipId);
         expect(entry, `${voice.id}/${clipId} 不在语音目录里`).toBeDefined();
@@ -87,24 +89,44 @@ describe('生成账本（voice-ledger/）', () => {
         expect(record[RECORD.audioSha], clipId).toMatch(/^[0-9a-f]{64}$/);
         expect(Number(record[RECORD.bytes]), clipId).toBeGreaterThan(1500);
         expect(Number(record[RECORD.duration]), clipId).toBeGreaterThanOrEqual(0.25);
-        records += 1;
+        count += 1;
       }
+      perVoice[voice.id] = count;
     }
-    expect(records).toBe(catalog.length * 2 + 344);
+    // maisie 全目录齐全；cori 固定 344；cori-bright 账本条数必须等于 ready 片段数（不留无文件的账本残条）
+    const readyCount = (voiceId: string) => [...assessed.get(voiceId)!.states.values()].filter((s) => s === 'ready').length;
+    expect(perVoice.maisie).toBe(catalog.length);
+    expect(perVoice.cori).toBe(344);
+    expect(perVoice['cori-bright']).toBe(readyCount('cori-bright'));
+    expect(Object.values(perVoice).reduce((sum, n) => sum + n, 0)).toBe(catalog.length + readyCount('cori-bright') + 344);
   }, 30_000);
 
-  it('主声音 maisie 和 cori-bright：目录里全部片段 ready，文件和账本逐个一致；没有孤儿、过期、损坏、未验证、改名', () => {
-    // 2026-12-06 入库时是 7677 段；43 号起只增不减。这里守的是「目录里的每一段都 ready、文件和账本逐个一致」
+  it('主声音 maisie 全目录 ready；可选第二套 cori-bright 已入库段逐条 ready、缺段均有 maisie 录音兜底', () => {
+    // 2026-12-06 入库时是 7677 段；43 号起只增不减。主声音守「目录里的每一段都 ready、文件和账本逐个一致」
     expect(catalog.length).toBeGreaterThanOrEqual(7677);
-    for (const voiceId of ['maisie', 'cori-bright']) {
-      const result = assessed.get(voiceId)!;
-      expect(result.states.size, voiceId).toBe(catalog.length);
-      expect([...result.states.values()].every((state) => state === 'ready'), voiceId).toBe(true);
-      expect(result.files.size, voiceId).toBe(catalog.length);
-      expect(result.orphans, voiceId).toEqual([]);
-      expect(result.renamed, voiceId).toEqual([]);
-      expect(result.manifestIssues, voiceId).toEqual([]);
+    const maisie = assessed.get('maisie')!;
+    expect(maisie.states.size).toBe(catalog.length);
+    expect([...maisie.states.values()].every((state) => state === 'ready')).toBe(true);
+    expect(maisie.files.size).toBe(catalog.length);
+    expect(maisie.orphans).toEqual([]);
+    expect(maisie.renamed).toEqual([]);
+    expect(maisie.manifestIssues).toEqual([]);
+
+    const coriBright = assessed.get('cori-bright')!;
+    const brightTally: Record<string, number> = {};
+    for (const [clipId, state] of coriBright.states) {
+      brightTally[state] = (brightTally[state] ?? 0) + 1;
+      if (state !== 'ready') {
+        expect(state, `cori-bright/${clipId} 只能是 ready 或 missing（不允许过期/损坏/未验证）`).toBe('missing');
+        expect(maisie.states.get(clipId), `cori-bright 缺 ${clipId} 时 maisie 必须有 ready 兜底录音`).toBe('ready');
+      }
     }
+    const brightReady = brightTally.ready ?? 0;
+    expect((brightTally.ready ?? 0) + (brightTally.missing ?? 0)).toBe(catalog.length);
+    expect(coriBright.files.size, 'cori-bright 磁盘 mp3 数必须等于 ready 数（无未入账/坏文件残留）').toBe(brightReady);
+    expect(coriBright.orphans).toEqual([]);
+    expect(coriBright.renamed).toEqual([]);
+    expect(coriBright.manifestIssues).toEqual([]);
   });
 
   it('旧声音 cori：只保留最早的 344 段，其余是 missing，没有别的状态', () => {
@@ -119,7 +141,11 @@ describe('生成账本（voice-ledger/）', () => {
 
   it('素材清单里的语音条目和账本一致：条条是账本核对过的；核对过的也都在清单里', () => {
     const listed = manifest.assets.filter((asset: { type: string; assetId: string }) => asset.type === 'audio' && asset.assetId.startsWith('voice.'));
-    expect(listed).toHaveLength(catalog.length * 2 + 344);
+    const expectedListed = [...assessed.values()].reduce(
+      (sum, result) => sum + [...result.states.values()].filter((state) => state === 'ready').length,
+      0,
+    );
+    expect(listed).toHaveLength(expectedListed);
     for (const voice of VOICES) expect(assessed.get(voice.id)!.manifestIssues, voice.id).toEqual([]);
     const sample = listed.find((asset: { assetId: string }) => asset.assetId === `voice.maisie.${SAMPLE_WORD}`);
     // 清单条目上的 gen 抄自账本：换接口之前入库的片段带着 Edge 时代那一版签名，照样 ready、照样进清单

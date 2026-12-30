@@ -49,7 +49,7 @@ import {
   type PathQueryResult,
 } from '../navigation/spatialAnchors';
 import type { GateCheckResult } from '../mapRegistry';
-import { perspectiveGroundDistance, perspectiveSpeedScale } from './biomechanics';
+import { perspectiveGroundDistance, perspectiveSpeedScale, runScaleOf, type RunScale } from './biomechanics';
 import type { WorldBounds } from '../contracts';
 import type { GaitKind } from './gait';
 import {
@@ -117,13 +117,13 @@ export interface ActorMotion {
 /**
  * 57 号 §4.1：一帧里真实走过的路。
  * - screen / ground 是「上一帧位置 → 实际经过的路径点 → 滑移后的位置 → 当前位置」这条折线的长度，
- *   ground 用步态同一个函数还原 2.5D 地面路程（步行 / 蹦跳按透视，人形小跑按屏幕距离）；
+ *   ground 与步态采用同一个距离口径（默认步行 / 蹦跳按透视，小跑或关闭透视时按屏幕距离）；
  * - moveTimeMs 是真正在移动的时间：被实体挡住、到达以后剩下的帧时间不算（相位、体力按它推进）。
  */
 export interface FrameTravel {
   /** 实际走过的屏幕折线长度（Σ hypot） */
   screen: number;
-  /** 同一折线的 2.5D 地面路程（perspectiveGroundDistance） */
+  /** 同一折线的地面路程，关闭透视时等于 screen */
   ground: number;
   /** 真正在移动的时间（毫秒） */
   moveTimeMs: number;
@@ -572,25 +572,32 @@ export function planActorSidestep(
   return null;
 }
 
+export interface MotionProjection {
+  /** 默认按 2.5D 折算各段速度和路程。设为 false 时各方向等速，步态跟踪也应传入相同选项。 */
+  readonly perspective25d?: boolean;
+  /** 只调节小跑。步态跟踪须用相同倍率折算步幅，保留原有步频。 */
+  readonly runScale?: RunScale;
+}
+
 /**
  * 唯一的逐帧推进：沿路径连续前进，更新朝向与步态相位；原地不动时距离不累计。
  * dtMs ≤ 0（场景把这一帧按住，例如 50 号 §5 在自动门前等门开）：不前进、不清路线，也不算到达。
  *
  * 57 号 §4 / §4.1：
  * - 给 groundSpeed（透视前的地面速度）时逐段消耗这一帧的时间预算：每一段按自己的方向折算屏幕速度
- *   （步行 / 蹦跳乘 perspectiveSpeedScale，人形小跑保留原速），实际走到才消耗路径点、才进 trace；
- * - 给 speed（宠物 / NPC 的旧调用）时整帧用这一个屏幕速度，其余规则相同；
+ *   （默认步行 / 蹦跳乘 perspectiveSpeedScale，小跑只在提供 runScale 时调速），实际走到才消耗路径点、才进 trace；
+ * - 给 speed（宠物 / NPC 的旧调用）时以它为屏幕基速，不加步行透视；
  * - 给 collision 时每个子步经 sweepMove 连续扫掠：禁止穿透实体、切向滑移，碰撞体只按这一子步的扫掠范围有界查询；
  * - 相位、distanceWalked、frameTravel 全部按真实走过的路算：被挡住的时间不推进相位，不切角，不假到达。
  */
 export function stepActorMotion(
   m: ActorMotion,
   dtMs: number,
-  opts: {
+  opts: MotionProjection & {
     grid?: NavGrid;
     walkSpeed?: number;
     jogSpeed?: number;
-    /** 整帧统一的屏幕速度（PlayerWalker 走 ⇄ 跑的渐变里按帧给出；宠物 / NPC 的旧调用）；省略 = 这一步走 / 跑的固定速度 */
+    /** 屏幕基速（宠物 / NPC 的旧调用）；省略时取这一步走 / 跑的固定速度 */
     speed?: number;
     /** 57 号 §4.1：透视前的地面速度，逐段按各自的 2.5D 方向折算；给了它就不看 speed */
     groundSpeed?: number;
@@ -618,8 +625,10 @@ export function stepActorMotion(
   const walk = opts.walkSpeed ?? ACTOR_WALK_SPEED;
   const jog = opts.jogSpeed ?? ACTOR_JOG_SPEED;
   if (m.jogging && jog <= walk) m.jogging = false;
+  const usePerspective = !m.jogging && opts.perspective25d !== false;
+  const runScale = m.jogging ? opts.runScale : undefined;
   const groundSpeed = opts.groundSpeed;
-  const fixedSpeed = opts.speed ?? (m.jogging ? jog : walk);
+  const baseSpeed = groundSpeed ?? opts.speed ?? (m.jogging ? jog : walk);
   const collision = opts.collision;
   const trace = m.trace ?? (m.trace = []);
   const prevX = m.x;
@@ -654,12 +663,9 @@ export function stepActorMotion(
       idx++;
       continue;
     }
-    const speed =
-      groundSpeed === undefined
-        ? fixedSpeed
-        : m.jogging
-          ? groundSpeed
-          : groundSpeed * perspectiveSpeedScale(target.x - curX, target.y - curY);
+    let speed = baseSpeed;
+    if (runScale) speed *= runScaleOf(runScale, target.x - curX, target.y - curY);
+    else if (groundSpeed !== undefined && usePerspective) speed *= perspectiveSpeedScale(target.x - curX, target.y - curY);
     const step = advanceAlongPath({ x: curX, y: curY }, facing, [target], speed, timeLeft, opts.grid);
     if (step.moved <= 0) break; // 这点时间预算走不出 0.001 单位，或者速度为 0
     facing = step.facing;
@@ -708,7 +714,7 @@ export function stepActorMotion(
     const movedY = nextY - curY;
     const segScreen = Math.hypot(movedX, movedY);
     screen += segScreen;
-    ground += m.jogging ? segScreen : perspectiveGroundDistance(movedX, movedY);
+    ground += usePerspective ? perspectiveGroundDistance(movedX, movedY) : segScreen;
     moveTimeMs += usedMs;
     curX = nextX;
     curY = nextY;
@@ -903,6 +909,24 @@ interface ActiveMove {
 /** 还在跑的这一程的减速阈值：双击强跑按自己的阈值，其余按 RUN_END_AT */
 function brakeDistanceOf(move: ActiveMove): number {
   return move.intent === 'forceRun' ? move.brakeAt : RUN_END_AT;
+}
+
+/** 减速阈值仍按路径长度判定。帧内可能转弯，按各段速度计算跑到阈值的时间。 */
+function runBudgetMs(m: ActorMotion, distance: number, speed: number, budget: number, scale?: RunScale): number {
+  if (!scale) return distance < speed * budget / 1000 ? Math.max(0, distance / speed * 1000) : budget;
+  if (distance >= speed * budget * Math.max(1, scale.x, scale.y) / 1000) return budget;
+  let from: Vec2 = m;
+  let ms = 0;
+  for (const target of m.path) {
+    const dx = target.x - from.x, dy = target.y - from.y;
+    const segment = Math.hypot(dx, dy);
+    ms += Math.min(segment, distance) / (speed * runScaleOf(scale, dx, dy)) * 1000;
+    if (ms >= budget) return budget;
+    if (segment >= distance) return Math.max(0, ms);
+    distance -= segment;
+    from = target;
+  }
+  return budget;
 }
 
 /** 57 号 §4.4：分派时的请求语义——撞上实体 / 网格变化后按同一组候选目的地重规划，回调、目的地圈都不动 */
@@ -1216,7 +1240,7 @@ export class PlayerWalker {
   }
 
   /** 每帧推进；返回本帧是否发生了位置变化 */
-  tick(dtMs: number): boolean {
+  tick(dtMs: number, projection?: MotionProjection): boolean {
     const m = this.motion;
     if (this.locked || m.path.length === 0) {
       // 原地不动的帧：这一帧没有走过的路（停住的角色零多余物理；接了动态层时只在脚点变了的情况下同步一次）
@@ -1243,11 +1267,13 @@ export class PlayerWalker {
       this.replanWalk();
       if (m.path.length === 0) return false;
     }
-    // 57 号 §4.1：给透视前的地面速度，stepActorMotion 逐段按各自方向折算（步行缩放、小跑不缩放），不按首段一次算完成
+    // 57 号 §4.1：给透视前的地面速度，stepActorMotion 逐段按各自方向折算。
     const res = this.session
-      ? this.advance(dtMs)
+      ? this.advance(dtMs, projection)
       : stepActorMotion(m, dtMs, {
           grid: this.grid,
+          perspective25d: projection?.perspective25d,
+          runScale: projection?.runScale,
           groundSpeed: m.jogging ? ACTOR_JOG_SPEED : ACTOR_WALK_SPEED,
           collision: this.collision,
           allowNearArrival: !this.pending?.strictArrival,
@@ -1583,7 +1609,7 @@ export class PlayerWalker {
    * - 剩余路径在这一帧里降到减速阈值：「跑到阈值 + 剩下的时间走路」。
    * 体力只按真的跑出来的时间扣（frameTravel.moveTimeMs）；撞着不动、原地动作不扣。
    */
-  private advance(dtMs: number): MotionStepResult {
+  private advance(dtMs: number, projection?: MotionProjection): MotionStepResult {
     // 没有时间可走：下面「体力见底、剩下的时间改走路」的那一段要靠时间往前走才会结束，所以 0 毫秒不能进循环
     if (dtMs <= 0) {
       // 等门的帧：没有走过的路
@@ -1629,13 +1655,18 @@ export class PlayerWalker {
       }
       if (stepMs > 0) {
         const wasJogging = m.jogging;
-        // 57 号 §4.1：给透视前的地面速度，stepActorMotion 逐段折算（步行缩放、小跑不缩放）
+        // 57 号 §4.1：给透视前的地面速度，stepActorMotion 逐段折算。
         const groundSpeed = this.rampedSpeed(stepMs) ?? (m.jogging ? ACTOR_JOG_SPEED : ACTOR_WALK_SPEED);
         if (wasJogging && move) {
           const runLeft = move.remaining - brakeDistanceOf(move);
-          if (runLeft < (groundSpeed * stepMs) / 1000) stepMs = Math.max(0, (runLeft / groundSpeed) * 1000);
+          const capped = runBudgetMs(m, runLeft, groundSpeed, stepMs, projection?.runScale);
+          // 加速后若提前到达减速点，只扣实际跑动时间，不再触发原先预计的体力耗尽。
+          if (projection?.runScale && capped < stepMs) staminaCapped = false;
+          stepMs = capped;
         }
         const res = stepActorMotion(m, stepMs, {
+          perspective25d: projection?.perspective25d,
+          runScale: projection?.runScale,
           grid: this.grid, groundSpeed, collision: this.collision, allowNearArrival: !this.pending?.strictArrival,
         });
         moved += res.moved;

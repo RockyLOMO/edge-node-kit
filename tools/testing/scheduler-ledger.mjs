@@ -40,6 +40,23 @@ function safeProgressName(value) {
 }
 
 /** 续约/完成里 progress 的唯一白名单校验；仅返回全新对象，未知字段或非法值整体拒绝。 */
+export function caseSummaryOf(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { total, passed, failed, skipped } = value;
+  for (const n of [total, passed, failed, skipped]) if (!Number.isSafeInteger(n) || n < 0 || n > 1_000_000) return null;
+  if (passed + failed + skipped > total) return null;
+  return { total, passed, failed, skipped };
+}
+
+export function detailMetaOf(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { name, size, sha256 } = value;
+  if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,80}\.json$/.test(name)) return null;
+  if (!Number.isSafeInteger(size) || size < 0 || size > 2 * 1024 * 1024) return null;
+  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null;
+  return { name, size, sha256 };
+}
+
 export function normalizeProgress(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const proto = Object.getPrototypeOf(value);
@@ -177,6 +194,7 @@ export class SchedulerLedger {
     this.snapshotEvery = Math.max(1, Number(snapshotEvery) || 200);
     this.persist = persist !== false;
     this.state = emptyState(policy);
+    this.unitsByRequestIndex = null; // requestId → 订阅该请求的单元数组缓存；units/unit.requests 任一变化即置 null 惰性重建
     this.decisions = [];
     this.softRejects = new Map(); // `${unitId}|${machineId}` -> 冷却截止 ms（内存态即可：宿主 NACK 后 20 秒内不再把同一单元塞回这台机器，其它机器立即可领）
     this.eventsSinceSnapshot = 0;
@@ -195,6 +213,7 @@ export class SchedulerLedger {
   // ───────────────────────── 事件 reducer ─────────────────────────
 
   #apply(event) {
+    this.unitsByRequestIndex = null;
     const { type, data, at } = event;
     const { units, machines, requests } = this.state;
     const unit = data.unitId ? units[data.unitId] : null;
@@ -367,6 +386,7 @@ export class SchedulerLedger {
         throw new SchedulerPolicyError(SCHEDULER_ERRORS.VERSION_MISMATCH, `scheduler ledger ${name} was written by policy ${parsed.policyVersion}, this runtime is ${this.policy.policyVersion}; mixed-version writes are refused`);
       }
       this.state = { ...emptyState(this.policy), ...structuredClone(parsed) };
+      this.unitsByRequestIndex = null;
       this.state.requests ??= {};
       this.state.units ??= {};
       this.state.machines ??= {};
@@ -475,7 +495,7 @@ export class SchedulerLedger {
     this.#note({ type: 'request-submitted', runId: request.runId, requestId: request.requestId, units: units.length, planHash: request.planHash });
     return {
       request: this.state.requests[request.requestId],
-      units: Object.values(this.state.units).filter((unit) => unit.requests.includes(request.requestId)),
+      units: this.#unitsOf(request.requestId),
     };
   }
 
@@ -507,8 +527,23 @@ export class SchedulerLedger {
     return { cancelled, already: false };
   }
 
+  /** requestId → 单元列表索引：一次 O(总单元数) 构建供所有请求共用，替代原先每次查询都 O(总单元数) 全扫导致的 O(请求数×单元数)。 */
+  #unitsByRequest() {
+    if (this.unitsByRequestIndex) return this.unitsByRequestIndex;
+    const index = new Map();
+    for (const unit of Object.values(this.state.units)) {
+      for (const requestId of unit.requests ?? []) {
+        let list = index.get(requestId);
+        if (!list) { list = []; index.set(requestId, list); }
+        list.push(unit);
+      }
+    }
+    this.unitsByRequestIndex = index;
+    return index;
+  }
+
   #unitsOf(requestId) {
-    return Object.values(this.state.units).filter((unit) => unit.requests.includes(requestId));
+    return [...(this.#unitsByRequest().get(requestId) ?? [])];
   }
 
   getRequestStatus(requestId) {
@@ -604,6 +639,7 @@ export class SchedulerLedger {
         delete this.state.units[unitId];
       }
     }
+    this.unitsByRequestIndex = null;
     for (const machine of Object.values(this.state.machines)) {
       machine.reserved = machine.reserved.filter((id) => this.state.units[id]);
       machine.running = machine.running.filter((id) => this.state.units[id]);
@@ -813,8 +849,8 @@ export class SchedulerLedger {
         warmed: machine.warmed === true || (machine.buildKeys?.length ?? 0) > 0,
         freeMemMb: Number.isFinite(Number(snapshot.freeMemMb)) ? Number(snapshot.freeMemMb) : machine.hostInfo?.totalMemMb ?? 0,
         totalMemMb: Number.isFinite(Number(snapshot.totalMemMb)) ? Number(snapshot.totalMemMb) : machine.hostInfo?.totalMemMb ?? 0,
-        exclusiveActive: running.some((u) => u.exclusive === true),
-        exclusiveResourceKeys: new Set(running.flatMap((u) => [...(u.exclusiveResources ?? []), ...(u.exclusiveKey ? [u.exclusiveKey] : [])])),
+        exclusiveActive: [...running, ...reserved].some((u) => u.exclusive === true),
+        exclusiveResourceKeys: new Set([...running, ...reserved].flatMap((u) => [...(u.exclusiveResources ?? []), ...(u.exclusiveKey ? [u.exclusiveKey] : [])])),
         activeCount: running.length + reserved.length,
         speedFactor: machine.speedFactor ?? 1,
         labels: Array.isArray(snapshot.labels) ? snapshot.labels : [],
@@ -1180,6 +1216,8 @@ export class SchedulerLedger {
       tests: tests.length,
       failedTests: tests.filter((test) => !['passed', 'expected', 'skipped', 'pending', 'todo', 'deferred'].includes(test.status)).length,
       unexpectedSkips: result.unexpectedSkips ?? 0, log: result.log ?? null,
+      ...(caseSummaryOf(result.caseSummary) ? { caseSummary: caseSummaryOf(result.caseSummary) } : {}),
+      ...(detailMetaOf(result.detail) ? { detail: detailMetaOf(result.detail) } : {}),
       firstAttempt: result.firstAttempt ?? null,
       startedAt: result.startedAt ?? null, finishedAt: result.finishedAt ?? null,
       at: new Date(this.now()).toISOString(),

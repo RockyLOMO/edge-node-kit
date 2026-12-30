@@ -914,11 +914,12 @@ describe('57 号 R5：表面 / 容器 / 挂钩附着走同一本 SurfaceBoard（
     r.load(save);
     const bed = { kind: 'builtin' as const, id: 'bedroom_bed' };
     const teddy = 'bi_teddy_1';
+    const bunny = 'bi_bunny_1';
     const bedPoint = itemAttachmentOfAnchor({ owner: bed, anchorId: 'bed_top', zone: 'bedroom', x: -90, y: 256, kind: 'surface', capacity: 2, labelEn: 'Bed', labelZh: '大床' });
     expect(r.board.itemPoint(bedPoint.id)).toBeDefined();
-    // 默认小熊在床上
+    // 默认小熊和白兔都在床上（床面容量 2，白兔是新增的默认小物品 bi_bunny_1）
     expect(r.sync.attachmentOf(teddy)).toEqual({ pointId: bedPoint.id, index: 0 });
-    expect(r.board.itemsOn(bedPoint.id)).toEqual([teddy]);
+    expect(r.board.itemsOn(bedPoint.id)).toEqual([teddy, bunny]);
     expect(r.board.itemAt(bedPoint.id, 0)).toBe(teddy);
     // 起始的两只包挂在挂架的两个钩上（玄关挂架是内置设施，挂钩是附着点）
     const hung = save.inventory.physical!.bags.filter((b) => b.location.kind === 'home_rack');
@@ -934,7 +935,8 @@ describe('57 号 R5：表面 / 容器 / 挂钩附着走同一本 SurfaceBoard（
       setHands(save, n.hands);
       return OK;
     } });
-    expect(r.board.itemAt(bedPoint.id, 0)).toBeNull();
+    expect(r.board.itemsOn(bedPoint.id)).toEqual([bunny]);
+    expect(r.sync.attachmentOf(bunny)).toEqual({ pointId: bedPoint.id, index: r.board.itemsOn(bedPoint.id).indexOf(bunny) });
     expect(r.sync.attachmentOf(teddy)).toBeNull();
     // 放回床上（走同一条转移路径：手槽引用随之清空），再收起床（家具被收走）：小物品被赶下来
     const latest2 = itemWorldStateOfRoom(save, homeOf(save).roomId)!;
@@ -944,10 +946,12 @@ describe('57 号 R5：表面 / 容器 / 挂钩附着走同一本 SurfaceBoard（
       setHands(save, n.hands);
       return OK;
     } });
-    expect(r.board.itemAt(bedPoint.id, 0)).toBe(teddy);
+    expect(r.board.itemsOn(bedPoint.id).slice().sort()).toEqual([teddy, bunny].sort());
+    expect(r.board.itemAt(bedPoint.id, r.board.itemsOn(bedPoint.id).indexOf(teddy))).toBe(teddy);
     expect(save.inventory.physical!.hands.right_hand).toBeNull();
     const evicted = r.board.releaseOwner('builtin:bedroom_bed');
-    expect(evictedItems(evicted)).toEqual([teddy]);
+    expect(evictedItems(evicted).slice().sort()).toEqual([teddy, bunny].sort());
+    expect(r.board.itemsOn(bedPoint.id)).toEqual([]);
     expect(r.board.itemAt(bedPoint.id, 0)).toBeNull();
     // 床没了（家具增删 / 云端删掉）：承载它的小物品安全落地（rules 的 relocateItemsOnFurnitureRemoved 那一套），附着点整套换掉之后床上不再有东西
     const latest3 = itemWorldStateOfRoom(save, homeOf(save).roomId)!;

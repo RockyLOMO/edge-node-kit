@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { ActorMotionController, animals, type ActorGaitState, type MotionInput } from '../../../src/core/scene/movement/actorMotion';
 import { animalPose, petLegReach, PET_LEG_REACH_MARGIN, type PetLegRest } from '../../../src/core/scene/movement/animalSolver';
 import { PET_CANVAS_UNITS_PER_WORLD, PET_SPECIES_GAIT } from '../../../src/core/scene/actor/petSpecies';
-import { GAIT_SPECS, armPoseOf, footCyclePhase, footOffset, solveGaitFrame, type ArmRigRest, type LegRigRest } from '../../../src/core/scene/movement/gait';
+import { GAIT_BLEND_MS, GAIT_SPECS, armPoseOf, footCyclePhase, footOffset, solveGaitFrame, type ArmRigRest, type LegRigRest } from '../../../src/core/scene/movement/gait';
 import { seatedVisualSortY } from '../../../src/core/scene/contracts';
 import { BUILT_IN_HOME_OBJECT_MAP, chairSeatSpec, functionOfFurniture } from '../../../src/core/home/homeObjects';
 import { HOME_MAX_COL, HOME_MIN_COL, HOME_TOTAL_COLS, normalizeRotation } from '../../../src/core/home/room';
@@ -110,7 +110,9 @@ it('斜线迟滞、快速反向保持、折线路程与传送隔离',()=>{
     c.advance({...input,x,y,...extra},now,e=>calls.push(e));
   step(0,0,0);
   step(24,0,100,{trace:[{x:0,y:14},{x:24,y:14}]});
-  expect(c.state.phase).toBeCloseTo((.5+52/(2*GAIT_SPECS.walk.stride))%1);
+  // 75 号 P0-A：相位推进读控制器安装的方向有效步距 state.spec.stride（此处水平 26），不再用基准 25 算旧 0.54
+  expect(c.state.spec?.stride).toBeCloseTo(26, 9);
+  expect(c.state.phase).toBeCloseTo((.5+52/(2*c.state.spec!.stride))%1);
   expect(calls).toHaveLength(2);
   expect(c.state.facing).toBe('down');
   step(25,1.01,200);
@@ -124,6 +126,56 @@ it('斜线迟滞、快速反向保持、折线路程与传送隔离',()=>{
   step(99,2,520,{discontinuity:'portal',visible:false});
   step(120,2,540);
   expect(calls).toHaveLength(2);
+});
+
+
+it('朝向迟滞带减少斜向误入上下，GAIT_BLEND_MS 内起停权重平滑单调', () => {
+  // 45° 斜向首次起步 |dx| >= |dy| 进入水平侧视而非上下
+  const a = new ActorMotionController();
+  const mk = (x: number, y: number) => ({ key: 'p2-dir', kind: 'human_shoe' as const, x, y, moving: true, visible: true, surface: 'home_wood' as const, gait: 'walk' as const });
+  a.advance(mk(0, 0), 0);
+  a.advance(mk(10, 10), 100);
+  expect(a.state.facing).toBe('right');
+  // 1.4 倍斜率仍在水平迟滞带内（需 >1.5 才离开水平），距上次转向 >90ms
+  a.advance(mk(20, 24), 210);
+  expect(a.state.facing).toBe('right');
+  // |dy| > 1.5|dx| 才切到上下
+  a.advance(mk(20, 40), 320);
+  expect(a.state.facing).toBe('down');
+
+  // 已处 down 时 |dx| ≤ 1.1|dy| 迟滞带保持 down，超出 1.1 才切水平
+  const b = new ActorMotionController();
+  const mb = (x: number, y: number) => ({ ...mk(x, y), key: 'p2-dir-b' });
+  b.advance(mb(0, 0), 0);
+  b.advance(mb(0, 10), 100);
+  expect(b.state.facing).toBe('down');
+  b.advance(mb(10.5, 20), 210);
+  expect(b.state.facing).toBe('down');
+  b.advance(mb(25, 30), 320);
+  expect(b.state.facing).toBe('right');
+
+  // GAIT_BLEND_MS（128ms，8 帧）渐入单调、每帧增幅 ≤ 1/8，停步渐出单调且 8 帧内归零
+  const c = new ActorMotionController();
+  const mc = (x: number, moving: boolean) => ({ ...mk(x, 0), key: 'p2-blend', moving });
+  c.advance(mc(0, true), 0);
+  let x = 0, prevBlend = c.state.blend, now = 0;
+  const frames = Math.ceil(GAIT_BLEND_MS / 16);
+  for (let i = 0; i < frames; i++) {
+    now += 16; x += 1;
+    c.advance(mc(x, true), now);
+    expect(c.state.blend).toBeGreaterThanOrEqual(prevBlend);
+    expect(c.state.blend - prevBlend).toBeLessThanOrEqual(16 / GAIT_BLEND_MS + 1e-9);
+    prevBlend = c.state.blend;
+  }
+  expect(c.state.blend).toBe(1);
+  prevBlend = 1;
+  for (let i = 0; i < frames; i++) {
+    now += 16;
+    c.advance(mc(x, false), now);
+    expect(c.state.blend).toBeLessThanOrEqual(prevBlend);
+    prevBlend = c.state.blend;
+  }
+  expect(c.state.blend).toBe(0);
 });
 
 it('雨伞互斥，开合还伞不改原状态或另一只手；背向沙发遮挡与接近方向符合规范',()=>{

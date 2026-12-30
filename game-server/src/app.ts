@@ -4,7 +4,7 @@
  */
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyInstance, type FastifyPluginAsync, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -224,6 +224,38 @@ export async function buildApp({ config, db, logger = false, logStream, nowMs, w
     const clip = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => sendVoiceClip(request, reply, config.staticDir!);
     app.get('/assets/audio/voice/*', clip);
     if (config.basePath) app.get(`${config.basePath}/assets/audio/voice/*`, clip);
+
+    // GM 专属 Motion Lab（/lab/ 与 <BASE_PATH>/lab/）：产物放在 staticDir 同级的 dist-lab/（发布 tar 含 game-client/dist-lab）。
+    // 鉴权复用 68 号 GM 角色名单 config.gmRoles（viewer / operator / admin 任一角色即 GM 账号）+ 当前会话 userId，
+    // 不用角色名、家长 PIN、URL 参数或构建参数授权。未登录、会话失效或非 GM 一律回 404（与未开放时完全一致，不暴露入口）。
+    // 页面用到的 /content/*.json 与 /assets/manifest.json 仍是游戏原本公开的同源静态内容；Pixi 分包在 /lab/assets/ 下同样受本门禁保护。
+    const labStaticDir = resolve(config.staticDir, '..', 'dist-lab');
+    if (existsSync(labStaticDir)) {
+      const labStatic: FastifyPluginAsync = async (scope) => {
+        scope.addHook('preHandler', async (request, reply) => {
+          let userId: string | null = null;
+          try {
+            userId = auth.sessionOf(request)?.userId ?? null;
+          } catch {
+            userId = null;
+          }
+          if (!userId || !config.gmRoles.has(userId)) {
+            return reply.status(404).type('text/plain; charset=utf-8').send('404 Not Found');
+          }
+        });
+        await scope.register(fastifyStatic, {
+          root: labStaticDir,
+          index: ['index.html'],
+          decorateReply: false,
+          redirect: true,
+          setHeaders: (reply: { header: (name: string, value: string) => unknown }) => {
+            reply.header('cache-control', 'no-store');
+          },
+        });
+      };
+      await app.register(labStatic, { prefix: '/lab' });
+      if (config.basePath) await app.register(labStatic, { prefix: `${config.basePath}/lab` });
+    }
   }
 
   app.setNotFoundHandler((request, reply) => {

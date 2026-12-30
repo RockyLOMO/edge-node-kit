@@ -55,6 +55,10 @@ export function probeCameraSettledOnce(args: CameraSettledProbeArgs): Promise<bo
     const node = document.querySelector(args.sel);
     if (!node || !node.isConnected) return { node: null, value: null };
     const raw = args.attr === 'viewBox' ? node.getAttribute('viewBox') : (node as HTMLElement).style?.transform;
+    // A camera can keep its base viewBox fixed while moving the SVG over the stage.
+    // Count stable frames only after it has committed the actual viewport again.
+    const camera = args.attr === 'viewBox' ? node.getAttribute('data-camera-rect') : null;
+    if (camera !== null && raw !== camera) return { node: null, value: null };
     const valid = isValidAttr(raw);
     return { node: valid !== null ? node : null, value: valid };
   }

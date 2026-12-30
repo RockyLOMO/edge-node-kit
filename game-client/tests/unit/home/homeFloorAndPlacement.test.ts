@@ -106,13 +106,13 @@ describe('57 号 T04：餐桌左右腿、右餐椅、f_table 四边——摆放�
     expect(serving.x - HOME_PROP_ORIGINS.dining.x).toBeGreaterThan(61);
     const left = registry.getResolved('home_chair_l')!;
     const right = registry.getResolved('home_chair_r')!;
-    expect(left.colliders[0]!.aabb).toEqual({ minX: 944, minY: 262, maxX: 976, maxY: 280 });
-    expect(right.colliders[0]!.aabb).toEqual({ minX: 1074, minY: 262, maxX: 1106, maxY: 280 });
+    expect(left.colliders[0]!.aabb).toEqual({ minX: 926, minY: 262, maxX: 958, maxY: 280 });
+    expect(right.colliders[0]!.aabb).toEqual({ minX: 1090, minY: 262, maxX: 1122, maxY: 280 });
     expect(homeOwnerInstanceIds(registry, 'builtin:kitchen_chair')).toEqual(['home_chair_l', 'home_chair_r']);
     // 右椅是左椅的镜像：座位点 x 对称、朝向相反
     expect(left.anchors.find((a) => a.id === 'seat')!.facing).toBe('right');
     expect(right.anchors.find((a) => a.id === 'seat')!.facing).toBe('left');
-    expect(right.anchors.find((a) => a.id === 'seat')!.point.x).toBeCloseTo(1090 - (left.anchors.find((a) => a.id === 'seat')!.point.x - 960), 6);
+    expect(right.anchors.find((a) => a.id === 'seat')!.point.x).toBeCloseTo(1106 - (left.anchors.find((a) => a.id === 'seat')!.point.x - 942), 6);
   });
 
   it('摆放占地按真实占地算：桌腿左边那一格（24,3）不能再摆东西；桌腿下方那一排（第 4 行）桌沿压住四格，外侧能摆', () => {

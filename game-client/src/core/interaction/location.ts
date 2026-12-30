@@ -14,6 +14,7 @@ import type { Vec2 } from '../home/roomNav';
 import type { PhysicalInventoryState } from '../../../../shared/inventory/inventory';
 import { sceneItemInHandSlot } from '../../../../shared/inventory/inventory';
 import {
+  HOME_BUILT_IN_ANCHORS,
   SCENE_ITEM_DEF_MAP,
   objectRefKey,
   sameObjectRef,
@@ -41,6 +42,12 @@ export function defaultBedroomItems(): SceneItemInstance[] {
     {
       instanceId: 'bi_teddy_1',
       defId: 'teddy_bear',
+      location: { kind: 'anchor', owner: { kind: 'builtin', id: 'bedroom_bed' }, anchorId: 'bed_top' },
+      state: {},
+    },
+    {
+      instanceId: 'bi_bunny_1',
+      defId: 'white_bunny',
       location: { kind: 'anchor', owner: { kind: 'builtin', id: 'bedroom_bed' }, anchorId: 'bed_top' },
       state: {},
     },
@@ -168,7 +175,7 @@ export function validateAndRepairSceneItems(
 ): SceneItemInstance[] {
   if (!Array.isArray(raw) || raw.length === 0) return defaultBedroomItems();
 
-  const validBuiltins = new Set(['bedroom_nightstand', 'bedroom_bed', 'bedroom_toybox']);
+  const validBuiltins = new Set(HOME_BUILT_IN_ANCHORS.map((a) => a.owner.id));
   const seen = new Set<string>();
   const containerCounts = new Map<string, number>();
   const handUsed = new Set<string>();

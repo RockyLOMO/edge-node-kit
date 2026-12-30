@@ -1,5 +1,5 @@
 /**
- * Doc 37 新增语音目录登记（星光银行、二维梦幻小镇街区、写实星光手机、存钱罐存取、真实人类观察宠物语、动态语音短语块）。
+ * Doc 37 新增语音目录登记（星光银行、二维星语小镇街区、写实星光手机、存钱罐存取、真实人类观察宠物语、动态语音短语块）。
  *
  * 规则：
  * - 全部使用语义化显式 id，不触碰任何历史基线片段 id；
@@ -35,7 +35,7 @@ export function registerBankAndDoc37(r) {
     bank.say(id, text, { category: 'bank', id });
   }
 
-  // 3) 二维梦幻小镇街区导航名称与人类居民新台词
+  // 3) 二维星语小镇街区导航名称与人类居民新台词
   const town2d = r.scope('town', 'districts');
   const townLines = [
     ['tw-zone-home', 'Home & Magic Lane'],

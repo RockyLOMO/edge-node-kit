@@ -4,6 +4,7 @@
  */
 import { teaClockAnswer, teaClockKey, teaClockQuestion } from './clock.mjs';
 import { flowerEn, renderPattern } from './format.mjs';
+import { POLLINATOR_LINES } from './pollinator.mjs';
 import { FLOWERS } from './tables.mjs';
 import { arr, obj, str } from './util.mjs';
 
@@ -65,4 +66,10 @@ export function registerGarden(r, raw) {
   planting.line('Pick seeds and tap a flower bed.', { category: 'tutorial' });
   const tab = r.scope('garden', 'tab');
   for (const text of ['Flower Beds', 'Bouquet Stand']) tab.line(text, { category: 'tab' });
+
+  // ── 花间蜜蜂 / 蝴蝶点选朗读（小屋院子与小镇共用，按逻辑语音 id 点播） ──
+  const pollinator = r.scope('garden', 'pollinator');
+  for (const lines of Object.values(POLLINATOR_LINES)) {
+    for (const line of lines) pollinator.say(line.id, line.en, { id: line.clipId, category: 'garden' });
+  }
 }

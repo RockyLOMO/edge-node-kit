@@ -14,10 +14,10 @@
  * 10. 16 / 33 / 100ms 分段后 cumulativePhase 差 <= 0.001，接触 limbId / 顺序 / 数量一致，接触点误差 <= 0.1 世界单位，
  *     触地与接触事件同一 tick 触发，正常脚印延迟 <= 1 帧，世界脚印与支撑漂移 <= 1u。
  */
+import { PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ActorMotionController,
-  animals,
   type MotionInput,
 } from '../../../src/core/scene/movement/actorMotion';
 import {
@@ -107,8 +107,8 @@ describe('54 号 T15 / T17：统一接触事件流与脚印 / 水花', () => {
       expect(limbs).toEqual(new Set(['FL', 'FR', 'HL', 'HR']));
       expect(events.some((e) => e.limbId === 'L' || e.limbId === 'R')).toBe(false);
     }
-    const hindDiff = Math.abs(animals.rabbit[0].feet[0]!.at - animals.rabbit[0].feet[1]!.at);
-    const frontDiff = Math.abs(animals.rabbit[0].feet[2]!.at - animals.rabbit[0].feet[3]!.at);
+    const frontDiff = Math.abs(PET_FAMILIES_V2_PROFILES.rabbit[0].feet[0]!.at - PET_FAMILIES_V2_PROFILES.rabbit[0].feet[1]!.at);
+    const hindDiff = Math.abs(PET_FAMILIES_V2_PROFILES.rabbit[0].feet[2]!.at - PET_FAMILIES_V2_PROFILES.rabbit[0].feet[3]!.at);
     expect(hindDiff).toBeLessThanOrEqual(0.03);
     expect(frontDiff).toBeLessThanOrEqual(0.1);
   });

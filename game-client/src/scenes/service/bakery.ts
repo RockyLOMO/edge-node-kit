@@ -2,6 +2,7 @@ import { openSharing } from '../../activities/education/sharing';
 import { openCheckoutCounter, type CheckoutItem } from '../../activities/supermarket/checkoutCounter';
 import { BAKERY_MENU, type BakeryMenuDef } from '../../core/inventory/shopCatalog';
 import { LivingShopStage, type ShopStationSpec } from '../../ui/service/shopStage';
+import { SceneScope, type Disposer } from '../../ui/scope';
 import { bilingual } from '../../ui/education/bilingual';
 /**
  * 甜甜圈魔法屋：营业 / 自由厨房 / 店铺布置。
@@ -19,7 +20,7 @@ import { Rng, hashSeed, makeId } from '../../core/rng';
 import { orderSignature, pickFreshOrder } from '../../core/service/walkInOrders';
 import { adaptiveLevelOf } from '../../core/education/difficulty';
 import { rewardText, tierLabel, tierLevel, tierOf, tierPool, tierReward } from '../../core/education/tiers';
-import { resolveHumanNpcId } from '../../core/actor/humanNpcs';
+import { canJoinResidentPool, resolveHumanNpcId } from '../../core/actor/humanNpcs';
 import type { Scene } from '../../ui/shell';
 import { h, mount, type Child } from '../../ui/dom';
 import { candyBtn, flyCoinsFrom, openModal, toast } from '../../ui/feedback';
@@ -85,7 +86,8 @@ export function bakeryScene(game: Game): Scene {
   let liveStage: LivingShopStage | null = null;
   const pastryTray = new Map<string, { item: BakeryMenuDef; qty: number }>();
   let order: Order | null = null;
-  let greeting: number | undefined;
+  let sceneScope: SceneScope | null = null;
+  let cancelGreeting: Disposer | null = null;
   let phase: Phase = 'cook';
   let itemIndex = 0;
   let made: Array<{ recipe: string; toppings: string[] }> = [];
@@ -254,7 +256,7 @@ export function bakeryScene(game: Game): Scene {
       default:
         items = one(rng.pick(menu));
     }
-    const npc = rng.pick([...c().npcs.keys()].filter((id) => id !== c().guide().id));
+    const npc = rng.pick([...c().npcs.keys()].filter((id) => id !== c().guide().id && canJoinResidentPool(id)));
     return { items, templateId, npc };
   };
 
@@ -411,6 +413,7 @@ export function bakeryScene(game: Game): Scene {
     if (!(await game.do({ type: 'cancelWalkInOrder', orderId: o.id }))) return;
     kitchen?.destroy();
     kitchen = null;
+    cashier?.dispose();
     cashier = null;
     await nextOrder(o.tier);
   };
@@ -420,6 +423,7 @@ export function bakeryScene(game: Game): Scene {
     const next = questOrder() ?? (await ensureWalkIn(tier));
     if (!next) return;
     order = next;
+    cashier?.dispose();
     cashier = null;
     wasKnown = new Set(game.s.inventory.recipes);
     // 恢复没做完的散客单：已经做好的那几份不重做，从下一份接着做
@@ -430,8 +434,11 @@ export function bakeryScene(game: Game): Scene {
     if (phase === 'cook') startItem();
     if (order.source === 'quest') void game.emit({ type: 'talk', npc: order.npc });
     const arrived = order;
-    window.clearTimeout(greeting);
-    greeting = window.setTimeout(() => { if (root && tab === 'serve' && order === arrived && phase === 'cook') game.speakPrompt(orderEnglish(arrived)); }, 350);
+    cancelGreeting?.();
+    cancelGreeting = sceneScope?.after(350, () => {
+      cancelGreeting = null;
+      if (root && tab === 'serve' && order === arrived && phase === 'cook') game.speakPrompt(orderEnglish(arrived));
+    }) ?? null;
     draw();
   };
 
@@ -440,6 +447,7 @@ export function bakeryScene(game: Game): Scene {
     if (!order) return;
     const templateId = resolveTemplate(order);
     persistWalkIn(order.items.length, 'math');
+    cashier?.dispose();
     cashier = new Cashier(game, mathTask(order, templateId), {
       onDone: (outcome) => void complete({ templateId, outcome }, cashier?.el.querySelector('.cashier-confirm') ?? null),
       onSkip: () => void complete({ templateId, outcome: 'skipped' }, cashier?.el.querySelector('.cashier-confirm') ?? null),
@@ -1013,7 +1021,8 @@ export function bakeryScene(game: Game): Scene {
 
   const switchTab = (id: Tab): void => {
     if (id === tab) return;
-    window.clearTimeout(greeting);
+    cancelGreeting?.();
+    cancelGreeting = null;
     game.voice.stop();
     if (tab === 'shop') dropShop();
     if (tab === 'live') dropLiveStage();
@@ -1063,6 +1072,8 @@ export function bakeryScene(game: Game): Scene {
 
   return {
     mount(view) {
+      sceneScope?.dispose();
+      sceneScope = new SceneScope();
       root = view;
       if (questOrder()) {
         tab = 'serve';
@@ -1074,7 +1085,12 @@ export function bakeryScene(game: Game): Scene {
     },
     unmount() {
       if (access) void leaveKitchen(game, 'bakery');
-      window.clearTimeout(greeting);
+      cancelGreeting?.();
+      cancelGreeting = null;
+      sceneScope?.dispose();
+      sceneScope = null;
+      cashier?.dispose();
+      cashier = null;
       off();
       kitchen?.destroy();
       freeKitchen?.destroy();

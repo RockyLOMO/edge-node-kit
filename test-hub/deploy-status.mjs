@@ -1,5 +1,5 @@
 /**
- * 部署状态只读缓存读取器：查询主仓（游戏/后端与 TestHub 部署工作流）最近一次 workflow run 的状态与时间。
+ * 部署状态只读缓存读取器：查询主仓（游戏正式、游戏 dev 与 TestHub 部署工作流）最近一次 workflow run 的状态与时间。
  * - getSnapshot() 同步返回内存快照，按需 lazy 触发后台刷新；不使用 setInterval；
  * - ETag + If-None-Match 支持 304；single-flight inflight 去重；401/403/429/5xx/网络异常退避并保留旧缓存；
  * - token 只出现在 Authorization 请求头，绝不写入快照、错误或日志。
@@ -13,12 +13,23 @@ const BACKOFF_BASE_MS = 30_000;
 
 const DEFAULT_TARGETS = Object.freeze([
   { key: 'game-server', label: 'game-server', workflowId: 'deploy-game.yml' },
+  { key: 'game-server-dev', label: 'game-server-dev', workflowId: 'deploy-game-dev.yml' },
   { key: 'test-hub', label: 'test-hub', workflowId: 'deploy-test-hub.yml' },
 ]);
 
+const DEV_RUN_TITLE_RE = /^Deploy game dev \((.+)\)$/;
+
+/** 新版 deploy-game-dev.yml 的 run-name 为 "Deploy game dev (<目标分支>)"，直接从中取目标分支；旧 run 回退 head_branch。 */
+function branchOfRun(raw) {
+  const t = raw && (raw.display_title || raw.name) ? String(raw.display_title || raw.name) : '';
+  const m = DEV_RUN_TITLE_RE.exec(t);
+  if (m && m[1].trim()) return m[1].trim().slice(0, 120);
+  return raw && raw.head_branch ? String(raw.head_branch).slice(0, 120) : null;
+}
+
 function projectRun(key, label, workflowId, raw) {
   if (!raw || typeof raw !== 'object') {
-    return { key, label, workflowId, runNumber: null, status: 'none', conclusion: null, createdAt: null, updatedAt: null, headSha: null, htmlUrl: null };
+    return { key, label, workflowId, runNumber: null, status: 'none', conclusion: null, createdAt: null, updatedAt: null, headSha: null, branch: null, headBranch: null, event: null, htmlUrl: null };
   }
   return {
     key,
@@ -31,6 +42,9 @@ function projectRun(key, label, workflowId, raw) {
     createdAt: raw.created_at ? String(raw.created_at) : null,
     updatedAt: raw.updated_at ? String(raw.updated_at) : null,
     headSha: raw.head_sha ? String(raw.head_sha) : null,
+    branch: branchOfRun(raw),
+    headBranch: raw.head_branch ? String(raw.head_branch).slice(0, 120) : null,
+    event: raw.event ? String(raw.event).slice(0, 40) : null,
     title: String(raw.display_title || raw.name || '').slice(0, 120),
     htmlUrl: typeof raw.html_url === 'string' && raw.html_url.startsWith('https://github.com/') ? raw.html_url : null,
   };
@@ -104,6 +118,8 @@ export function createDeployStatusReader({
       const okRun = list.find((r) => r && r.status === 'completed' && r.conclusion === 'success') ?? null;
       const ls = okRun ? {
         headSha: okRun.head_sha ? String(okRun.head_sha) : null,
+        branch: branchOfRun(okRun),
+        headBranch: okRun.head_branch ? String(okRun.head_branch).slice(0, 120) : null,
         updatedAt: okRun.updated_at ? String(okRun.updated_at) : null,
         runNumber: Number(okRun.run_number) || null,
       } : null;

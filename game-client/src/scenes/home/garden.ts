@@ -20,7 +20,9 @@ import { resolveHumanNpcId } from '../../core/actor/humanNpcs';
 import type { Scene } from '../../ui/shell';
 import { h, mount } from '../../ui/dom';
 import { bilingual } from '../../ui/education/bilingual';
-import { burst, candyBtn, celebrate, flyCoinsFrom, toast } from '../../ui/feedback';
+import { candyBtn, flyCoinsFrom, toast } from '../../ui/feedback';
+import { triggerCelebration } from '../../ui/motion/celebration';
+import { SceneScope } from '../../ui/scope';
 import { hintBubble, npcAvatar, sceneHint, tabBar } from '../../ui/kit';
 import { renderBouquetSVG, renderFlowerSVG, renderPlotSVG } from '../../renderers/home/flowers';
 
@@ -135,12 +137,12 @@ export function gardenScene(game: Game, entry?: string): Scene {
       const spec = flowerOf(p.flower) ?? FLOWERS[0];
       if (p.stage < 3) {
         game.audio.sparkle();
-        burst(el, p.stage === 1 ? ['💧️', '✨'] : ['☀️', '✨'], 10);
+        triggerCelebration({ target: el, count: 10 });
         if (await game.do({ type: 'gardenCare', plot: index })) game.speakAction(p.stage === 1 ? 'water' : 'sun');
         return;
       }
       game.audio.fanfare();
-      burst(el, ['🌸', '✨', '⭐️'], 14);
+      triggerCelebration({ target: el, count: 14 });
       const ok = await game.do({ type: 'gardenHarvest', plot: index });
       if (ok) {
         game.speakAction(spec.en);
@@ -213,7 +215,7 @@ export function gardenScene(game: Game, entry?: string): Scene {
     tries = 0;
     draw();
     game.audio.page();
-    window.setTimeout(() => order && root && game.speakEn(bouquetSentence(order, c())), 350);
+    sceneScope.after(350, () => order && root && game.speakEn(bouquetSentence(order, c())));
   };
 
   /** 「− 花名 +」一行计数器：加号不会超过花篮里现有的数量；target 是「要几朵」的说法（自由插花时是「有几朵」） */
@@ -286,7 +288,7 @@ export function gardenScene(game: Game, entry?: string): Scene {
       });
       if (ok) {
         game.audio.fanfare();
-        celebrate();
+        triggerCelebration();
         order = null;
         basket = emptyBasket();
       }
@@ -425,7 +427,7 @@ export function gardenScene(game: Game, entry?: string): Scene {
       if (q) {
         const text = stepText(q, game.s, c());
         const [en, zh] = text.split(' / ', 2);
-        window.setTimeout(() => toast(zh ? label(en, `下一步：${zh}`) : label('Next step', `下一步：${text}`), 'info', 4200), 700);
+        sceneScope.after(700, () => toast(zh ? label(en, `下一步：${zh}`) : label('Next step', `下一步：${text}`), 'info', 4200));
       }
     }
     lastStepKey = stepKey;
@@ -458,13 +460,17 @@ export function gardenScene(game: Game, entry?: string): Scene {
     );
   };
 
+  let sceneScope = new SceneScope();
   return {
     mount(view) {
+      sceneScope.dispose();
+      sceneScope = new SceneScope();
       root = view;
       draw();
       if (entry === 'pattern') openBouquetPattern(game);
     },
     unmount() {
+      sceneScope.dispose();
       off();
       root = null;
     },

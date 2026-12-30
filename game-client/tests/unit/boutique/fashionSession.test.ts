@@ -128,7 +128,9 @@ describe('70 号公共服务运行时与时尚馆工单', () => {
     const later = { ...VENUE_HOURS, boutique: { openMinute: 11 * 60, closeMinute: 19 * 60 } };
     const trip = (hours: typeof later) => scheduleForHours(chloe, hours).entries.find(entry => entry.id === 'boutique')!.stops;
     expect(trip(VENUE_HOURS).map(s => s.at)).toContain('bt_checkout');
-    expect(trip(later).map(s => s.at)).toEqual(['door_boutique']);
+    // 74 号闭店行程：只留户外门口站位与户外橱窗观赏点（均不在 boutique 室内地图），不进入室内展区
+    expect(trip(later).map(s => s.at)).toEqual(['door_boutique', 't_fashion_view']);
+    expect(trip(later).every(s => s.map !== 'boutique')).toBe(true);
     for (const id of ['iris', 'zoe']) {
       const roster = scheduleForHours(scheduleOf(id)!, later);
       expect(roster.duty).toMatchObject({ mapId: 'boutique', from: 660, to: 1140 });

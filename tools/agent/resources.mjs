@@ -431,6 +431,26 @@ function defaultSlotWaitLimitMs() {
   return Number.isFinite(raw) && raw >= 60_000 && raw <= 7_200_000 ? raw : 30 * 60_000;
 }
 
+/**
+ * 无排队的 Windows Job Object CPU 组会话（供 TestAgent 多实例共享 CPU 硬顶）：
+ * 只创建并回收一个 GroupController 父组，不写 scheduler.json、不占本机槽位、不做 CPU 排队；
+ * 槽位与预算排队全部由 TestHub Hub 决定。回调收到 { groupName } 供调用方传给子进程挂载。
+ */
+export async function withCpuGroup(callback, { hardCapPercent: requestedHardCapPercent, signal } = {}) {
+  if (process.platform !== 'win32') return callback({ groupName: null });
+  const hardCapPercent = Number.isFinite(requestedHardCapPercent)
+    ? Math.min(hardCapPolicyPercent(), Math.max(20, Math.round(requestedHardCapPercent)))
+    : hardCapPolicyPercent();
+  const controller = new AbortController();
+  const runSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const groupHandle = await startGroupController({ token: randomUUID(), signal: runSignal, hardCapPercent });
+  try {
+    return await callback({ groupName: groupHandle.name });
+  } finally {
+    await stopGroupControllerHandle(groupHandle, 5000);
+  }
+}
+
 export async function withHeavyLease(callback, {
   taskId = 'manual', priority = 'normal', worktree = process.cwd(), signal,
   waitLimitMs = defaultSlotWaitLimitMs(), onQueued, onRecovered, hardCapPercent: requestedHardCapPercent,

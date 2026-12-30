@@ -7,9 +7,10 @@ import test from 'node:test';
 import {
   CHINA_TZ, FEAT_BRANCH_RE, LIFECYCLE, PROTECT_REF_PREFIX, TASK_SCHEMA_VERSION,
   chinaDateKey, chinaMonthKey, classifyTask, featBranchFor, featTaskIdFor, grantedPermissions, isValidChinaDate,
-  lifecycleAllows, migrateTaskRecord, newBugTaskId, planIdentity, protectRefFor,
-  validateRefName,
+  lifecycleAllows, migrateTaskRecord, namedBranchSlug, namedFeatBranchFor, namedFeatTaskIdFor, newBugTaskId,
+  planIdentity, protectRefFor, validateRefName, validateTaskSlug,
 } from '../task-policy.mjs';
+import { validateRegressionManifest } from '../../testing/regression-gate.mjs';
 import { discard } from '../../testing/tests/support/discard.mjs';
 
 const policy = new URL('../task-policy.mjs', import.meta.url).href;
@@ -116,6 +117,42 @@ test('T03 classification table: numbered plan is a Feat, everything else that ch
   assert.throws(() => classifyTask({ bug: true }), /non-empty --title/);
   assert.throws(() => classifyTask({ bug: true, title: '   ' }), /non-empty --title/);
   assert.throws(() => classifyTask({ bug: true, title: 42 }), /non-empty --title/);
+});
+
+test('lightweight --name slugs form a Feat namespace disjoint from numbered plan branches and ids', () => {
+  assert.equal(validateTaskSlug('agent-lite'), 'agent-lite');
+  assert.equal(validateTaskSlug('ab'), 'ab');
+  assert.equal(validateTaskSlug('0abc-1'), '0abc-1');
+  assert.equal(validateTaskSlug('x'.repeat(41)), 'x'.repeat(41));
+  for (const bad of ['', 'a', '46', '046', 'Foo', 'a_b', '-x1', 'x'.repeat(42), '../x', 'a b', null, undefined, 12]) {
+    assert.throws(() => validateTaskSlug(bad), /Task name slug/, String(bad));
+  }
+  assert.equal(namedBranchSlug('feat/202612-agent-lite'), 'agent-lite');
+  assert.equal(namedBranchSlug('feat/202612-46'), null, 'numbered plan branch is not a named branch');
+  assert.equal(namedBranchSlug('feat/202612-046'), null, 'leading-zero numeric suffix is never a named slug');
+  assert.equal(namedBranchSlug('feat/202613-agent-lite'), null, 'invalid month 13 is rejected');
+  assert.equal(namedBranchSlug('feat/202612-a'), null, 'one-char suffix cannot be a slug');
+  assert.equal(namedBranchSlug('fix/202612-agent-lite'), null);
+  assert.equal(namedBranchSlug(null), null);
+  const may = new Date('2026-05-06T02:00:00Z');
+  assert.equal(namedFeatBranchFor('agent-lite', may), 'feat/202605-agent-lite');
+  assert.equal(namedFeatTaskIdFor('agent-lite', may), 'feat-202605-agent-lite');
+  assert.equal(FEAT_BRANCH_RE.test(namedFeatBranchFor('agent-lite', may)), false);
+  assert.equal(namedFeatTaskIdFor('x'.repeat(41), may).length <= 64, true);
+
+  assert.deepEqual(classifyTask({ name: 'agent-lite' }), { kind: 'feat', name: 'agent-lite' });
+  assert.throws(() => classifyTask({ name: 'agent-lite', plan: 'docs/46-x.md' }), /mutually exclusive/);
+  assert.throws(() => classifyTask({ name: 'agent-lite', bug: true, title: 'x' }), /mutually exclusive/);
+
+  const manifest = {
+    schemaVersion: 1, taskId: 'feat-202612-agent-lite',
+    bugs: [{
+      id: 'bug-lite', domain: 'core', trigger: 't', expected: 'e', rootCause: 'r',
+      tests: [{ runner: 'selftest', file: 'tools/agent/tests/task-policy.test.mjs', case: 'lite case', kind: 'added' }],
+    }],
+  };
+  assert.deepEqual(validateRegressionManifest(manifest, { taskId: manifest.taskId }), []);
+  assert.match(validateRegressionManifest({ ...manifest, taskId: 'feat-202612-046' }).join('\n'), /taskId must be a task id/);
 });
 
 test('only explicit main authorization grants a permission', () => {

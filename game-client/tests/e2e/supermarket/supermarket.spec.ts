@@ -1,5 +1,5 @@
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
-import { closeAllDialogs, expect, goHomeZone, gotoScene, test } from '../helpers';
+import { closeAllDialogs, expect, goHomeZone, gotoScene, test, waitAnimationFrames } from '../helpers';
 import { openScene, wearStarterBackpack } from '../domains/fixture';
 import { MARKET_GATE_OPENINGS } from '../../../src/core/scene/supermarket/marketLayout';
 import { borrowRestockTrolley, buyAppleAndWater, focusMarketStation, openMarketCounterMenu, panMarketTo, tapMarketStation } from '../domains/shopping';
@@ -46,7 +46,7 @@ test('超市借车、未结账拦截、权威付款装入随身包、入职及�
       if (outcome === 'arrived') return;
       if (outcome === 'blocked') {
         await unreachable.first().waitFor({ state: 'hidden', timeout: arrived }).catch(() => undefined);
-        await page.waitForTimeout(1_000);
+        await waitAnimationFrames(page, 8, 1_000);
       }
     }
     await expect(room).toHaveAttribute('data-market-room', target, { timeout: arrived });

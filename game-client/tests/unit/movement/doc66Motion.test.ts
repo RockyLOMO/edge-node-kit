@@ -1,23 +1,20 @@
-/**
- * 66 号：人物方向有效步距（走 26/24、跑 48/40）与 2.5D 步频修正。
- *
- * 位移用真实的 actorMovement.stepActorMotion 推进：步行 groundSpeed 逐段乘 perspectiveSpeedScale（含 0.78 透视），
- * 跑步 jogging=true 不走透视；ActorMotionController 只读位置推进相位，不改位移。
- * 基线仍是 GAIT_SPECS 的 walk 25 / run 44（步行按 2.5D 地面路程，跑步按屏幕路程）。
- */
+/** 正式人物位移、步频、支撑足与脚印联动。 */
+import { PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { describe, expect, it, vi } from 'vitest';
 import { createSceneOpacityPulse, type SceneEffectClock } from '../../../src/ui/motion/workbenchMotion';
 import { SceneScope } from '../../../src/ui/scope';
 import { createVisibleTimedState } from '../../../src/ui/scene/service/serviceEvents';
 import { VisibleScopeClock } from '../../../src/core/service/serviceClocks';
 import { FakeSvgEl } from '../../fakeSvg';
-import { ActorMotionController, animals, human } from '../../../src/core/scene/movement/actorMotion';
+import { ActorMotionController, human } from '../../../src/core/scene/movement/actorMotion';
 import { createActorMotion, stepActorMotion } from '../../../src/core/scene/movement/actorMovement';
-import { GAIT_SPECS, HUMAN_DIRECTIONAL_STRIDE, footOffset, type GaitSpec } from '../../../src/core/scene/movement/gait';
-import { perspectiveGroundDistance, perspectiveSpeedScale } from '../../../src/core/scene/movement/biomechanics';
+import { GAIT_SPECS, footOffset, type GaitSpec } from '../../../src/core/scene/movement/gait';
+import { HUMAN_GAIT3D_SPECS, reachableHumanStride } from '../../../src/core/scene/movement/humanGait3d';
+import { perspectiveGroundDistance, DEFAULT_HUMAN_RUN_SCALE, runScaleOf } from '../../../src/core/scene/movement/biomechanics';
 import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../../src/core/scene/navigation/spatialAnchors';
 import { build2DNavGrid, type Vec2 } from '../../../src/core/home/roomNav';
 
+const worldStep = reachableHumanStride('walk', HUMAN_GAIT3D_SPECS.walk, .265);
 const DT_MS = 1000 / 60;
 /** 174 帧 = 2.9 s：落脚事件不压在帧末边界上，同时走、跑都落下足够多个完整步态周期 */
 const FRAMES = 174;
@@ -45,11 +42,6 @@ interface Contact {
   side: 1 | -1;
 }
 
-/**
- * 相同时间下用 actorMovement 的真实位移驱动步态控制器：
- * 步行：stepActorMotion 的 groundSpeed 逐段乘 perspectiveSpeedScale（垂直屏幕速度 60×0.78）；
- * 跑步：motion.jogging = true，stepActorMotion 直接走 groundSpeed（192 屏幕单位/秒，不透视）。
- */
 function simulate(gait: 'walk' | 'run', dir: Vec2, frames = FRAMES) {
   const grid = makeGrid();
   const start = { x: 1200, y: 1200 };
@@ -63,12 +55,12 @@ function simulate(gait: 'walk' | 'run', dir: Vec2, frames = FRAMES) {
     kind: 'human_shoe' as const,
     surface: 'home_wood' as const,
     visible: true,
-    perspective25d: true,
+    perspective25d: false,
   };
   controller.advance({ ...base, moving: true, gait, x: motion.x, y: motion.y }, 0);
   for (let frame = 1; frame <= frames; frame++) {
     stepActorMotion(motion, DT_MS, {
-      grid,
+      grid, perspective25d:false, runScale:DEFAULT_HUMAN_RUN_SCALE,
       groundSpeed: gait === 'walk' ? ACTOR_WALK_SPEED : ACTOR_JOG_SPEED,
     });
     controller.advance({ ...base, moving: true, gait, x: motion.x, y: motion.y }, frame * DT_MS, {
@@ -79,9 +71,9 @@ function simulate(gait: 'walk' | 'run', dir: Vec2, frames = FRAMES) {
 }
 
 describe('66 号：人物方向有效步距与 2.5D 步频', () => {
-  it('用真实 actorMovement 位移对比基线 walk 25 / run 44：水平略降、上下略升、跑步调整更大，脚印与 IK 共用方向有效步距', () => {
+  it('用真实 actorMovement 对比基线 walk 25 / run 46：同尺寸四向步频相等（消除垂直偏快），脚印与 IK 共用方向有效步距', () => {
     expect(GAIT_SPECS.walk.stride).toBe(25);
-    expect(GAIT_SPECS.run.stride).toBe(44);
+    expect(HUMAN_GAIT3D_SPECS.run.stride).toBe(46);
 
     const dirs: Array<{ dx: number; dy: number; axis?: 'horizontal' | 'vertical' }> = [
       { dx: 1, dy: 0, axis: 'horizontal' },
@@ -95,7 +87,7 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     const measured: Record<string, { rate: number; baseline: number }> = {};
 
     for (const gait of ['walk', 'run'] as const) {
-      const range = HUMAN_DIRECTIONAL_STRIDE[gait];
+      const stride = reachableHumanStride(gait, HUMAN_GAIT3D_SPECS[gait], .265);
       for (const d of dirs) {
         const u = unit(d.dx, d.dy);
         const sim = simulate(gait, u);
@@ -105,29 +97,18 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
         const screen = Math.hypot(dx, dy);
         const screenSpeed = screen / seconds;
 
-        // 位移本身不变：步行按 2.5D 透视折算屏幕速度，跑步不透视（四向都是 192）
-        if (gait === 'walk') {
-          expect(screenSpeed, `walk (${d.dx},${d.dy}) 屏幕速度`).toBeCloseTo(
-            ACTOR_WALK_SPEED * perspectiveSpeedScale(u.x, u.y),
-            6,
-          );
-          expect(perspectiveGroundDistance(dx, dy) / seconds, `walk (${d.dx},${d.dy}) 地面速度`).toBeCloseTo(
-            ACTOR_WALK_SPEED,
-            6,
-          );
-        } else {
-          expect(screenSpeed, `run (${d.dx},${d.dy}) 屏幕速度`).toBeCloseTo(ACTOR_JOG_SPEED, 6);
-        }
-        // 相位推进口径与 actorMovement 一致：步行用 2.5D 地面路程，跑步用屏幕路程
-        const ground = gait === 'walk' ? perspectiveGroundDistance(dx, dy) : screen;
-        const effective = range.vertical + (range.horizontal - range.vertical) * Math.abs(u.x);
+        const factor = gait === 'run' ? runScaleOf(DEFAULT_HUMAN_RUN_SCALE, u.x, u.y) : 1;
+        const speed = gait === 'walk' ? ACTOR_WALK_SPEED : ACTOR_JOG_SPEED;
+        expect(screenSpeed).toBeCloseTo(speed * factor, 6);
+        const ground = screen;
+        const effective = stride * factor;
         const { controller, contacts } = sim;
 
         expect(controller.state.profile, `${gait} (${d.dx},${d.dy}) 默认人物不装自定义 profile`).toBeUndefined();
         const ikSpec: GaitSpec = controller.state.spec!;
         expect(ikSpec, `${gait} (${d.dx},${d.dy}) state.spec`).toBeDefined();
         expect(ikSpec.stride, `${gait} (${d.dx},${d.dy}) 方向有效步距`).toBeCloseTo(effective, 9);
-        expect(ikSpec.stance).toBe(GAIT_SPECS[gait].stance);
+        expect(ikSpec.stance).toBeCloseTo(HUMAN_GAIT3D_SPECS[gait].stance / factor, 9);
 
         const phase = controller.state.cumulativePhase!;
         expect(phase, `${gait} (${d.dx},${d.dy}) 累计相位`).toBeCloseTo(ground / (2 * effective), 6);
@@ -135,9 +116,6 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
         expect(stepsPerSecond).toBeCloseTo(ground / effective / seconds, 6);
 
         // 落脚事件按同一个有效步距与 stance / brake 出发，和 footOffset（IK / 脚掌轨迹）同式。
-        // 相位按地面路程推进，落脚点却写在屏幕位移 dx,dy 上（u 以 groundLen 归一），所以沿行向的
-        // 世界投影 along = 地面路程进度 × (screen / ground)：步行垂直 0.78、斜向 perspectiveSpeedScale，
-        // 水平与跑步为 1；与地面口径的 root + footOffset 比较时乘同一个 screen / ground 比例。
         const screenPerGround = screen / ground;
         expect(contacts.length, `${gait} (${d.dx},${d.dy}) 落脚次数`).toBe(
           Math.floor(stepsPerSecond * seconds + 1e-9),
@@ -152,35 +130,23 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
         });
 
         if (d.axis) {
-          const baselinePhase = ground / (2 * GAIT_SPECS[gait].stride);
+          const baselinePhase = speed * seconds / (2 * HUMAN_GAIT3D_SPECS[gait].stride);
           measured[`${gait}:${d.axis}`] = { rate: phase / seconds, baseline: baselinePhase / seconds };
         }
       }
     }
 
     for (const gait of ['walk', 'run'] as const) {
-      const range = HUMAN_DIRECTIONAL_STRIDE[gait];
-      const base = GAIT_SPECS[gait].stride;
+      const stride = reachableHumanStride(gait, HUMAN_GAIT3D_SPECS[gait], .265);
+      const base = HUMAN_GAIT3D_SPECS[gait].stride;
       const horizontal = measured[`${gait}:horizontal`]!;
       const vertical = measured[`${gait}:vertical`]!;
-      // 水平略降：相位推进 = 基准步距 / 水平有效步距（walk 25/26、run 44/48）
-      expect(horizontal.rate).toBeLessThan(horizontal.baseline);
-      expect(horizontal.rate / horizontal.baseline).toBeCloseTo(base / range.horizontal, 6);
-      // 上下略升：步行先还原 2.5D 地面路程再按垂直有效步距走（walk 25/24、run 44/40）
-      expect(vertical.rate).toBeGreaterThan(vertical.baseline);
-      expect(vertical.rate / vertical.baseline).toBeCloseTo(base / range.vertical, 6);
+      // 小比例人物按可达支撑长度缩短步距，水平跑速增益不改变步频。
+      expect(horizontal.rate).toBeGreaterThan(horizontal.baseline);
+      expect(horizontal.rate / horizontal.baseline).toBeCloseTo(base / stride, 6);
+      expect(vertical.rate).toBeCloseTo(horizontal.rate, 9);
+      expect(vertical.rate / vertical.baseline).toBeCloseTo(base / stride, 6);
     }
-    const relativeChange = (gait: string, axis: string): number => {
-      const m = measured[`${gait}:${axis}`]!;
-      return Math.abs(m.rate / m.baseline - 1);
-    };
-    // 步行调整小（约 4%），跑步调整更大（约 8%–10%）
-    expect(relativeChange('walk', 'horizontal')).toBeLessThan(0.05);
-    expect(relativeChange('walk', 'vertical')).toBeLessThan(0.05);
-    expect(relativeChange('run', 'horizontal')).toBeGreaterThan(0.08);
-    expect(relativeChange('run', 'vertical')).toBeGreaterThan(0.08);
-    expect(relativeChange('run', 'horizontal')).toBeGreaterThan(relativeChange('walk', 'horizontal') * 1.5);
-    expect(relativeChange('run', 'vertical')).toBeGreaterThan(relativeChange('walk', 'vertical') * 1.5);
   });
 
   it('自定义 profile、宠物与 skip 保持各自原路程与规格，不被方向有效步距覆盖', () => {
@@ -232,7 +198,7 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     expect(customRun.state.spec).toBeUndefined();
     expect(customRun.state.cumulativePhase!).toBeCloseTo(50 / runProfile.distance, 9);
 
-    // 宠物：仍按 animals 表 + 2.5D 地面路程推进，控制器不写 state.spec
+    // 宠物：仍按 PET_FAMILIES_V2_PROFILES 表 + 2.5D 地面路程推进，控制器不写 state.spec
     const pet = new ActorMotionController();
     const catBase = {
       key: 'cat',
@@ -247,18 +213,18 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     pet.advance({ ...catBase, x: 0, y: 30 }, 100);
     expect(pet.state.spec).toBeUndefined();
     expect(pet.state.cumulativePhase!).toBeCloseTo(
-      perspectiveGroundDistance(0, 30) / animals.cat[0].distance,
+      perspectiveGroundDistance(0, 30) / PET_FAMILIES_V2_PROFILES.cat[0].distance,
       9,
     );
 
-    // 跳跃：基准步距 27 与 2.5D 地面路程，不写方向 spec
+    // 跳跃：基准步距 24 与 2.5D 地面路程，不写方向 spec
     const skip = new ActorMotionController();
     const skipBase = { ...walkBase, key: 'skip', gait: 'skip' as const };
     skip.advance({ ...skipBase, x: 0, y: 0 }, 0);
     skip.advance({ ...skipBase, x: 0, y: 54 }, 100);
-    expect(skip.state.spec).toBeUndefined();
+    expect(skip.state.spec?.stride ?? HUMAN_GAIT3D_SPECS.skip.stride).toBe(24);
     expect(skip.state.cumulativePhase!).toBeCloseTo(
-      perspectiveGroundDistance(0, 54) / (2 * GAIT_SPECS.skip.stride),
+      perspectiveGroundDistance(0, 54) / (2 * HUMAN_GAIT3D_SPECS.skip.stride),
       9,
     );
   });
@@ -276,31 +242,31 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     // 首次起步：state.spec 由控制器装好，而不是被当成外部自定义
     const c = new ActorMotionController();
     c.advance({ ...input, x: 0, y: 0 }, 0);
-    expect(c.state.spec).toBeUndefined();
+    expect(c.state.spec?.stride).toBeCloseTo(worldStep, 9);
     const horizontalSpecs: GaitSpec[] = [];
     for (let i = 1; i <= 30; i++) {
       c.advance({ ...input, x: i * 2, y: 0 }, i * 33);
       horizontalSpecs.push(c.state.spec!);
     }
     const firstSpec = horizontalSpecs[0]!;
-    expect(firstSpec.stride).toBeCloseTo(26, 9);
+    expect(firstSpec.stride).toBeCloseTo(worldStep, 9);
     horizontalSpecs.forEach((spec) => expect(spec).toBe(firstSpec)); // 直线每帧同一引用，不重建对象
     expect(c.state.profile).toBeUndefined();
     expect(c.state.epoch).toBe(1);
 
-    // 转向垂直：换成 24 步距的新 spec，之后直线帧继续复用；不会把旧的 installedSpec 当成外部自定义而保留 26
+    // 转向垂直时步行倍率不变，继续复用同一规格。
     const verticalSpecs: GaitSpec[] = [];
     for (let i = 1; i <= 30; i++) {
       c.advance({ ...input, x: 60, y: i * 2 }, 990 + i * 33);
       verticalSpecs.push(c.state.spec!);
     }
     const verticalSpec = verticalSpecs[0]!;
-    expect(verticalSpec).not.toBe(firstSpec);
-    expect(verticalSpec.stride).toBeCloseTo(24, 9);
+    expect(verticalSpec).toBe(firstSpec);
+    expect(verticalSpec.stride).toBeCloseTo(worldStep, 9);
     expect(verticalSpec.stance).toBe(GAIT_SPECS.walk.stance);
     verticalSpecs.forEach((spec) => expect(spec).toBe(verticalSpec));
     expect(c.state.epoch).toBe(1);
-    expect(c.state.cumulativePhase!).toBeCloseTo(60 / (2 * 26) + 60 / (2 * 24), 9);
+    expect(c.state.cumulativePhase!).toBeCloseTo(60 / (2 * worldStep) + 60 / (2 * worldStep), 9);
 
     // 显式外部 spec：保留原规格按 human(kind, spec) 推进；删除后控制器恢复自己装的方向规格
     const ext = new ActorMotionController();
@@ -316,8 +282,8 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     ext.advance({ ...extInput, x: 0, y: 80 }, 200);
     expect(ext.state.spec).toBeDefined();
     expect(ext.state.spec).not.toBe(externalSpec);
-    expect(ext.state.spec!.stride).toBeCloseTo(24, 9);
-    expect(ext.state.cumulativePhase!).toBeCloseTo(40 / (2 * 31) + 40 / (2 * 24), 9);
+    expect(ext.state.spec!.stride).toBeCloseTo(worldStep, 9);
+    expect(ext.state.cumulativePhase!).toBeCloseTo(40 / (2 * 31) + 40 / (2 * worldStep), 9);
 
     // 运行中设置自定义 profile：控制器摘掉自己装的 spec，不覆盖调用方 profile
     const swap = new ActorMotionController();
@@ -330,7 +296,7 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
     swap.advance({ ...swapInput, x: 20, y: 0 }, 200);
     expect(swap.state.profile).toBe(customProfile);
     expect(swap.state.spec).toBeUndefined();
-    expect(swap.state.cumulativePhase!).toBeCloseTo(10 / (2 * 26) + 10 / customProfile.distance, 9);
+    expect(swap.state.cumulativePhase!).toBeCloseTo(10 / (2 * worldStep) + 10 / customProfile.distance, 9);
   });
 
   it('跨帧转弯与同帧 trace 折线转向都保持相位连续、不重置 epoch', () => {
@@ -377,14 +343,14 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
       const south = motion.y - turn.y;
       const eastLen = gait === 'walk' ? perspectiveGroundDistance(east, 0) : east;
       const southLen = gait === 'walk' ? perspectiveGroundDistance(0, south) : south;
-      const horizontal = gait === 'walk' ? 26 : 48;
-      const vertical = gait === 'walk' ? 24 : 40;
+      const vertical = reachableHumanStride(gait, HUMAN_GAIT3D_SPECS[gait], .265);
+      const horizontal = vertical * (gait === 'run' ? DEFAULT_HUMAN_RUN_SCALE.x : 1);
       const total = eastLen / (2 * horizontal) + southLen / (2 * vertical);
       expect(total).toBeGreaterThan(0.5);
       expect(controller.state.cumulativePhase!).toBeCloseTo(total, 6);
       expect(unwrapped).toBeCloseTo(controller.state.cumulativePhase!, 6);
       expect(maxStep).toBeLessThan(gait === 'walk' ? 0.05 : 0.07);
-      const expectedPhase = (0.5 + controller.state.cumulativePhase!) % 1;
+      const expectedPhase = controller.state.cumulativePhase! % 1;
       expect(controller.state.phase).toBeCloseTo(expectedPhase < 1e-12 ? 0 : expectedPhase, 6);
     }
 
@@ -399,10 +365,10 @@ describe('66 号：人物方向有效步距与 2.5D 步频', () => {
       gait: 'walk' as const,
     };
     c.advance({ ...base, x: 0, y: 0 }, 0);
-    // 经 (52, 0) 折向 (52, 48)：水平 52 / (2×26) + 垂直 48 / (2×24) = 2 个周期（关闭 2.5D 时两段都是屏幕路程）
+    // 经 (52, 0) 折向 (52, 48)：两段共 100u，按实际可达步距算相位（关闭 2.5D 时两段都是屏幕路程）
     c.advance({ ...base, x: 52, y: 48, trace: [{ x: 52, y: 0 }] }, 100);
-    expect(c.state.cumulativePhase!).toBeCloseTo(52 / (2 * 26) + 48 / (2 * 24), 9);
-    expect(c.state.spec!.stride).toBeCloseTo(24, 9);
+    expect(c.state.cumulativePhase!).toBeCloseTo(52 / (2 * worldStep) + 48 / (2 * worldStep), 9);
+    expect(c.state.spec!.stride).toBeCloseTo(worldStep, 9);
     expect(c.state.epoch).toBe(1);
   });
 });

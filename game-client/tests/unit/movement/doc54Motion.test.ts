@@ -1,9 +1,11 @@
+import { DUCK_SWIM_PROFILE, PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
-import { ActorMotionController, animals, type ActorGaitState, type MotionInput } from '../../../src/core/scene/movement/actorMotion';
+import { ActorMotionController, type ActorGaitState, type MotionInput } from '../../../src/core/scene/movement/actorMotion';
 import { animalPose, petLegReach, PET_LEG_REACH_MARGIN, type PetLegRest } from '../../../src/core/scene/movement/animalSolver';
 import { PET_CANVAS_UNITS_PER_WORLD, PET_SPECIES_GAIT } from '../../../src/core/scene/actor/petSpecies';
-import { GAIT_SPECS, armPoseOf, footCyclePhase, footOffset, solveGaitFrame, type ArmRigRest, type LegRigRest } from '../../../src/core/scene/movement/gait';
+import { HUMAN_GAIT3D_SPECS, LAB_GAIT_SCALE, humanGait3DToGaitFrame, solveHumanGait3D } from '../../../src/core/scene/movement/humanGait3d';
+import { GAIT_BLEND_MS, GAIT_SPECS, armPoseOf, footCyclePhase, footOffset, type ArmRigRest, type LegRigRest } from '../../../src/core/scene/movement/gait';
 import { seatedVisualSortY } from '../../../src/core/scene/contracts';
 import { BUILT_IN_HOME_OBJECT_MAP, chairSeatSpec, functionOfFurniture } from '../../../src/core/home/homeObjects';
 import { HOME_MAX_COL, HOME_MIN_COL, HOME_TOTAL_COLS, normalizeRotation } from '../../../src/core/home/room';
@@ -30,7 +32,7 @@ const input: MotionInput = { key:'actor', kind:'human_shoe', x:0,y:0, moving:tru
 
 it('每千份周期的双支撑、腾空和支撑脚相对地面速度',()=>{
   for (const gait of ['walk','run','skip'] as const) {
-    const spec=GAIT_SPECS[gait];
+    const spec=HUMAN_GAIT3D_SPECS[gait];
     const counts=[0,0,0];
     for(let i=0;i<1000;i++){
       const phases=([0,1] as const).map(limb=>footCyclePhase(spec,(i+.5)/1000,limb));
@@ -39,7 +41,7 @@ it('每千份周期的双支撑、腾空和支撑脚相对地面速度',()=>{
         expect(footOffset(spec,q).forward-footOffset(spec,q+.0001).forward).toBeCloseTo(.0002*spec.stride,8);
       }
     }
-    expect(counts).toEqual(gait==='walk'?[0,800,200]:gait==='run'?[360,640,0]:[600,400,0]);
+    expect(counts).toEqual(gait==='walk'?[0,800,200]:gait==='run'?[360,640,0]:[560,440,0]);
   }
 });
 
@@ -66,7 +68,9 @@ it('全六种人体体型与玩家在 walk/run/skip 下数值有限且手臂后�
     const pxPerUnit = 1 / 0.265 / scale.widthScale;
     for (const kind of ['walk', 'run', 'skip'] as const) {
       for (let i = 0; i < 16; i++) {
-        const frame = solveGaitFrame({ kind, phase: i / 16, blend: 1, facing: 'right', pxPerUnit, motionScale: 1 }, { a: sideLeg, b: sideLeg });
+        const legs = { a: sideLeg, b: sideLeg };
+        const pose = solveHumanGait3D({ kind, phase: i / 16, blend: 1, facing: 'right', pxPerUnit, motionScale: 1 }, legs);
+        const frame = humanGait3DToGaitFrame(pose, legs, 'right');
         expect(Number.isFinite(frame.hipRise), `${profileId}:${kind}:${i}`).toBe(true);
         expect(frame.torso).not.toContain('NaN');
         for (const leg of frame.legs) {
@@ -77,18 +81,23 @@ it('全六种人体体型与玩家在 walk/run/skip 下数值有限且手臂后�
   }
 });
 
-it('兔子两档均只有一个腾空区间，前脚接力到后脚着地；鸭子游泳不产地面脚印且四物种均含背视图',()=>{
+it('兔子两档每周期一次主跳，后足起跳与前足落地后收腿均有离地窗；鸭泳不产地印且四物种均含背视图',()=>{
   for(const kind of ['walk','run'] as const){
-    const profile=animals.rabbit[+(kind==='run')];
-    let airborne=false,flights=0;
+    const profile=PET_FAMILIES_V2_PROFILES.rabbit[+(kind==='run')];
+    let airborne=false, flights=0, rising=false, jumps=0;
     for(let i=0;i<1000;i++){
       const phase=(i+.5)/1000;
       const flying=profile.feet.every(f=>(phase-f.at+1)%1>=f.stance);
       if(flying&&!airborne) flights++;
       airborne=flying;
-      expect(animalPose('rabbit',{phase,kind,blend:1},1).lift>0).toBe(flying);
+      const pose=animalPose('rabbit',{phase,kind,blend:1},1);
+      expect(pose.feet.every(foot=>foot.height>0)).toBe(flying);
+      if(pose.lift>0&&!rising) jumps++;
+      rising=pose.lift>0;
+      if(phase>.26&&phase<.53) expect(flying&&rising).toBe(true);
     }
-    expect(flights).toBe(1);
+    expect(flights).toBe(2);
+    expect(jumps).toBe(1);
   }
   const duckCtrl = new ActorMotionController();
   const prints: unknown[] = [];
@@ -107,10 +116,12 @@ it('斜线迟滞、快速反向保持、折线路程与传送隔离',()=>{
   const c=new ActorMotionController();
   const calls:unknown[]=[];
   const step=(x:number,y:number,now:number,extra:Partial<MotionInput>={})=>
-    c.advance({...input,x,y,...extra},now,e=>calls.push(e));
+    c.advance({...input,humanScale:LAB_GAIT_SCALE,x,y,...extra},now,e=>calls.push(e));
   step(0,0,0);
   step(24,0,100,{trace:[{x:0,y:14},{x:24,y:14}]});
-  expect(c.state.phase).toBeCloseTo((.5+52/(2*GAIT_SPECS.walk.stride))%1);
+  // 角色以实验室比例迈步，三段折线共 52u，经过两次触地。
+  expect(c.state.spec?.stride).toBeCloseTo(25, 9);
+  expect(c.state.phase).toBeCloseTo((52/(2*c.state.spec!.stride))%1);
   expect(calls).toHaveLength(2);
   expect(c.state.facing).toBe('down');
   step(25,1.01,200);
@@ -124,6 +135,56 @@ it('斜线迟滞、快速反向保持、折线路程与传送隔离',()=>{
   step(99,2,520,{discontinuity:'portal',visible:false});
   step(120,2,540);
   expect(calls).toHaveLength(2);
+});
+
+
+it('朝向迟滞带减少斜向误入上下，GAIT_BLEND_MS 内起停权重平滑单调', () => {
+  // 45° 斜向首次起步 |dx| >= |dy| 进入水平侧视而非上下
+  const a = new ActorMotionController();
+  const mk = (x: number, y: number) => ({ key: 'p2-dir', kind: 'human_shoe' as const, x, y, moving: true, visible: true, surface: 'home_wood' as const, gait: 'walk' as const });
+  a.advance(mk(0, 0), 0);
+  a.advance(mk(10, 10), 100);
+  expect(a.state.facing).toBe('right');
+  // 1.4 倍斜率仍在水平迟滞带内（需 >1.5 才离开水平），距上次转向 >90ms
+  a.advance(mk(20, 24), 210);
+  expect(a.state.facing).toBe('right');
+  // |dy| > 1.5|dx| 才切到上下
+  a.advance(mk(20, 40), 320);
+  expect(a.state.facing).toBe('down');
+
+  // 已处 down 时 |dx| ≤ 1.1|dy| 迟滞带保持 down，超出 1.1 才切水平
+  const b = new ActorMotionController();
+  const mb = (x: number, y: number) => ({ ...mk(x, y), key: 'p2-dir-b' });
+  b.advance(mb(0, 0), 0);
+  b.advance(mb(0, 10), 100);
+  expect(b.state.facing).toBe('down');
+  b.advance(mb(10.5, 20), 210);
+  expect(b.state.facing).toBe('down');
+  b.advance(mb(25, 30), 320);
+  expect(b.state.facing).toBe('right');
+
+  // GAIT_BLEND_MS（128ms，8 帧）渐入单调、每帧增幅 ≤ 1/8，停步渐出单调且 8 帧内归零
+  const c = new ActorMotionController();
+  const mc = (x: number, moving: boolean) => ({ ...mk(x, 0), key: 'p2-blend', moving });
+  c.advance(mc(0, true), 0);
+  let x = 0, prevBlend = c.state.blend, now = 0;
+  const frames = Math.ceil(GAIT_BLEND_MS / 16);
+  for (let i = 0; i < frames; i++) {
+    now += 16; x += 1;
+    c.advance(mc(x, true), now);
+    expect(c.state.blend).toBeGreaterThanOrEqual(prevBlend);
+    expect(c.state.blend - prevBlend).toBeLessThanOrEqual(16 / GAIT_BLEND_MS + 1e-9);
+    prevBlend = c.state.blend;
+  }
+  expect(c.state.blend).toBe(1);
+  prevBlend = 1;
+  for (let i = 0; i < frames; i++) {
+    now += 16;
+    c.advance(mc(x, false), now);
+    expect(c.state.blend).toBeLessThanOrEqual(prevBlend);
+    prevBlend = c.state.blend;
+  }
+  expect(c.state.blend).toBe(0);
 });
 
 it('雨伞互斥，开合还伞不改原状态或另一只手；背向沙发遮挡与接近方向符合规范',()=>{
@@ -200,7 +261,7 @@ interface PetRigFrame {
   readonly now: number;
   readonly x: number;
   readonly state: ActorGaitState;
-  readonly paws: { readonly center: { x: number; y: number }; readonly root: { x: number; y: number }; readonly knee: { x: number; y: number }; readonly ankle: { x: number; y: number }; readonly socket: { x: number; y: number } }[];
+  readonly paws: { readonly center: { x: number; y: number }; readonly attach: { x: number; y: number }; readonly root: { x: number; y: number }; readonly knee: { x: number; y: number }; readonly ankle: { x: number; y: number }; readonly socket: { x: number; y: number } }[];
 }
 const LEG_D = /^M(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) Q(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)$/;
 const pair = (a: number, b: number) => ({ x: a, y: b });
@@ -238,11 +299,13 @@ function mountPet(species: PetKind) {
       // gaitOf 给的是控制器的活 state：这一帧的相位 / 混合权重要留快照，不能跟着控制器往下走
       state: { ...state! },
       paws: paws.map((p) => {
-        const center = applyMatrix(parseSvgTransform(p.pawWrap.getAttribute('transform'))!, p.origin.x, p.origin.y);
+        const matrix = parseSvgTransform(p.pawWrap.getAttribute('transform'))!;
+        const center = applyMatrix(matrix, p.origin.x, p.origin.y);
+        const attach = applyMatrix(matrix, p.origin.x, p.origin.y - p.ankleOff);
         const m = LEG_D.exec(p.leg.getAttribute('d') ?? '');
         if (!m) throw new Error(`paw ${p.index}: leg path d is not "M x y Q x y x y"`);
         const [sX, sY, kX, kY, aX, aY] = m.slice(1).map(Number);
-        return { center, root: pair(sX!, sY!), knee: pair(kX!, kY!), ankle: pair(aX!, aY!), socket: applyMatrix(torsoM, p.socket.x, p.socket.y) };
+        return { center, attach, root: pair(sX!, sY!), knee: pair(kX!, kY!), ankle: pair(aX!, aY!), socket: applyMatrix(torsoM, p.socket.x, p.socket.y) };
       }),
     };
   } };
@@ -254,7 +317,7 @@ function walkPet(species: PetKind, gait: 'walk' | 'run', swimming = false) {
   const layer = new FootprintLayer(null);
   const speed = PET_SPECIES_GAIT[species][gait];
   const dt = 1000 / 60;
-  const frames = Math.ceil((4 * 1000 * animals[species][+(gait === 'run')].distance) / speed / dt) + 2;
+  const frames = Math.ceil((4 * 1000 * PET_FAMILIES_V2_PROFILES[species][+(gait === 'run')].distance) / speed / dt) + 2;
   const rows: PetRigFrame[] = [];
   for (let k = 0; k < frames; k++) {
     const now = k * dt;
@@ -291,8 +354,6 @@ function supportDrift(rows: readonly PetRigFrame[], paw: PetPawReader) {
 }
 
 const PET_SPECIES: readonly PetKind[] = ['cat', 'dog', 'rabbit', 'duck'];
-/** 腿够不着 animals 表原始行程、要缩短周期（步频提高）的那几档：其余几档的行程不变 */
-const PET_SHORTENED_CYCLES = ['cat.walk', 'dog.walk', 'rabbit.run', 'duck.walk', 'duck.run'];
 
 it('57 号 T11 宠物支撑爪不滑步：四物种 × 走 / 跑按地速走真实 FootprintLayer.track → ActorGaitRig 路径，支撑爪世界漂移 ≤ 1u；落地 / 离地腿在可达半径内、踝没被 IK 钳、膝在中垂线上且弯向不变', async () => {
   await withPetDom(() => {
@@ -301,16 +362,20 @@ it('57 号 T11 宠物支撑爪不滑步：四物种 × 走 / 跑按地速走真�
     for (const species of PET_SPECIES) {
       for (const gait of ['walk', 'run'] as const) {
         const label = `${species} ${gait}`;
-        const raw = animals[species][+(gait === 'run')].distance;
+        const raw = PET_FAMILIES_V2_PROFILES[species][+(gait === 'run')].distance;
         const { pet, rows, speed } = walkPet(species, gait);
-        // rig 给控制器装的是腿够得着的行程（advance 从下一帧起按它推进相位）；原始行程够得着的档位装的就是 animals 表的值
+        // rig 给控制器装的是腿够得着的行程（advance 从下一帧起按它推进相位）；原始行程够得着的档位装的就是 PET_FAMILIES_V2_PROFILES 表的值
         const reach = petLegReach(species, gait === 'run', pet.legs);
         const profile = rows[0]!.state.profile!;
         expect(profile, `${label}: the rig installed a profile into the controller state`).toBeDefined();
         expect(profile.distance, `${label}: installed cycle distance = petLegReach`).toBe(reach.distance);
-        expect(profile.distance, `${label}: never longer than the animals table`).toBeLessThanOrEqual(raw);
-        expect(profile.distance < raw, `${label}: shortened exactly where the legs cannot reach`).toBe(PET_SHORTENED_CYCLES.includes(`${species}.${gait}`));
-        expect(profile.feet, `${label}: foot timing unchanged`).toEqual(animals[species][+(gait === 'run')].feet);
+        expect(profile.distance, `${label}: calibrated stride fits real legs without shortening`).toBe(raw);
+        const oversized = { ...profile, distance: raw * 10 };
+        const shortened = petLegReach(species, gait === 'run', pet.legs, oversized);
+        expect(shortened.distance).toBeLessThan(oversized.distance);
+        expect(shortened.distance).toBeGreaterThanOrEqual(raw);
+        expect(shortened.travel.every((t, i) => t <= shortened.half[i]! + 1e-9)).toBe(true);
+        expect(profile.feet, `${label}: foot timing unchanged`).toEqual(PET_FAMILIES_V2_PROFILES[species][+(gait === 'run')].feet);
         // 步频随行程：相位每周期走 profile.distance 个世界单位（脚步 / 落印节奏与画面同一个数）
         const steady = rows.filter((r) => r.state.blend === 1);
         expect(steady.length, `${label}: reaches the steady state`).toBeGreaterThan(60);
@@ -335,10 +400,11 @@ it('57 号 T11 宠物支撑爪不滑步：四物种 × 走 / 跑按地速走真�
           pet.paws.forEach((paw, pi) => {
             const f = row.paws[pi]!;
             const R = 2 * paw.bone - 0.35;
-            const targetReach = Math.hypot(f.center.x - f.socket.x, f.center.y - paw.ankleOff - f.socket.y);
+            const targetReach = hypot(f.attach, f.socket);
             maxReach = Math.max(maxReach, targetReach / R);
             expect(targetReach, `${label}: paw ${paw.index} frame ${i} leg within reach`).toBeLessThanOrEqual(R);
-            expect(hypot(f.ankle, pair(f.center.x, f.center.y - paw.ankleOff)), `${label}: paw ${paw.index} frame ${i} ankle written at the target (IK did not clamp)`).toBeLessThanOrEqual(0.01);
+            expect(hypot(f.ankle, f.attach), `${label}: paw ${paw.index} frame ${i} ankle remains connected through toe rotation`).toBeLessThanOrEqual(0.01);
+            expect(hypot(f.attach, f.center)).toBeCloseTo(paw.ankleOff, 5);
             const toKnee = hypot(f.knee, f.root);
             const toAnkle = hypot(f.knee, f.ankle);
             expect(Math.abs(toKnee - toAnkle), `${label}: paw ${paw.index} frame ${i} knee on the perpendicular bisector`).toBeLessThanOrEqual(0.1);
@@ -368,7 +434,7 @@ it('57 号 T11 宠物支撑爪不滑步：四物种 × 走 / 跑按地速走真�
   });
 });
 
-it('57 号 T11 行程合同：原地循环（Lab 的 seek 路径，travel = 0）支撑期行程 = 地面行程、以肩 / 髋挂点垂线为中点、接缝连续；鸭泳不装 profile、按原周期、爪的划水曲线不变', async () => {
+it('57 号 T11 行程合同：原地循环支撑行程等于地面行程、以肩髋垂线为中点、接缝连续；鸭泳用独立水中档且不装陆地行程', async () => {
   await withPetDom(() => {
     for (const species of PET_SPECIES) {
       for (const gait of ['walk', 'run'] as const) {
@@ -402,13 +468,17 @@ it('57 号 T11 行程合同：原地循环（Lab 的 seek 路径，travel = 0）
               expect(q, `${label}: paw ${paw.index} lifted only in swing`).toBeGreaterThan(foot.stance);
               expect(c.y, `${label}: paw ${paw.index} lifted at phase ${f.state.phase}`).toBeLessThan(paw.origin.y);
             }
-            // 行程以挂点垂线为中点、不超过可达半径：整段摆幅落在 [挂点 − 行程/2, 挂点 + 行程/2] 里（写入精度 0.001）
-            expect(Math.abs(c.x - paw.socket.x)).toBeLessThanOrEqual(travel / 2 + 0.001);
+            // 摆动期的兔爪还会前探、后蹬。用足部局部踝点核对实际行程，避免把翻掌投影当成滑步。
+            const pose = animalPose(species, f.state, 1);
+            const step = pose.feet.find(f => f.index === paw.index)!;
+            const reach = petLegReach(species, gait === 'run', pet.legs);
+            expect(read.attach.x - paw.socket.x).toBeCloseTo(Math.max(-reach.half[paw.index]!, Math.min(reach.half[paw.index]!, step.forward)), 2);
+            if (species !== 'rabbit' || pose.lift <= 0) expect(Math.abs(read.attach.x - paw.socket.x)).toBeLessThanOrEqual(travel / 2 + 0.001);
           }
         }
       }
     }
-    // 鸭泳：没有地面支撑，rig 不装 profile（按 animals 表原来的周期游），爪的划水曲线与改动前同一个式子
+    // 鸭泳没有地面支撑，rig 不装陆地 profile。绕踝转动的脚蹼跟随两脚反相的水中椭圆。
     const duck = mountPet('duck');
     const controller = new ActorMotionController();
     const input: MotionInput = { key: 'pet', kind: 'duck', x: 0, y: 0, moving: true, visible: true, surface: 'grass', gait: 'walk', swimming: true };
@@ -421,10 +491,12 @@ it('57 号 T11 行程合同：原地循环（Lab 的 seek 路径，travel = 0）
     expect(frames.every((f) => f.state.profile === undefined)).toBe(true);
     for (const f of frames) {
       for (const paw of duck.paws) {
-        const at = animals.duck[0].feet.find((foot) => foot.index === paw.index)!.at;
+        const at = DUCK_SWIM_PROFILE.feet.find((foot) => foot.index === paw.index)!.at;
         const q = (f.state.phase - at + 1) % 1;
-        expect(f.paws[paw.index]!.center.x - paw.origin.x, `duck swim paw ${paw.index} phase ${f.state.phase}`).toBeCloseTo(5.5 * Math.cos(2 * Math.PI * q), 2);
-        expect(f.paws[paw.index]!.center.y - paw.origin.y, `duck swim paw ${paw.index} height`).toBeCloseTo(-2 * Math.sin(2 * Math.PI * q), 2);
+        const foot = f.paws[paw.index]!;
+        expect(foot.attach.x - paw.origin.x, `duck swim paw ${paw.index} phase ${f.state.phase}`).toBeCloseTo(6.2 * Math.cos(2 * Math.PI * q), 2);
+        expect(foot.attach.y + paw.ankleOff - paw.origin.y, `duck swim paw ${paw.index} height`).toBeCloseTo(-2.6 * Math.sin(2 * Math.PI * q), 2);
+        expect(hypot(foot.attach, foot.ankle)).toBeLessThanOrEqual(.001);
       }
     }
   });

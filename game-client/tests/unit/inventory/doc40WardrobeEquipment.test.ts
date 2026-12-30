@@ -386,6 +386,23 @@ describe('Doc 40 — 单一权威装备状态、2 挂钩玄关架、换手守恒
       expect(dress.moreZh).toBe('查看更多');
       dress.itemSubmenu?.actions.find(a => a.id.startsWith('takeoff_'))?.onClick();
       expect(removed).toBe('dress_none');
+      // 小衣柜只挂一件同款上装，色板只能选择免费色与确实买过的颜色。
+      const paid = 'top_petal_collar_p14';
+      const free = 'top_petal_collar_p19';
+      save.inventory.ownedItems.push(paid);
+      const palette = buildWardrobePanelConfig({
+        ...commonHandlers, activeCat: 'top', selectedItemKey: paid,
+      });
+      expect(palette.items?.filter(i => i.dataAttrs?.['data-bw-geo'] === 'top_petal_collar').map(i => i.id)).toEqual([paid]);
+      expect(palette.itemSubmenu?.actions.map(a => a.id)).toEqual(['wear_' + paid]);
+      const colors = document.createElement('div');
+      expect(palette.bodyAdapter).toBeTypeOf('function');
+      palette.bodyAdapter!(colors);
+      const choices = Array.from(colors.children[0].children);
+      expect(choices.map(choice => choice.getAttribute('data-wb-swatch'))).toEqual([paid, free]);
+      expect(choices.map(choice => choice.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+      expect(choices.every(choice => choice.getAttribute('data-owned') === 'true')).toBe(true);
+      expect(choices.every(choice => !!choice.getAttribute('aria-label'))).toBe(true);
       const footwear = buildWardrobePanelConfig({
         ...commonHandlers, targetId: 'builtin:entryway_shoe_cabinet', activeCat: 'shoes',
       });

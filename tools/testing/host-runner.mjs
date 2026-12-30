@@ -224,7 +224,7 @@ export class HostSession {
   async runUnderLease({ env: leaseEnv, signal: leaseSignal }) {
     const { config } = this;
     const root = this.root;
-    // 协调端 plan 的 root/repoId 指向协调端工作树：宿主必须换成本机检出路径，结果/证据目录才会落在本机（远端 <repo>/.git/agent-runtime/...）
+    // 协调端 plan 的 root/repoId 指向协调端工作树：宿主必须换成本机检出路径，结果/证据目录才会落在本机机器运行时目录
     const localRepoId = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
     const plan = { ...this.plan, root, repoId: localRepoId };
     this.localPlan = plan;

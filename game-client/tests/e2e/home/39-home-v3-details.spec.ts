@@ -2,7 +2,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
-import { createCharacter, dismissGuide, expect, fastTest as test, goHomeZone, openApp, readSave, registerAccount, tapHomeProp, waitActorArrived } from '../helpers';
+import { createCharacter, dismissGuide, expect, fastTest as test, goHomeZone, openApp, readSave, registerAccount, tapHomeProp, waitActorArrived, waitAnimationFrames, waitForHomeCameraSettled, waitForViewport } from '../helpers';
 
 /** 设了 PLAN45_SHOT_DIR 就把 M7 的两张截图（小伙伴睡着 / 叫醒）额外存到这个目录，供人工看画面；不设只留在本次运行的产物目录里 */
 const SHOT_DIR = process.env.PLAN45_SHOT_DIR ?? '';
@@ -122,12 +122,12 @@ async function homeDetails(page: Page, info: TestInfo, phone: boolean) {
 
   // 9) Galaxy S10 竖屏 90° 逻辑横屏（360×760）与矮横屏（720×320）就近分页菜单验证
   await page.setViewportSize({ width: 360, height: 760 });
-  await page.waitForTimeout(400);
+  await waitForViewport(page, 360, 760);
   await expect(page.locator('html')).toHaveAttribute('data-home-landscape', 'rotated');
   const offBtnRot = page.locator('[data-offscreen-player="true"]');
   if (await offBtnRot.isVisible()) {
     await offBtnRot.click();
-    await page.waitForTimeout(550);
+    await waitForHomeCameraSettled(page);
   }
   await page.locator('[data-entity="player"]').click({ force: true });
   const s10Menu = page.locator('[data-object-menu="true"][data-target-id="actor:player"]');
@@ -148,7 +148,7 @@ async function homeDetails(page: Page, info: TestInfo, phone: boolean) {
 
   // S10 矮横屏（720×320）：直接点击宠物本体弹出贴近宠物的统一多标签分页菜单
   await page.setViewportSize({ width: 720, height: 320 });
-  await page.waitForTimeout(400);
+  await waitForViewport(page, 720, 320);
   await page.locator('[data-pet]').dispatchEvent('click');
   const petMenu = page.locator('[data-object-menu="true"][data-target-id="actor:pet"]');
   await expect(petMenu).toBeVisible({ timeout: scaledTimeout('UI_READY', 5_000) });
@@ -191,8 +191,8 @@ test('M6b 点按途中整屋重绘，这一下仍然算点到（iPad）', async 
   await page.locator('[data-object-menu="true"] [data-oam-action="flush"]').click();
   await page.mouse.move(x, y);
   await page.mouse.down();
-  // 真实时间语义：冲水动画 1.5 秒结束时的整屋重绘要落在这段按住的时间里，所以按住到那之后再过 600 毫秒才松开（不套倍率）
-  await page.waitForTimeout(Math.max(0, flushedAt + 2_100 - Date.now()));
+  // 冲水动画 1.5 秒结束时触发整屋重绘，按住期间推进真实渲染帧覆盖整个冲水结束窗口后再松开
+  await waitAnimationFrames(page, 4, Math.max(0, flushedAt + 2_100 - Date.now()));
   await page.mouse.up();
   await waitActorArrived(page, 'builtin:bath_tub');
 });

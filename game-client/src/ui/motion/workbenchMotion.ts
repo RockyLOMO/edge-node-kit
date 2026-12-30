@@ -385,3 +385,184 @@ export function createSceneOpacityPulse(scope: SceneScope, clock: SceneEffectClo
     },
   });
 }
+
+/**
+ * 时钟驱动的 GSAP 秋千摆动控制器（零独立 ticker / rAF，严格由 SceneRuntime.onTick 推进 paused 时间线）：
+ * - 空闲时静止；坐上秋千后轻摆，点 Push Higher! 平滑加大摆幅并自然衰减；
+ * - 全部动画包裹在 gsap.context(..., root) 内，卸载时干净 revert；
+ * - 遵守 motionOn()，关闭动效时直接归零。
+ */
+export function createSwingMotion(
+  root: Element,
+  scope: SceneScope,
+  onAngle: (angleDeg: number) => void,
+) {
+  const state = { angle: 0 };
+  let timeline: Timeline | undefined;
+  let context: Context | undefined;
+  let active = false;
+  let elapsedSec = 0;
+  let durationSec = 0;
+  let amplitude = 0;
+  let pendingAmp: number | null = null;
+  let disposed = false;
+  let gsap: Gsap | undefined;
+  let loading = false;
+
+  const emit = () => {
+    if (!disposed) onAngle(state.angle);
+  };
+
+  const clearTimeline = () => {
+    context?.revert();
+    timeline?.kill();
+    context = undefined;
+    timeline = undefined;
+    active = false;
+    elapsedSec = 0;
+    durationSec = 0;
+  };
+
+  const buildPendulum = (targetAmp: number) => {
+    if (disposed || !motionOn()) {
+      clearTimeline();
+      amplitude = 0;
+      pendingAmp = null;
+      state.angle = 0;
+      emit();
+      return;
+    }
+    const clamped = Math.min(26, Math.max(0, targetAmp));
+    amplitude = clamped;
+    if (!gsap) {
+      pendingAmp = clamped;
+      if (!loading) {
+        loading = true;
+        void preloadWorkbenchMotion().then((lib) => {
+          loading = false;
+          if (!lib || disposed) return;
+          gsap = lib;
+          if (pendingAmp !== null) {
+            const next = pendingAmp;
+            pendingAmp = null;
+            buildPendulum(next);
+          }
+        });
+      }
+      return;
+    }
+    pendingAmp = null;
+    const startAngle = state.angle;
+    clearTimeline();
+    if (clamped <= 0.2) {
+      state.angle = startAngle;
+      if (Math.abs(startAngle) < 0.05) {
+        state.angle = 0;
+        emit();
+        return;
+      }
+      context = gsap.context(() => {
+        timeline = gsap!.timeline({ paused: true });
+        timeline.fromTo(
+          state,
+          { angle: startAngle },
+          { angle: 0, duration: 0.4, ease: 'power2.out' },
+        );
+      }, root);
+      durationSec = timeline?.duration() ?? 0.4;
+      elapsedSec = 0;
+      active = durationSec > 0;
+      timeline?.totalTime(0, true);
+      emit();
+      return;
+    }
+    const peaks = [clamped, clamped * 0.72, clamped * 0.45, clamped * 0.22];
+    context = gsap.context(() => {
+      timeline = gsap!.timeline({ paused: true });
+      timeline.fromTo(
+        state,
+        { angle: startAngle },
+        { angle: -clamped, duration: 0.42, ease: 'sine.inOut' },
+      );
+      let dir = 1;
+      for (const peak of peaks) {
+        timeline.to(state, { angle: dir * peak, duration: 0.78, ease: 'sine.inOut' });
+        dir = -dir;
+      }
+      timeline.to(state, { angle: 0, duration: 0.5, ease: 'power2.out' });
+    }, root);
+    durationSec = timeline?.duration() ?? 0;
+    elapsedSec = 0;
+    active = durationSec > 0;
+    timeline?.totalTime(0, true);
+    root.setAttribute('data-swing-gsap', 'true');
+    emit();
+  };
+
+  const dispose = scope.own(() => {
+    disposed = true;
+    pendingAmp = null;
+    amplitude = 0;
+    clearTimeline();
+    state.angle = 0;
+    root.removeAttribute('data-swing-gsap');
+  });
+
+  return {
+    get angle(): number {
+      return state.angle;
+    },
+    start(amp = 11): void {
+      buildPendulum(amp);
+    },
+    pushHigher(): void {
+      buildPendulum(Math.min(26, Math.max(15, amplitude + 7)));
+    },
+    stop(): void {
+      amplitude = 0;
+      pendingAmp = null;
+      if (!gsap || !motionOn() || disposed || Math.abs(state.angle) < 0.05) {
+        clearTimeline();
+        state.angle = 0;
+        emit();
+        return;
+      }
+      const startAngle = state.angle;
+      clearTimeline();
+      context = gsap.context(() => {
+        timeline = gsap!.timeline({ paused: true });
+        timeline.fromTo(
+          state,
+          { angle: startAngle },
+          { angle: 0, duration: 0.4, ease: 'power2.out' },
+        );
+      }, root);
+      durationSec = timeline?.duration() ?? 0.4;
+      elapsedSec = 0;
+      active = durationSec > 0;
+      timeline?.totalTime(0, true);
+      emit();
+    },
+    tick(dtMs: number): void {
+      if (!active || !timeline || disposed) return;
+      if (!motionOn()) {
+        clearTimeline();
+        amplitude = 0;
+        state.angle = 0;
+        emit();
+        return;
+      }
+      elapsedSec += Math.max(0, Math.min(100, dtMs)) / 1000;
+      const clampedT = Math.min(elapsedSec, durationSec);
+      timeline.totalTime(clampedT, true);
+      emit();
+      if (elapsedSec >= durationSec) {
+        clearTimeline();
+        amplitude = 0;
+        state.angle = 0;
+        emit();
+      }
+    },
+    dispose,
+  };
+}

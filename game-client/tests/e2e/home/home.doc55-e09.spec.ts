@@ -7,7 +7,7 @@ import type { SubmitActionsRequest } from '../../../../shared/save/playProtocol'
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import { leaveHome, visitFromTown } from '../domains/portals';
 import {
-  SUB, closeAllDialogs, coinsOf, createCharacter, currentCharacterId, dismissGuide, goHomeZone, listProfiles,
+  SUB, closeAllDialogs, coinsOf, createCharacter, currentCharacterId, dismissGuide, expectInvariant, goHomeZone, listProfiles,
   loginAccount, newIpadContext, openParentCenter, outfitOf, ownedItemsOf, parentTab, passStartGate, readEconomy,
   readSave, registerAccount, reloadAndContinue, saveUntil, swipeTouch, tapHomeProp, waitForSceneCameraSettled,
 } from '../helpers';
@@ -260,8 +260,7 @@ async function dropAppliedResponse(page: Page) {
     expect(checked.request().postDataJSON().ids).toContain(sent[0]);
     expect((await checked.json()).receipts).toContainEqual(expect.objectContaining({ id: sent[0], kind: 'action', status: 'applied' }));
     await saveUntil(page, s => s.settings?.sound === next);
-    await page.waitForTimeout(1500);
-    expect(sent).toHaveLength(1);
+    await expectInvariant(page, () => { expect(sent).toHaveLength(1); }, { durationMs: 1500 });
   } finally {
     await page.unroute(ACTIONS, handler);
   }
@@ -490,8 +489,7 @@ test.describe('55 号 T10（E09）双设备并发、服饰互斥、权威资产�
       expect(confirmations).toBe(7);
       expect(takeovers).toBe(3);
       expect(new Set(sends).size).toBe(7);
-      await page.waitForTimeout(1500);
-      expect(sends).toHaveLength(7);
+      await expectInvariant(page, () => { expect(sends).toHaveLength(7); }, { durationMs: 1500 });
       expect((await readEconomy(page)).coins).toBe(60);
     });
   });

@@ -21,7 +21,7 @@ export function openPetPlay(game: Game, onClose?: () => void, initialMode: PetPl
   let mode: PetPlayMode = initialMode;
   let tier: Tier = adaptiveLevelOf(game.s.progress.mastery, 'mini_games');
   let startedAt = Date.now();
-  let flipTimer: number | null = null;
+  let flipCancel: (() => void) | null = null;
   let retries = 0;
   let order: number[];
   let deck: number[];
@@ -39,7 +39,7 @@ export function openPetPlay(game: Game, onClose?: () => void, initialMode: PetPl
   let pending = false;
   let message: 'match' | 'retry' | '';
   const reset = (quest?: typeof bound) => {
-    if (flipTimer !== null) { window.clearTimeout(flipTimer); flipTimer = null; }
+    if (flipCancel) { flipCancel(); flipCancel = null; }
     bound = quest;
     roundId = makeId('petplay');
     tier = quest ? quest.step.tier : adaptiveLevelOf(game.s.progress.mastery, 'mini_games');
@@ -116,9 +116,9 @@ export function openPetPlay(game: Game, onClose?: () => void, initialMode: PetPl
       mode === 'pairs' ? [h('p', null, panel.label('Turn over two cards.', '翻开两张卡，找一样的图案。')),
         h('div', { class: 'play-tray row wrap' }, ...deck.map((toy, index) => {
           const open = matched.has(index) || shown.includes(index);
-          return h('button', { type: 'button', class: `mini-tile memory-item${matched.has(index) ? ' is-matched' : ''}`, disabled: done || open || flipTimer !== null,
+          return h('button', { type: 'button', class: `mini-tile memory-item${matched.has(index) ? ' is-matched' : ''}`, disabled: done || open || flipCancel !== null,
             'aria-label': open ? TOYS[toy][1] : `Card ${index + 1} / 第 ${index + 1} 张卡`, onclick: () => {
-              if (flipTimer !== null) return;
+              if (flipCancel !== null) return;
               if (shown.length === 2) shown = [];
               shown.push(index);
               message = '';
@@ -133,12 +133,12 @@ export function openPetPlay(game: Game, onClose?: () => void, initialMode: PetPl
                   retries += 1;
                   message = 'retry';
                   // 翻错 0.8s 后自动翻回，彻底删掉「翻回去」按钮
-                  flipTimer = window.setTimeout(() => {
-                    flipTimer = null;
+                  flipCancel = panel.scope.after(800, () => {
+                    flipCancel = null;
                     shown = [];
                     message = '';
                     if (panel.body.isConnected) panel.draw();
-                  }, 800);
+                  });
                 }
               }
               panel.draw();

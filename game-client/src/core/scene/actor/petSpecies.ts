@@ -26,7 +26,7 @@ export const PET_SPECIES_GAIT: Readonly<Record<PetKind, SpeciesGait>> = {
 
 /**
  * 宠物画布（100×100）上 1 个世界单位占多少画布单位——与 ui/scene/worldActorNode 的 PET_ACTOR_SCALE 同值。
- * 步幅、抬脚按世界单位定义（animals 表的 distance / lift、PET_SPECIES_GAIT），画到腿上是画布单位，两边换算都用这一个数；
+* 步幅、抬脚按世界单位定义（PET_FAMILIES_V2_PROFILES 的 distance / lift、PET_SPECIES_GAIT），画到腿上是画布单位，两边换算都用这一个数；
  * core 不依赖 ui，所以这里单独写一份，doc54Motion 的测试钉住它与 PET_ACTOR_SCALE 相等。
  */
 export const PET_CANVAS_UNITS_PER_WORLD = 0.54;

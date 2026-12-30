@@ -15,7 +15,7 @@ import '../../../src/styles/base.css';
 import '../../../src/styles/scenes.css';
 import { loadContentFromNetwork } from '../../../src/core/content';
 import { bindFashionSamples } from '../../dynamic-visual/scenarios/fashionSamples';
-import { mountMotionLab } from '../../../src/ui/scene/movement/motionLab';
+import { motionLabViewOf, mountMotionLab } from '../../../src/ui/scene/movement/motionLab';
 
 const app = document.getElementById('app') as HTMLElement;
 const status = document.getElementById('lab-status') as HTMLElement;
@@ -32,7 +32,8 @@ async function boot(): Promise<void> {
     const base = new URL('../', window.location.href).href;
     const content = await loadContentFromNetwork(base);
     bindFashionSamples(content);
-    mountMotionLab(app, content);
+    const initialView = motionLabViewOf(window.location.search, 'sandbox');
+    mountMotionLab(app, content, { initialView });
     document.documentElement.dataset.lab = 'ready';
   } catch (error) {
     fail(error);

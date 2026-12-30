@@ -4,7 +4,7 @@ import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import { MARKET_SKU_SLOT_MAP, MARKET_STATIONS } from '../../../src/core/scene/supermarket/marketCatalog';
 import { payWalletExact } from './checkout';
 import { SEWING_DRAWER } from '../../../src/core/inventory/shopCatalog';
-import { closeAllDialogs, closeCelebrations, dismissNotice, expect, readEconomy, swipeTouch, waitForSceneCameraSettled } from '../helpers';
+import { closeAllDialogs, closeCelebrations, dismissNotice, expect, readEconomy, swipeTouch, waitAnimationFrames, waitForSceneCameraSettled } from '../helpers';
 
 /** Pan using the same scene gesture as a player. The target is a world coordinate, not a click. */
 export async function panMarketTo(page: Page, x: number, y: number): Promise<void> {
@@ -312,9 +312,8 @@ export async function openMarketCounterMenu(page: Page): Promise<void> {
 
 /** 第一次走完「小屋 → 小镇 → 超市」会弹「获得新贴纸」的庆祝弹窗（43 号 H20），盖着时下面的场景不响应点击；进店后先收掉 */
 export async function dismissRouteSticker(page: Page): Promise<void> {
-  // 45 号等待审计：保留的固定窗口。只有「第一次走到」才会弹，用例事先不知道这次算不算第一次，
-  // 没有「等它出现 / 等它不出现」的可判定条件；400 毫秒是给庆祝弹窗挂上来的宽限，不随机器倍率放大
-  await page.waitForTimeout(400);
+  // 只有「第一次走到」才会弹庆祝弹窗，给浏览器若干真实渲染帧（至少 400ms）让可能触发的庆祝弹窗挂载，再统一收掉
+  await waitAnimationFrames(page, 4, 400);
   await closeCelebrations(page);
 }
 

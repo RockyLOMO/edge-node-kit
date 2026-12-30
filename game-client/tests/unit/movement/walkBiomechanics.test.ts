@@ -1,9 +1,9 @@
+import { PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { expect, it } from 'vitest';
 import { build2DNavGrid } from '../../../src/core/home/roomNav';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
 import { PlayerWalker } from '../../../src/core/scene/movement/actorMovement';
 import { animalPose } from '../../../src/core/scene/movement/animalSolver';
-import { animals } from '../../../src/core/scene/movement/actorMotion';
 import { PET_CANVAS_UNITS_PER_WORLD } from '../../../src/core/scene/actor/petSpecies';
 import { GAIT_SPECS, armDriveOf, armPoseOf, type ArmRigRest } from '../../../src/core/scene/movement/gait';
 import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../../src/core/scene/navigation/spatialAnchors';
@@ -83,7 +83,7 @@ it('行走时由大臂带动小臂整体摆动且小臂肘角恒定不独立甩�
   expect(sideSvg).toContain('class="rig-sleeve"');
 });
 
-it('步行节奏舒缓自然且上下走与水平走保持2.5D透视等速与均衡摆幅', () => {
+it('步行节奏舒缓自然且上下走与水平走屏幕等速，手臂保持均衡摆幅', () => {
   const stepsPerSec = ACTOR_WALK_SPEED / GAIT_SPECS.walk.stride;
   expect(stepsPerSec).toBeGreaterThanOrEqual(1.8);
   expect(stepsPerSec).toBeLessThanOrEqual(2.5);
@@ -107,8 +107,8 @@ it('步行节奏舒缓自然且上下走与水平走保持2.5D透视等速与均
   }
   const dx = horiz.pos.x - 100;
   const dy = vert.pos.y - 100;
-  expect(dy / dx).toBeGreaterThanOrEqual(0.74);
-  expect(dy / dx).toBeLessThanOrEqual(0.84);
+  expect(dy / dx).toBeCloseTo(1, 8);
+  expect(dx).toBeCloseTo(ACTOR_WALK_SPEED / 2, 6);
 
   // 正面与背面行走在 2.5D 俯仰视角下具有清晰可见的整臂摆动投影，而非 ~1px 死垂
   for (const facing of ['down', 'up'] as const) {
@@ -144,13 +144,23 @@ it('四物种宠物在全相位走跑下腿爪躯干与尾巴零分裂且带完�
       for (let i = 0; i < 32; i++) {
         const pose = animalPose(species, { kind, phase: i / 32, blend: 1, species, time: i * 0.05 }, 1);
         // 爪的前后摆幅 = 该档 profile 的支撑期地面行程（distance × stance / PET_CANVAS_UNITS_PER_WORLD，57 号 T11：支撑爪不滑步），
-        // 以行程中点为对称；没有 profile 时就是 animals 表的原始行程（够不够得着由 rig 装进 state.profile 的行程和摆幅上限管）。
+        // 以行程中点为对称；没有 profile 时就是 PET_FAMILIES_V2_PROFILES 表的原始行程（够不够得着由 rig 装进 state.profile 的行程和摆幅上限管）。
         // 以前这里是 ≤ 10.5 的定值（旧 solver 的 halfTravel ≤ 9.8）
-        const profile = animals[species][+(kind === 'run')];
+        const profile = PET_FAMILIES_V2_PROFILES[species][+(kind === 'run')];
         for (const foot of pose.feet) {
-          const stanceTravel = (profile.distance * profile.feet.find((f) => f.index === foot.index)!.stance) / PET_CANVAS_UNITS_PER_WORLD;
-          expect(Math.abs(foot.forward), `${species}:${kind}:${i} forward`).toBeLessThanOrEqual(stanceTravel / 2 + 1e-9);
-          expect(foot.height, `${species}:${kind}:${i} lift`).toBeLessThanOrEqual(9.5);
+          const timing = profile.feet.find(f => f.index === foot.index)!;
+          const q = (i / 32 - timing.at + 1) % 1;
+          const travel = profile.distance * timing.stance / PET_CANVAS_UNITS_PER_WORLD;
+          if (q < timing.stance) {
+            expect(foot.forward).toBeCloseTo(travel * (.5 - q / timing.stance), 8);
+            expect(foot.height).toBe(0);
+          } else {
+            const flying = species === 'rabbit' && pose.lift > 0;
+            const extension = flying ? (kind === 'run' ? 6.5 : 4.5) : 0;
+            expect(Math.abs(foot.forward)).toBeLessThanOrEqual(travel / 2 + extension + 1e-9);
+            expect(foot.height).toBeGreaterThanOrEqual(0);
+            expect(foot.height).toBeLessThanOrEqual(profile.lift / PET_CANVAS_UNITS_PER_WORLD + (flying ? .7 * pose.lift : 0) + 1e-9);
+          }
         }
       }
     }

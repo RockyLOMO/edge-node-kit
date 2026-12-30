@@ -19,7 +19,11 @@ test('同页离线十分钟，百次设置与反复拿放只在重连后提交�
   test.setTimeout(scaledTimeout('TEST_TOTAL', 1_200_000));
   const start = await home(page);
   await goHomeZone(page, 'bedroom');
-  const button = page.locator('[data-hud="sound"]');
+  // 声音开关现行入口在齿轮 ⚙️ 设置弹框（d4377240 起 HUD 移除 data-hud="sound"）；
+  // 在线先打开弹框加载模块，避免离线动态 import 拉不到 chunk。
+  await page.locator('[data-hud="parent"]').tap();
+  const button = page.locator('[data-setting="sound"]');
+  await expect(button).toBeVisible();
   const toy = page.locator('[data-scene-item="bi_teddy_1"]');
   const box = page.locator('[data-bedroom-toybox="true"]');
   const count = box.locator('text');
@@ -38,7 +42,11 @@ test('同页离线十分钟，百次设置与反复拿放只在重连后提交�
     for (let index = 0; index < 101; index++) {
       await button.tap();
       await expect(button).toHaveAttribute('aria-label', index % 2 ? /声音：开/ : /声音：关/);
+      await expect(button).toHaveAttribute('aria-pressed', index % 2 ? 'true' : 'false');
     }
+    await closeAllDialogs(page);
+    await expect(page.locator('[data-settings-modal]')).toHaveCount(0);
+    await expect(page.locator('.room-editor')).toBeVisible();
     for (let index = 0; index < 10; index++) {
       if (index > 0) {
         await tapWhenClear(page, box, { message: '离线取回小熊时玩具箱被遮挡' });
@@ -88,11 +96,14 @@ test('离线页被关闭后，新页只能在联网选角后恢复服务器确�
   test.setTimeout(scaledTimeout('TEST_TOTAL', 240_000));
   const before = await home(page);
   const id = String(before.profile?.characterId);
+  await page.locator('[data-hud="parent"]').tap();
+  const sound = page.locator('[data-setting="sound"]');
+  await expect(sound).toBeVisible();
   await context.setOffline(true);
   try {
-    const sound = page.locator('[data-hud="sound"]');
     await sound.tap();
     await expect(sound).toHaveAttribute('aria-label', /声音：关/);
+    await expect(sound).toHaveAttribute('aria-pressed', 'false');
     await page.close({ runBeforeUnload: false });
   } finally { await context.setOffline(false); }
   const replacement = await context.newPage();

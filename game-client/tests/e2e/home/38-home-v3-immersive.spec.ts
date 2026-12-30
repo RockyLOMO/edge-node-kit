@@ -16,6 +16,7 @@ import {
   createCharacter,
   expect,
   expectHealthyPage,
+  expectInvariant,
   goHomeZone,
   gotoScene,
   reloadAndContinue,
@@ -276,10 +277,15 @@ test.describe('iPad Air 完整卧室 V3 互动闭环、持久化与语音验证�
     await page.mouse.down();
     await page.mouse.move(point.x + 55, point.y - 12, { steps: 6 });
     await page.mouse.up();
-    // 真实时间语义：拖拽松手后给镜头几帧结算时间再读坐标（这是测量窗口，不是技术等待）
-    await page.waitForTimeout(180);
+    // 拖拽松手后在真实帧窗口内确认镜头未漂移
+    await expectInvariant(
+      page,
+      async () => {
+        expect(Math.abs((await readViewBoxX()) - camBeforeBall)).toBeLessThan(6);
+      },
+      { durationMs: 180 },
+    );
     const camAfterBall = await readViewBoxX();
-    expect(Math.abs(camAfterBall - camBeforeBall)).toBeLessThan(6);
 
     // 拖空白顶部区域（非物品）验证镜头平滑移动
     const svgBox = await until(() => page.locator('.room-stage .room-svg').boundingBox(), '房间画布的框没有出来');
@@ -287,7 +293,7 @@ test.describe('iPad Air 完整卧室 V3 互动闭环、持久化与语音验证�
     await page.mouse.down();
     await page.mouse.move(svgBox.x + svgBox.width * 0.35, svgBox.y + svgBox.height * 0.35, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(250); // 同上：读镜头前的测量窗口
+    await waitForHomeCameraSettled(page);
     const camAfterPan = await readViewBoxX();
     expect(Math.abs(camAfterPan - camAfterBall)).toBeGreaterThan(35);
 

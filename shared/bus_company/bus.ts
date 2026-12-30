@@ -183,8 +183,8 @@ function busRoute(
 
 /** 48 §4.1 的两条循环线路（站序与车辆归属和 busContracts.ts 的 BUS_ROUTE_SEEDS / BUS_FLEET_SEEDS 一致） */
 export const BUS_ROUTES: readonly BusRouteDef[] = [
-  busRoute('bus_1', 'Town Loop', '生活环线', ['bus_magic', 'bus_market', 'bus_park', 'bus_bank', 'bus_plaza'], ['bus_101', 'bus_102'], 26_755),
-  busRoute('bus_2', 'Home Loop', '居民通勤', ['bus_home_s', 'bus_company', 'bus_home_e', 'bus_plaza', 'bus_market'], ['bus_201', 'bus_202'], 30_378),
+  busRoute('bus_1', 'Town Loop', '生活环线', ['bus_magic', 'bus_market', 'bus_park', 'bus_bank', 'bus_plaza'], ['bus_101', 'bus_102'], 26_543),
+  busRoute('bus_2', 'Home Loop', '居民通勤', ['bus_home_s', 'bus_company', 'bus_home_e', 'bus_plaza', 'bus_market'], ['bus_201', 'bus_202'], 29_898),
 ];
 
 export const BUS_ROUTE_IDS: readonly BusRouteId[] = BUS_ROUTES.map((r) => r.id);
@@ -193,7 +193,7 @@ const BUS_ROUTE_MAP: Readonly<Record<BusRouteId, BusRouteDef>> = Object.fromEntr
   BUS_ROUTES.map((r) => [r.id, r]),
 ) as Record<BusRouteId, BusRouteDef>;
 
-/** 每条线路一整圈的最短合法用时（毫秒）：bus_1 = 103s + 5×8s = 143s；bus_2 = 117s + 5×8s = 157s（无阻碍实际约 180s / 197s） */
+/** 每条线路一整圈的最短合法用时（毫秒）：bus_1 = 103s + 5×8s = 143s；bus_2 = 115s + 5×8s = 155s（无阻碍实际约 181s / 200s） */
 export const BUS_DRIVER_MIN_LOOP_MS: Readonly<Record<BusRouteId, number>> = Object.fromEntries(
   BUS_ROUTES.map((r) => [r.id, r.minLoopMs]),
 ) as Record<BusRouteId, number>;

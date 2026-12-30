@@ -9,6 +9,7 @@ import {
   expectNoHorizontalScroll,
   openApp,
   test,
+  waitAnimationFrames,
   waitForHomeCameraSettled,
 } from '../helpers';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
@@ -30,7 +31,7 @@ test.describe('49 号小屋步态、双击跑与宠物回归（1180×820）', ()
     const rightX = box!.x + box!.width * 0.72;
     const floorY = box!.y + box!.height * 0.72;
     await page.mouse.click(rightX, floorY);
-    await page.waitForTimeout(350);
+    await waitAnimationFrames(page, 6, 350);
 
     // 拖动镜头（大位移）不应触发误走路，且镜头平滑移动
     await page.mouse.move(box!.x + box!.width * 0.6, box!.y + box!.height * 0.5);
@@ -40,10 +41,8 @@ test.describe('49 号小屋步态、双击跑与宠物回归（1180×820）', ()
 
     // 双击左侧地面：人物转向左侧并保持人物节点完整可见
     const leftX = box!.x + box!.width * 0.25;
-    await page.mouse.click(leftX, floorY);
-    await page.waitForTimeout(90);
-    await page.mouse.click(leftX, floorY);
-    await page.waitForTimeout(350);
+    await page.mouse.dblclick(leftX, floorY, { delay: 90 });
+    await waitAnimationFrames(page, 6, 350);
 
     const player = page.locator('[data-entity="player"], .room-character.is-player').first();
     await expect(player).toBeVisible();

@@ -14,7 +14,7 @@ import { SUPERMARKET_ITEMS } from '../../../src/core/inventory/shopCatalog';
 import { MarketDoors } from '../../../src/core/scene/supermarket/marketDoors';
 import { OccupancyManager } from '../../../src/core/scene/navigation/spatialAnchors';
 import { buildMarketEntityNav, buildMarketEntityRegistry, MARKET_MAP_ID } from '../../../src/core/scene/supermarket/marketCatalog';
-import { MARKET_VISITORS } from '../../../src/core/scene/actor/npcSchedules';
+import { startShoppers } from './marketShopperFixture';
 import {
   MARKET_SHELF_CAPACITY,
   MARKET_SHELF_STATIONS,
@@ -688,14 +688,15 @@ describe('66 号 Sam 实景补货与来访顾客拿取', () => {
     const warehouseStocks = fullRecord(0); // Sam 不会补货，单独观察顾客拿取
     const totalShelf = (): number => Object.values(shelfStocks).reduce((sum, value) => sum + value, 0);
     const initialTotal = totalShelf();
-    withMarketFixture({ shelfStocks, warehouseStocks, startLocalSecond: 8 * 3600 + 5 }, (fix) => {
-      const endVisit = fix.world.beginMarketVisit(1, (preset) => preset === MARKET_VISITORS.presets[0], fix.now, 42);
+    withMarketFixture({ shelfStocks, warehouseStocks, startLocalSecond: 10 * 3600 + 7 * 60 }, (fix) => {
+      const start = fix.now;
+      const { end: endVisit } = startShoppers({ world: fix.world, now: start });
       try {
         const visitors = (): string[] => fix.world.visitorsNow(MARKET_MAP_ID, fix.now);
         let takeAt: { x: number; y: number; anchor: string; skuBefore: Record<string, number> } | null = null;
         let taker: string | null = null;
         let guard = 0;
-        while (fix.now < DAY0 + 8 * 3600 * 1000 + 65_000 && guard++ < 2500 && fix.changed === 0) {
+        while (fix.now < start + 60_000 && guard++ < 2500 && fix.changed === 0) {
           const before = { ...shelfStocks };
           fix.advance(STEP_MS);
           if (fix.changed > 0) {
@@ -721,18 +722,17 @@ describe('66 号 Sam 实景补货与来访顾客拿取', () => {
           }
         }
         expect(takeAt).not.toBeNull();
-        expect(taker).not.toBeNull();
+        expect(taker).toBe('rue');
 
         // 同一访客仍停在同一展柜（同一到站）期间，不再重复拿第二件
         let guardSameStop = 0;
-        while (fix.now < DAY0 + 8 * 3600 * 1000 + 80_000 && guardSameStop++ < 400) {
+        while (fix.now < start + 75_000 && guardSameStop++ < 400) {
           const p = fix.world.placement(taker!, fix.now);
           if (!p || p.kind !== 'act' || p.leg.kind !== 'act' || p.leg.at.anchorId !== takeAt!.anchor) break;
           fix.advance(STEP_MS);
         }
-        // 如果离开后到了下一站又拿，那是另一次到站接触，允许 changed 增加；但同一站期间不再增
-        expect(fix.changed).toBeGreaterThanOrEqual(1);
-        expect(totalShelf()).toBeLessThanOrEqual(initialTotal - 1);
+        expect(fix.changed).toBe(1);
+        expect(totalShelf()).toBe(initialTotal - 1);
         expect(fix.shelfStocks[takeAt!.skuBefore ? Object.keys(takeAt!.skuBefore)[0]! : 'apple']).toBeDefined();
       } finally {
         endVisit();

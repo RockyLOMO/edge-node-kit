@@ -13,7 +13,7 @@ import { machineName, mergeReports, recoverLocalLease, retryParts, retryWorkPlan
 import { builtArtifact, runBuildStepsWithCache } from './build-cache.mjs';
 import { mergeCaptureWithRetry } from './capture-merge.mjs';
 import { DEFAULT_TEST_CONCURRENCY, batchEnvOverrides, batchRunDirFor, earlyExitArgs, jobCommands, jobEnvironment, quarantineArgs, selectorArgs, shardEnvOverrides, shardRunDirFor } from './commands.mjs';
-import { evidenceKey, executionContext, inspectMachineEnvironment, readEarlierReport, readValidEvidence, reportRoot, retryMismatch, saveEvidence, writeReport, aggregateVisualInspection, collectDynamicCaptures, dynamicVisualCoverageProblems, isReviewPending } from './evidence.mjs';
+import { evidenceKey, executionContext, inspectMachineEnvironment, pruneReports, readEarlierReport, readValidEvidence, reportRoot, retryMismatch, saveEvidence, writeReport, aggregateVisualInspection, collectDynamicCaptures, dynamicVisualCoverageProblems, isReviewPending } from './evidence.mjs';
 import { fingerprint, git, worktreeChanges } from './git.mjs';
 import { createPlan } from './impact.mjs';
 import { validateVerificationOptions, verificationPlanLabel } from './verify-options.mjs';
@@ -268,7 +268,9 @@ async function main() {
     if (!/^[A-Za-z0-9._-]{1,80}$/.test(supplied)) throw new Error('XW_VERIFY_RUN_ID must be a safe short id');
     return supplied;
   })();
-  const runDir = join(reportRoot(plan), runId);
+  const reportsDir = reportRoot(plan);
+  pruneReports(reportsDir, { exclude: [runId] });
+  const runDir = join(reportsDir, runId);
   mkdirSync(runDir, { recursive: true });
   const reportPath = join(runDir, 'report.json');
   const startedAt = new Date().toISOString();

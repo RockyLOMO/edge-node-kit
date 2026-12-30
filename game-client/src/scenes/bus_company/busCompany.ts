@@ -93,7 +93,8 @@ import {
 import { economyGateway, isEconomyOnline, renderEconomyRetryBar, renderOfflineEconomyBanner } from '../../storage/economyGateway';
 import { bilingual } from '../../ui/education/bilingual';
 import { h, mount, svgNode } from '../../ui/dom';
-import { candyBtn, celebrate, motionOn, flyCoinsFrom, hasOpenModal, onModalChange, openModal, toast, type ModalHandle } from '../../ui/feedback';
+import { candyBtn, motionOn, flyCoinsFrom, hasOpenModal, onModalChange, openModal, toast, type ModalHandle } from '../../ui/feedback';
+import { triggerCelebration } from '../../ui/motion/celebration';
 import { LandscapeViewportController, clientDeltaToLogical } from '../../ui/interaction/landscapeViewport';
 import { focusPointCamera2D, focusZoneCamera2D, zoneForCamera2D } from '../../ui/interaction/sceneCamera';
 import { arbitratePointerGesture } from '../../ui/scene/interaction/gestureArbiter';
@@ -409,7 +410,7 @@ function openPassOffers(ctx: CounterContext): void {
     ctx.setCard(detail.card);
     pending = null;
     game.audio.fanfare();
-    celebrate();
+    triggerCelebration();
     ctx.say('clerk-correct');
     notice = bilingual(
       `${detail.ridesAdded} rides added! Your bus card has ${detail.card.rides} ${detail.card.rides === 1 ? 'ride' : 'rides'} left.`,
@@ -580,7 +581,7 @@ function openTicketCounter(ctx: CounterContext, task: BusClerkTaskState): void {
       return;
     }
     game.audio.fanfare();
-    celebrate();
+    triggerCelebration();
     flyCoinsFrom(body, 5);
     ctx.say('clerk-correct');
     handle.close();

@@ -1,4 +1,5 @@
 import { GAIT_LINES, WALK_A_LITTLE, OUT_OF_BREATH } from '../../../src/core/voice/movement.mjs';
+import { POLLINATOR_LINES, POLLINATOR_VOICE_FEATURE, POLLINATOR_VOICE_SCENE, pollinatorSpeechId } from '../../../src/core/voice/pollinator.mjs';
 /**
  * 统一语音目录（src/core/voice-catalog.mjs）的单测：
  * 1. 结构（id / 文本 / tier / kind / 排序）；
@@ -158,7 +159,8 @@ describe('语音目录结构', () => {
     // + 20（52 号 T12 美容院三岗位 L1/L2/L3 学习提示可复用句框与动词片段）
     // − 95（66 号：只有复数形式的服饰名不再加冠词 a，去掉 107 段「a X」「a X!」；16 款紧身裤装改名 fitted…、
     //   新增 4 款 relaxed…：旧名 −48、新名 +60；净 −107 − 48 + 60）
-    expect(fragments.length).toBe(1395);
+    // 74 号新增 24 款服饰，商品名及拼句片段净增 116。
+    expect(fragments.length).toBe(1523);
     for (let n = 0; n <= 100; n++) {
       expect(byId.get(`num-${n}`)).toMatchObject({ text: NUMBER_WORDS[n], category: 'number', tier: 1, kind: 'fragment' });
       expect(byId.get(`num-${n}-q`)).toMatchObject({ text: `${NUMBER_WORDS[n]}?`, category: 'number', tier: 1, kind: 'fragment' });
@@ -243,7 +245,7 @@ describe('已入库的音频不改名', () => {
     // 这 608 段是第二批及 Doc 40、43 号 H12、47 号增量加入的，文件名不能和基础片段重名（重名会让旧音频被换掉内容）
     const first = new Set(spoken.map((clip) => clip.key));
     const added = entries.filter((e) => e.tier === 2 && e.kind === 'fragment');
-    expect(added.length).toBe(1188); // 608 + 48 号公交的 8 段拼句片段 + 52–55 号外观目录扩充的 647 段 + 52 号 T12 的 20 段 − 66 号复数服饰名去冠词等净减的 95 段
+    expect(added.length).toBe(1316); // 608 + 48 号公交的 8 段拼句片段 + 52–55 号外观目录扩充的 647 段 + 52 号 T12 的 20 段 − 66 号复数服饰名去冠词等净减的 95 段 + 74 号 116 段 + 直筒 4 分 / 长裤新增 12 段
     for (const e of added) expect(first.has(e.id), `${e.id} 和基础片段重名`).toBe(false);
   });
 
@@ -787,10 +789,15 @@ describe('对拍：任务步骤与居民台词', () => {
         unique.add(en);
       }
     }
-    // 62 处里有两处重复（Make a fruit salad. / Put your pet on the bed.），目录里按文本去重后是 60 条
-    expect(halves).toBe(62);
-    expect(unique.size).toBe(60);
-    expect(entries.filter((e) => e.category === 'quest').length).toBe(60);
+    // 原 62 处加四个街区故事 9 句，仍有两处重复（Make a fruit salad. / Put your pet on the bed.），目录里按文本去重后是 69 条
+    expect(halves).toBe(71);
+    expect(unique.size).toBe(69);
+    // 4 句与其他场景共用同一个音频文件。目录内只保留一个物理分类。
+    const dedicated = entries.filter(e => e.category === 'quest');
+    expect(dedicated).toHaveLength(65);
+    const shared = [...unique].filter(en => byId.get(expectPlan(en)[0])?.category !== 'quest');
+    expect(shared).toHaveLength(4);
+    expect(dedicated.length + shared.length).toBe(unique.size);
   });
 
   it('每个居民都有一句固定台词；内容里登记了英文问候的居民，问候语本身也有语音（43 号：敲门 / 当面打招呼读的就是它）', () => {
@@ -1516,5 +1523,40 @@ describe('对拍：天气英语（core/scene/weatherWords.ts + shared/weather/we
     expect(missingPlans(prompts)).toEqual([]);
     const beautyFragments = entries.filter((e) => e.id.startsWith('fr-beauty-'));
     expect(beautyFragments.length).toBeLessThanOrEqual(25);
+  });
+});
+
+describe('对拍：花间蝴蝶与蜜蜂点击朗读（garden/pollinator，小屋院子与小镇共用）', () => {
+  it('每种昆虫 3 句自然完整英文观察句，逻辑 speechId、显式 clipId 与按文本 plan 完全一致', () => {
+    const expectedClips: string[] = [];
+    const expectedSpeeches: string[] = [];
+    for (const species of ['bee', 'butterfly'] as const) {
+      const lines = POLLINATOR_LINES[species];
+      expect(lines).toHaveLength(3);
+      for (const line of lines) {
+        const speechId = pollinatorSpeechId(line.id);
+        expectedClips.push(line.clipId);
+        expectedSpeeches.push(speechId);
+        expect(plan(line.en), line.en).toEqual([line.clipId]);
+        expect(byId.get(line.clipId)).toMatchObject({ text: line.en, kind: 'sentence', tier: 1 });
+        const speech = catalog.speech(speechId);
+        expect(speech, speechId).toMatchObject({ scene: POLLINATOR_VOICE_SCENE, feature: POLLINATOR_VOICE_FEATURE, text: line.en });
+        expect(speech?.clips).toEqual([line.clipId]);
+      }
+    }
+    const scope = catalog.scope({ scene: POLLINATOR_VOICE_SCENE, feature: POLLINATOR_VOICE_FEATURE });
+    expect(scope.clips).toEqual([...expectedClips].sort());
+    expect(scope.speechIds).toEqual([...expectedSpeeches].sort());
+  });
+
+  it('新增的 6 段物理片段在 maisie（Azure 主声音）账本/清单/磁盘上全部 ready（不依赖设备 speechSynthesis 兜底）', () => {
+    for (const lines of Object.values(POLLINATOR_LINES)) {
+      for (const line of lines) {
+        const asset = content.assets.get(`voice.maisie.${line.clipId}`);
+        expect(asset, line.clipId).toMatchObject({ status: 'ready', voice: 'maisie' });
+        expect(asset?.bytes ?? 0).toBeGreaterThan(1500);
+        expect(existsSync(`${VOICE_ROOT}maisie/${line.clipId}.mp3`), `maisie/${line.clipId}.mp3`).toBe(true);
+      }
+    }
   });
 });

@@ -38,6 +38,7 @@ import {
   tapHomeProp,
   tapWhenClear,
   test,
+  waitAnimationFrames,
   waitForSceneCameraSettled,
 } from '../helpers';
 import { whenSettled } from '../domains/fixture';
@@ -66,7 +67,7 @@ async function dismissUpperModals(page: Page): Promise<void> {
     const btn = top.locator('.modal-actions button, .modal-header button').first();
     if (await btn.isVisible().catch(() => false)) await btn.click();
     else await page.keyboard.press('Escape');
-    await page.waitForTimeout(100);
+    await expect(top).toBeHidden({ timeout: scaledTimeout('UI_READY', 3_000) }).catch(() => waitAnimationFrames(page, 3));
   }
 }
 

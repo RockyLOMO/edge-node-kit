@@ -7,7 +7,7 @@ import type { CaseDef, FrameSample, RunContext, ScenarioAdapter } from '../../dy
 import {
   MARKET_LIFE_ADAPTER, MARKET_LIFE_DEPENDENCIES, MARKET_LIFE_SCENARIO, MARKET_LIFE_SPEC,
 } from '../../dynamic-visual/scenarios/doc65MarketLife.js';
-import { expect, test } from '../helpers';
+import { expect, test, waitAnimationFrames } from '../helpers';
 import { VisualRun, checkFrameArtifacts, dynamicVisualSelectionFor, repoRootOf, selectShard, visualInputFingerprint } from '../domains/dynamicVisual';
 import { autoVerdictProblems } from '../domains/dynamicVisualVerdict';
 import { openScene } from '../domains/fixture';
@@ -179,7 +179,7 @@ test('65 号候选推车帧间隔与固定图元 @supermarket @market-performanc
         return spot;
       }, { timeout: scaledTimeout('ACTOR_ARRIVED') }).not.toBeNull();
       await page.touchscreen.tap(spot!.x, spot!.y);
-      await page.waitForTimeout(4900);
+      await waitAnimationFrames(page, 6, 4900);
     }
   })();
   const [metrics] = await Promise.all([capture, movement]);

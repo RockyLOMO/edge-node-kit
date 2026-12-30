@@ -33,7 +33,7 @@ import {
 } from '../domains/dynamicVisual';
 import { LabGarmentPageAdapter } from '../domains/labGarmentAdapter';
 import { openScene } from '../domains/fixture';
-import { expect, test } from '../helpers';
+import { expect, expectInvariant, test, waitAnimationFrames } from '../helpers';
 
 test.setTimeout(scaledTimeout('TEST_TOTAL', 480_000));
 
@@ -166,14 +166,20 @@ test('55 号 T24：起步 / 停步 / 转向 / 坐起 / 持物 / 叠穿真实动�
     // 1) 停步静止：四向同时挂载，连续观察期间 DOM writes === 0、SVG rebuilds 不增长
     await bridge.setView({ facing: null, zoom: 2, focus: '全身', overlay: '关闭' });
     const idleA = await readTelemetry();
-    await page.waitForTimeout(180);
+    await expectInvariant(
+      page,
+      async () => {
+        const cur = await readTelemetry();
+        expect(cur.svgRebuilds, `${bodyType} stop idle svgRebuilds`).toBe(idleA.svgRebuilds);
+        expect(cur.totalDomWrites, `${bodyType} stop idle totalDomWrites === idleA`).toBe(idleA.totalDomWrites);
+      },
+      { durationMs: 180 },
+    );
     const idleB = await readTelemetry();
-    expect(idleB.svgRebuilds, `${bodyType} stop idle svgRebuilds`).toBe(idleA.svgRebuilds);
-    expect(idleB.totalDomWrites, `${bodyType} stop idle totalDomWrites === idleA`).toBe(idleA.totalDomWrites);
 
     // 2) 起步 & 四向运动：连续播放并读取 down/right/up/left 视图，只改 transform/d，不触发任何 SVG 重建
     await bridge.setPlaying(true);
-    await page.waitForTimeout(180);
+    await waitAnimationFrames(page, 6, 180);
     for (const facing of ['down', 'right', 'up', 'left'] as const) {
       const liveRead = await bridge.read(facing, {
         points: {
@@ -191,9 +197,14 @@ test('55 号 T24：起步 / 停步 / 转向 / 坐起 / 持物 / 叠穿真实动�
     await bridge.setPlaying(false);
     await bridge.seek(0);
     const stoppedA = await readTelemetry();
-    await page.waitForTimeout(150);
-    const stoppedB = await readTelemetry();
-    expect(stoppedB.totalDomWrites, `${bodyType} 停步稳态零写入`).toBe(stoppedA.totalDomWrites);
+    await expectInvariant(
+      page,
+      async () => {
+        const cur = await readTelemetry();
+        expect(cur.totalDomWrites, `${bodyType} 停步稳态零写入`).toBe(stoppedA.totalDomWrites);
+      },
+      { durationMs: 150 },
+    );
 
     // 4) 坐下态 + 起身回走 + 持物与叠穿（魔杖 + 双肩包 + 外衣压内搭）
     await bridge.setView({ facing: 'down', zoom: 2, focus: '全身', overlay: '关闭' });

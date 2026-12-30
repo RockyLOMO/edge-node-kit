@@ -1,38 +1,23 @@
-import { animals, type ActorGaitState, type ContactProfile } from './actorMotion';
+import { petMotionProfile, type ActorGaitState, type ContactProfile } from './actorMotion';
+import { solvePetFamilyPose, type PetGaitSolverMode, type PetPoseExtras } from './petGaitFamilies';
+import { pawStride } from './motionProfile';
 import type { PetKind } from '../../types';
 import { PET_CANVAS_UNITS_PER_WORLD } from '../actor/petSpecies';
 import { createQuadrupedTorsoMatrix, transformQuadrupedSocket, type QuadrupedTorsoMatrix } from './biomechanics';
 
-/**
- * 摆动期的位置曲线 swingEase(u)，u ∈ [0, 1]：0 → 1，两端速度为 0（落地 / 离地那一瞬爪不往前窜），中间是匀速的平顶：
- * 前 SWING_EASE 段速度按平滑步进升到峰值，中段恒定，末段对称降回 0；峰值速度 = 平均的 1 / (1 − SWING_EASE) 倍（0.2 → 1.25 倍，
- * 平滑步进是 1.5 倍）。行程变成真实步幅后，摆动中段抬到最高的爪离肩 / 髋挂点只剩几个画布单位（兔快跳的前爪 8.2 抬起量对
- * 12.9 的挂点高度），爪从挂点正下方经过时腿方向角的变化率 = 水平速度 / 垂直距离，平滑步进的峰值会让它在一帧里转过 25° 以上
- * （D07 关节角相邻帧 ≤ 25°）；平顶把峰值压下来，总位移不变、两端仍然柔和。
- */
-const SWING_EASE = 0.2;
-function swingEase(u: number): number {
-  if (u <= 0) return 0;
-  if (u >= 1) return 1;
-  const peak = 1 / (1 - SWING_EASE);
-  if (u < SWING_EASE) {
-    const x = u / SWING_EASE;
-    return peak * SWING_EASE * (x * x * x - (x * x * x * x) / 2);
-  }
-  if (u > 1 - SWING_EASE) {
-    const y = (1 - u) / SWING_EASE;
-    return 1 - peak * SWING_EASE * (y * y * y - (y * y * y * y) / 2);
-  }
-  return peak * (SWING_EASE / 2 + u - SWING_EASE);
+/** 躯干起伏放大系数（兔 1.12、其它 1.32）：animalPose 起伏曲线与正/背面腿长余量上界共用同一来源 */
+export function animalBobScale(kind: PetKind): number {
+  return kind === 'rabbit' ? 1.12 : 1.32;
 }
 
-export function animalPose(kind: PetKind, state: ActorGaitState, weight: number) {
+export function animalPose(kind: PetKind, state: ActorGaitState, weight: number): AnimalPose {
   const run = state.kind === 'run';
-  const profile = state.profile ?? animals[kind][+run];
+  const profile = petMotionProfile(kind, state);
   const actionAnim = state.actionAnim;
   if (actionAnim && actionAnim !== 'run' && !(kind === 'duck' && (state.swimming || actionAnim === 'swim'))) {
     return solveAnimalActionPose(kind, actionAnim, profile, state, weight);
   }
+  if (state.petSolver === 'families-v2') return solvePetFamilyPose(kind, state, weight, profile);
   const t = state.phase;
   const theta = t * Math.PI * 2;
   const swim = kind === 'duck' && state.swimming;
@@ -45,7 +30,7 @@ export function animalPose(kind: PetKind, state: ActorGaitState, weight: number)
   const wave = Math.sin(theta);
   const rabbit = kind === 'rabbit';
   const duck = kind === 'duck';
-  const bobScale = rabbit ? 1.12 : 1.32;
+  const bobScale = animalBobScale(kind);
   const lift =
     (swim
       ? 0.65 * wave
@@ -80,25 +65,14 @@ export function animalPose(kind: PetKind, state: ActorGaitState, weight: number)
     scaleX: 1 + stretch - 0.022 * compression,
     scaleY: 1 + 0.035 * compression,
     feet: profile.feet.map((foot) => {
-      const q = (t - foot.at + 1) % 1;
-      const u = Math.max(0, (q - foot.stance) / (1 - foot.stance));
-      const swing = Math.sin(Math.PI * u);
+      const { q, u, swing, forward } = pawStride(t, foot, profile.distance);
       const swingArc = Math.pow(Math.max(0, swing), 1.18);
-      // 支撑期的行程 = 根在同一时段走的地面路程：ActorMotionController.advance 让相位每周期走 profile.distance 个世界单位，
-      // 一只爪撑地占 foot.stance 个周期，根就走了 distance × stance；爪要钉在地面上的同一点，相对身体就得正好后退这么远，
-      // 换成画布单位是 × PET_CANVAS_UNITS_PER_WORLD。以行程中点为 0：落地 +行程/2，线性退到离地 −行程/2；
-      // 摆动期用 swingEase 从 −行程/2 回到 +行程/2（接缝连续，和支撑期两端对得上）。以前这里是 2·halfTravel（≤ 15 画布单位）
-      // 的定值，和根的行程（狗走 36 × 0.65 / 0.54 ≈ 43）对不上，所以爪在地上滑。
-      const stanceTravel = (profile.distance * foot.stance) / PET_CANVAS_UNITS_PER_WORLD;
-      const forward = swim
-        ? 5.5 * Math.cos(2 * Math.PI * q)
-        : stanceTravel * (u > 0 ? swingEase(u) - 0.5 : 0.5 - q / foot.stance);
       const height = swim
         ? 2 * Math.sin(2 * Math.PI * q)
         : Math.min(maxFootLift, (profile.lift / PET_CANVAS_UNITS_PER_WORLD) * 0.86) * swingArc;
       return {
         index: foot.index,
-        forward: forward * weight,
+        forward: (swim ? 5.5 * Math.cos(2 * Math.PI * q) : forward) * weight,
         height: height * weight,
         pitch: weight * swing * (duck ? 16 : 11) * (1 - 2 * u),
       };
@@ -106,7 +80,7 @@ export function animalPose(kind: PetKind, state: ActorGaitState, weight: number)
   };
 }
 
-export type AnimalPose = ReturnType<typeof animalPose>;
+export type AnimalPose = ReturnType<typeof solveAnimalActionPose> & Partial<PetPoseExtras>;
 
 /** 54 号 T16：35 项宠物专属行为的统一骨骼姿态解算（与步态共用 ActorMotionController 单一时钟，不另起 CSS 位移循环） */
 function solveAnimalActionPose(
@@ -281,6 +255,11 @@ const IK_REACH_SLACK = 0.35;
 /** 落地 / 离地时踝到挂点的距离最多到可达半径的这一比例：留余量，腿不贴着钳制边伸直 */
 export const PET_LEG_REACH_MARGIN = 0.95;
 
+/** 单腿安全可达圆半径（画布单位）：在 IK maxReach（2·bone − IK_REACH_SLACK）内再留 PET_LEG_REACH_MARGIN 余量 */
+export function petLegSafeRadius(boneLength: number): number {
+  return PET_LEG_REACH_MARGIN * (2 * boneLength - IK_REACH_SLACK);
+}
+
 /**
  * 一只爪在侧视里的静止几何（画布单位）= animalRig 从 data-origin / data-socket / data-bone / data-ankle-off 读出的那几个数：
  * 爪心 (x, y)、躯干内的肩 / 髋挂点 (sx, sy)、单段骨长 bone、踝在爪心上方 ankleOff。
@@ -322,8 +301,11 @@ export function petLegReach(
   kind: PetKind,
   run: boolean,
   legs: readonly PetLegRest[],
-  profile: ContactProfile = animals[kind][+run],
+  initialProfile?: ContactProfile,
+  mode: PetGaitSolverMode = 'legacy',
 ): PetLegReach {
+  const gait: ActorGaitState = { kind: run ? 'run' : 'walk', phase: 0, blend: 1, species: kind, petSolver: mode, profile: initialProfile };
+  const profile = petMotionProfile(kind, gait);
   const half: number[] = [];
   const stance: number[] = [];
   let limit = Infinity;
@@ -335,12 +317,13 @@ export function petLegReach(
       continue;
     }
     stance[leg.index] = foot.stance;
-    const radius = PET_LEG_REACH_MARGIN * (2 * leg.bone - IK_REACH_SLACK);
+    const radius = petLegSafeRadius(leg.bone);
     let reach = Infinity;
     // 落地：爪心在最前 sx + 半程；离地：在最后 sx − 半程。挂点自己随躯干俯仰 / 缩放相对静止位置横移了 socket.x − sx，
     // 爪心是绕静止的 sx 摆的，所以这段横移要按方向从可达的横向余量里扣掉
     for (const [phase, dir] of [[foot.at, 1], [(foot.at + foot.stance) % 1, -1]] as const) {
-      const torso = animalSideTorso(animalPose(kind, { kind: run ? 'run' : 'walk', phase, blend: 1, species: kind, profile }, 1));
+      gait.phase = phase;
+      const torso = animalSideTorso(animalPose(kind, gait, 1));
       const socket = transformQuadrupedSocket(torso, leg.sx, leg.sy);
       const dy = leg.y - leg.ankleOff - socket.y;
       const dx = Math.sqrt(Math.max(0, radius * radius - dy * dy));

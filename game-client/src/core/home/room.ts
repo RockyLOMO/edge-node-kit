@@ -8,9 +8,9 @@
  * 40 单位布局格由注册表派生（homeStarterLayout.buildHomeNavGrid）——只有一个方向，不再两处各记一份。
  */
 import type { FurnitureDef, PlacedFurniture } from '../types';
-import { homeBuiltInPlacementShapes, homeFurnitureTransform } from '../scene/home/homeEntities';
-import { overlaps } from '../scene/navigation/collision';
-import type { ResolvedWorldShape } from '../scene/navigation/entityGeometry';
+import { homeBuiltInPlacementShapes, homeFurnitureGeometryDef, homeFurnitureInstance, homeFurnitureTransform } from '../scene/home/homeEntities';
+import { resolveEntityGeometry, type GeometryDef, type ResolvedWorldShape } from '../scene/navigation/entityGeometry';
+import { entityPlacementShapes, shapesIntersect } from '../scene/navigation/placementVolume';
 import { CELL, COLS, FLOOR_ROWS, GARDEN, GARDEN_MIN_COL, ROOM_H, ROOM_W, WALL_ROWS, normalizeRotation, sizeOf, type BuiltInFootprint } from '../scene/home/homeLayout';
 
 // 叶子模块里的布局常量 / 格位表 / 院子几何：对外仍然是 `core/room` 的导出
@@ -195,6 +195,7 @@ export const HOME_KEEP_CLEAR: readonly BuiltInFootprint[] = [
   { id: 'keep:pet-house-door', blocksNav: false, minX: 45, maxX: 46, minY: 0, maxY: 4 },
   { id: 'keep:fountain', blocksNav: false, minX: 41, maxX: 44, minY: 5, maxY: 6 },
   { id: 'keep:bench', blocksNav: false, minX: 37, maxX: 39, minY: 3, maxY: 6 },
+  { id: 'keep:swing', blocksNav: false, minX: 45, maxX: 47, minY: 3, maxY: 5 },
 ];
 
 /** 明确能摆在院子里的东西（宠物垫、食盆、花盆、帐篷、滑梯、隧道这类不怕雨淋或本来就是户外的）；其余家具只能留在室内 */
@@ -272,9 +273,31 @@ function hitsBuiltInPlacement(cell: string, isWall: boolean, isRug: boolean): bo
   for (const builtIn of homeBuiltInPlacementShapes()) {
     if (builtIn.wall !== isWall) continue;
     if (isRug && !builtIn.solid) continue;
-    for (const s of builtIn.shapes) if (overlaps(shape, s)) return true;
+    if (shapesIntersect([shape], builtIn.shapes)) return true;
   }
   return false;
+}
+
+/** 候选家具的解析摆放形状是否与任何内置设施或其他已摆家具的实际体积重叠（根源防重叠） */
+/** 家具摆放体积是纯函数几何：只由 (furnitureId, x, y, rotation) 决定，与实例 id 无关。findFreeSpot / canPlace 会在同一次扫描里反复求值同一批坐标，这里做有界纯缓存避免重复做多边形变换。 */
+const furnitureGeomDefCache = new WeakMap<FurnitureDef, GeometryDef>();
+const placementShapesCache = new Map<string, readonly ResolvedWorldShape[]>();
+const MAX_PLACEMENT_SHAPES_CACHE = 16384;
+
+function resolvedFurniturePlacementShapes(def: FurnitureDef, x: number, y: number, rotation: number): readonly ResolvedWorldShape[] {
+  const key = `${def.id}|${x}|${y}|${rotation}`;
+  const cached = placementShapesCache.get(key);
+  if (cached) return cached;
+  let geomDef = furnitureGeomDefCache.get(def);
+  if (!geomDef) {
+    geomDef = homeFurnitureGeometryDef(def);
+    furnitureGeomDefCache.set(def, geomDef);
+  }
+  const inst = homeFurnitureInstance(def, { instanceId: '__placement__', furnitureId: def.id, x, y, rotation, z: 0, state: {}, placedAt: 0 });
+  const shapes = entityPlacementShapes(resolveEntityGeometry(geomDef, inst));
+  if (placementShapesCache.size >= MAX_PLACEMENT_SHAPES_CACHE) placementShapesCache.clear();
+  placementShapesCache.set(key, shapes);
+  return shapes;
 }
 
 function isWindowCell(cell: string): boolean {
@@ -322,6 +345,13 @@ export function canPlace(
   }
   // 57 号 §4-4：家具不能压在站在地板上的角色脚下（被拒绝的摆放走原来的「这里放不下」反馈，不挪人）
   if (actors && actors.length && !def.wall && placementHitsActor(def, x, y, rot, actors)) return false;
+  const candShapes = !def.wall && def.layer !== 'rug' ? resolvedFurniturePlacementShapes(def, x, y, rot) : null;
+  if (checkBuiltIns && candShapes) {
+    for (const builtIn of homeBuiltInPlacementShapes()) {
+      if (builtIn.wall) continue;
+      if (shapesIntersect(candShapes, builtIn.shapes)) return false;
+    }
+  }
   for (const p of placed) {
     if (p.instanceId === ignoreId) continue;
     const other = defs.get(p.furnitureId);
@@ -329,6 +359,7 @@ export function canPlace(
     if (!!other.wall !== !!def.wall) continue;
     if ((other.layer === 'rug') !== (def.layer === 'rug')) continue;
     for (const c of cellsOf(other, p.x, p.y, p.rotation)) if (mine.has(c)) return false;
+    if (candShapes && shapesIntersect(candShapes, resolvedFurniturePlacementShapes(other, p.x, p.y, p.rotation))) return false;
   }
   return true;
 }

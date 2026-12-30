@@ -9,6 +9,7 @@ import type { Scene } from '../../ui/shell';
 import { h, mount } from '../../ui/dom';
 import { bilingual } from '../../ui/education/bilingual';
 import { candyBtn, closeModal, openModal, showSuccessToast, toast } from '../../ui/feedback';
+import { SceneScope } from '../../ui/scope';
 import { artNode } from '../../ui/rendering/art';
 import { coinIcon, hintBubble, priceTag, sceneHint, tabBar } from '../../ui/kit';
 import { openStarPhone } from '../../activities/phone/starPhone';
@@ -21,6 +22,7 @@ type Cat = Good['kind'];
 export function shopScene(game: Game): Scene {
   const c = () => game.content;
   let root: HTMLElement | null = null;
+  let sceneScope = new SceneScope();
   let cat: Cat = 'furniture';
   const off = game.subscribe(() => draw());
 
@@ -126,7 +128,7 @@ export function shopScene(game: Game): Scene {
       },
       afford
         ? { label: '继续逛逛', variant: 'cream' }
-        : { label: '📱 打开手机看心愿', variant: 'pink', onClick: () => window.setTimeout(() => openStarPhone(game, { initialTab: 'messages' }), 150) },
+        : { label: '📱 打开手机看心愿', variant: 'pink', onClick: () => { sceneScope.after(150, () => openStarPhone(game, { initialTab: 'messages' })); } },
     ]);
   };
 
@@ -140,9 +142,15 @@ export function shopScene(game: Game): Scene {
       return;
     }
     const host = h('div');
+    let cashierView: Cashier | null = null;
     const handle = openModal({
       title: 'Help at checkout · 帮忙收银', titleContent: label('Help at checkout', '帮忙收银'),
-      kind: 'activity', className: 'modal-wide', content: host, actions: [], onClose: () => game.voice.stop(),
+      kind: 'activity', className: 'modal-wide', content: host, actions: [],
+      onClose: () => {
+        cashierView?.dispose();
+        cashierView = null;
+        game.voice.stop();
+      },
     });
     const active = () => root?.isConnected && handle.el.isConnected && generation === game.sessionGeneration;
     let pending = false;
@@ -170,9 +178,10 @@ export function shopScene(game: Game): Scene {
         { label: label('Later', '稍后再来') },
       ]);
     };
-    new Cashier(game, task, {
+    cashierView = new Cashier(game, task, {
       onDone: submit, onSkip: handle.close, skipLabel: label('Skip', '不算了'), confirmLabel: label('Confirm', '算好了！'),
-    }).mount(host);
+    });
+    cashierView.mount(host);
   };
 
   const draw = (): void => {
@@ -214,10 +223,13 @@ export function shopScene(game: Game): Scene {
 
   return {
     mount(view) {
+      sceneScope.dispose();
+      sceneScope = new SceneScope();
       root = view;
       draw();
     },
     unmount() {
+      sceneScope.dispose();
       off();
       root = null;
     },

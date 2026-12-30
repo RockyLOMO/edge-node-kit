@@ -6,8 +6,8 @@
  * - 顶部右上方为角色随身装备快捷栏（钱包仅显示图标、点击展开随身钱包浮层，星光手机带未读角标与来信抖动）；
  * - 未拥有或未实现的装备（如未来背包）不展示空槽位；
  * - 去掉常驻星星数值、去掉顶部独立心愿板入口（心愿板唯一入口在星光手机内）；
- * - 齿轮 ⚙️ 是全场景唯一家长中心入口（点按直接进入家长验证），不得出现两个齿轮或重复旧锁入口；
- * - 保留声音开关与魔法相册/贴纸图鉴等儿童可触达功能。
+ * - 齿轮 ⚙️ 是全场景唯一设置与家长中心入口（直接打开游戏内可滚动大弹框，声音开关与界面设置免验证即点即用，家长中心页签内验证）；
+ * - 保留魔法相册/贴纸图鉴等儿童可触达功能。
  */
 import type { Game } from '../game';
 import type { SceneId } from '../core/types';
@@ -31,6 +31,7 @@ import { phoneNotificationStore } from './phone/phoneNotificationStore';
 import { hasActiveMapOverview, openMapOverviewModal } from './scene/navigation/mapOverview';
 import { renderSceneStatusSlot } from './scene/sceneStatusSlot';
 import { mountGameFps } from './scene/platform/gameFps';
+import { resetCelebration } from './motion/celebration';
 import { mountStaminaBar, setMovementSpeaker } from './scene/movement/movementFeedback';
 import { SceneScope } from './scope';
 
@@ -64,8 +65,6 @@ function hudButton(icon: string, label: string, text: Child, onClick: () => void
     text ? h('span', { class: 'hud-btn-text' }, text) : null,
   ) as HTMLButtonElement;
 }
-
-const soundLabel = (on: boolean): string => (on ? '声音：开（点一下关掉）' : '声音：关（点一下打开）');
 
 let lastPaintedCoins: number | null = null;
 let hudExitInterceptor: (() => boolean | void) | null = null;
@@ -127,17 +126,6 @@ function paintHud(game: Game, hud: HTMLElement): void {
     if (badge) {
       badge.textContent = carriedCount > 99 ? '99+' : String(carriedCount);
       badge.hidden = carriedCount <= 0;
-    }
-  }
-
-  const sound = hud.querySelector<HTMLButtonElement>('[data-hud="sound"]');
-  if (sound) {
-    const on = s.settings.sound;
-    const label = soundLabel(on);
-    if (sound.getAttribute('aria-label') !== label) {
-      sound.setAttribute('aria-label', label);
-      sound.title = label;
-      sound.querySelector('.hud-ico')?.replaceWith(svgNode(renderIconSVG(on ? 'sound' : 'mute', 24), { class: 'hud-ico', 'aria-hidden': 'true' }));
     }
   }
 
@@ -264,12 +252,6 @@ export function renderHud(game: Game, sceneId: ShellScene, statusEl?: HTMLElemen
   const isImmersive =
     sceneId === 'home' || sceneId === 'supermarket' || sceneId === 'bank' || sceneId === 'town' || sceneId === 'bus_company' || sceneId === 'boutique';
 
-  const soundOn = (): boolean => game.s.settings.sound;
-  const sound = hudButton(soundOn() ? 'sound' : 'mute', soundLabel(soundOn()), '', () =>
-    void game.do({ type: 'setSettings', patch: { sound: !soundOn() } }),
-  );
-  sound.setAttribute('data-hud', 'sound');
-
   // 全屏切换图标（§2.2：由用户激活触发，支持退出/降级提示）
   const fsBtn = h(
     'button',
@@ -289,7 +271,7 @@ export function renderHud(game: Game, sceneId: ShellScene, statusEl?: HTMLElemen
     fullscreenController.isActive() ? '🗗' : '⛶',
   ) as HTMLButtonElement;
 
-  // 唯一家长中心入口：齿轮 ⚙️ 点按直接进入家长验证，不出现第二个齿轮或旧锁图标
+  // 唯一设置与家长中心入口：齿轮 ⚙️ 直接在当前游戏界面弹出带滚动条的大设置框（声音开关免验证，家长中心页签内验证）
   const parentGear = h(
     'button',
     {
@@ -297,11 +279,11 @@ export function renderHud(game: Game, sceneId: ShellScene, statusEl?: HTMLElemen
       class: 'icon-pill-btn hud-btn parent-btn hud-parent-gear',
       'data-hud': 'parent',
       'data-parent-gear': 'true',
-      title: 'Parent Center 家长中心',
-      'aria-label': '家长中心',
+      title: 'Settings 设置与家长中心',
+      'aria-label': '设置与家长中心',
       onclick: () => {
         game.audio.click();
-        void game.go('parent');
+        void import('../scenes/platform/parent').then((m) => m.openSettingsModal(game));
       },
     },
     h('span', { class: 'hud-gear-ico', 'aria-hidden': 'true' }, '⚙️'),
@@ -362,7 +344,6 @@ export function renderHud(game: Game, sceneId: ShellScene, statusEl?: HTMLElemen
       h(
         'div',
         { class: 'hud-actions' },
-        sound,
         parentGear,
       ),
     ),
@@ -658,8 +639,9 @@ export function mountScene(
     phoneNotificationStore.setActiveCharacter(game.s.profile.characterId, isStarPhoneRinging(game));
   }
   const hudScope = new SceneScope();
+  hudScope.own(resetCelebration);
   bindDesignViewportVars(hudScope);
-  mountGameFps(hudScope, game, sceneId);
+  mountGameFps(hudScope, game, sceneId, { reportable: sceneId !== 'parent' });
   const statusSlot = renderSceneStatusSlot(() => (game.hasProfile ? game.s.settings.languageMode : 'en-zh'));
   const main = h('main', { class: 'scene' });
   const view = h('div', { class: 'view game-stage' });

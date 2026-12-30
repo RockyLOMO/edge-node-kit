@@ -8,6 +8,7 @@ import { addIngredient, addTopping, isFinished, newSession, progressOf, removeTo
 import { h, mount } from '../../ui/dom';
 import { bilingual } from '../../ui/education/bilingual';
 import { toast } from '../../ui/feedback';
+import { SceneScope } from '../../ui/scope';
 import { renderFoodSVG, renderIngredientSVG } from '../../renderers/kitchen/food';
 
 export interface KitchenOptions {
@@ -45,7 +46,7 @@ export class Kitchen {
   /** 当前这一份甜品的制作进度（只读） */
   readonly session: CookSession;
   private busy: 'stir' | 'bake' | null = null;
-  private timers: number[] = [];
+  private readonly scope = new SceneScope();
   private def: RecipeDef;
   private destroyed = false;
   private finishing = false;
@@ -70,7 +71,7 @@ export class Kitchen {
 
   destroy(): void {
     this.destroyed = true;
-    this.timers.forEach((t) => window.clearTimeout(t));
+    this.scope.dispose();
   }
 
   private async ready(): Promise<void> {
@@ -95,7 +96,7 @@ export class Kitchen {
   }
 
   private later(fn: () => void, ms: number): void {
-    this.timers.push(window.setTimeout(fn, ms));
+    this.scope.after(ms, fn);
   }
 
   private add(id: string): void {

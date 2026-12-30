@@ -1,74 +1,65 @@
 /**
- * 69 号心愿/任务类补充进度意图（startQuest / skipQuest / skipQuestStep / rotateWishes）。
+ * 心愿/任务类补充进度意图（startQuest / completeActivity / skipQuest / skipQuestStep / rotateWishes）。
  *
- * 参照 game-client/src/core/rules.ts:883–916 同口径，但只信任服务端内容目录与当前角色存档：
+ * 参照 game-client/src/core/rules.ts 同口径，但只信任服务端内容目录与当前角色存档：
  * - startQuest 必须命中服务端目录模板并通过 canStart 校验，步骤进度只由服务端按
- *   已完成父模板 choiceOf 的相同步骤前缀推导（默认 0），绝不信任客户端事件、完成标志或额外金额；
+ *   已完成父模板 choiceOf 的相同步骤语义前缀推导（默认 0，忽略各模板各自 stepId/beatId 元数据），
+ *   绝不信任客户端事件、完成标志、stepId 或任意 doneSteps；
+ * - completeActivity 按 questId + stepIndex + mode + 当前权威地图核对当前活动步骤实例，
+ *   并用服务端 playActivities.validActivityProof 重算活动答案；过期 stepIndex、已结算实例、
+ *   错图、跨角色实例与重复 opId 一律拒绝且不重复推进/记账/发奖；
+ * - completeActivity / skipQuestStep 在推进前校验已存在的 stepId 与当前步一致，冲突一律拒绝，绝不靠无条件同步掩盖冲突；
  * - skipQuest / skipQuestStep 只作用于当前已接取且状态为 active 的合法任务，
  *   跳步额外要求 template.skippable 并严格校验 stepIndex 边界；
  * - rotateWishes 只递增心愿板轮换游标 wishCursor。
  * 校验失败一律抛 ProgressIntentError(INVALID_ACTION, 中文原因)；不支持的类型返回 false。
  */
+import {
+  commitQuestCursor,
+  completedBranchPrefixSteps,
+  storyDoneInFlags,
+  type BranchPrefixTemplateLike,
+} from '../../../../shared/education/questRules.ts';
 import type { ProgressIntent } from '../../../../shared/save/progressIntents.ts';
-import { gameContent, type GameContent } from './content.ts';
+import { PLAY_QUEST_SCENES, gameContent, type GameContent } from './content.ts';
 import { INVALID_ACTION, ProgressIntentError } from './errors.ts';
-import { bump, storyDone } from './progress.ts';
-import { canStart, settle, startQuestInternal } from './quests.ts';
-import { isRecord, newEntityId, type AnyRecord } from './state.ts';
+import { bump } from './progress.ts';
+import { validActivityProof, type PlayQuestMode } from './playActivities.ts';
+import { advanceQuest, canStart, draftOf, settle, startQuestInternal } from './quests.ts';
+import { assertSaveShape, isRecord, newEntityId, type AnyRecord } from './state.ts';
 
 function invalid(reason: string): never {
   throw new ProgressIntentError(INVALID_ACTION, reason);
 }
 
-function sameStep(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== typeof b) return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i += 1) if (!sameStep(a[i], b[i])) return false;
-    return true;
-  }
-  if (typeof a !== 'object') return false;
-  const left = a as AnyRecord;
-  const right = b as AnyRecord;
-  const keys = Object.keys(left);
-  if (keys.length !== Object.keys(right).length) return false;
-  for (const key of keys) {
-    if (!Object.prototype.hasOwnProperty.call(right, key) || !sameStep(left[key], right[key])) return false;
-  }
-  return true;
-}
-
 /**
  * 分支故事接取时，只从服务端目录推导"父故事已完成且模板以 choiceOf 指向本故事"的相同步骤前缀。
- * 前缀必须逐步与父模板相同，最多到子模板步骤数；无已完成父分支或步骤不同一律从 0 开始。
+ * 前缀比较忽略 stepId / beatId 元数据（各模板 stepId 不同不影响共同步骤前缀识别）；
+ * 候选父模板只走目录 choiceParents 反向索引（生产目录恒存在），不回退全量扫描模板。
  */
 function completedBranchPrefix(save: AnyRecord, template: AnyRecord, content: GameContent): number {
-  if (template.kind !== 'story') return 0;
   const targetId = String(template.id);
-  const targetSteps = Array.isArray(template.steps) ? template.steps : [];
-  if (!targetSteps.length) return 0;
-  let best = 0;
-  for (const parent of content.templates.values()) {
-    if (!parent || parent.id === targetId) continue;
-    if (!storyDone(save.progress, String(parent.id))) continue;
-    const choices: unknown[] = Array.isArray(parent.choiceOf) ? parent.choiceOf : [];
-    const references = choices.some(
-      (choice) => choice === targetId || (isRecord(choice) && choice.template === targetId),
-    );
-    if (!references) continue;
-    const parentSteps = Array.isArray(parent.steps) ? parent.steps : [];
-    let prefix = 0;
-    while (
-      prefix < parentSteps.length &&
-      prefix < targetSteps.length &&
-      sameStep(parentSteps[prefix], targetSteps[prefix])
-    ) {
-      prefix += 1;
-    }
-    if (prefix > best) best = prefix;
+  const candidateParents: BranchPrefixTemplateLike[] = [];
+  for (const id of content.questCatalog.choiceParents.get(targetId) ?? []) {
+    const parent = content.templates.get(id);
+    if (!parent) continue;
+    candidateParents.push({
+      id: String(parent.id),
+      kind: typeof parent.kind === 'string' ? parent.kind : undefined,
+      steps: parent.steps,
+      choiceOf: parent.choiceOf,
+    });
   }
-  return best;
+  const target: { id: string; kind?: string; steps?: unknown } = {
+    id: targetId,
+    kind: typeof template.kind === 'string' ? template.kind : undefined,
+    steps: template.steps,
+  };
+  return completedBranchPrefixSteps(
+    target,
+    candidateParents,
+    (id) => storyDoneInFlags(isRecord(save.progress) ? save.progress.storyFlags : undefined, id),
+  );
 }
 
 function findActiveQuest(save: AnyRecord, questId: unknown, templateCatalog: Map<string, AnyRecord>): {
@@ -84,10 +75,64 @@ function findActiveQuest(save: AnyRecord, questId: unknown, templateCatalog: Map
   return { quest, template };
 }
 
+function applyCompleteActivity(
+  save: AnyRecord,
+  action: Extract<ProgressIntent, { type: 'completeActivity' }>,
+  currentMap: string,
+  now: number,
+): boolean {
+  assertSaveShape(save, now);
+  if (typeof action.questId !== 'string' || !action.questId || !Number.isInteger(action.stepIndex) || typeof action.mode !== 'string' || !Array.isArray(action.values)) {
+    invalid('活动提交参数不合法');
+  }
+  const characterId = save.profile.characterId as string;
+  const quest = (save.quests as AnyRecord[]).find(
+    (item) =>
+      item &&
+      item.questId === action.questId &&
+      item.status === 'active' &&
+      (!Object.hasOwn(item, 'characterId') || item.characterId === characterId),
+  );
+  if (!quest) invalid('这局心愿已换了或不在进行中，请重新开始。');
+  const content = gameContent();
+  const draft = draftOf(quest, save, content);
+  const steps = draft?.steps ?? [];
+  const stepIndex = quest.stepIndex;
+  if (typeof stepIndex !== 'number' || stepIndex !== action.stepIndex) {
+    invalid('这局心愿已换了，请重新开始。');
+  }
+  const step = steps[stepIndex];
+  if (!step || step.type !== 'activity' || step.mode !== action.mode) {
+    invalid('这局心愿已换了，请重新开始。');
+  }
+  const rawStepId = step.stepId;
+  const stepId = typeof rawStepId === 'string' && rawStepId ? rawStepId : undefined;
+  if (quest.stepId !== undefined && quest.stepId !== stepId) {
+    invalid('这局心愿已换了，请重新开始。');
+  }
+  const expectedScene = PLAY_QUEST_SCENES[action.mode];
+  if (!expectedScene || currentMap !== expectedScene) {
+    invalid('只能在对应场景完成这个活动');
+  }
+  if (typeof step.mapId === 'string' && step.mapId && step.mapId !== currentMap) {
+    invalid('只能在对应场景完成这个活动');
+  }
+  const tier: 1 | 2 | 3 = step.tier === 2 ? 2 : step.tier === 3 ? 3 : 1;
+  const flower = typeof step.flower === 'string' ? step.flower : undefined;
+  if (!validActivityProof(action.mode as PlayQuestMode, tier, String(quest.questId), stepIndex, action.values, flower)) {
+    invalid('再看看心愿要求。');
+  }
+
+  advanceQuest(quest, save, content, { type: 'activity', mode: action.mode }, currentMap);
+  bump(save.progress, `activity.${action.mode}`);
+  settle(save, content, now, undefined, currentMap);
+  return true;
+}
+
 export function applyQuestIntent(
   save: AnyRecord,
   action: ProgressIntent,
-  _currentMap: string,
+  currentMap: string,
   now: number,
 ): boolean {
   switch (action.type) {
@@ -124,16 +169,20 @@ export function applyQuestIntent(
         }
         throw err;
       }
-      settle(save, content, now);
+      settle(save, content, now, undefined, currentMap);
       return true;
     }
+
+    case 'completeActivity':
+      return applyCompleteActivity(save, action, currentMap, now);
 
     case 'skipQuest': {
       if (!isRecord(save.progress)) invalid('存档进度数据不完整');
       const content = gameContent();
       const { quest } = findActiveQuest(save, action.questId, content.templates);
       quest.status = 'skipped';
-      settle(save, content, now);
+      delete quest.stepId;
+      settle(save, content, now, undefined, currentMap);
       return true;
     }
 
@@ -143,14 +192,21 @@ export function applyQuestIntent(
       const { quest, template } = findActiveQuest(save, action.questId, content.templates);
       if (!template.skippable) invalid('这一步不能跳过哦');
       const steps = Array.isArray(template.steps) ? template.steps : [];
-      const stepIndex = Number(quest.stepIndex);
-      if (!Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= steps.length) {
+      const stepIndex = quest.stepIndex;
+      if (typeof stepIndex !== 'number' || !Number.isInteger(stepIndex) || stepIndex < 0 || stepIndex >= steps.length) {
         invalid('当前任务步骤已经越过边界，无法跳过');
+      }
+      const currentStep: unknown = steps[stepIndex];
+      const rawStepId = isRecord(currentStep) ? currentStep.stepId : undefined;
+      const stepId = typeof rawStepId === 'string' && rawStepId ? rawStepId : undefined;
+      if (quest.stepId !== undefined && quest.stepId !== stepId) {
+        invalid('当前任务步骤与进度不一致，无法跳过');
       }
       quest.stepIndex = stepIndex + 1;
       quest.stepState = { done: [], flag: false };
+      commitQuestCursor(quest, steps);
       bump(save.progress, 'skippedSteps');
-      settle(save, content, now);
+      settle(save, content, now, undefined, currentMap);
       return true;
     }
 

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { readJson, transaction, writeJson } from '../agent/state.mjs';
+import { readJson, repoRuntimeForGitDir, transaction, writeJson } from '../agent/state.mjs';
 import { costsFromHistory, defaultSeconds, estimatePhases } from './estimate.mjs';
 import { git, nul, treeFingerprint, workspaceTree } from './git.mjs';
 
@@ -26,7 +26,7 @@ export function estimateTaskBudget(work, history, manual, { signature } = {}) {
     deferred: !manual && estimatedSeconds > taskLimitSeconds };
 }
 
-const pendingFile = (repoId) => join(repoId, 'agent-runtime', 'pending-regressions.json');
+const pendingFile = (repoId) => join(repoRuntimeForGitDir(repoId), 'pending-regressions.json');
 const readPending = async (repoId) => await readJson(pendingFile(repoId)) ?? {};
 const isPending = (record) => record.pending ?? !!record.items?.length;
 
@@ -94,7 +94,7 @@ export async function pendingBatch(root, base) {
 export async function pendingRegressions(plan, { add = false, batch = null } = {}) {
   if (!add && !batch) return summary(await readPending(plan.repoId), plan.workspaceFingerprint);
   const file = pendingFile(plan.repoId);
-  return transaction(join(plan.repoId, 'agent-runtime'), 'pending-regressions', async () => {
+  return transaction(repoRuntimeForGitDir(plan.repoId), 'pending-regressions', async () => {
     const records = await readPending(plan.repoId);
     const snapshot = workspaceTree(plan.root);
     if (treeFingerprint(snapshot.tree) !== plan.workspaceFingerprint) return summary(records, plan.workspaceFingerprint);

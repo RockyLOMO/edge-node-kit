@@ -32,7 +32,7 @@ const git = (cwd, ...args) => execFileSync('git', [
 
 function initRepo(t) {
   const root = mkdtempSync(join(tmpdir(), 'testhub-visual-'));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 150 }));
   git(root, 'init', '--quiet', '-b', 'main');
   return root;
 }

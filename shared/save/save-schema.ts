@@ -578,11 +578,13 @@ const QUEST = obj({
   params: dict(str(40), 20),
   seed: int(0, 4_294_967_295),
   stepIndex: int(0, 99),
+  // 74 号 §2C：当前活动步骤的稳定 stepId（活动步携带，终态省略；旧档缺省由服务端读档按模板顺序映射一次）
+  stepId: str(128, /^[A-Za-z0-9_.-]{1,128}$/),
   stepState: obj({ done: arr(str(40), 20), flag: bool }),
   cooked: arr(str(32), 20),
   status: en('active', 'completed', 'claimed', 'skipped'),
   createdAt: TS,
-});
+}, ['stepId']);
 const PHOTO = obj(
   {
     photoId: str(80),
@@ -595,13 +597,14 @@ const PHOTO = obj(
     look: LOOK,
     subjectName: NAME,
     stickers: arr(obj({ id: str(48), x: num(0, 1), y: num(0, 1), size: num(16, 200) }), 8),
+    /** SVG 快照：新拍照片动作必带；持久域相册索引只存元数据与可选 pngRef，重载后不带 svg */
     svg: str(600_000),
     /** 旧格式：图片内嵌在存档里 */
     pngDataUrl: str(5_600_000, /^data:image\/png;base64,[A-Za-z0-9+/=]+$/),
     /** 云存档：图片已经单独上传，这里只记它的 sha256 和字节数 */
     pngRef: obj({ sha256: str(64, SHA256_RE), bytes: int(1, MAX_PHOTO_BYTES) }),
   },
-  ['pngDataUrl', 'pngRef'],
+  ['svg', 'pngDataUrl', 'pngRef'],
 );
 const LEARNING = obj({
   characterId: ID,

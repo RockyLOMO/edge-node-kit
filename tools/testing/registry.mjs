@@ -5,8 +5,8 @@ export const ipadViewport = 'ipad-1180x820';
 // 48 号新增公交公司（bus_company），52 号新增星光美容院（hair_salon），70 号新增星光时尚馆（boutique），共 7 个 active 物理场景域
 export const activeDomains = ['home', 'town', 'supermarket', 'bank', 'bus_company', 'hair_salon', 'boutique'];
 const businessScopes = {
-  clock: 'core', service: 'core', movement: 'core', interaction: 'core', rendering: 'core',
-  navigation: 'core', actor: 'core', weather: 'core', kitchen: 'home', education: 'core',
+  architecture: 'core', clock: 'core', service: 'core', movement: 'core', interaction: 'core', rendering: 'core',
+  navigation: 'core', transit: 'core', actor: 'core', weather: 'core', kitchen: 'home', education: 'core',
   gm: 'platform', auth: 'platform', voice: 'platform', phone: 'platform',
   inventory: 'integration', economy: 'integration', save: 'integration',
 };
@@ -42,6 +42,7 @@ export const viteBuildInput = /^game-client\/vite\.config\.[cm]?[jt]s$/;
 
 const serviceVenues = ['supermarket', 'bank', 'bus_company', 'hair_salon', 'boutique'];
 const sceneCross = [
+  [/^game-client\/src\/(?:ui|core)\/scene\/transit\//, 'bus_company', 'town'],
   // Resident handbook, contact status and house signs read schedules without driving actor motion.
   [/^game-client\/src\/ui\/scene\/actor\/residentStatus\.ts$/, 'town'],
   [/\/(?:marketCommerce|marketSimulation)\.ts$/, 'home', 'integration', 'server'],
@@ -305,6 +306,10 @@ const moduleTests = [
   [/^tools\/testing\/quarantine\.json$/, /^tools\/testing\/tests\/verification\.test\.mjs$/],
   // 独立目录 test-hub/ 的源码变更触发它自己的全部 node:test 自测
   [/^test-hub\//, /^test-hub\/tests\/.*\.test\.mjs$/],
+  // 架构静态守卫不 import 业务源码，focused 模式下由源码/依赖/E2E 变更自动带出执行
+  [/^(?:game-client\/src\/|game-client\/package\.json$|game-client\/tsconfig(?:\.core)?\.json$|game-server\/src\/|shared\/)/,
+    /^game-client\/tests\/unit\/architecture\/(?:dependency-boundaries|layer-isolation|runtime-loops|render-and-svg-guard|deprecated-guard)\.test\.ts$/],
+  [/^game-client\/tests\/e2e\//, /^game-client\/tests\/unit\/architecture\/e2e-hygiene\.test\.ts$/],
   [shell, /\/(?:24-offline-shell|51-entry|home\/home)\.spec\.ts$/],
   [viteBuildInput, /^game-client\/tests\/e2e\/(?:(?:platform\/)?24-offline-shell|(?:auth\/)?51-entry|gm\/.*|gm-admin)\.spec\.ts$/],
   [browserHarnessInput, /(?:\/24-offline-shell\.spec\.ts$|\/35-https\.spec\.ts$|^tools\/testing\/tests\/dynamic-shards\.test\.mjs$)/],

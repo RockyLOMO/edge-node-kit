@@ -24,8 +24,10 @@ import type {
   ResolvedWorldShape,
 } from './navigation/entityGeometry';
 import { EntityGeometryRegistry } from './entityRegistry';
+import { findEntityPlacementOverlaps, type EntityPlacementOverlap } from './navigation/placementVolume';
 
 export { auditWorldEntityDefs, type EntityAuditReport } from './worldEntityDefs';
+export { findEntityPlacementOverlaps, type EntityPlacementOverlap } from './navigation/placementVolume';
 
 /** 一张地图的装配清单：定义 + 实例（带来源 / 已知近似说明）。各地图的 buildXxxEntityBuild() 返回它，审计按它逐行核对 */
 export interface EntityBuildManifest {
@@ -161,6 +163,8 @@ export interface EntityAudit {
   readonly rows: readonly EntityAuditRow[];
   readonly counters: EntityAuditCounters;
   readonly nav: EntityNavCoverage | null;
+  /** 仅在 opts.checkPlacementOverlaps 为真时填充，避免破坏已有快照字段比较 */
+  readonly placementOverlaps?: readonly EntityPlacementOverlap[];
 }
 
 export interface EntityAuditOptions {
@@ -174,6 +178,8 @@ export interface EntityAuditOptions {
   readonly worldTerrainRects?: readonly NavRect2D[];
   /** 导航格在实体占地之外多挡的边距（小镇 townPropNavRect 的 5） */
   readonly navPad?: number;
+  /** 是否同时核对活跃地面实心实体的摆放体积非重叠 */
+  readonly checkPlacementOverlaps?: boolean;
 }
 
 type WritableRow = {
@@ -561,6 +567,7 @@ export function auditEntityRegistry(registry: EntityGeometryRegistry, mapId: str
     byStatus[row.verification.status] += 1;
   }
 
+  const placementOverlaps = opts.checkPlacementOverlaps ? findEntityPlacementOverlaps(registry, mapId) : undefined;
   return {
     mapId,
     rows,
@@ -581,6 +588,7 @@ export function auditEntityRegistry(registry: EntityGeometryRegistry, mapId: str
       byStatus,
     },
     nav: navCoverage,
+    ...(placementOverlaps !== undefined ? { placementOverlaps } : {}),
   };
 }
 
@@ -596,6 +604,7 @@ export function isCleanAudit(audit: EntityAudit): boolean {
     c.unknownDefinitions === 0 &&
     c.unregisteredInstances === 0 &&
     c.byStatus.invalid === 0 &&
-    (audit.nav === null || audit.nav.unexplainedBlockedCells === 0)
+    (audit.nav === null || audit.nav.unexplainedBlockedCells === 0) &&
+    (audit.placementOverlaps === undefined || audit.placementOverlaps.length === 0)
   );
 }

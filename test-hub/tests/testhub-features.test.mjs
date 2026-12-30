@@ -144,10 +144,23 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
         workflow_runs: [{ id: 101, run_number: 7, status: 'completed', conclusion: 'success', created_at: '2026-12-25T10:00:00Z', updated_at: '2026-12-25T10:03:00Z', head_sha: 'a'.repeat(40), html_url: 'https://github.com/RockyLOMO/xiaowang/actions/runs/101' }],
       }), { status: 200, headers: { etag: '"dg1"' } });
     }
+    if (String(url).includes('/actions/workflows/deploy-game-dev.yml/runs')) {
+      return new Response(JSON.stringify({
+        workflow_runs: [{ id: 102, run_number: 5, status: 'completed', conclusion: 'success', event: 'workflow_dispatch', head_branch: 'main', display_title: 'Deploy game dev (feat/test-target)', created_at: '2026-12-25T11:00:00Z', updated_at: '2026-12-25T11:04:00Z', head_sha: 'b'.repeat(40), html_url: 'https://github.com/RockyLOMO/xiaowang/actions/runs/102' }],
+      }), { status: 200, headers: { etag: '"dgd1"' } });
+    }
     if (String(url).includes('/actions/workflows/deploy-test-hub.yml/runs')) {
       return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
     }
     return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200, headers: { etag: '"other"' } });
+  };
+  const releaseUrls = [];
+  const fakeReleaseFetch = async (url) => {
+    releaseUrls.push(String(url));
+    if (String(url).includes('4181')) {
+      return new Response(JSON.stringify({ version: 'c'.repeat(40), appVersion: 'app-dev-1' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ version: 'a'.repeat(40), appVersion: 'app-prod-1' }), { status: 200 });
   };
 
   const svc = await start({
@@ -155,7 +168,7 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
     agents: { 'pc-1': physToken, 'pc-2': gaToken },
     repos: { repo: { path: repoDir, profile: 'node' } },
     github: { weight: 0, owner: 'RockyLOMO', repo: 'xiaowang', token: ghToken, apiBase: 'https://api.github.test' },
-  }, { fetchImpl: fakeFetch });
+  }, { fetchImpl: fakeFetch, gameReleaseFetchImpl: fakeReleaseFetch, gameDevReleaseFetchImpl: fakeReleaseFetch });
 
   const base = 'http://127.0.0.1:' + svc.server.address().port;
   const agentSockets = [
@@ -310,8 +323,11 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
   assert.equal((await http('GET', '/api/runs', null)).status, 401);
   assert.equal((await http('POST', '/api/runs', viewerBasic, {})).status, 405);
 
-  // /api/status 带 GPU、deployments、hubInfo，且不含 token
-  await waitFor(() => deployCalls.length >= 2, 3000, 'deploy-status fetched').catch(() => {});
+  // /api/status 带 GPU、deployments、gameRelease、gameDevRelease、hubInfo，且不含 token
+  await waitFor(() => deployCalls.length >= 3, 3000, 'deploy-status fetched').catch(() => {});
+  await http('GET', '/api/status', viewerBasic); // 首轮触发 release 懒刷新
+  await waitFor(() => releaseUrls.some((u) => u.includes('4181')) && releaseUrls.some((u) => u.includes('4180')), 3000, 'release fetched').catch(() => {});
+  await new Promise((r) => setTimeout(r, 30));
   const vStatus = await (await http('GET', '/api/status', viewerBasic)).json();
   const pcStatus = vStatus.nodes.find((n) => n.machineId === 'pc-1');
   assert.equal(pcStatus.gpu.model, 'Intel UHD Graphics 770');
@@ -323,6 +339,23 @@ test('Hub 端到端：备注写接口、GA 扩展参数校验、部署卡快照�
     // 后台拉取异步完成，等下一轮或校验字段结构合法
     assert.ok(['completed', 'in_progress', 'none', 'unknown'].includes(gItem.status));
   }
+  const gdItem = vStatus.deployments.items.find((it) => it.key === 'game-server-dev');
+  assert.ok(gdItem, 'deployments.items 必须包含 game-server-dev');
+  assert.equal(gdItem.workflowId, 'deploy-game-dev.yml');
+  if (vStatus.deployments.configured) {
+    assert.equal(gdItem.conclusion, 'success');
+    assert.equal(gdItem.runNumber, 5);
+    assert.equal(gdItem.branch, 'feat/test-target');
+    assert.equal(gdItem.headBranch, 'main');
+    assert.equal(gdItem.event, 'workflow_dispatch');
+    assert.ok(gdItem.lastSuccess && gdItem.lastSuccess.headSha === 'b'.repeat(40));
+    assert.equal(gdItem.lastSuccess.branch, 'feat/test-target');
+  }
+  assert.equal(vStatus.gameDevRelease.version, 'c'.repeat(40));
+  assert.equal(vStatus.gameDevRelease.appVersion, 'app-dev-1');
+  assert.equal(vStatus.gameRelease.version, 'a'.repeat(40));
+  assert.ok(releaseUrls.includes('http://127.0.0.1:4181/release.json'), 'gameDevRelease 默认探测 4181 release.json');
+  assert.ok(releaseUrls.includes('http://127.0.0.1:4180/release.json'), 'gameRelease 默认探测 4180 release.json');
   assert.ok(vStatus.hubInfo && typeof vStatus.hubInfo.startedAt === 'string');
   assert.ok(!JSON.stringify(vStatus).includes(ghToken), '部署卡快照绝不包含 GitHub token');
 
@@ -357,19 +390,21 @@ test('deploy-status reader：TTL 缓存、304 ETag、错误退避与 token 脱�
     fetchImpl, ttlMs: 60_000, nowImpl: () => now,
   });
   await reader.refresh();
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   let snap = reader.getSnapshot();
   assert.equal(snap.ok, true);
+  assert.equal(snap.items.length, 3);
   assert.equal(snap.items.find((i) => i.key === 'game-server').conclusion, 'success');
+  assert.equal(snap.items.find((i) => i.key === 'game-server-dev').status, 'completed');
   assert.equal(snap.items.find((i) => i.key === 'test-hub').status, 'completed');
   reader.getSnapshot();
   reader.getSnapshot();
-  assert.equal(calls, 2, 'TTL 内重复 getSnapshot 不重复打 GitHub API');
+  assert.equal(calls, 3, 'TTL 内重复 getSnapshot 不重复打 GitHub API');
 
   now += 61_000;
   reader.getSnapshot();
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(calls, 4, 'TTL 到期懒刷新一次');
+  assert.equal(calls, 6, 'TTL 到期懒刷新一次');
   // 304 也应推进 fetchedAt 且不丢 item
   assert.equal(reader.getSnapshot().items.find((i) => i.key === 'game-server').headSha, 'b'.repeat(40));
 

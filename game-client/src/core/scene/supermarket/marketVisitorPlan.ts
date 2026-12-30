@@ -11,7 +11,6 @@ const ROUTES = [
 
 export interface MarketVisitor {
   readonly slot: number;
-  readonly presetId: string;
   readonly routeId: string;
   readonly stops: readonly ScheduleStop[];
   readonly firstShelf: string;
@@ -20,31 +19,26 @@ export interface MarketVisitor {
 
 export interface MarketVisitPlan {
   readonly visitors: readonly MarketVisitor[];
-  readonly signature: string;
 }
 
+/** A route slot describes what to do. The world owns the identity and the actual walk to the store. */
 export function planMarketVisit(input: {
   dayKey: string;
   seconds: number;
   visitSeq: number;
   salt: number;
-  presets: readonly string[];
+  capacity: number;
   previous?: MarketVisitPlan;
 }): MarketVisitPlan {
-  const { dayKey, seconds, visitSeq, salt, presets, previous } = input;
-  if (seconds < worldClock.settings.hours.supermarket.openMinute * 60 || seconds >= worldClock.settings.hours.supermarket.closeMinute * 60 - 60) return { visitors: [], signature: '' };
+  const { dayKey, seconds, visitSeq, salt, capacity, previous } = input;
+  if (!capacity || seconds < worldClock.settings.hours.supermarket.openMinute * 60 || seconds >= worldClock.settings.hours.supermarket.closeMinute * 60 - 60) return { visitors: [] };
   const rng = new Rng(`market-visit/v2|${dayKey}|supermarket|${visitSeq}|${salt}`);
   const short = seconds >= worldClock.settings.hours.supermarket.closeMinute * 60 - 300;
   const draw = rng.next();
   const size = short ? 1 : draw < 0.25 ? 1 : draw < 0.80 ? 2 : 3;
-  const available = rng.shuffle([...new Set(presets)]);
-  const prior = new Set(previous?.visitors.map((v) => v.presetId));
-  const firstUnused = available.findIndex((preset) => !prior.has(preset));
-  if (firstUnused > 0) [available[0], available[firstUnused]] = [available[firstUnused], available[0]];
   const visitors: MarketVisitor[] = [];
   let firstRow: 'front' | 'cold' | undefined;
-  for (const presetId of available.slice(0, size)) {
-    const slot = visitors.length;
+  for (let slot = 0; slot < Math.min(size, capacity); slot++) {
     const options = ROUTES.filter((route) => slot === 0
       ? route.id !== previous?.visitors[0]?.routeId
       : slot !== 1 || route.row !== firstRow);
@@ -55,12 +49,12 @@ export function planMarketVisit(input: {
     if (slot === 0) firstRow = route.row;
     const anchors: readonly string[] = short ? route.anchors.slice(0, 1) : route.anchors;
     visitors.push({
-      slot, presetId, routeId: route.id, firstShelf: anchors[0],
+      slot, routeId: route.id, firstShelf: anchors[0],
       stops: anchors.map((at) => stop(at, 'browse', { dwell: rng.int(5, 10), facing: 'up' })),
       queueSeconds: rng.int(4, 8),
     });
   }
-  return { visitors, signature: visitors.map(({ presetId, routeId }) => `${presetId}/${routeId}`).join('|') };
+  return { visitors };
 }
 
 export function marketVisitorStops(visitor: MarketVisitor, queue = 'm_queue_1'): readonly ScheduleStop[] {
@@ -76,8 +70,7 @@ export function marketVisitorStops(visitor: MarketVisitor, queue = 'm_queue_1'):
   ];
 }
 
-export function marketVisitorTalk(id: string, activity?: string, anchorId?: string): { en: string; zh: string } | null {
-  if (!id.startsWith('visitor:supermarket:')) return null;
+export function marketVisitorTalk(activity?: string, anchorId?: string): { en: string; zh: string } {
   if (activity === 'queue') return { en: 'I’m in line.', zh: '我在排队。' };
   if (anchorId === 'm_produce') return { en: 'I’m picking fruit.', zh: '我在选水果。' };
   return { en: 'I’m shopping.', zh: '我在逛超市。' };

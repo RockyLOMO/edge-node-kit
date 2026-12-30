@@ -26,6 +26,7 @@ import { PlayerWalker, stepActorMotion } from '../../../src/core/scene/movement/
 import { MoveSession, STAMINA_MAX } from '../../../src/core/scene/movement/movementIntent';
 import { GARDEN, HOME_MIN_COL, HOME_TOTAL_COLS } from '../../../src/core/home/room';
 import { buildNavGrid } from '../../../src/core/home/roomNav';
+import { ACTOR_WALK_SPEED } from '../../../src/core/scene/navigation/spatialAnchors';
 import { RoomSimulation } from '../../../src/activities/home/roomSimulation';
 import { SceneScope } from '../../../src/ui/scope';
 import { SceneRuntime } from '../../../src/ui/scene/sceneRuntime';
@@ -210,7 +211,7 @@ describe('50 号 §5：等门（小屋那一帧的真实顺序：先定走不走
     const session = new MoveSession(() => now);
     return { walker: new PlayerWalker({ x, y: 200 }, { grid: nav, session, autoJog: false }), session, now: () => (now += 16) };
   }
-  const actorOf = (w: PlayerWalker): DoorActor => ({ x: w.pos.x, y: w.pos.y, heading: w.motion.path.length ? 1 : 0, speed: 56 });
+  const actorOf = (w: PlayerWalker): DoorActor => ({ x: w.pos.x, y: w.pos.y, heading: w.motion.path.length ? 1 : 0, speed: ACTOR_WALK_SPEED });
 
   it('规则：剩下的路要穿门、门没开够、人已到门前，三个都成立才等', () => {
     const closed = createAutoDoorState();

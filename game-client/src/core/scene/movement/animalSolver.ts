@@ -11,6 +11,10 @@ import { createQuadrupedTorsoMatrix, transformQuadrupedSocket, type QuadrupedTor
  * （D07 关节角相邻帧 ≤ 25°）；平顶把峰值压下来，总位移不变、两端仍然柔和。
  */
 const SWING_EASE = 0.2;
+/** 躯干起伏放大系数（兔 1.12、其它 1.32）：animalPose 起伏曲线与正/背面腿长余量上界共用同一来源 */
+export function animalBobScale(kind: PetKind): number {
+  return kind === 'rabbit' ? 1.12 : 1.32;
+}
 function swingEase(u: number): number {
   if (u <= 0) return 0;
   if (u >= 1) return 1;
@@ -45,7 +49,7 @@ export function animalPose(kind: PetKind, state: ActorGaitState, weight: number)
   const wave = Math.sin(theta);
   const rabbit = kind === 'rabbit';
   const duck = kind === 'duck';
-  const bobScale = rabbit ? 1.12 : 1.32;
+  const bobScale = animalBobScale(kind);
   const lift =
     (swim
       ? 0.65 * wave
@@ -281,6 +285,11 @@ const IK_REACH_SLACK = 0.35;
 /** 落地 / 离地时踝到挂点的距离最多到可达半径的这一比例：留余量，腿不贴着钳制边伸直 */
 export const PET_LEG_REACH_MARGIN = 0.95;
 
+/** 单腿安全可达圆半径（画布单位）：在 IK maxReach（2·bone − IK_REACH_SLACK）内再留 PET_LEG_REACH_MARGIN 余量 */
+export function petLegSafeRadius(boneLength: number): number {
+  return PET_LEG_REACH_MARGIN * (2 * boneLength - IK_REACH_SLACK);
+}
+
 /**
  * 一只爪在侧视里的静止几何（画布单位）= animalRig 从 data-origin / data-socket / data-bone / data-ankle-off 读出的那几个数：
  * 爪心 (x, y)、躯干内的肩 / 髋挂点 (sx, sy)、单段骨长 bone、踝在爪心上方 ankleOff。
@@ -335,7 +344,7 @@ export function petLegReach(
       continue;
     }
     stance[leg.index] = foot.stance;
-    const radius = PET_LEG_REACH_MARGIN * (2 * leg.bone - IK_REACH_SLACK);
+    const radius = petLegSafeRadius(leg.bone);
     let reach = Infinity;
     // 落地：爪心在最前 sx + 半程；离地：在最后 sx − 半程。挂点自己随躯干俯仰 / 缩放相对静止位置横移了 socket.x − sx，
     // 爪心是绕静止的 sx 摆的，所以这段横移要按方向从可达的横向余量里扣掉

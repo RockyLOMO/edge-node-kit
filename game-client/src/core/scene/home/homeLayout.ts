@@ -31,7 +31,7 @@ export const HOME_PROP_ORIGINS = {
   entryway_shoe_cabinet: { x: 608, y: 122 }, entryway_umbrella_rack: { x: 848, y: 121 },
   entryway_bag_rack: { x: 810, y: 168 }, town_guide_book: { x: 608, y: 262 },
   fridge: { x: 922, y: 174 }, stove: { x: 1082, y: 174 },
-  kitchen_chair: { x: 960, y: 280 }, kitchen_chair_right: { x: 1090, y: 280 }, dining: { x: 1024, y: 282 },
+  kitchen_chair: { x: 942, y: 280 }, kitchen_chair_right: { x: 1106, y: 280 }, dining: { x: 1024, y: 282 },
   'piggy-bank': { x: 300, y: 220 }, 'star-phone': { x: 346, y: 218 },
 } as const;
 
@@ -147,7 +147,8 @@ export const BUILT_IN_HOME_FOOTPRINTS: readonly BuiltInFootprint[] = [
   // 厨房 (22..31 = 880..1240，右门走廊 x1160..1240 净空)
   { id: 'fridge', blocksNav: true, minX: 22, maxX: 24, minY: 0, maxY: 2 },
   { id: 'stove', blocksNav: true, minX: 26, maxX: 28, minY: 0, maxY: 2 },
-  { id: 'kitchen_chair', blocksNav: true, minX: 24, maxX: 25, minY: 3, maxY: 4 },
+  { id: 'kitchen_chair', blocksNav: true, minX: 23, maxX: 24, minY: 3, maxY: 4 },
+  { id: 'kitchen_chair_right', blocksNav: true, minX: 27, maxX: 28, minY: 3, maxY: 4 },
   // 餐桌：这两格只是摆放占地和表面契约的格位；行走碰撞和导航由校准过的 dining_table / kitchen_chair 实体（homeEntities）决定
   { id: 'dining', blocksNav: true, minX: 25, maxX: 27, minY: 3, maxY: 4 },
   // ───────── 院子 (31..49 = 1240..1960)：62 号 V3 整体右移 +7 格 (+280u) ─────────
@@ -161,17 +162,22 @@ export const BUILT_IN_HOME_FOOTPRINTS: readonly BuiltInFootprint[] = [
   // 长椅：移到草坪中央两片花坛之间（px 1480..1560, y 240..320），右侧留出 col 39 通路避免被两侧花坛围死；
   // 落地碰撞只有座面和椅腿（y 290..318），寻路只挡第 4 行——椅背后和前方都能走
   { id: 'garden_bench', blocksNav: true, minX: 37, maxX: 39, minY: 3, maxY: 5, nav: { minX: 37, maxX: 39, minY: 4, maxY: 5 } },
+  // 秋千：院子右侧阳光草坪（px 1798..1866, y 272..294），留足宠物小屋门口与花坛 04 的净空
+  { id: 'garden_swing', blocksNav: true, minX: 45, maxX: 47, minY: 4, maxY: 5, nav: { minX: 45, maxX: 47, minY: 4, maxY: 5 } },
   // 树：只挡树干所在的那一格
   { id: 'garden_tree_shade_01', blocksNav: true, minX: 32, maxX: 33, minY: 0, maxY: 1 },
   { id: 'garden_tree_blossom_01', blocksNav: true, minX: 33, maxX: 34, minY: 0, maxY: 1 },
   { id: 'garden_tree_shade_02', blocksNav: true, minX: 42, maxX: 43, minY: 0, maxY: 1 },
   { id: 'garden_tree_shade_03', blocksNav: true, minX: 48, maxX: 49, minY: 5, maxY: 6 },
   { id: 'garden_tree_blossom_02', blocksNav: true, minX: 48, maxX: 49, minY: 0, maxY: 1 },
-  // 花坛：不能踩进去
+  // 花坛：不能踩进去（含上半部 3 座新增花坛，与池北 x=1520 通道保持净空）
   { id: 'garden_flower_01', blocksNav: true, minX: 32, maxX: 33, minY: 5, maxY: 6 },
   { id: 'garden_flower_02', blocksNav: true, minX: 35, maxX: 37, minY: 5, maxY: 6 },
   { id: 'garden_flower_03', blocksNav: true, minX: 40, maxX: 42, minY: 5, maxY: 6 },
   { id: 'garden_flower_04', blocksNav: true, minX: 46, maxX: 47, minY: 5, maxY: 6 },
+  { id: 'garden_flower_05', blocksNav: true, minX: 36, maxX: 38, minY: 0, maxY: 1 },
+  { id: 'garden_flower_06', blocksNav: true, minX: 38, maxX: 40, minY: 0, maxY: 1 },
+  { id: 'garden_flower_07', blocksNav: true, minX: 43, maxX: 44, minY: 0, maxY: 1 },
   // 天气仙女许愿池：px 1650..1740, y 278..318；许愿从前面（下面）走近
   { id: 'garden_wish_fountain', blocksNav: true, minX: 41, maxX: 44, minY: 4, maxY: 5 },
 ];
@@ -228,18 +234,37 @@ export const GARDEN = {
   poolEntry: { outside: { x: 1512, y: 253 }, inside: { x: 1512, y: 231 }, sideExit: { x: 1660, y: 220 } },
   /** 宠物小屋：门中心和屋里的落点 */
   petHouse: { minX: 1760, maxX: 1888, frontY: 200, doorRadius: 22, door: { x: 1824, y: 226 }, inside: { x: 1824, y: 194 } },
-  /** 两块宠物垫、长椅的两个座位 */
+  /** 两块宠物垫、长椅的两个座位、秋千 */
   mats: [
     { x: 1721, y: 262 },
-    { x: 1831, y: 273 },
+    { x: 1742, y: 234 },
   ],
+  swing: {
+    x: 1832,
+    y: 294,
+    width: 68,
+    depth: 12,
+    /** 横梁落在 y=222，完整避开宠物小屋拱门（y≤200） */
+    pivotY: 222,
+    seatSurfaceY: 274,
+    seatX: 1832,
+    /** seatSurfaceY + SEAT_HIP_RISE(19.8) = 293.8 */
+    seatY: 293.8,
+    facing: 'down' as const,
+    /** 落在 row 5 col 45，留足与秋千支架（y 282..294）和花坛 04（x ≥ 1836）的净空 */
+    approach: { x: 1816, y: 324 },
+  },
   bench: {
     minX: 1480,
     maxX: 1560,
+    /** 座面顶面世界 Y；脚点 Y = surfaceY + SEAT_HIP_RISE(19.8) = 313.8（由 seatOrientation.test.ts 锁一致性） */
+    surfaceY: 294,
+    sortY: 316,
+    facing: 'down' as const,
     approach: { x: 1520, y: 336 },
     seats: [
-      { x: 1504, y: 295 },
-      { x: 1538, y: 295 },
+      { x: 1504, y: 313.8 },
+      { x: 1538, y: 313.8 },
     ],
   },
   /** 树：脚点 + 点它时主角走过去站的那块空地（最下面那棵树的下方是围栏边，所以站到树干上方） */
@@ -255,6 +280,10 @@ export const GARDEN = {
     { id: 'garden_flower_02', minX: 1400, maxX: 1464, minY: 326, maxY: 346 },
     { id: 'garden_flower_03', minX: 1612, maxX: 1676, minY: 326, maxY: 346 },
     { id: 'garden_flower_04', minX: 1836, maxX: 1884, minY: 329, maxY: 347 },
+    // 院子上半部新增 3 座花坛：5/6 在泳池北沿两侧（给 x=1520 留出 18u 通道），7 避开大树 02 站位（col 42）
+    { id: 'garden_flower_05', minX: 1424, maxX: 1502, minY: 122, maxY: 142 },
+    { id: 'garden_flower_06', minX: 1538, maxX: 1614, minY: 122, maxY: 142 },
+    { id: 'garden_flower_07', minX: 1714, maxX: 1756, minY: 122, maxY: 140 },
   ],
   /** 草坪灯：脚点 + 点它时主角走过去站的那块空地 */
   lamps: [
@@ -277,3 +306,14 @@ export const GARDEN = {
 
 /** 自动门门线、门洞上下沿（世界单位） */
 export const GARDEN_DOOR_X = GARDEN.door.x;
+
+/** 院子全部花坛中心点（供统一 PollinatorLayer 蝴蝶 / 蜜蜂寻花停落） */
+export function gardenFlowerTargets(): readonly { readonly id: string; readonly x: number; readonly y: number; readonly rx: number; readonly ry: number }[] {
+  return GARDEN.flowers.map((f) => ({
+    id: f.id,
+    x: (f.minX + f.maxX) / 2,
+    y: (f.minY + f.maxY) / 2,
+    rx: (f.maxX - f.minX) / 2,
+    ry: (f.maxY - f.minY) / 2,
+  }));
+}

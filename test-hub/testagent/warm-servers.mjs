@@ -442,6 +442,7 @@ export function createWarmServerManager({ config, deps = {} } = {}) {
           slot.sha = sha;
           slot.clock = clock;
           slot.staticDir = staticDir;
+          slot.checkoutDir = checkoutDir;
           slot.startedAtMs = now();
           slot.lastUsedAtMs = slot.startedAtMs;
           slot.running = true;
@@ -480,6 +481,7 @@ export function createWarmServerManager({ config, deps = {} } = {}) {
       sha: null,
       clock: null,
       staticDir: null,
+      checkoutDir: null,
       startedAtMs: 0,
       lastUsedAtMs: 0,
       running: false,
@@ -710,6 +712,15 @@ export function createWarmServerManager({ config, deps = {} } = {}) {
     baseDir,
     config: cfg,
     buildStaticSnapshot: (checkoutDir, sha) => buildStaticSnapshot({ checkoutDir, sha, baseDir }),
+    /** 数据清理保护名单：在跑/启动中热备槽位的运行目录、静态快照目录与检出目录（含 server 进程 cwd 所在检出） */
+    protectedPaths() {
+      const out = [];
+      for (const s of slots.values()) {
+        if (!s.running && !s.starting) continue;
+        for (const p of [s.dir, s.staticDir, s.checkoutDir]) if (typeof p === 'string' && p) out.push(p);
+      }
+      return out;
+    },
     _slots: slots,
   };
 }

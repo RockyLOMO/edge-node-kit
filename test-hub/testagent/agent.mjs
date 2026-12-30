@@ -6,7 +6,8 @@
  * - Hub 给几个 offer 就跑几个（单实例机器 Hub 仍只发单个 offer）；accept 确认后才 prepare，spawn 成功才发 started；
  * - 运行中每 5s 独立 renew，拒绝或连续失败 45s 终止本次子进程树；
  * - done 只回传脱敏有界摘要，失败附脱敏多行 outputTail 并在 done 前尽力上传失败证据（总预算 20s）；
- * - 多实例共享租约（offer.sharedLease）复用外层受管租约与 slot 隔离检出；CPU 准入与槽位数量完全由 Hub 决定；
+ * - 多实例共享 CPU 组（offer.sharedLease）复用外层 withCpuGroup Job Object 会话与 slot 隔离检出；槽位数量、预算排队与 CPU 准入完全由 Hub 决定；
+ * - 自更新：health ACK 收到新版本 agentRelease 后后台下载校验预检、软排空在跑单元，交 self-update.ps1 换文件重启（保留原任务登录模式）；
  * - 所有请求带 Bearer 配置 token，只访问回环 http/https，不跟随重定向；
  * - 仅终止自己 spawn 的子进程树（POSIX 进程组 / Windows taskkill /T），绝不按名称或无关 PID 杀进程。
  */
@@ -17,20 +18,24 @@ import { progressReader } from './progress.mjs';
 import { createSocket } from '../socket.mjs';
 import { opForApiPath } from '../agent-protocol.mjs';
 import { commandFor, prepare, cleanupSlotCheckout } from '../checkout.mjs';
+import { executeSeedRefresh, summarizeLocalSeed, validateSeedSyncDirective } from '../seed-sync.mjs';
 import { ensureWindowsGitToolchain, activateInstalledToolchain, defaultToolchainDir, toolchainEnv } from '../toolchain.mjs';
 import { ensureSharedAudio } from './shared-audio.mjs';
 import { sanitizeLogTail, collectFailureEvidence } from '../evidence.mjs';
 import { createLeasePool } from './lease.mjs';
+import { readLocalAgentVersion, isValidReleaseInfo, resolveInstalledAppRoot, prepareAgentUpdate, startSelfUpdateHandover } from './self-update.mjs';
 import { detectGpuInfo } from './gpu-info.mjs';
+import { detectCameraInfo } from './camera-info.mjs';
 import { newTraceId, currentTraceId, runWithTrace, traceLogPrefix } from '../trace-context.mjs';
 import { createErrorLogger } from '../error-log.mjs';
 import { createWarmServerManager } from './warm-servers.mjs';
+import { DEFAULT_WORK_DIR_WIN, defaultAgentTempSweepTargets, shouldRunAgentSweep, sweepTestDataRoots, testhubTempRoot, validateWorkDirInput } from '../retention.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, mkdirSync, writeFileSync, statfsSync } from 'node:fs';
+import { readFileSync, mkdirSync, renameSync, unlinkSync, writeFileSync, statfsSync } from 'node:fs';
 import { availableParallelism, cpus, freemem, totalmem } from 'node:os';
 import { performance } from 'node:perf_hooks';
-import { dirname, parse, resolve } from 'node:path';
+import { dirname, join, parse, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +43,7 @@ const HEALTH_INTERVAL_MS = 4_000;
 const DISK_SAMPLE_INTERVAL_MS = 30_000;
 const HEALTH_TIMEOUT_MS = 2_500;
 const RENEW_INTERVAL_MS = 5_000;
+const RENEW_RETRY_FAST_MS = 1_000;
 const RENEW_TIMEOUT_MS = 4_000;
 const RENEW_FAILURE_LIMIT_MS = 45_000;
 const PULL_TIMEOUT_MS = 5_000;
@@ -335,7 +341,7 @@ async function stopChild(child, exitState, exitPromise) {
 
 /**
  * 单元执行器：只按给定 offer 执行 accept → prepare → commandFor → spawn → started/renew → done，
- * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享租约内跑子进程，并在退出后清理 slot 检出。
+ * 不做任何槽位数量或 CPU 预算决策。sharedLease 为真时在外层共享 CPU 组会话（withCpuGroup）内跑子进程，并在退出后清理 slot 检出。
  */
 export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {}, log = () => {}, toolchainPromise = null }) {
   const tcReady = toolchainPromise ?? (deps.toolchainPromise ?? null);
@@ -402,8 +408,12 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
     return { ok: false, retryExhausted: true, detail: lastDetail };
   }
 
+  const renewIntervalMs = Number.isFinite(deps.renewIntervalMs) && deps.renewIntervalMs >= 1 ? deps.renewIntervalMs : RENEW_INTERVAL_MS;
+  const renewRetryMs = Number.isFinite(deps.renewRetryMs) && deps.renewRetryMs >= 1 ? deps.renewRetryMs : RENEW_RETRY_FAST_MS;
+
   function startRenew(grant, job) {
     const cancel = new AbortController();
+    let timer = null;
     let stopped = false;
     let inFlight = false;
     let failing = false;
@@ -422,37 +432,46 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
       failTimer.unref?.();
     };
     const tick = async () => {
-      if (stopped || inFlight || job.aborted) return;
+      if (stopped || inFlight || job.aborted) return true;
       inFlight = true;
       try {
         const data = await postApi('/v1/agent/renew', {...grant,...(job.progress?{progress:job.progress}:{}),silentMs: job.lastOutput==null ? null : Math.floor(performance.now()-job.lastOutput)}, { timeoutMs: RENEW_TIMEOUT_MS, signal: cancel.signal });
         if (data.ok === true) {
           clearFailure();
           if (data.stop === 'timeout') job.abort('server-timeout');
-          return;
+          return true;
         }
         clearFailure();
         log(`unit ${safeUnit(grant.ledgerUnitId)} renew rejected`);
         job.abort('lease-rejected');
+        return true;
       } catch (error) {
-        if (stopped || job.aborted) return;
+        if (stopped || job.aborted) return true;
         if (error?.rejected) {
           log(`unit ${safeUnit(grant.ledgerUnitId)} renew rejected`);
           job.abort('lease-rejected');
         } else {
           noteFailure();
         }
+        return false; // 瞬时失败：下次 1s 快速重试，避免网络抖动时 5s+healthGate 间隔拖垮 60s 租约
       } finally {
         inFlight = false;
       }
     };
-    const timer = setInterval(() => { void tick().catch(() => {}); }, RENEW_INTERVAL_MS);
-    timer.unref?.();
+    const scheduleNext = (ms) => {
+      if (stopped) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void tick().then((ok) => scheduleNext(ok === false ? renewRetryMs : renewIntervalMs), () => scheduleNext(renewRetryMs));
+      }, ms);
+      timer.unref?.();
+    };
+    scheduleNext(renewIntervalMs);
     return {
       stop() {
         if (stopped) return;
         stopped = true;
-        clearInterval(timer);
+        if (timer) { clearTimeout(timer); timer = null; }
         clearFailure();
         cancel.abort();
       },
@@ -559,6 +578,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
 
   async function runOffer(offer) {
     const job = createJob(offer);
+    job.workDirAtStart = config.dir; // 任务全程使用启动时的工作目录；在跑期间工作目录设置变更不影响本任务收尾路径
     jobs.set(offer.ledgerUnitId, job);
     const slotKey = (offer.sharedLease && !offer.warmServer) ? String(offer.ledgerUnitId).slice(0, 16) : undefined;
     const grant = {
@@ -624,7 +644,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
           }
           // 统一工具链安装/激活完成后再跑 git prepare（单飞缓存，就绪后零开销；失败回退本机 PATH 不阻塞测试）
           if (tcReady) { try { await tcReady; } catch { /* fallback local PATH */ } }
-          cwd = await prepareImpl({ config, offer, signal: job.controller.signal, slotKey, ...(audioTreeDir ? { audioTreeDir } : {}) });
+          cwd = await prepareImpl({ config: { ...config, dir: job.workDirAtStart || config.dir }, offer, signal: job.controller.signal, slotKey, ...(audioTreeDir ? { audioTreeDir } : {}) });
         } catch (error) {
           if (!job.aborted) errorLogger.record({ error, stage: 'prepare', unitId: offer.ledgerUnitId, code: error?.code });
           const raw = job.aborted ? `terminated: ${job.abortReason}` : `prepare failed: ${errorMessage(error)}`;
@@ -634,10 +654,11 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
         if (typeof cwd !== 'string' || !cwd || cwd.length > 4096 || hasControl(cwd)) {
           return failureResult({ offer, code: 1, durationStart, error: 'prepare returned invalid working directory', failureKind: 'infra' });
         }
+        job.checkoutDir = cwd; // 供 Hub 下发的数据保留清理避开在跑检出
 
         let command;
         try {
-          command = await commandForImpl({ config, offer, cwd });
+          command = await commandForImpl({ config: { ...config, dir: job.workDirAtStart || config.dir }, offer, cwd });
         } catch (error) {
           if (!job.aborted) errorLogger.record({ error, stage: 'command-prepare', unitId: offer.ledgerUnitId });
           const raw = job.aborted ? `terminated: ${job.abortReason}` : `command failed: ${errorMessage(error)}`;
@@ -657,11 +678,11 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
           if (offer.kind === 'game-e2e') {
             reader = progressReader(offer.files ?? [offer.file]);
             if (offer.visual) {
-              unitEnv = visualEnvironment(config.dir, offer);
+              unitEnv = visualEnvironment(job.workDirAtStart || config.dir, offer);
               runDir = unitEnv.E2E_ARTIFACTS_DIR ? dirname(unitEnv.E2E_ARTIFACTS_DIR) : null;
             } else {
               const runId = randomUUID();
-              runDir = resolve(config.dir, 'evidence', runId);
+              runDir = resolve(job.workDirAtStart || config.dir, 'evidence', runId);
               mkdirSync(runDir, { recursive: true });
               unitEnv = batchEnvOverrides({ runDir, owner: runId, runId });
             }
@@ -693,6 +714,15 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
           runDir = null;
           return failureResult({ offer, code: 1, durationStart, error: `environment failed: ${errorMessage(error)}`, failureKind: 'infra' });
         }
+
+        // 临时文件统一放系统临时目录下的 testhub 子目录（丢了不影响），不散落系统 tmp 根目录、不占工作目录
+        if (runDir) job.runDir = runDir;
+        const agentTmpDir = testhubTempRoot(process.env);
+        mkdirSync(agentTmpDir, { recursive: true });
+        unitEnv.TMP = agentTmpDir;
+        unitEnv.TEMP = agentTmpDir;
+        unitEnv.TMPDIR = agentTmpDir;
+        unitEnv.E2E_SCRATCH_ROOT = agentTmpDir;
 
         let child;
         try {
@@ -825,7 +855,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
       try { job.resolveDone?.(); } catch { /* ignore */ }
       if (slotKey) {
         try {
-          cleanupSlotCheckout({ dir: config.dir, repo: offer.repo, sha: offer.sha, slotKey });
+          cleanupSlotCheckout({ dir: job.workDirAtStart || config.dir, repo: offer.repo, sha: offer.sha, slotKey });
         } catch (error) {
           log(`slot cleanup failed for unit ${safeUnit(offer.ledgerUnitId)} (${errorMessage(error)})`);
         }
@@ -858,7 +888,13 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
     });
   }
 
-  return { runOffer: runOfferWithTrace, jobs, errorLogger, stopAll, isShuttingDown, async closeWarmServers() {
+  return {
+    runOffer: runOfferWithTrace, jobs, errorLogger, stopAll, isShuttingDown,
+    protectedPaths() {
+      try { return warmManagerInstance && typeof warmManagerInstance.protectedPaths === 'function' ? warmManagerInstance.protectedPaths() : []; }
+      catch { return []; }
+    },
+    async closeWarmServers() {
     if (!warmManagerInstance) return;
     const m = warmManagerInstance;
     warmManagerInstance = null;
@@ -867,6 +903,7 @@ export function createUnitRunner({ config, baseUrl, postApi, leasePool, deps = {
 }
 
 export async function runAgent(config,elevated,deps = {}) {
+  const initialWorkDirAtBoot = config.dir; // 启动时原始工作目录：切换工作目录后旧目录仍一并清理
   const baseUrl = parseBaseUrl(config.url);
   const repoMap = new Map(Object.entries(config.repos));
   const sessionId = randomUUID();
@@ -890,6 +927,24 @@ export async function runAgent(config,elevated,deps = {}) {
     .then(() => (typeof deps.detectGpu === 'function' ? deps.detectGpu() : detectGpuInfo()))
     .then((g) => { if (g && typeof g.model === 'string' && g.model) gpuInfoCache = g; return gpuInfoCache; })
     .catch(() => null);
+
+  // 摄像头硬件（物理/虚拟/无、交互会话标记）低频缓存：启动立即探测一次，之后每 60s 后台异步刷新，不阻塞心跳
+  let cameraInfoCache = null;
+  let cameraRefreshPromise = null;
+  let lastCameraRefreshAtMs = 0;
+  const CAMERA_REFRESH_INTERVAL_MS = 60_000;
+  const refreshCameraInfo = (force = false) => {
+    if (cameraRefreshPromise) return cameraRefreshPromise;
+    if (!force && cameraInfoCache && Date.now() - lastCameraRefreshAtMs < CAMERA_REFRESH_INTERVAL_MS) return Promise.resolve(cameraInfoCache);
+    lastCameraRefreshAtMs = Date.now();
+    cameraRefreshPromise = Promise.resolve()
+      .then(() => (typeof deps.detectCamera === 'function' ? deps.detectCamera() : detectCameraInfo()))
+      .then((c) => { if (c && typeof c.model === 'string' && c.model) cameraInfoCache = c; return cameraInfoCache; })
+      .catch(() => cameraInfoCache)
+      .finally(() => { cameraRefreshPromise = null; });
+    return cameraRefreshPromise;
+  };
+  const cameraFirstReady = refreshCameraInfo(true);
 
   let runner = null;
   let shuttingDown = false;
@@ -931,7 +986,8 @@ export async function runAgent(config,elevated,deps = {}) {
   const postApi = deps.postApi ?? (async (path, body, options) => {
     const op = opForApiPath(path);
     if (!op) throw Object.assign(new Error('unsupported agent operation'), { code: 'INVALID_REQUEST', status: 400, rejected: true });
-    if (op !== 'health' && linkEpoch !== confirmedHealthEpoch && lastHealthBody) {
+    // renew/done 自含 sessionId/token/epoch 由 Hub 独立校验，绝不排在 healthGate（2.5s 超时且失败不更新 confirmedHealthEpoch）后面，防抖动时续租被拖死
+    if (op !== 'health' && op !== 'renew' && op !== 'done' && linkEpoch !== confirmedHealthEpoch && lastHealthBody) {
       // 连接断开后先补发最近一次真实 health 样本确认会话，再放行 pull/renew 等业务；不伪造零值、不重置租约计时
       if (!healthGatePromise) {
         // 重连补发的 health 用独立新 ID，绝不继承正在执行单元的 traceId
@@ -961,6 +1017,196 @@ export async function runAgent(config,elevated,deps = {}) {
     return pct;
   }
 
+  // 自更新状态机：idle → preparing（后台下载校验解包，照常跑测试）→ ready/draining（停止 pull 软排空）→ 交帮手换文件重启
+  const localAgentVersion = deps.localAgentVersion !== undefined ? deps.localAgentVersion : readLocalAgentVersion();
+  const suDeps = isPlainObject(deps.selfUpdate) ? deps.selfUpdate : {};
+  const appRootForUpdate = deps.selfUpdateAppRoot !== undefined ? deps.selfUpdateAppRoot : resolveInstalledAppRoot();
+  const isMainAgentEntry = Boolean(process.argv[1]) && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+  const selfUpdate = {
+    enabled: suDeps.enabled === true || (suDeps.enabled !== false && isMainAgentEntry && appRootForUpdate !== null && Boolean(config.dir)),
+    phase: 'idle',
+    target: null,
+    stageDir: null,
+    failedVersion: null,
+    retryAfterMs: 0,
+    handoverStarted: false,
+  };
+  const SELF_UPDATE_RETRY_COOLDOWN_MS = 10 * 60_000;
+  // 专用种子刷新：Hub 在 health ACK 的 seedSync 字段下发指令，本地执行安全门与刷新后在后续 health 上报 seedState / seedSyncResult
+  const seedSyncDeps = isPlainObject(deps.seedSync) ? deps.seedSync : {};
+  const seedSyncRuntime = { inFlight: false, activeRequestId: null, lastResult: null, infoCache: null, infoCacheAt: 0, infoPromise: null };
+  const SEED_INFO_CACHE_MS = 30_000;
+  function refreshSeedInfoCache(force = false) {
+    const nowMs = Date.now();
+    if (seedSyncDeps.enabled === false) return Promise.resolve(null);
+    if (seedSyncRuntime.infoPromise) return seedSyncRuntime.infoPromise;
+    if (!force && seedSyncRuntime.infoCache && nowMs - seedSyncRuntime.infoCacheAt < SEED_INFO_CACHE_MS) return Promise.resolve(seedSyncRuntime.infoCache);
+    if (seedSyncRuntime.inFlight) return Promise.resolve(seedSyncRuntime.infoCache);
+    const seedPath = config?.repos?.xiaowang?.path;
+    if (typeof seedPath !== 'string' || !seedPath) return Promise.resolve(null);
+    const summarizeFn = typeof seedSyncDeps.summarizeLocalSeed === 'function' ? seedSyncDeps.summarizeLocalSeed : summarizeLocalSeed;
+    seedSyncRuntime.infoPromise = Promise.resolve().then(() => summarizeFn({ seedPath }))
+      .then((sum) => {
+        if (!sum || sum.isGit !== true) { seedSyncRuntime.infoCache = null; seedSyncRuntime.infoCacheAt = Date.now(); return null; }
+        seedSyncRuntime.infoCache = {
+          head: sum.head || null, branch: sum.branch || null, detached: sum.detached === true, trackedDirty: sum.trackedDirty === true,
+          lockHashes: sum.lockHashes && typeof sum.lockHashes === 'object' ? { ...sum.lockHashes } : {},
+        };
+        seedSyncRuntime.infoCacheAt = Date.now();
+        return seedSyncRuntime.infoCache;
+      })
+      .catch(() => seedSyncRuntime.infoCache)
+      .finally(() => { seedSyncRuntime.infoPromise = null; });
+    return seedSyncRuntime.infoPromise;
+  }
+  function maybeStartSeedSync(rawDirective) {
+    if (seedSyncDeps.enabled === false || !rawDirective || seedSyncRuntime.inFlight || shuttingDown || healthStopped) return;
+    if (runner.jobs.size > 0) return; // 仅在本地无任务时启动；Hub 会在后续心跳继续下发
+    let directive;
+    try { directive = validateSeedSyncDirective(rawDirective); } catch { return; }
+    if (seedSyncRuntime.lastResult && seedSyncRuntime.lastResult.requestId === directive.requestId) return;
+    seedSyncRuntime.inFlight = true;
+    seedSyncRuntime.activeRequestId = directive.requestId;
+    log(`seed-sync start requestId=${directive.requestId} target=${directive.sha.slice(0, 12)} repo=${directive.repo}`);
+    const execFn = typeof seedSyncDeps.executeSeedRefresh === 'function' ? seedSyncDeps.executeSeedRefresh : executeSeedRefresh;
+    Promise.resolve()
+      .then(() => execFn({
+        config,
+        directive,
+        isBusy: () => runner.jobs.size > 0 || shuttingDown || healthStopped,
+        ...(isPlainObject(seedSyncDeps.executorDeps) ? { deps: seedSyncDeps.executorDeps } : {}),
+      }))
+      .then((result) => {
+        if (result && result.skipped && String(result.reason || '').startsWith('agent-busy')) {
+          log(`seed-sync deferred (busy): ${directive.requestId}`);
+          return;
+        }
+        seedSyncRuntime.lastResult = result && typeof result === 'object' ? result : {
+          requestId: directive.requestId, at: new Date().toISOString(), ok: false, skipped: false, permanent: false, reason: 'invalid-result', error: 'executor returned non-object', headBefore: null, headAfter: null, npmCiDirs: [], durationMs: 0,
+        };
+        log(`seed-sync finished requestId=${directive.requestId} ok=${seedSyncRuntime.lastResult.ok} reason=${seedSyncRuntime.lastResult.reason || ''}`);
+      })
+      .catch((error) => {
+        seedSyncRuntime.lastResult = {
+          requestId: directive.requestId, at: new Date().toISOString(), ok: false, skipped: false, permanent: false, reason: 'executor-exception', error: String(error?.message || error).slice(0, 400), headBefore: null, headAfter: null, npmCiDirs: [], durationMs: 0,
+        };
+      })
+      .finally(() => {
+        seedSyncRuntime.inFlight = false;
+        seedSyncRuntime.activeRequestId = null;
+        seedSyncRuntime.infoCacheAt = 0;
+        void refreshSeedInfoCache(true);
+        if (!healthStopped && !shuttingDown) void sendHealth();
+      });
+  }
+  // 测试数据保留与工作目录：策略由 Hub 在心跳 ACK 下发（dataRetention: days/workDir/epoch），TestAgent 据此切换工作目录并触发两边清理
+  const retentionSweepImpl = deps.sweepTestDataRoots ?? sweepTestDataRoots;
+  const dataRetention = { directive: null, lastEpoch: null, lastRunAt: 0, inFlight: false, lastResult: null, promise: null, appliedWorkDir: null };
+  function maybeApplyWorkDirDirective(directive) {
+    let target = null;
+    if (directive && typeof directive.workDir === 'string' && directive.workDir.trim()) {
+      target = directive.workDir.trim();
+    } else if (directive && directive.workDir === null && dataRetention.appliedWorkDir) {
+      // 之前显式切过自定义目录，现恢复默认：回到默认工作目录
+      target = (process.platform === 'win32' ? (directive.defaultWorkDir || DEFAULT_WORK_DIR_WIN) : null);
+    }
+    if (!target) return;
+    const resolvedTarget = validateWorkDirInput(target);
+    if (resolve(resolvedTarget) === resolve(config.dir)) { dataRetention.appliedWorkDir = resolvedTarget; return; }
+    mkdirSync(resolvedTarget, { recursive: true });
+    const probe = join(resolvedTarget, `.xw-write-probe-${process.pid}`);
+    writeFileSync(probe, 'ok');
+    unlinkSync(probe);
+    config.dir = resolvedTarget;
+    dataRetention.appliedWorkDir = resolvedTarget;
+    const configFile = deps.configFile || null;
+    if (typeof configFile === 'string' && configFile) {
+      try {
+        const rawCfg = JSON.parse(readFileSync(configFile, 'utf8'));
+        rawCfg.dir = resolvedTarget;
+        const tmpCfg = `${configFile}.${process.pid}.tmp`;
+        writeFileSync(tmpCfg, JSON.stringify(rawCfg, null, 2) + '\n', 'utf8');
+        renameSync(tmpCfg, configFile);
+      } catch (error) { log(`workDir persisted to agent config failed (${errorMessage(error)})`); }
+    }
+    log(`workDir switched by Hub setting to ${resolvedTarget}`);
+  }
+  function collectActiveSweepPaths() {
+    const out = [];
+    try { for (const j of runner.jobs.values()) { if (j?.checkoutDir) out.push(j.checkoutDir); if (j?.runDir) out.push(j.runDir); } } catch { /* ignore */ }
+    try { if (typeof runner.protectedPaths === 'function') out.push(...runner.protectedPaths()); } catch { /* ignore */ }
+    return out;
+  }
+  function maybeTriggerDataSweep() {
+    if (!dataRetention.directive || dataRetention.inFlight || !config.dir) return;
+    if (!shouldRunAgentSweep(dataRetention.directive, dataRetention, Date.now())) return;
+    const days = dataRetention.directive.days;
+    dataRetention.inFlight = true;
+    dataRetention.lastEpoch = dataRetention.directive.epoch;
+    dataRetention.promise = Promise.resolve()
+      .then(() => {
+        const defWin = process.platform === 'win32' ? (dataRetention.directive?.defaultWorkDir || DEFAULT_WORK_DIR_WIN) : null;
+        const workDirs = [];
+        for (const wd of [config.dir, initialWorkDirAtBoot, defWin]) {
+          if (!wd) continue;
+          if (!workDirs.some((x) => String(x).toLowerCase() === String(wd).toLowerCase())) workDirs.push(wd);
+        }
+        const t = defaultAgentTempSweepTargets(process.env);
+        return retentionSweepImpl({
+          workDirs, tempRoots: t.tempRoots, legacyTmpRoots: t.legacyTmpRoots,
+          retentionDays: days, activePaths: collectActiveSweepPaths(),
+        });
+      })
+      .then((res) => {
+        dataRetention.lastRunAt = Date.now();
+        dataRetention.lastResult = {
+          at: (res && typeof res.at === 'string' ? res.at : new Date().toISOString()).slice(0, 40),
+          removedCount: Number.isFinite(Number(res?.removedCount)) ? Math.max(0, Number(res.removedCount)) : 0,
+          errors: Number.isFinite(Number(res?.errors)) ? Math.max(0, Number(res.errors)) : 0,
+        };
+        log(`data retention sweep done (days=${days}, removed=${dataRetention.lastResult.removedCount}, errors=${dataRetention.lastResult.errors})`);
+      })
+      .catch((error) => { log(`data retention sweep failed (${errorMessage(error)})`); })
+      .finally(() => { dataRetention.inFlight = false; });
+    dataRetention.promise = dataRetention.promise.catch(() => {});
+  }
+  const startSelfUpdatePrepare = suDeps.prepare || (async (target) => prepareAgentUpdate({
+    release: target,
+    baseUrl,
+    token: config.token,
+    workDir: config.dir,
+    ...(typeof deps.fetch === 'function' ? { fetchImpl: deps.fetch } : {}),
+  }));
+  const spawnSelfUpdateHandover = suDeps.startHandover || startSelfUpdateHandover;
+
+  function maybeStartSelfUpdate(info) {
+    if (!selfUpdate.enabled || selfUpdate.phase !== 'idle' || shuttingDown || healthStopped) return;
+    if (!isValidReleaseInfo(info)) return;
+    if (localAgentVersion && info.version === localAgentVersion) return;
+    if (selfUpdate.failedVersion === info.version && Date.now() < selfUpdate.retryAfterMs) return;
+    selfUpdate.phase = 'preparing';
+    selfUpdate.target = { version: info.version, sha256: info.sha256, sizeBytes: info.sizeBytes };
+    log(`self-update preparing version=${info.version} (local=${localAgentVersion || 'unknown'})`);
+    Promise.resolve()
+      .then(() => startSelfUpdatePrepare(selfUpdate.target))
+      .then((prepared) => {
+        if (shuttingDown || healthStopped) return;
+        if (!prepared || typeof prepared.stageDir !== 'string' || !prepared.stageDir) throw new Error('prepare returned no stageDir');
+        selfUpdate.stageDir = prepared.stageDir;
+        selfUpdate.phase = 'ready';
+        log(`self-update prepared version=${info.version}; entering soft drain`);
+      })
+      .catch((error) => {
+        if (shuttingDown || healthStopped) return;
+        log(`self-update prepare failed for ${info.version}: ${errorMessage(error)}`);
+        selfUpdate.failedVersion = info.version;
+        selfUpdate.retryAfterMs = Date.now() + SELF_UPDATE_RETRY_COOLDOWN_MS;
+        selfUpdate.phase = 'idle';
+        selfUpdate.target = null;
+        selfUpdate.stageDir = null;
+      });
+  }
+
   async function sendHealth() {
     if (healthStopped || shuttingDown || healthInFlight) return;
     healthInFlight = true;
@@ -969,10 +1215,12 @@ export async function runAgent(config,elevated,deps = {}) {
         sessionId,
         cpuPercent: sampleCpu(),
         cpus: cpuCount, elevated, visualShards:true,
+        ...(typeof localAgentVersion === 'string' && localAgentVersion ? { agentVersion: localAgentVersion } : {}),
         ...(cpuModel ? { cpuModel } : {}),
         ...(typeof config.dir === 'string' && config.dir ? { workDir: config.dir } : {}),
         ...(config.labels ? { labels: config.labels } : {}),
         busy: runner.jobs.size > 0,
+        ...(dataRetention.lastResult ? { dataCleanup: dataRetention.lastResult } : {}),
       };
       try {
         body.freeMemMb = Math.round(freemem() / 1048576);
@@ -993,10 +1241,25 @@ export async function runAgent(config,elevated,deps = {}) {
       } catch { /* statfsSync 失败不带磁盘字段 */ }
       if (!gpuInfoCache) { try { await gpuReady; } catch { /* GPU 读取失败不影响 health */ } }
       if (gpuInfoCache) body.gpu = gpuInfoCache;
+      if (!cameraInfoCache) { try { await Promise.race([cameraFirstReady, sleep(2000)]); } catch { /* 摄像头读取失败不影响 health */ } }
+      void refreshCameraInfo(false);
+      if (cameraInfoCache) body.camera = cameraInfoCache;
+      void refreshSeedInfoCache(false);
+      if (seedSyncRuntime.infoCache) {
+        body.seedState = { ...seedSyncRuntime.infoCache, inFlight: seedSyncRuntime.inFlight, activeRequestId: seedSyncRuntime.activeRequestId };
+      }
+      if (seedSyncRuntime.lastResult) body.seedSyncResult = seedSyncRuntime.lastResult;
       lastHealthBody = body;
       try {
-        await postApi('/v1/agent/health', body, { timeoutMs: HEALTH_TIMEOUT_MS, signal: healthAbort.signal });
+        const hr = await postApi('/v1/agent/health', body, { timeoutMs: HEALTH_TIMEOUT_MS, signal: healthAbort.signal });
         if (!healthStopped && !shuttingDown) noteLink('health', true);
+        maybeStartSelfUpdate(hr && typeof hr === 'object' ? hr.agentRelease : null);
+        maybeStartSeedSync(hr && typeof hr === 'object' ? hr.seedSync : null);
+        if (hr && typeof hr === 'object' && hr.dataRetention && typeof hr.dataRetention === 'object') {
+          dataRetention.directive = hr.dataRetention;
+          try { maybeApplyWorkDirDirective(hr.dataRetention); } catch (error) { log(`workDir directive rejected (${errorMessage(error)})`); }
+        }
+        maybeTriggerDataSweep();
       } catch (error) {
         if (!healthStopped && !shuttingDown) noteLink('health', false, error instanceof Error ? error.message : 'error');
       }
@@ -1107,6 +1370,33 @@ export async function runAgent(config,elevated,deps = {}) {
     log(`agent started machine=${config.machineId} session=${sessionId}`);
     startHealth();
     while (!shuttingDown) {
+      // 自更新软排空：停止 pull（Hub 不会无 pull 推单），等在跑单元自然跑完归零后交帮手并干净退出
+      if (selfUpdate.phase === 'ready' || selfUpdate.phase === 'draining') {
+        selfUpdate.phase = 'draining';
+        if (runner.jobs.size > 0) {
+          if (!(await pause(1000, shutdownController.signal))) break;
+          continue;
+        }
+        try {
+          spawnSelfUpdateHandover({
+            appRoot: suDeps.appRoot || appRootForUpdate || resolve(config.dir),
+            stageDir: selfUpdate.stageDir,
+            version: selfUpdate.target.version,
+            agentPid: process.pid,
+            nodeExe: process.execPath,
+          });
+          selfUpdate.handoverStarted = true;
+          log(`self-update handover spawned for ${selfUpdate.target.version}; exiting cleanly for file swap`);
+          break;
+        } catch (error) {
+          log(`self-update handover spawn failed: ${errorMessage(error)}`);
+          selfUpdate.failedVersion = selfUpdate.target.version;
+          selfUpdate.retryAfterMs = Date.now() + SELF_UPDATE_RETRY_COOLDOWN_MS;
+          selfUpdate.phase = 'idle';
+          selfUpdate.target = null;
+          selfUpdate.stageDir = null;
+        }
+      }
       let data;
       let pullBody = { sessionId };
       if (scheduleWindowMs !== null) {
@@ -1139,6 +1429,7 @@ export async function runAgent(config,elevated,deps = {}) {
       const rawList = Array.isArray(data.offers) && data.offers.length ? data.offers : (data.offer ? [data.offer] : []);
       let launched = 0;
       for (const raw of rawList) {
+        if (selfUpdate.phase !== 'idle') break;
         if (!isPlainObject(raw) || !raw.ledgerUnitId || runner.jobs.has(raw.ledgerUnitId)) continue;
         const offer = normalizeOffer(raw, repoMap);
         if (!offer) {
@@ -1159,6 +1450,7 @@ export async function runAgent(config,elevated,deps = {}) {
     }
   } finally {
     stopHealth();
+    if (dataRetention.promise) { try { await dataRetention.promise; } catch { /* ignore */ } }
     try { deps.signal?.removeEventListener('abort', onExternalAbort); } catch { /* ignore */ }
     try { await runner.stopAll({ force: false }); } catch { /* ignore */ }
     try { await raceTimeout(Promise.resolve().then(() => runner.closeWarmServers()).catch(() => {}), 15_000); } catch { /* ignore */ }
@@ -1206,7 +1498,7 @@ async function main() {
       ? /S-1-16-(12288|16384)\b/.test(spawnSync(resolve(process.env.SystemRoot,'System32/whoami.exe'),['/groups','/fo','csv'],{windowsHide:true,encoding:'utf8',timeout:10000}).stdout??'')
       : process.getuid?.()===0;
     if(args[1]==='--require-admin'&&!elevated)throw new Error('Administrator token required');
-    await runAgent(config,elevated,{ autoProvisionToolchain: true });
+    await runAgent(config,elevated,{ autoProvisionToolchain: true, configFile: resolve(args[0]) });
   } catch (error) {
     writeLog(`fatal: ${errorMessage(error)}`, [config.token]);
     process.exitCode = 1;

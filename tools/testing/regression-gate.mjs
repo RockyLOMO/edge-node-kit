@@ -18,7 +18,7 @@ import { frozenSpecs, quarantine } from './registry.mjs';
 
 const RUNNERS = ['playwright', 'vitest', 'selftest'];
 const KINDS = ['added', 'strengthened'];
-const TASK_ID = /^(?:bug-\d{8}-[0-9a-f]{8,12}|feat-\d{6}-[1-9]\d*)$/;
+const TASK_ID = /^(?:bug-\d{8}-[0-9a-f]{8,12}|feat-\d{6}-(?:[1-9]\d*|(?!\d+$)[a-z0-9][a-z0-9-]{1,40}))$/;
 const BUG_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MACHINE_PATH = /(?:^|[\s("'=:])(?:[a-zA-Z]:[\\/]|\\\\|\/(?:Users|home|tmp|var|private|mnt|media)\/)/;
 const CODE_ROOTS = /^(?:game-client\/(?:src|tests)\/|game-server\/(?:src|tests)\/|shared\/|tools\/|scripts\/)/;
@@ -88,7 +88,7 @@ export function validateRegressionManifest(manifest, { root = null, taskId = nul
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return ['manifest must be a JSON object'];
   const problems = [];
   if (manifest.schemaVersion !== 1) problems.push(`schemaVersion must be 1 (got ${JSON.stringify(manifest.schemaVersion)})`);
-  if (typeof manifest.taskId !== 'string' || !TASK_ID.test(manifest.taskId)) problems.push('taskId must be a task id (bug-yyyyMMdd-<hex> or feat-yyyyMM-<planNo>)');
+  if (typeof manifest.taskId !== 'string' || !TASK_ID.test(manifest.taskId)) problems.push('taskId must be a task id (bug-yyyyMMdd-<hex>, feat-yyyyMM-<planNo> or feat-yyyyMM-<slug>)');
   else if (taskId && manifest.taskId !== taskId) problems.push(`taskId ${manifest.taskId} does not match the file name ${taskId}.json`);
   const unknown = Object.keys(manifest).filter((key) => !['schemaVersion', 'taskId', 'bugs'].includes(key));
   if (unknown.length) problems.push('unknown fields: ' + unknown.join(', '));

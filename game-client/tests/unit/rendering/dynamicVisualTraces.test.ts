@@ -334,19 +334,19 @@ describe('57 T14/T15: 独立合同 pin（公布常量）', () => {
     expect(screenFactor(150, -150, CONTRACT.perspectiveYScale) * CONTRACT.walk).toBeCloseTo(52.187, 3);
   });
 
-  it('独立障碍 fixture 和生产几何一一相等（62 号 V3 小屋 29 块 + 66 号院门后墙 1 块、银行 6 块、沙发）', () => {
+  it('独立障碍 fixture 和生产几何一一相等（小屋现有 34 块含门后墙与新增 3 花坛、秋千，银行 6 块、沙发）', () => {
     const content = loadContent();
     const home = buildHomeEntityRegistry({ defs: content.furniture, placed: [], extendedHome: true });
     expect(aabbTuples(home.queryMapColliders(HOME_MAP_ID))).toEqual(HOME_OBSTACLES.map(rectTuple).sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]));
-    // 62 号 V3 的 29 块 + 66 号院门门洞上方新增的后墙碰撞（garden_door_back_wall）
-    expect(HOME_OBSTACLES).toHaveLength(30);
+    // 原 30 块（含 garden_door_back_wall）+ 院子上方 3 座新花坛（garden_flower_05..07）+ 秋千（garden_swing）= 34 块
+    expect(HOME_OBSTACLES).toHaveLength(34);
     const bank = buildBankEntityRegistry();
     expect(aabbTuples(bank.queryMapColliders(BANK_MAP_ID))).toEqual(BANK_OBSTACLES.map(rectTuple).sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]));
     const placed: PlacedFurniture = { instanceId: 'doc57_sofa_on_path', furnitureId: 'sofa', x: 5, y: 4, rotation: 0, z: 0, state: {}, placedAt: 1 };
     const placedHome = buildHomeEntityRegistry({ defs: content.furniture, placed: [placed], extendedHome: true });
     expect(aabbTuples(placedHome.getResolved(placed.instanceId)!.colliders)).toEqual([rectTuple(SOFA_OBSTACLE)]);
     // 右餐椅南沿的接触线 = 椅腿下沿 + 身位 + sweepMove 的推出余量
-    const chair = HOME_OBSTACLES.find((o) => o.kind === 'rect' && o.minX === 1074)!;
+    const chair = HOME_OBSTACLES.find((o) => o.kind === 'rect' && o.minX === 1090)!;
     if (chair.kind !== 'rect') throw new Error('chair fixture must be a rect');
     expect(TABLE_CONTACT_Y).toBe(chair.maxY + HUMANOID_RADIUS + 0.01);
   });
@@ -519,10 +519,10 @@ describe('57 T14/T15: 反例（在真实 trace 上注入故障）', () => {
   it('脚点落在右餐椅椅腿里 → D04 FAIL（残余穿透按独立 fixture 算）', async () => {
     const tc = DOC57_TRACES_SCENARIO.cases.find((c) => c.id === caseId('obstacle-stop', 16))!;
     const adapter = new TamperingWorldTraceAdapter();
-    adapter.faults.intoObstacle = { frame: 12, x: 1090, y: 270, radius: HUMANOID_RADIUS, obstacles: HOME_OBSTACLES };
+    adapter.faults.intoObstacle = { frame: 12, x: 1106, y: 270, radius: HUMANOID_RADIUS, obstacles: HOME_OBSTACLES };
     const report = await run(tc, adapter);
     const d04 = assertionOf(report, 'D04_CollisionCheck');
-    expect(penetrationAt(1090, 270, HUMANOID_RADIUS, HOME_OBSTACLES), '椅腿里的穿透深度').toBeGreaterThan(10);
+    expect(penetrationAt(1106, 270, HUMANOID_RADIUS, HOME_OBSTACLES), '椅腿里的穿透深度').toBeGreaterThan(10);
     expect(d04.verdict).toBe('FAIL');
     expect(d04.frameIds).toEqual([12]);
     expect(d04.reason).toContain('Penetration');

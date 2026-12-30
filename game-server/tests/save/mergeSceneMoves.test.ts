@@ -65,7 +65,7 @@ const NIGHTSTAND_TOP = {
 };
 
 describe('mergeSceneMoves', () => {
-  it('bi_teddy_1 从床→右手→玩具箱 slot_2 依次合并成功，保留其余 7 项且不修改任何输入', () => {
+  it('bi_teddy_1 从床→右手→玩具箱 slot_2 依次合并成功，保留其余 8 项且不修改任何输入', () => {
     const existing = bedroom();
     const existingBefore = structuredClone(existing);
 
@@ -75,7 +75,7 @@ describe('mergeSceneMoves', () => {
 
     expect(existing).toEqual(existingBefore);
     expect(toHand).toEqual(toHandBefore);
-    expect(afterHand).toHaveLength(8);
+    expect(afterHand).toHaveLength(9);
     expect(byId(afterHand, 'bi_teddy_1').location).toEqual(rightHand());
     expect(byId(afterHand, 'bi_teddy_1').location).not.toBe(toHand.location);
     for (const item of existing) {
@@ -90,7 +90,7 @@ describe('mergeSceneMoves', () => {
 
     expect(afterHand).toEqual(afterHandBefore);
     expect(toBox).toEqual(toBoxBefore);
-    expect(afterBox).toHaveLength(8);
+    expect(afterBox).toHaveLength(9);
     expect(byId(afterBox, 'bi_teddy_1').location).toEqual(toyboxSlot('slot_2'));
     expect(byId(afterBox, 'bi_teddy_1').location).not.toBe(toBox.location);
     for (const item of afterHand) {
@@ -116,7 +116,7 @@ describe('mergeSceneMoves', () => {
       reject,
     );
 
-    expect(result).toHaveLength(8);
+    expect(result).toHaveLength(9);
     expect(byId(result, 'bi_teddy_1').location).toEqual(NIGHTSTAND_TOP);
     expect(byId(result, 'bi_book_1').location).toEqual(NIGHTSTAND_TOP);
     expect(byId(result, 'bi_music_1').location).toEqual(NIGHTSTAND_TOP);

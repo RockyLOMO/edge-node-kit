@@ -78,6 +78,8 @@ export const OBJECT_TAP_SPEECH_LISTS: Readonly<Record<string, readonly SpokenLin
   garden_pool: pickLines('pool', 'splash'),
   garden_pet_house: pickLines('pet_house_in', 'pet_play'),
   garden_bench: pickLines('sit', 'weather'),
+  garden_swing: pickLines('swing', 'sit'),
+  white_bunny: pickLines({ en: 'A soft white bunny!', zh: '一只软软的小白兔玩偶！' }, { en: 'Hug the white bunny!', zh: '抱抱小白兔玩偶！' }),
   garden_wish_fountain: pickLines({ en: 'Tell me your weather wish!', zh: '告诉我你的天气心愿吧！' }, 'weather'),
   garden_flower: pickLines('bloom', 'weather'),
   garden_tree: pickLines('weather', 'bloom'),

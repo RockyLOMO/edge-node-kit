@@ -18,7 +18,7 @@ import {
   type FootprintSurface,
 } from '../../../src/core/scene/movement/footsteps';
 import { FootprintLayer, FOOTPRINT_POOL_LIMIT } from '../../../src/ui/scene/movement/footprintLayer';
-import { HUMAN_DIRECTIONAL_STRIDE } from '../../../src/core/scene/movement/gait';
+import { HUMAN_GAIT3D_SPECS, reachableHumanStride } from '../../../src/core/scene/movement/humanGait3d';
 import { loadContent } from '../../helpers';
 
 /** 效果层用到的最小假节点：只要 setAttribute / dataset / style / innerHTML / appendChild */
@@ -262,10 +262,10 @@ describe('47 M3 — 效果层：每实体上限、96 池、淡出与回收', () 
     // 回到可见：第一帧只建基线，不会把屏外走过的路补出来
     layer.track({ ...WALK, x: 200, y: 0, surface: 'grass' }, 200);
     expect(layer.activeCount).toBe(0);
-    layer.track({ ...WALK, x: 226, y: 0, surface: 'grass' }, 216);
+    layer.track({ ...WALK, x: 217, y: 0, surface: 'grass' }, 216);
     expect(layer.activeCount).toBe(1);
     // 原地站着 / 原地转身：不产印
-    for (let i = 0; i < 5; i++) layer.track({ ...WALK, x: 226, y: 0, moving: false, surface: 'grass' }, 300 + i * 16);
+    for (let i = 0; i < 5; i++) layer.track({ ...WALK, x: 217, y: 0, moving: false, surface: 'grass' }, 300 + i * 16);
     layer.commit(2000);
     expect(layer.activeCount).toBe(0);
   });
@@ -291,18 +291,18 @@ describe('47 M3 — 效果层：每实体上限、96 池、淡出与回收', () 
     layer.track({ ...WALK, x: 0, y: 0, surface: 'home_wood' }, 0);
     layer.track({ ...WALK, x: 26, y: 0, surface: 'home_wood' }, 220, (x, y) => seen.push([x, y]));
     expect(seen).toHaveLength(1);
-    // 54 号按触地脚而非躯干中心定位。稳态下走过一步时，前脚领先半段支撑行程。
-    // 66 号起人物水平移动的有效步距是 26（周期 52；垂直 24、斜向按比例插值，见 doc66Motion），不再是基准的 25。
-    const stride = HUMAN_DIRECTIONAL_STRIDE.walk.horizontal;
-    expect(seen[0]![0]).toBeCloseTo(stride + 2 * stride * .60 / 2, 5);
-    expect(root.children[0].children[0].getAttribute('transform')).toContain(`translate(${(stride * 1.6).toFixed(1)} `);
+    // 以触地脚定位，前伸量由当前有效步距、支撑时长和着地比例共同决定。
+    const { stance, brake } = HUMAN_GAIT3D_SPECS.walk;
+    const stride = reachableHumanStride('walk', HUMAN_GAIT3D_SPECS.walk, .265);
+    expect(seen[0]![0]).toBeCloseTo(stride + 2 * stride * stance * brake, 5);
+    expect(root.children[0].children[0].getAttribute('transform')).toContain(`translate(${(stride + 2 * stride * stance * brake).toFixed(1)} `);
   });
 
   it('同一实体重复上报不重复登记：actor 记录数不随帧数增长', () => {
     const { layer } = makeLayer();
-    const stride = HUMAN_DIRECTIONAL_STRIDE.walk.horizontal;
-    for (let i = 0; i <= 2 * stride; i++) layer.track({ ...WALK, x: i, y: 0, surface: 'grass' }, i * 16);
-    // 每帧 1 世界单位走过两步（水平步距 26 × 2 = 52）：两枚印，池里两个节点
+    const stride = reachableHumanStride('walk', HUMAN_GAIT3D_SPECS.walk, .265);
+    for (let i = 0; i <= Math.ceil(2 * stride); i++) layer.track({ ...WALK, x: i, y: 0, surface: 'grass' }, i * 16);
+    // 每帧 1 世界单位走过两步：两枚印，池里两个节点
     expect(layer.activeCount).toBe(2);
     expect(layer.poolSize).toBe(2);
   });

@@ -348,7 +348,9 @@ describe('逻辑语音：别名、拼接、按 id 解析', () => {
     expect(() => catalog.scope({ scene: 'nope' })).toThrow(RangeError);
     expect(() => catalog.scope({ scene: 'home', feature: 'nope' })).toThrow(/没有这样的场景 \/ 功能：home\/nope/);
     expect(() => catalog.scope({ feature: 'wall-clock' })).toThrow(/按功能取范围时要同时给场景/);
-    expect(catalog.scenes.map((entry) => entry.scene)).toEqual(['album', 'appearance', 'bakery', 'bank', 'beauty', 'boutique', 'common', 'english', 'entry', 'garden', 'home', 'movement', 'quest', 'salon', 'shop', 'town', 'weather']);
+    expect(catalog.scenes.map((entry) => entry.scene)).toEqual(['album', 'appearance', 'bakery', 'bank', 'beauty', 'boutique', 'common', 'english', 'entry', 'garden', 'home', 'movement', 'quest', 'salon', 'shop', 'town', 'town74', 'weather']);
+    // 74 号：小镇街头居民对话与四故事系列单列 town74 场景
+    expect(catalog.scenes.find((entry) => entry.scene === 'town74')?.features).toEqual(['apple', 'e01', 'e02', 'e03', 'e04', 'e05', 'e06', 'e07', 'e08', 'e09', 'e10', 'e11', 'e12', 'flowers', 'fountain', 'kite', 'mailbox', 'noun', 'pond', 'puddle', 'resident', 'ribbon']);
     // 49 号：五张地图共用的移动英语单列一个场景
     expect(catalog.scenes.find((entry) => entry.scene === 'movement')?.features).toEqual(['gait', 'stamina']);
     // 50 号：各张地图共用的天气英语单列一个场景

@@ -26,7 +26,8 @@
  * - D07 关节角相邻帧 ≤ 25°：实测最大 14.98°（兔快跳侧视的腿方向），翻转 / 索引错位都在 30° 以上；比框架默认的 35° 严；
  * - D08 接缝 ≤ 3°（55/56 的角接缝阈值）：角度全部从 transform 的 rotate 读。
  */
-import { animals } from '../../../src/core/scene/movement/actorMotion';
+import { DUCK_SWIM_PROFILE, PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
+import type { ContactProfile } from '../../../src/core/scene/movement/motionProfile';
 import type { PetKind } from '../../../src/core/types';
 import type { BoneSpec, ConnectionSpec, CoordinationParameters, SupportWindowsParameters } from '../assertions/index.js';
 import { D14_ID, D15_ID } from '../assertions/index.js';
@@ -76,6 +77,8 @@ export const PET_PRODUCTION_DEPENDENCIES: readonly string[] = [
   'game-client/src/renderers/actor/pets.ts',
   'game-client/src/ui/scene/actor/animalRig.ts',
   'game-client/src/core/scene/movement/animalSolver.ts',
+  'game-client/src/core/scene/movement/petGaitFamilies.ts',
+  'game-client/src/core/scene/movement/motionProfile.ts',
   'game-client/src/core/scene/actor/petSpecies.ts',
   'game-client/src/ui/scene/movement/motionLab.ts',
   'game-client/src/ui/scene/actor/actorGaitRig.ts',
@@ -206,14 +209,11 @@ function phaseDelta(a: number, b: number): number {
 
 /**
  * D14 的反相对：从步态档案读合同，不是从渲染结果反推。
- * `actorMotion.animals[物种][走/跑].feet[].at` 是每只脚的落地相位；同一带的两只脚（index 0/1 = 前带，2/3 = 后带；鸭只有 0/1）
+ * `PET_FAMILIES_V2_PROFILES[物种][走/跑].feet[].at` 是每只脚的落地相位；同一带的两只脚（index 0/1 = 前带，2/3 = 后带；鸭只有 0/1）
  * 落地相位差 ≈ 半个周期 → 两只腿的摆动方向应当反相。
- * 档案里相位差不到 PET_ANTIPHASE_MIN_PHASE_DELTA 的（猫跑 .48/.60、兔 .58/.66 与 0/.03）合同上本来就不是反相，不声明。
- * 泳姿也照档案判：animalSolver 的 swim 分支把前向 / 高度换成 `5.5·cos(2πq)` / `2·sin(2πq)`，q 仍按 `foot.at` 取，
- * 所以落地相位差照样决定两条腿的划水相位。
+ * 猫狗奔跑及兔跳同带爪相继落地，不做反相要求。鸭泳的两腿划水按独立水中档案的 foot.at 判断。
  */
-export function petAntiPhasePairs(species: PetKind, run: boolean, table: RigTable): { a: string; b: string }[] {
-  const profile = animals[species][+run];
+export function petAntiPhasePairs(profile: ContactProfile, table: RigTable): { a: string; b: string }[] {
   const known = new Set(table.paws.map((paw) => paw.index));
   const byIndex = new Map(profile.feet.map((foot) => [foot.index, foot] as const));
   const girdles: readonly (readonly [number, number])[] = known.has(2) ? [[0, 1], [2, 3]] : [[0, 1]];
@@ -243,7 +243,7 @@ export interface PetExtendedAssertions {
  * 这个 case 适用的扩展检测器（D14 协调 / D15 支撑窗结构）。不适用的一律写源码依据，不放宽阈值：
  * - D14 只在侧视声明：`animalRig.ts` 的非侧视分支不用步幅前向（`targetPawX = p.x + pose.sway * 0.35`），
  *   腿方向角里没有前后摆动，反相位读不出来（量出来会是「太平」的 BLOCKED，不是结论）；
- * - D14 还要档案里真有同带反相对（petAntiPhasePairs）；没有就是合同上不反相（猫跑、兔跳），不声明；
+ * - D14 还要档案里真有同带反相对（petAntiPhasePairs）；没有就是合同上不反相（猫狗跑、兔跳），不声明；
  * - D15 只在「读得到接触 + 按名义行程重建了世界坐标」的 case 声明，与 D05 同一个适用面：泳姿没有地面支撑、
  *   正 / 背面把景深画成屏幕 y 读不出接触、显式 scene-lane 退回的 case 没有接地结论。
  */
@@ -260,15 +260,15 @@ export function petExtendedAssertions(
   let coordination: CoordinationParameters | undefined;
   let supportWindows: SupportWindowsParameters | undefined;
 
-  const pairs = petAntiPhasePairs(species, swimming ? false : action === 'run', table);
+  const profile = swimming ? DUCK_SWIM_PROFILE : PET_FAMILIES_V2_PROFILES[species][+(action === 'run')];
+  const pairs = petAntiPhasePairs(profile, table);
   if (!isSide(facing)) {
     notApplicable[D14_ID] =
       '正 / 背面读不到腿的真实摆动方向：animalRig.ts 的非侧视分支不用步幅前向（targetPawX = p.x + pose.sway * 0.35），' +
       '腿方向角不含前后摆动，反相位无从测量';
   } else if (pairs.length === 0) {
-    const profile = animals[species][+(swimming ? false : action === 'run')];
     notApplicable[D14_ID] =
-      `步态档案里没有同带反相对：actorMotion.animals.${species}[${swimming ? 0 : action === 'run' ? 1 : 0}].feet 的落地相位 at = ` +
+      `步态档案里没有同带反相对：${profileName(species, action)}.feet 的落地相位 at = ` +
       `${profile.feet.map((f) => `${f.index}:${f.at}`).join(' / ')}，同带相位差不足 ${PET_ANTIPHASE_MIN_PHASE_DELTA} 周期，` +
       '合同上这两只脚就不是反相摆动；单段腿（无肩-肘-腕三级）也没有滞后链可声明';
   } else {
@@ -291,6 +291,10 @@ export function petExtendedAssertions(
   }
 
   return { ids, notApplicable, ...(coordination ? { coordination } : {}), ...(supportWindows ? { supportWindows } : {}) };
+}
+
+function profileName(species: PetKind, action: 'walk' | 'run' | 'swim') {
+  return action === 'swim' ? 'DUCK_SWIM_PROFILE' : `PET_FAMILIES_V2_PROFILES.${species}[${+(action === 'run')}]`;
 }
 
 /**
@@ -340,7 +344,7 @@ export function buildPetCase(
       ...(extra?.supportWindows ? { supportWindows: extra.supportWindows } : {}),
       pawCount: table.paws.length,
       source: {
-        profile: `actorMotion.animals.${species}[${action === 'run' ? 1 : 0}]`,
+        profile: profileName(species, action),
         labPreset: '56（motionLab resetControls 默认档，速度 100%）',
         phaseStates: PET_FRAMES_PER_CASE,
       },
@@ -499,7 +503,7 @@ export function buildPetContinuousCase(spec: PetContinuousSpec): CaseDef {
       ...(extra.supportWindows ? { supportWindows: extra.supportWindows } : {}),
       pawCount: table.paws.length,
       source: {
-        profile: `actorMotion.animals.${species}[${action === 'run' ? 1 : 0}]`,
+        profile: profileName(species, action),
         labPreset: '56（motionLab resetControls 默认档，速度 100%）',
         sampleMode: 'continuous',
         cycles: PET_CONTINUOUS_CYCLES,

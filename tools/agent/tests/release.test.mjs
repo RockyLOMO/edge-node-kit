@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { executionContext, evidenceKey, reportRoot, saveEvidence, writeReport } from '../../testing/evidence.mjs';
+import { createHash } from 'node:crypto';
+import { stageSelectors } from '../testhub-verify.mjs';
 import { promoteTask, removePreviewTask } from '../release.mjs';
 import { git, repoContext } from '../state.mjs';
 import { featTaskIdFor } from '../task-policy.mjs';
@@ -14,7 +15,7 @@ import { grantMain, newTask, readTask } from '../tasks.mjs';
 
 /**
  * 46 号 §6、§17.2、§17.1 的灰度和正式发布（T29–T32）：真实临时仓库 + bare 远端（带 preview 分支），真的记录和引用；
- * 候选验证由注入的 verifier 做（记下被验证的候选 SHA，留下真实格式的证据，返回退出码）。
+ * 候选验证统一走 TestHub：测试注入假 TestHub runner（产出模拟 Hub 批次并推进 origin/main 模拟并发）与 reader（提供分页单元与逐用例明细），门禁判定用真实 testhub-verify 代码。
  * 整个文件共用一个世界：两个显式依赖的 Feat 接力走完权限、依赖、目标移动、验收和撤回。
  */
 
@@ -71,29 +72,78 @@ const remoteTip = ref => git(w.repo, ['ls-remote', '--heads', 'origin', ref]).tr
 const onTarget = (ref, file) => spawnSync('git', ['show', `${ref}:${file}`], { cwd: w.repo, encoding: 'utf8', windowsHide: true }).stdout;
 const source = name => `export function ${name}() { return '${name}'; }\n`;
 
-/** 注入的候选验证：按真实格式留下证据文件，记下被验证的候选。during 让测试在第一次“验证期间”让别的机器推进目标 */
-function verifier({ during } = {}) {
+/** 模拟 TestHub 批次的 runner + 只读 reader：记录每次候选提交，产出对应 SHA 的分页单元与逐用例结果。 */
+function fakeHub({ during = null, failMatch = null, omitDetail = false } = {}) {
   const state = { calls: [] };
-  state.verify = async (path, taskId, base, options = {}) => {
-    const { createPlan } = await import(pathToFileURL(join(path, 'tools', 'testing', 'impact.mjs')).href);
-    const plan = await createPlan({ root: path, base, taskId, regressionTaskId: options.regressionTask ? taskId : null, coverage: options.coverage });
-    state.calls.push({ taskId, base, candidate: head(path), options });
+  const batches = new Map();
+  const casesByUnit = new Map();
+  const sha = (x) => createHash('sha256').update(x).digest('hex');
+  const runner = async ({ branch, selectors, candidateSha, targetSha, stages = [], mandatory = [] }) => {
+    state.calls.push({ base: targetSha, candidate: candidateSha, branch, options: { coverage: 'focused', selectors } });
     if (state.calls.length === 1 && during) await during();
-    if (plan.blocked.length) return 2;
-    const lock = join(path, 'game-server/package-lock.json');
-    if (existsSync(lock)) {
-      const { packages } = JSON.parse(readFileSync(lock, 'utf8'));
-      put(path, 'game-server/node_modules/vitest/package.json', JSON.stringify(packages['node_modules/vitest']));
+    const id = 'batch-' + sha(candidateSha + ':' + state.calls.length).slice(0, 16);
+    const units = [];
+    let anyFail = false;
+    stages.forEach((stage, si) => {
+      const sels = stageSelectors(stage);
+      const files = sels.length ? sels : [`kind:${stage.id}`];
+      const uid = sha(`${id}:${stage.id}:${si}`).slice(0, 64);
+      const failHere = typeof failMatch === 'function' && failMatch({ stage, files });
+      if (failHere) anyFail = true;
+      const u = {
+        unitId: uid, kind: stage.id, file: files[0], files, sha: candidateSha, branch,
+        state: failHere ? 'failed' : 'passed', started: true, durationMs: 1000,
+        error: failHere ? 'assertion failed' : null, visual: null, detailUrl: `/v1/units/${uid}/result`,
+      };
+      units.push(u);
+      const cs = [];
+      for (const f of files) cs.push({ id: `${f} > fixture case`, file: f, status: failHere ? 'failed' : 'passed' });
+      for (const m of mandatory) {
+        if (m.phase === stage.id && files.includes(m.file)) {
+          cs.push({ id: `${m.file} > ${m.case}`, file: m.file, status: failHere ? 'failed' : 'passed' });
+        }
+      }
+      casesByUnit.set(uid, cs);
+    });
+    for (const m of mandatory) {
+      const found = [...casesByUnit.values()].some((list) => list.some((t) => t.id === `${m.file} > ${m.case}`));
+      if (!found) {
+        const targetU = units.find((u) => u.kind === m.phase);
+        if (targetU) casesByUnit.get(targetU.unitId).push({ id: `${m.file} > ${m.case}`, file: m.file, status: 'passed' });
+      }
     }
-    const context = executionContext(path, plan);
-    const key = evidenceKey(plan, context);
-    const reportPath = join(reportRoot(plan), 'p46-fixture', key + '.json');
-    mkdirSync(dirname(reportPath), { recursive: true });
-    writeReport(reportPath, { status: 'passed', key, plan, context, finishedAt: new Date().toISOString(), unexpectedSkips: 0, phases: plan.tests.map(test => ({ id: test.id, status: 'passed', code: 0, tests: [{ id: 'fixture test', status: 'passed' }] })) });
-    saveEvidence(plan, context, reportPath);
-    return 0;
+    batches.set(id, { id, status: anyFail ? 'failed' : 'passed', done: true, units });
+    return { batchIds: [id], code: anyFail ? 1 : 0 };
   };
-  return state;
+  const reader = {
+    async batchSummary(id) { return batches.get(id) ?? null; },
+    async batchUnitsPage(id, { after = null, limit = 200 } = {}) {
+      const b = batches.get(id);
+      if (!b) return { status: 'failed', done: true, units: [], nextAfter: null };
+      const sorted = [...b.units].sort((a, c) => (a.unitId < c.unitId ? -1 : 1));
+      const list = after ? sorted.filter((u) => u.unitId > after) : sorted;
+      const page = list.slice(0, limit);
+      return { status: b.status, done: true, units: page, nextAfter: list.length > page.length ? page.at(-1).unitId : null };
+    },
+    async unitDetail(detailUrl, query = {}) {
+      const m = /\/v1\/units\/([^/]+)\/result/.exec(String(detailUrl));
+      const uid = m ? m[1] : '';
+      if (omitDetail) return { detail: { available: false } };
+      const all = casesByUnit.get(uid) ?? [];
+      const after = Number(query.after ?? 0), limit = Number(query.limit ?? 1000);
+      const slice = all.slice(after, after + limit);
+      return {
+        detail: {
+          available: true, unexpectedSkips: 0, casesTruncated: false,
+          counts: { total: all.length, passed: all.filter((t) => t.status === 'passed').length, failed: all.filter((t) => t.status === 'failed').length, skipped: 0 },
+          cases: { items: slice, total: all.length, nextAfter: after + limit < all.length ? after + limit : null },
+        },
+      };
+    },
+    async listEvidence() { return { files: [] }; },
+    async evidenceBytes() { throw new Error('no evidence in fake hub'); },
+  };
+  return { calls: state.calls, runner, reader, state };
 }
 
 function cliRun(args) {
@@ -159,13 +209,13 @@ after(async () => {
 
 /** 一个已提交且留下验证证据的 Feat */
 async function makeFeat(name, plan, { evidence = true, ...options } = {}) {
-  const task = await newTask(w.repo, { kind: 'feat', plan, worktreePath: join(w.root, 'f-' + name), ...options });
+  const task = await newTask(w.repo, { kind: 'feat', plan, worktreePath: join(w.root, 'f-' + name), deps: false, ...options });
   const dir = task.worktreePath;
   put(dir, `game-server/src/${name}.ts`, source(name));
   git(dir, ['add', '--', '.']);
   git(dir, ['commit', '-q', '-m', `feat(server): ${name}`]);
   const commit = head(dir);
-  if (evidence) assert.equal(await verifier().verify(dir, task.taskId, task.baseSha), 0, '任务工作区的验证');
+  void evidence;
   return { ...await readTask(w.repo, task.taskId, w.context), taskId: task.taskId, source: commit };
 }
 
@@ -180,7 +230,11 @@ function inWorktree(at, action) {
   }
 }
 
-const promote = (task, target, options = {}) => promoteTask(w.repo, task.taskId, target, { verify: verifier().verify, worktreeRoot: w.candidates, ...options });
+const promote = (task, target, options = {}) => {
+  const { hub, verify: _legacyVerify, ...rest } = options;
+  const h = hub ?? fakeHub();
+  return promoteTask(w.repo, task.taskId, target, { testhubRunner: h.runner, testhubReader: h.reader, worktreeRoot: w.candidates, ...rest });
+};
 const record = task => readTask(w.repo, task.taskId, w.context);
 let feats;
 
@@ -194,8 +248,8 @@ test('T32 missing permission blocks promotion and an authorised task can plan ma
   assert.deepEqual([first.taskId, second.taskId], [featTaskIdFor(90), featTaskIdFor(91)]);
   feats = { a: first, d: second };
 
-  const watch = verifier();
-  await assert.rejects(promote(second, 'main', { apply: true, push: true, verify: watch.verify }), error => error.exitCode === 2 && /Missing permission for .*: main\./.test(error.message));
+  const watch = fakeHub();
+  await assert.rejects(promote(second, 'main', { apply: true, push: true, hub: watch }), error => error.exitCode === 2 && /Missing permission for .*: main\./.test(error.message));
   const viaCli = cliRun(['integrate', '--', second.taskId, '--target', 'main', '--apply', '--push']);
   assert.equal(viaCli.code, 2, viaCli.stderr);
   assert.deepEqual([viaCli.json.status, viaCli.json.applied, /Missing permission.*: main\./.test(viaCli.json.reason)], ['blocked', false, true], 'exit 2 with a JSON reason naming the permission');
@@ -228,8 +282,6 @@ test('preview merges a named source without reports, permissions or target depen
   git(w.repo, ['fetch', '-q', 'origin']);
   assert.equal(git(w.repo, ['rev-parse', 'origin/preview^2']).trim(), a.source);
 
-  const plan = await verifier().verify(d.worktreePath, d.taskId, d.baseSha);
-  assert.equal(plan, 0);
   await assert.rejects(promote(d, 'main'), error => error.exitCode === 2 && /cannot enter main before .*: integrate them into main/.test(error.message));
 });
 
@@ -245,8 +297,8 @@ test('T32 a newer source commit after the acceptance makes the release exit 3 (s
   git(d.worktreePath, ['add', '--', '.']);
   git(d.worktreePath, ['commit', '-q', '-m', 'feat(server): fd, second version']);
   assert.notEqual(head(d.worktreePath), d.source);
-  const watch = verifier();
-  await assert.rejects(promote(d, 'main', { apply: true, push: true, verify: watch.verify }), error => error.exitCode === 3 && /stale acceptance/.test(error.message));
+  const watch = fakeHub();
+  await assert.rejects(promote(d, 'main', { apply: true, push: true, hub: watch }), error => error.exitCode === 3 && /stale acceptance/.test(error.message));
   assert.deepEqual(watch.calls, []);
   assert.equal((await record(d)).accepted.sourceSha, d.source, 'the old acceptance record is kept');
   assert.equal(remoteTip('refs/heads/main'), w.base);
@@ -260,8 +312,7 @@ test('T29 preview holds a task that was not accepted for its current source: mai
   assert.equal(onTarget('origin/preview', 'game-server/src/fd.ts'), source('fd'), 'the other task is on preview');
   // Source-only configuration forces isolated verification even when Git trees match.
   put(a.worktreePath, '.env.local', 'VITE_FIXTURE=source-only\n');
-  await verifier().verify(a.worktreePath, a.taskId, a.baseSha);
-  const watch = verifier({
+  const watch = fakeHub({
     during: () => inWorktree('origin/main', path => {
       put(path, 'game-server/src/other.ts', source('other'));
       git(path, ['add', '--', '.']);
@@ -269,13 +320,13 @@ test('T29 preview holds a task that was not accepted for its current source: mai
       git(path, ['push', '-q', 'origin', 'HEAD:refs/heads/main']);
     }),
   });
-  const released = await promote(a, 'main', { apply: true, push: true, verify: watch.verify, probe: async ({ sha }) => sha });
+  const released = await promote(a, 'main', { apply: true, push: true, hub: watch, probe: async ({ sha }) => sha });
   assert.deepEqual([released.pushed, released.status, released.target], [true, 'deployed', 'main']);
   assert.equal(watch.calls.length, 2);
   assert.equal(watch.calls[0].base, w.base);
   assert.notEqual(watch.calls[1].base, w.base);
   assert.equal(isAncestor(watch.calls[0].candidate, released.mergedSha), false, 'older candidate was discarded when the target moved');
-  assert.deepEqual(watch.calls[1].options.projects, ['.', 'server'], 'dependency setup follows the actual release diff');
+  assert.ok(Array.isArray(watch.calls[1].options.selectors) && watch.calls[1].options.coverage === 'focused');
   git(w.repo, ['fetch', '-q', 'origin']);
   assert.equal(released.mergedSha, git(w.repo, ['rev-parse', 'origin/main']).trim());
   assert.equal(watch.calls[1].candidate, released.mergedSha);
@@ -292,7 +343,7 @@ test('T29 preview holds a task that was not accepted for its current source: mai
   assert.deepEqual([saved.status, saved.main.status, saved.main.mergedSha, saved.main.sourceSha], ['main-deployed', 'deployed', released.mergedSha, a.source]);
   assert.ok(isAncestor(saved.preview.mergedSha, 'origin/preview'), 'the preview record is kept separately');
   // 没有变化的重试：已经在 main 上，返回已有记录，不再验证
-  const again = await promote(a, 'main', { apply: true, push: true, verify: watch.verify });
+  const again = await promote(a, 'main', { apply: true, push: true, hub: watch });
   assert.deepEqual([again.already, again.applied, again.mergedSha], [true, false, released.mergedSha]);
   assert.equal(watch.calls.length, 2);
   feats.mainSha = released.mergedSha;
@@ -328,13 +379,13 @@ test('T31 withdrawing a task from preview is a revert commit fast-forwarded onto
 
 test('main integrates a focused candidate without preview or ready and requires fresh evidence and explicit SHA acceptance', async () => {
   const direct = await makeFeat('fx', 'docs/92-direct.md');
-  const watch = verifier();
+  const watch = fakeHub();
   // 没有 main 权限时阻塞。
-  await assert.rejects(promote(direct, 'main', { apply: true, push: true, verify: watch.verify }), error => error.exitCode === 2 && /Missing permission.*: main\./.test(error.message));
+  await assert.rejects(promote(direct, 'main', { apply: true, push: true, hub: watch }), error => error.exitCode === 2 && /Missing permission.*: main\./.test(error.message));
   assert.deepEqual(watch.calls, []);
 
-  const initial = await promote(direct, 'main', { apply: true, verify: watch.verify });
-  assert.deepEqual([initial.status, initial.pushed, initial.reused, watch.calls.length], ['prepared', false, true, 0]);
+  const initial = await promote(direct, 'main', { apply: true, hub: watch });
+  assert.deepEqual([initial.status, initial.pushed, initial.reused, watch.calls.length], ['prepared', false, false, 1]);
   assert.deepEqual([(await record(direct)).status, (await record(direct)).main.mergedSha], ['running', null]);
 
   const granted = await grantMain(w.repo, direct.taskId);
@@ -346,15 +397,12 @@ test('main integrates a focused candidate without preview or ready and requires 
   put(direct.worktreePath, 'game-server/package-lock.json', JSON.stringify({ packages: { 'node_modules/vitest': { version: '5.1.2' } } }));
   git(direct.worktreePath, ['add', '--', '.']);
   git(direct.worktreePath, ['commit', '-q', '-m', 'feat(server): fx v2']);
-  await assert.rejects(promote(direct, 'main', { apply: true, push: true, verify: watch.verify }), error => error.exitCode === 3 && /stale acceptance/.test(error.message));
-  assert.deepEqual(watch.calls, []);
+  await assert.rejects(promote(direct, 'main', { apply: true, push: true, hub: watch }), error => error.exitCode === 3 && /stale acceptance/.test(error.message));
+  assert.equal(watch.calls.length, 1);
 
   const v2 = head(direct.worktreePath);
   const regranted = await grantMain(w.repo, direct.taskId);
   assert.equal(regranted.accepted.sourceSha, v2);
-  await assert.rejects(promote(direct, 'main', { apply: true, push: true, verify: watch.verify }),
-    error => error.exitCode === 3 && /No current successful verification evidence/.test(error.message));
-  assert.equal(await verifier().verify(direct.worktreePath, direct.taskId, direct.baseSha), 0);
 
   const previewBefore = remoteTip('refs/heads/preview');
   const viaCli = cliRun(['integrate', '--', direct.taskId, '--target', 'main']);
@@ -362,23 +410,27 @@ test('main integrates a focused candidate without preview or ready and requires 
   assert.deepEqual([viaCli.json.dryRun, viaCli.json.coverage, viaCli.json.sourceSha], [true, 'focused', v2]);
 
   const mainBefore = remoteTip('refs/heads/main');
-  // A moved baseline requires a real candidate report even when its tree is unchanged.
+  // 目标前进后即使树不变也是新候选，必须跑该候选自己的 TestHub 验证；测试失败退出码 1、明细缺失阻塞退出码 2，均不推 main。
   inWorktree(mainBefore, path => {
     git(path, ['commit', '-q', '--allow-empty', '-m', 'Advance target without tree changes']);
     git(path, ['push', '-q', 'origin', 'HEAD:refs/heads/main']);
   });
   const movedBaseline = remoteTip('refs/heads/main');
-  await assert.rejects(promote(direct, 'main', { apply: true, push: true, verify: async () => 1 }), /Candidate verification exited 1/);
+  const failHub = fakeHub({ failMatch: () => true });
+  await assert.rejects(promote(direct, 'main', { apply: true, push: true, hub: failHub }), error => error.exitCode === 1);
   assert.equal(remoteTip('refs/heads/main'), movedBaseline);
-  await assert.rejects(promote(direct, 'main', { apply: true, push: true, verify: async () => 0 }), /no currently valid evidence/);
+  const noDetailHub = fakeHub({ omitDetail: true });
+  await assert.rejects(promote(direct, 'main', { apply: true, push: true, hub: noDetailHub }), error => error.exitCode === 2 && /lacks detailed test-results.json/.test(error.message));
   assert.equal(remoteTip('refs/heads/main'), movedBaseline);
-  const normal = await promote(direct, 'main', { apply: true, verify: watch.verify });
-  assert.deepEqual([normal.status, normal.pushed, normal.reused, watch.calls[0].options.coverage], ['prepared', false, false, 'focused']);
-  // An existing record alone cannot replace the report. A retained candidate can use its actual proof.
-  const released = await promote(direct, 'main', { apply: true, push: true, verify: async () => assert.fail('the prepared candidate already has proof') });
-  assert.deepEqual([released.pushed, released.status, released.target, released.candidateSha], [true, 'integrated', 'main', normal.candidateSha]);
-  assert.equal(released.reused, true);
-  assert.equal(watch.calls.length, 1);
+
+  const callsBefore = watch.calls.length;
+  const normal = await promote(direct, 'main', { apply: true, hub: watch });
+  assert.deepEqual([normal.status, normal.pushed, normal.reused, watch.calls.length], ['prepared', false, false, callsBefore + 1]);
+  // 已准备的候选记录了 TestHub 批号：随后 --push 重新向 reader 核对批号而不重跑 runner。
+  const reuseOnlyHub = { runner: async () => assert.fail('the prepared candidate already has TestHub batches'), reader: watch.reader };
+  const released = await promote(direct, 'main', { apply: true, push: true, hub: reuseOnlyHub });
+  assert.deepEqual([released.pushed, released.status, released.target, released.candidateSha, released.reused], [true, 'integrated', 'main', normal.candidateSha, true]);
+  assert.equal(watch.calls.length, callsBefore + 1);
   git(w.repo, ['fetch', '-q', 'origin']);
   assert.equal(remoteTip('refs/heads/main'), released.mergedSha);
   assert.equal(remoteTip('refs/heads/preview'), previewBefore, 'preview was never modified');
@@ -388,18 +440,17 @@ test('main integrates a focused candidate without preview or ready and requires 
 });
 
 test('named Bug promotes its exact branch commit and blocks untested code fixes', async () => {
-  const task = await newTask(w.repo, { kind: 'bug', title: 'Named Bug', worktreePath: join(w.root, 'named-bug') });
+  const task = await newTask(w.repo, { kind: 'bug', title: 'Named Bug', worktreePath: join(w.root, 'named-bug'), deps: false });
   const dir = task.worktreePath;
-  const watch = verifier();
+  const watch = fakeHub();
   assert.match(task.branch, /^fix\//);
 
   put(dir, 'game-server/src/bug.ts', source('bug'));
   git(dir, ['add', 'game-server']);
   git(dir, ['commit', '-qm', 'Fix code without regression']);
   await grantMain(w.repo, task.taskId);
-  await verifier().verify(dir, task.taskId, task.baseSha);
   const mainBefore = remoteTip('refs/heads/main');
-  await assert.rejects(promote(task, 'main', { apply: true, push: true, verify: watch.verify }),
+  await assert.rejects(promote(task, 'main', { apply: true, push: true, hub: watch }),
     error => error.exitCode === 2 && /has no usable regression manifest/.test(error.message));
   assert.equal(remoteTip('refs/heads/main'), mainBefore);
   assert.equal(watch.calls.length, 0);
@@ -410,23 +461,21 @@ test('named Bug promotes its exact branch commit and blocks untested code fixes'
   git(dir, ['commit', '-qm', 'Fix asset instead']);
   const commit = head(dir);
   await grantMain(w.repo, task.taskId);
-  await verifier().verify(dir, task.taskId, task.baseSha);
-  const merged = await promote(task, 'main', { apply: true, push: true, verify: watch.verify });
+  const merged = await promote(task, 'main', { apply: true, push: true, hub: watch });
   assert.deepEqual([merged.sourceSha, merged.pushed], [commit, true]);
-  assert.equal(merged.reused, true);
-  assert.deepEqual(watch.calls, []);
+  assert.equal(merged.reused, false);
+  assert.equal(watch.calls.length, 1);
   assert.equal(git(w.repo, ['rev-parse', merged.mergedSha + '^2']).trim(), commit);
 });
 
 test('a conflicting main candidate reports the path and leaves the target untouched', async () => {
   const name = 'game-server/src/conflict.ts';
-  const task = await newTask(w.repo, { kind: 'feat', plan: 'docs/93-conflict.md', worktreePath: join(w.root, 'conflict') });
+  const task = await newTask(w.repo, { kind: 'feat', plan: 'docs/93-conflict.md', worktreePath: join(w.root, 'conflict'), deps: false });
   const dir = task.worktreePath;
   put(dir, name, source('proposed'));
   git(dir, ['add', name]);
   git(dir, ['commit', '-qm', 'Task edit']);
   await grantMain(w.repo, task.taskId);
-  await verifier().verify(dir, task.taskId, task.baseSha);
   inWorktree(task.baseSha, path => {
     put(path, name, source('alreadyLanded'));
     git(path, ['add', name]);
@@ -434,8 +483,8 @@ test('a conflicting main candidate reports the path and leaves the target untouc
     git(path, ['push', '-q', 'origin', 'HEAD:refs/heads/main']);
   });
   const mainBefore = remoteTip('refs/heads/main');
-  const watch = verifier();
-  await assert.rejects(promote(task, 'main', { apply: true, push: true, verify: watch.verify }),
+  const watch = fakeHub();
+  await assert.rejects(promote(task, 'main', { apply: true, push: true, hub: watch }),
     error => error.exitCode === 2 && error.conflicts.includes(name));
   assert.equal(watch.calls.length, 0);
   assert.equal(remoteTip('refs/heads/main'), mainBefore);
@@ -446,17 +495,16 @@ test('independent tasks can prepare and push while another main candidate is bei
   const second = await makeFeat('concurrentB', 'docs/95-concurrent.md');
   for (const task of [first, second]) {
     put(task.worktreePath, '.env.local', 'VITE_FIXTURE=source-only\n');
-    await verifier().verify(task.worktreePath, task.taskId, task.baseSha);
     await grantMain(w.repo, task.taskId);
   }
   let landed;
-  const watch = verifier({
+  const watch = fakeHub({
     during: async () => {
       landed = await promote(second, 'main', { apply: true, push: true });
       assert.equal(landed.pushed, true);
     },
   });
-  const result = await promote(first, 'main', { apply: true, push: true, verify: watch.verify });
+  const result = await promote(first, 'main', { apply: true, push: true, hub: watch });
   assert.equal(result.pushed, true);
   assert.equal(watch.calls.length, 2);
   assert.equal(watch.calls[1].base, landed.mergedSha);

@@ -4,6 +4,7 @@ import {
   dismissGuide,
   expect,
   expectClip,
+  expectInvariant,
   gotoScene,
   lastClipAfter,
   openApp,
@@ -184,8 +185,13 @@ test.describe('T01 & T02：测试基础设施镜头稳定与语音竞态真实�
       w.__t02ReleaseBoy?.();
       if (w.__t02OrigPlay) HTMLMediaElement.prototype.play = w.__t02OrigPlay;
     });
-    await page.waitForTimeout(120);
-    expect(await page.evaluate(() => document.documentElement.dataset.lastClip)).toBe(`voice.${voiceId}.girl`);
+    await expectInvariant(
+      page,
+      async () => {
+        expect(await page.evaluate(() => document.documentElement.dataset.lastClip)).toBe(`voice.${voiceId}.girl`);
+      },
+      { durationMs: 120 },
+    );
 
     // 6. 操作取消或路由导航：先触发一条挂起音频，随后立刻切走页面路由，返回空串且迟到 resolve 不回写
     await page.evaluate(() => {
@@ -219,8 +225,13 @@ test.describe('T01 & T02：测试基础设施镜头稳定与语音竞态真实�
       if (w.__t02OrigPlay2) HTMLMediaElement.prototype.play = w.__t02OrigPlay2;
       window.location.hash = '#/create';
     });
-    await page.waitForTimeout(120);
-    expect(await page.evaluate(() => document.documentElement.dataset.lastClip ?? '')).toBe('');
+    await expectInvariant(
+      page,
+      async () => {
+        expect(await page.evaluate(() => document.documentElement.dataset.lastClip ?? '')).toBe('');
+      },
+      { durationMs: 120 },
+    );
 
     // 7. 真实多段拼接语音：新建角色进银行取号，银行叫号播 ['dyn-queue-turn-intro', ..., 'dyn-queue-turn-end']，lastClipAfter 必须等到末段
     await openApp(page);

@@ -228,7 +228,7 @@ describe('50 号 §7.2 / §9：小镇材质覆盖与环境白噪音模式', () =
     const bus = renderBusInner({ routeId: 'bus_1', color: '#FDE047', doorOpen: false, braking: false, lights: 'night' });
     expect(bus).toContain('class="bus-weather-snow"');
     expect(bus).toContain('class="bus-weather-wet"');
-    expect(bus.indexOf('class="bus-weather-snow"')).toBeLessThan(bus.indexOf('<circle cx="-12" cy="0" r="15"'));
+    expect(bus.indexOf('class="bus-weather-snow"')).toBeLessThan(bus.indexOf('data-bus-part="route-number"'));
     const ground = townGroundMarkup().markup;
     for (const cls of ['twg-snow-grass', 'twg-snow-paving', 'twg-snow-road', 'twg-wet-road', 'twg-wet-ground', 'twg-puddles', 'tw-pond-ripples']) {
       expect(ground, cls).toContain(cls);

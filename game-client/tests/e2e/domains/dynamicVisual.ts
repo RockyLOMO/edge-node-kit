@@ -246,9 +246,9 @@ export function labBridge(page: Page): LabBridge {
   };
 }
 
-/** 实验室宿主的地址：<游戏根>lab/（根部署 /lab/，子路径部署 /xiaowang/lab/）；内容从游戏 dist 根加载 */
+/** 保留根部署与子路径部署；自动化直接进入 60 号定帧采集，内容从游戏 dist 根加载。 */
 export function labUrl(base: string = SUB): string {
-  return `${base.endsWith('/') ? base : `${base}/`}lab/`;
+  return `${base.endsWith('/') ? base : `${base}/`}lab/?mode=capture`;
 }
 
 /**

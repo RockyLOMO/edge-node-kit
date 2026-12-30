@@ -83,6 +83,7 @@ export function createGhCiReader({
   let inflight = null;
   let failures = 0;
   let etag = null;
+  let lastListIds = [];
 
   function resolveConfig() {
     let raw = null;
@@ -124,7 +125,13 @@ export function createGhCiReader({
       const buf = Buffer.from(await res2.arrayBuffer());
       return buf.subarray(0, MAX_LOG_BYTES).toString('utf8');
     }
-    if (res.status === 404) return '';
+    // GitHub Job 刚转 completed 时日志归档有最终一致性延迟，/logs 常短暂返回 404：绝不能当空日志标记已回收，
+    // 否则 harvested 一旦置 true 永不再拉（allDone 也会停刷该 run），对应文件结果永久丢失（实测批次 7db23001 两个 Job 共 6 文件被卡 blocked）。
+    if (res.status === 404) {
+      const err = new Error('HTTP_404');
+      err.code = 'HTTP_404';
+      throw err;
+    }
     if (!res.ok) {
       const err = new Error(`HTTP_${res.status}`);
       err.code = `HTTP_${res.status}`;
@@ -207,22 +214,25 @@ export function createGhCiReader({
     lastAttemptAt = nowImpl();
     const path = `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(cfg.workflowId)}/runs?per_page=${MAX_RUNS}`;
     const res = await apiGetText(cfg, path, { extraHeaders: etag ? { 'if-none-match': etag } : {} });
-    if (res.status === 304) {
-      lastFetchAt = nowImpl();
-      stale = false; ok = true; errorCode = null; failures = 0; nextAllowedAt = 0;
-      return;
-    }
-    if (res.status !== 200) {
+    if (res.status !== 200 && res.status !== 304) {
       const err = new Error(`HTTP_${res.status}`);
       err.code = `HTTP_${res.status}`;
       throw err;
     }
-    const tag = res.headers && typeof res.headers.get === 'function' ? res.headers.get('etag') : null;
-    if (tag) etag = String(tag);
-    const body = await res.json();
+    // 304 只表示 run 列表没变，绝不代表 jobs/日志已回收完：必须继续走 jobs 刷新与日志补拉，
+    // 否则稳态期（没有新 workflow run 时）每轮 304 提前 return 会让未回收 job 永久卡在 running/blocked。
+    const notModified = res.status === 304;
+    if (!notModified) {
+      const tag = res.headers && typeof res.headers.get === 'function' ? res.headers.get('etag') : null;
+      if (tag) etag = String(tag);
+    }
+    const body = notModified ? null : await res.json();
     const list = Array.isArray(body?.workflow_runs) ? body.workflow_runs.slice(0, MAX_RUNS) : [];
+    if (!notModified) {
+      lastListIds = list.map((raw) => Number(raw?.id) || 0).filter((id) => id > 0);
+    }
 
-    const keepIds = new Set();
+    const keepIds = new Set(notModified ? lastListIds : []);
     const upsertRun = (raw) => {
       const id = Number(raw?.id) || 0;
       if (!id) return;
@@ -247,7 +257,7 @@ export function createGhCiReader({
         htmlUrl: typeof raw.html_url === 'string' && raw.html_url.startsWith('https://github.com/') ? raw.html_url : null,
       };
     };
-    for (const raw of list) upsertRun(raw);
+    if (!notModified) for (const raw of list) upsertRun(raw);
 
     // Hub 统一批次关联的 run 即使在最近 MAX_RUNS 之外也单独按 ID 钉住跟踪，绝不因新 push 挤出而丢结果。
     let pinned = [];
@@ -256,13 +266,24 @@ export function createGhCiReader({
     }
     for (const rawId of pinned.slice(0, 200)) {
       const id = Number(rawId) || 0;
-      if (!id || keepIds.has(id)) continue;
+      if (!id) continue;
+      const existing = runsById.get(id);
+      // 已缓存 completed 的 run 元数据不可变：每轮重复串行拉 /runs/{id} 会白耗数十秒拖慢日志下载（大 Hub 历史批次多时尤其明显）
+      if (existing && existing.run && existing.run.status === 'completed') { keepIds.add(id); continue; }
+      if (keepIds.has(id)) continue;
       try {
         const single = await apiGetJson(cfg, `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/runs/${id}`);
         upsertRun(single);
       } catch { /* 单条拉取失败下轮重试 */ }
     }
-    for (const key of [...runsById.keys()]) if (!keepIds.has(key)) runsById.delete(key);
+    // 掉出最近列表且已不在 pinned 名单里的桶，只要还有已完成但未回收日志的 job 就保留继续补拉，绝不半途丢桶；
+    // 全部 job 都回收完（harvested）后下轮自然清除。
+    for (const key of [...runsById.keys()]) {
+      if (keepIds.has(key)) continue;
+      const b = runsById.get(key);
+      const hasUnharvestedCompleted = b && [...b.jobs.values()].some((j) => j && j.status === 'completed' && !j.harvested);
+      if (!hasUnharvestedCompleted) runsById.delete(key);
+    }
 
     // 拉 jobs 列表：活跃 run 每次刷新，已完成 run 在全部 job 回收完之前补拉；
     // 已回收但 completedAt 仍缺失的 job 也必须继续补拉，直到拿到真实结束时间。
@@ -319,6 +340,8 @@ export function createGhCiReader({
         }
         entry.hostChecked = true;
         if (needFinal) {
+          // 空日志正文同样不落 harvested：留待下轮重试，避免拿到 0 字节后把 harvested 永久钉死
+          if (!text) continue;
           const rawSummary = parseMarkerChunks(text, 'RESULT');
           const summary = sanitizeResultSummary(rawSummary);
           entry.importedFiles = summary ? importJobSummary(bucket.run, entry, summary) : 0;

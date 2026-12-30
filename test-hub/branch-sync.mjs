@@ -9,8 +9,21 @@ import { isValidBranch, validateRemote } from './checkout.mjs';
 import { runGitAuth } from './git-auth.mjs';
 
 const REPO_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const FETCH_REF_LOCKS = new Map();
 
-export function createBranchSync({ repoPathFor, remoteUrlFor, token, askpassDir, maxConcurrency = 3 } = {}) {
+/**
+ * 按 key 串行执行异步任务（不同 key 仍可并发；同 key 严格一个接一个执行，杜绝并发 git fetch 写同一 ref 撞 cannot lock ref）。
+ * 内部链永远吞掉异常（不泄漏未处理拒绝），返回给调用方的 Promise 保留原任务结果/异常。
+ */
+export function enqueueKeyedSerial(key, task, store = FETCH_REF_LOCKS) {
+  const prev = store.get(key) || Promise.resolve();
+  const run = prev.then(() => task(), () => task());
+  const tail = run.then(() => undefined, () => undefined);
+  store.set(key, tail);
+  return run.finally(() => { if (store.get(key) === tail) store.delete(key); });
+}
+
+export function createBranchSync({ repoPathFor, remoteUrlFor, token, askpassDir, maxConcurrency = 3, sleepImpl = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const getToken = typeof token === 'function' ? token : () => token || '';
 
   function remoteOf(repo) {
@@ -35,31 +48,41 @@ export function createBranchSync({ repoPathFor, remoteUrlFor, token, askpassDir,
     }
     const prefix = refPrefixFor(repo);
     const dst = `${prefix}${branch}`;
-    try {
-      await runGitAuth([
-        'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
-        '--', url, `+refs/heads/${branch}:${dst}`,
-      ], {
-        cwd: seedPath,
-        token: getToken(),
-        askpassDir,
-        timeoutMs: 180_000,
-      });
-    } catch (err) {
-      const msg = String(err?.message || err);
-      if (/couldn'?t find remote ref|could not find remote ref|does not match any/i.test(msg)) {
-        throw Object.assign(new Error(`分支在远端不存在（请先 git push 到远端）：${branch}`), { permanent: true });
+    return enqueueKeyedSerial(`${seedPath}
+${dst}`, async () => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await runGitAuth([
+            'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
+            '--', url, `+refs/heads/${branch}:${dst}`,
+          ], {
+            cwd: seedPath,
+            token: getToken(),
+            askpassDir,
+            timeoutMs: 180_000,
+          });
+          break;
+        } catch (err) {
+          const msg = String(err?.message || err);
+          if (/cannot lock ref|Unable to create .*\.lock|File exists.*\.lock/i.test(msg) && attempt < 3) {
+            await sleepImpl(250 * attempt);
+            continue;
+          }
+          if (/couldn'?t find remote ref|could not find remote ref|does not match any/i.test(msg)) {
+            throw Object.assign(new Error(`分支在远端不存在（请先 git push 到远端）：${branch}`), { permanent: true });
+          }
+          throw Object.assign(new Error(`从远端拉取分支 ${branch} 失败：${msg.slice(0, 240)}`), { permanent: err?.permanent === true });
+        }
       }
-      throw Object.assign(new Error(`从远端拉取分支 ${branch} 失败：${msg.slice(0, 240)}`), { permanent: err?.permanent === true });
-    }
-    const rev = await runGitAuth(['rev-parse', '--verify', '--quiet', `${dst}^{commit}`], {
-      cwd: seedPath, askpassDir, timeoutMs: 30_000,
+      const rev = await runGitAuth(['rev-parse', '--verify', '--quiet', `${dst}^{commit}`], {
+        cwd: seedPath, askpassDir, timeoutMs: 30_000,
+      });
+      const sha = rev.stdout.trim();
+      if (!/^[a-f0-9]{40}$/.test(sha)) {
+        throw Object.assign(new Error(`分支 ${branch} 未解析到有效提交`), { permanent: true });
+      }
+      return { branch, sha };
     });
-    const sha = rev.stdout.trim();
-    if (!/^[a-f0-9]{40}$/.test(sha)) {
-      throw Object.assign(new Error(`分支 ${branch} 未解析到有效提交`), { permanent: true });
-    }
-    return { branch, sha };
   }
 
   /** 拉取 branches 到 seed 的 fetched 命名空间；返回 Map<branch, sha>。 */

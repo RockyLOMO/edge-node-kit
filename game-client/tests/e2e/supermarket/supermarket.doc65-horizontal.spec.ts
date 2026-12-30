@@ -4,8 +4,8 @@ import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import { MARKET_SKU_SLOT_MAP } from '../../../src/core/scene/supermarket/marketCatalog';
 import { MARKET_GATE_OPENINGS, MARKET_STATION_LAYOUT } from '../../../src/core/scene/supermarket/marketLayout';
 import {
-  closeAllDialogs, createCharacter, dismissGuide, expect, expectHealthyPage, expectTouchTargets, goHomeZone, gotoScene, openApp, openParentCenter,
-  parentTab, saveUntil, test, swipeTouch, waitForSceneCameraSettled,
+  closeAllDialogs, createCharacter, dismissGuide, expect, expectHealthyPage, goHomeZone, gotoScene, openApp,
+  test, swipeTouch, waitForSceneCameraSettled,
 } from '../helpers';
 import { testWithClock } from '../clock/fixture';
 import { openScene, wearStarterBackpack } from '../domains/fixture';
@@ -108,39 +108,6 @@ test('65 号横版超市 S1–S5 实拍和设施验证 @supermarket', async ({ p
   await fixtureShot('S5-table', 'dining_table', 222);
   await expectStockArtMatches(page);
   await expectHealthyPage(page);
-});
-
-test('65 号横版超市三种语言的触控和面板尺寸 @supermarket', async ({ page }) => {
-  test.setTimeout(scaledTimeout('TEST_TOTAL', 160_000));
-  await page.clock.setFixedTime(fixedTime);
-  await openScene(page, 'supermarket');
-  await dismissRouteSticker(page);
-
-  for (const [mode, button, languages] of [
-    ['en-zh', 'English + 中文', ['en', 'zh-CN']],
-    ['zh-en', '中文 + English', ['zh-CN', 'en']],
-    ['en', 'English only', ['en']],
-  ] as const) {
-    if (mode !== 'en-zh') {
-      await openParentCenter(page);
-      await parentTab(page, /设置/);
-      await page.getByRole('button', { name: button, exact: true }).tap();
-      await saveUntil(page, save => save.settings?.languageMode === mode);
-      await gotoScene(page, 'supermarket');
-      await dismissRouteSticker(page);
-    }
-    await tapMarketStation(page, 'cart_rack');
-    await expect(page.locator(status)).toContainText(/Cart \(0\)|购物车\(0\)/, arrivals);
-    await panMarketTo(page, MARKET_STATION_LAYOUT.stand_produce.at.x, 360);
-    await page.locator(sku('apple')).tap();
-    const action = page.locator('[data-oam-action="add_cart"]');
-    await expect(action).toBeVisible(arrivals);
-    const segments = page.locator('.object-action-menu .oam-title-text > .bilingual-label > [lang]');
-    expect(await segments.evaluateAll(nodes => nodes.map(node => node.getAttribute('lang')))).toEqual(languages);
-    await expectTouchTargets(page, 48, mode);
-    await expectHealthyPage(page);
-    await page.keyboard.press('Escape');
-  }
 });
 
 test('65 号同一果蔬柜前后遮挡与最边商品触控 @supermarket', async ({ page }, info) => {

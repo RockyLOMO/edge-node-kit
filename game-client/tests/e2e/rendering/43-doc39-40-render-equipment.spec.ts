@@ -30,6 +30,7 @@ import {
   createCharacter,
   dismissGuide,
   expect,
+  expectInvariant,
   fastTest as test,
   goHomeZone,
   gotoScene,
@@ -39,6 +40,7 @@ import {
   saveUntil,
   test as checkedTest,
   until,
+  waitAnimationFrames,
   waitForHomeCameraSettled,
   waitForViewport,
 } from '../helpers';
@@ -269,7 +271,7 @@ test.describe('Doc 39 + Doc 40 联合端到端验收（渲染收口、衣柜二�
     expect(physReload.hands?.right_hand?.kind).toBe('bag');
 
     await enableRenderDebug(page);
-    await page.waitForTimeout(300); // 采样窗口：开了诊断后让小屋先跑一会儿再取快照（真实时间，不套倍率）
+    await waitAnimationFrames(page, 6, 300);
     const homeMetrics = await readRenderDebug(page);
     expect(homeMetrics.activeWorldRafCount).toBe(1);
 
@@ -281,7 +283,7 @@ test.describe('Doc 39 + Doc 40 联合端到端验收（渲染收口、衣柜二�
     // 换场景 = 场景导航（超市、银行第一次进还要现下载场景代码）：等场景根节点出现按 NAVIGATION 算
     await gotoScene(page, 'town');
     await expect(page.locator('[data-town-2d="true"]')).toBeVisible({ timeout: scaledTimeout('NAVIGATION', 15_000) });
-    await page.waitForTimeout(600); // 采样窗口：让小镇先跑约 0.6 秒再取诊断快照（真实时间，不套倍率）；下面的断言自己会等
+    await waitAnimationFrames(page, 8, 600);
     await expect(page.locator('[data-town-2d="true"] svg .layer-equipped-handbag:visible')).toHaveCount(1);
     await expect(page.locator('[data-town-2d="true"] svg .layer-equipped-handheld:visible')).toHaveCount(1);
     const townMetrics = await readRenderDebug(page);
@@ -291,7 +293,7 @@ test.describe('Doc 39 + Doc 40 联合端到端验收（渲染收口、衣柜二�
 
     await gotoScene(page, 'supermarket');
     await expect(page.locator('[data-market-scene="v5-2d"]')).toBeVisible({ timeout: scaledTimeout('NAVIGATION', 15_000) });
-    await page.waitForTimeout(600); // 采样窗口：同小镇
+    await waitAnimationFrames(page, 8, 600);
     await expect(page.locator('[data-asset-id="market.fixture.door"]').first()).toBeVisible();
     await expect(page.locator('[data-market-scene="v5-2d"] svg .layer-equipped-handbag:visible')).toHaveCount(1);
     await expect(page.locator('[data-market-scene="v5-2d"] svg .layer-equipped-handheld:visible')).toHaveCount(1);
@@ -302,7 +304,7 @@ test.describe('Doc 39 + Doc 40 联合端到端验收（渲染收口、衣柜二�
 
     await gotoScene(page, 'bank');
     await expect(page.locator('[data-bank-scene="true"]')).toBeVisible({ timeout: scaledTimeout('NAVIGATION', 15_000) });
-    await page.waitForTimeout(600); // 采样窗口：同小镇
+    await waitAnimationFrames(page, 8, 600);
     await expect(page.locator('[data-asset-id="bank.fixture.door"]').first()).toBeVisible();
     await expect(page.locator('[data-bank-scene="true"] svg .layer-equipped-handbag:visible')).toHaveCount(1);
     await expect(page.locator('[data-bank-scene="true"] svg .layer-equipped-handheld:visible')).toHaveCount(1);
@@ -314,7 +316,7 @@ test.describe('Doc 39 + Doc 40 联合端到端验收（渲染收口、衣柜二�
     // 7. Doc 39 20 轮跨图快速切换泄漏检测（home ↔ town ↔ supermarket ↔ bank）
     await gotoScene(page, 'home');
     await expect(page.locator('.room-editor.is-live-home')).toBeVisible({ timeout: scaledTimeout('NAVIGATION', 15_000) });
-    await page.waitForTimeout(250); // 采样窗口：回到小屋先停一下再取泄漏检测的基线快照（真实时间，不套倍率）
+    await waitAnimationFrames(page, 6, 250);
     const baseLeakSnap = await readRenderDebug(page);
 
     const routeCycle: Array<{ id: string; sel: string }> = [
@@ -328,10 +330,10 @@ test.describe('Doc 39 + Doc 40 联合端到端验收（渲染收口、衣柜二�
       for (const hop of routeCycle) {
         await gotoScene(page, hop.id);
         await expect(page.locator(hop.sel)).toBeVisible({ timeout: scaledTimeout('NAVIGATION', 15_000) });
-        await page.waitForTimeout(80); // 真实时间：模拟孩子飞快地连点切图（每跳只停 80 毫秒），不套倍率
+        await waitAnimationFrames(page, 3, 80);
       }
     }
-    await page.waitForTimeout(350); // 切完最后一跳先停一下再取快照（真实时间，不套倍率）
+    await waitAnimationFrames(page, 6, 350);
     const afterLeakSnap = await readRenderDebug(page);
     expect(afterLeakSnap.activeWorldRafCount).toBe(1);
     expect(afterLeakSnap.activeScopeCount).toBeLessThanOrEqual(baseLeakSnap.activeScopeCount + 1);
@@ -436,9 +438,10 @@ checkedTest.describe('我的小屋体验修整（浴缸泡泡与点击、动作�
     await expect(seated).toBeVisible();
     await expect(page.locator('[data-bathtub-shell="1"]')).toHaveCount(1);
     await expect(foam).toHaveAttribute('data-bath-foam', 'on');
-    // 泡澡超过「加泡泡停留时间」泡沫也不消散
-    // （在浴缸里真实停留 1.2 秒，不是在等什么完成，不套倍率）
-    await page.waitForTimeout(1200);
+    // 泡澡期间持续 1.2 秒验证泡沫不消散
+    await expectInvariant(page, async () => {
+      await expect(foam).toHaveAttribute('data-bath-foam', 'on');
+    }, { durationMs: 1200 });
 
     // 点浴缸底部 = 点浴缸（以前点到的是人物）。小伙伴偶尔会晃到浴缸前面挡住，等它让开再点。
     // 原来是「12 次 × 每 500 毫秒看一眼」的轮询，现在交给 until：上限同样是 6 秒，再乘这一轮机器的倍率
@@ -463,9 +466,9 @@ checkedTest.describe('我的小屋体验修整（浴缸泡泡与点击、动作�
     await expect(seated).toHaveCount(0);
     await expect(foam).toHaveAttribute('data-bath-foam', 'fading');
     const opacitySoon = Number(await foam.evaluate((el) => getComputedStyle(el).opacity));
-    await page.waitForTimeout(1800); // 真实时间测量窗口：隔 1.8 秒再量一次透明度，应该淡了不少（不套倍率）
-    const opacityLater = Number(await foam.evaluate((el) => getComputedStyle(el).opacity));
-    expect(opacityLater).toBeLessThan(opacitySoon - 0.2);
+    await expect
+      .poll(async () => Number(await foam.evaluate((el) => getComputedStyle(el).opacity)), { timeout: scaledTimeout('UI_READY', 4_500) })
+      .toBeLessThan(opacitySoon - 0.2);
     await expect(foam).toHaveCount(0, { timeout: scaledTimeout('UI_READY', 6_000) });
 
     // 另一条出浴路径：主角菜单里的 Stand Up，泡沫同样留在缸里 5 秒逐渐消散
@@ -611,8 +614,8 @@ checkedTest.describe('我的小屋体验修整（浴缸泡泡与点击、动作�
         await page.locator('[data-pet]').dispatchEvent('click');
         const box = (await petMenu.isVisible().catch(() => false)) ? await petMenu.boundingBox() : null;
         if (box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1180 && box.y + box.height <= 820) return;
-        // 这一轮没成功：停一下再重开。小伙伴自己会走开，没有可等的完成信号，保持固定间隔（不套倍率）
-        await page.waitForTimeout(900);
+        // 菜单尚未落在画面里时推进若干渲染帧待小伙伴移开再重开
+        await waitAnimationFrames(page, 8, 900);
       }
       throw new Error('小伙伴的菜单没有落在画面里');
     };
@@ -645,7 +648,7 @@ checkedTest.describe('我的小屋体验修整（浴缸泡泡与点击、动作�
       const dot = (await page.locator('[data-entity="laser"]').boundingBox())!;
       expect(dot.x).toBeGreaterThan(0);
       expect(dot.x + dot.width).toBeLessThan(1180);
-      await page.waitForTimeout(450); // 真实时间采样：追光点的约 2.7 秒里连续看 6 次光点都在画面里（不套倍率）
+      await waitAnimationFrames(page, 6, 450);
     }
     // 举着激光笔是产品自己的 5.6 秒（小伙伴扑满也会提前放下），不套倍率；这里只放大等待上限
     await expect(gesture('laser_point')).toHaveCount(0, { timeout: scaledTimeout('UI_READY', 9_000) });

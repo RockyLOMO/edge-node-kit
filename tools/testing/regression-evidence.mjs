@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeReport } from './evidence.mjs';
+import { repoRuntimeForGitDir } from '../agent/state.mjs';
 import { git } from './git.mjs';
 
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
@@ -231,7 +232,7 @@ export function isCase(test, mandatory) {
   return title === mandatory.case || title.endsWith(' ' + mandatory.case);
 }
 
-export const regressionDir = (root, taskId) => join(git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'agent-runtime', 'regressions', taskId);
+export const regressionDir = (root, taskId) => join(repoRuntimeForGitDir(git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim()), 'regressions', taskId);
 
 /** 读一个任务某一相的记录：{ taskId, phase, records: { [bugId]: 记录 } }；没有就 null */
 export function readRegressionRecords(root, taskId, phase) {

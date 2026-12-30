@@ -7,7 +7,7 @@ import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SUB, closeAllDialogs, content, createCharacter, dismissGuide, expectClip, gotoScene, lastClipAfter, listProfiles, openApp, openParentCenter, passStartGate, readSave, registerAccount, selectCharacter } from '../helpers';
+import { SUB, closeAllDialogs, content, createCharacter, dismissGuide, expectClip, gotoScene, lastClipAfter, listProfiles, openApp, openParentCenter, passStartGate, readSave, registerAccount, selectCharacter, waitAnimationFrames } from '../helpers';
 import { repoRoot } from '../start-server.mjs';
 import { blueDressHanger } from '../boutique/visit';
 import { sprintTownNearBuilding, viewTownBuilding } from '../domains/portals';
@@ -142,8 +142,8 @@ rawTest('弱网（每个声音片段慢 30 毫秒）：进度照常前进，最�
   const samples: number[] = [];
   for (let i = 0; i < 6; i++) {
     samples.push(await barValue(page));
-    // 真实时间语义：每 3 秒采一次进度，量的是进度条在真实时间里照常前进；不套倍率
-    await page.waitForTimeout(3000);
+    // 每 3 秒采一次进度，验证弱网下真实渲染帧推进时进度单调不倒退
+    await waitAnimationFrames(page, 6, 3000);
   }
   rawExpect(samples.every((value, i) => i === 0 || value >= samples[i - 1])).toBe(true);
   await waitForPack(page);

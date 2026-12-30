@@ -1,9 +1,10 @@
+import { PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { BONES } from '../../../src/core/scene/movement/upperLimb';
 import type { Pose } from '../../../src/core/types';
 import type { ActorPosture } from '../../../src/core/scene/contracts';
 import { WEARABLE_HANDHELD_MAP } from '../../../../shared/inventory/inventory';
 import { it, expect } from 'vitest';
-import { ActorMotionController, animals, validateProfile } from '../../../src/core/scene/movement/actorMotion';
+import { ActorMotionController, validateProfile } from '../../../src/core/scene/movement/actorMotion';
 import { animalPose } from '../../../src/core/scene/movement/animalSolver';
 import { GAIT_SPECS, armPoseOf, armDriveOf } from '../../../src/core/scene/movement/gait';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
@@ -44,7 +45,7 @@ it('挥手时空闲手保留掌缘，坐姿、侧面和主动握持按视角投�
 });
 it('U56-01/06 rejects invalid contacts and exercises every paw in both phases',()=>{
   for (const pet of ['cat','dog','rabbit','duck'] as const) for(const run of [0,1]) {
-    const p=animals[pet][run];
+    const p=PET_FAMILIES_V2_PROFILES[pet][run];
     expect(()=>validateProfile({...p,feet:p.feet.map(f=>({...f,stance:2}))},p.feet.length)).toThrow(RangeError);
     validateProfile(p,pet==='duck'?2:4);
     for(const f of p.feet){
@@ -244,6 +245,7 @@ it('U56-A05 real inventory and every prop use the anatomical hand',()=>{
 it('U56-A06 exhaustive gesture, posture and pose mapping, including view-dependent visibility',()=>{
   const gestures:Record<ActorGesture,[GripId,GripId]>={
     none:['relaxed','relaxed'],cover_eyes:['open','open'],hug_teddy:['support','support'],give_toy:['support','support'],
+    wave:['open','relaxed'],scoop:['relaxed','grip'],taste:['relaxed','grip'],water:['relaxed','grip'],
     hold_box:['support','support'],pat:['open','relaxed'],brush:['grip','relaxed'],laser_point:['grip','relaxed'],point:['point','relaxed'],
     scan:['relaxed','grip'],bath_scrub:['open','open'],offer_cash:['relaxed','pinch'],tap_card:['relaxed','pinch'],steer:['steering','steering']
   };

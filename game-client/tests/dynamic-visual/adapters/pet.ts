@@ -14,8 +14,7 @@
  *
  * 相位驱动与 motionLab.ts draw(p) 的无 dt 分支（固定相位，231–248 行）一致：
  *   controller.advance({...input, discontinuity:'pose'}, 0); state.phase = p; state.blend = 1; rig.apply(state, facing, 0)
- * 控制器参数取 Lab 的默认档（preset 56、速度 100%）：profile = animals[物种][走/跑]，行程取腿够得着的那个（petLegReach，和游戏里
- * animalRig 装进 state.profile 的是同一个数，见 configureLikeLab），耳幅 / 尾幅 / 次级频率是 resetControls() 的字面默认值。
+ * 控制器与实景、Lab 共用物种档案和默认摆幅。陆地行程由真实腿长约束，泳姿使用鸭子的独立水中节拍。
  * Lab 是这些默认值的唯一写者，motionLab.ts 列在每个 case 的 dependencies 里：Lab 改了，这些 case 重跑。
  * 唯一不同：接缝帧按 p = 1 真实求解（Lab 滑块是 (p+1)%1），D08 才能真的比首末帧。
  *
@@ -28,7 +27,8 @@
  * 没有宿主给图：给了 sink 却没给 screenshot 直接 BLOCKED，不伪造产物——浏览器采集通道接手时只需提供 mount + screenshot。
  */
 import type { FacingDir, PetDef, PetKind } from '../../../src/core/types';
-import { ActorMotionController, animals, type MotionInput } from '../../../src/core/scene/movement/actorMotion';
+import { ActorMotionController, type MotionInput } from '../../../src/core/scene/movement/actorMotion';
+import { DUCK_SWIM_PROFILE, PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { petLegReach, type PetLegRest } from '../../../src/core/scene/movement/animalSolver';
 import { PET_ALL_ACTIONS, PET_SPECIES_ACTIONS, PET_SPECIES_GAIT, petActionOfAll } from '../../../src/core/scene/actor/petSpecies';
 import { renderPet4DirInner } from '../../../src/renderers/actor/pets';
@@ -384,26 +384,11 @@ export class PetLabAdapter extends LabAdapterBase {
     };
   }
 
-  /**
-   * 与 motionLab.ts resetControls() + configure() 的默认档一致（preset 56、速度 100%、无自定义参数）。
-   * 行程有一处不同：Lab 的步距滑块默认是 animals 表的原始值，游戏里（FootprintLayer 的控制器 + animalRig）跑的是腿够得着的
-   * 行程——animalRig.useReachableProfile 把 petLegReach 的上限装进 state.profile，advance 按它推进相位、落印（步频提高、
-   * 地面速度不变）。名义行程要和游戏一致，所以这里直接设成同一个 petLegReach 的结果；鸭泳照 Lab 原样（没有地面支撑）。
-   */
+  /** 与实景共用真实腿长和物种时钟；水中无支撑期，不缩短划水距离。 */
   private configureLikeLab(): void {
     const run = this.gait === 'run';
-    const profile = animals[this.species][+run];
-    // Lab 的两个滑块：前足支撑 = index 0 的 stance，后足支撑 = index 2 的 stance（没有后足的鸭取 .6，但用不到）
-    const frontStance = profile.feet.find((f) => f.index === 0)?.stance ?? profile.feet[0]!.stance;
-    const hindStance = profile.feet.find((f) => f.index === 2)?.stance ?? 0.6;
-    const base = {
-      ...profile,
-      feet: profile.feet.map((f) => ({ ...f, stance: f.index < 2 ? frontStance : hindStance })),
-    };
-    this.controller.state.frequency = this.species === 'dog' ? 0.94 : 0.67;
-    this.controller.state.earAmplitude = this.species === 'rabbit' ? 18 : this.species === 'dog' ? 12 : 4;
-    this.controller.state.tailAmplitude = this.species === 'dog' ? 21 : this.species === 'cat' ? 11 : 4;
-    const inUse = this.swimming ? base : petLegReach(this.species, run, this.sideLegs(), base).profile;
+    const inUse = this.swimming ? DUCK_SWIM_PROFILE
+      : petLegReach(this.species, run, this.sideLegs(), PET_FAMILIES_V2_PROFILES[this.species][+run]).profile;
     this.controller.state.profile = inUse;
     this.distance = inUse.distance;
     // 周期 = 步距 / 物种速度：与 Lab 的 readout（distance · velocity · 步/s）同源

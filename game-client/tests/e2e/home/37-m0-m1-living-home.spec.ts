@@ -26,6 +26,7 @@ import {
   readSave,
   saveUntil,
   test,
+  waitAnimationFrames,
   waitForHomeCameraSettled,
   waitForViewport,
 } from '../helpers';
@@ -152,8 +153,8 @@ test.describe('M0 + M1 · iPad Air 11" 横屏全舞台活房间与竖屏逻辑�
     };
     let petMenu = await openPetMenu();
     await expectTouchTargets(page, 48, '宠物就近菜单', HOME_TOUCH_44);
-    // 截图前让画面停一下：就近菜单打开时直接摆位、没有出场动画（objectActionMenu.ts），页面没有「打开完成」的信号
-    await page.waitForTimeout(320);
+    // 截图前等真实渲染帧落稳，再留证
+    await waitAnimationFrames(page, 4, 320);
     await page.screenshot({ path: join(SHOT_DIR, '02-home-pet-menu-1180x820.png') });
 
     // 原地喂食 → 精确的宠物照顾反馈 + 亲密度 +1（动作确认后菜单自动关闭）
@@ -213,7 +214,7 @@ test.describe('M0 + M1 · iPad Air 11" 横屏全舞台活房间与竖屏逻辑�
     // 50 号：小屋取消手动天气切换，环境面板仅保留室内光线与只读「外面的天气」（真实天气 / 天气仙女驱动）
     await expect(envPop.locator('.env-outside')).toBeVisible();
     await expect(envPop.getByRole('button', { name: /Snowy 下雪|Rainy 雨天|Sunny 晴天/ })).toHaveCount(0);
-    await page.waitForTimeout(300);
+    await waitAnimationFrames(page, 4, 300);
     await page.screenshot({ path: join(SHOT_DIR, '03-home-night-env-1180x820.png') });
     await page.locator('.env-close-btn').click();
 
@@ -223,9 +224,8 @@ test.describe('M0 + M1 · iPad Air 11" 横屏全舞台活房间与竖屏逻辑�
     await expect(drawer).toBeVisible();
     await expect(page.locator('.modal-backdrop.open')).toHaveCount(0);
     await expectTouchTargets(page, 48, '小屋底部家具抽屉', HOME_TOUCH_44);
-    // 截图前等抽屉自己的出场过渡走完（.room-drawer 的 transform 0.24 秒、opacity 0.2 秒，scenes.css）：
-    // 这是产品动画的时长，不套倍率
-    await page.waitForTimeout(320);
+    // 截图前等抽屉出场过渡与渲染帧走完（.room-drawer transform 0.24s、opacity 0.2s）
+    await waitAnimationFrames(page, 4, 320);
     await page.screenshot({ path: join(SHOT_DIR, '04-home-furniture-drawer-1180x820.png') });
     // 50 号加入第 6 区院子后，厨房镜头居中展示厨房与院子；切到客厅抽屉分区再拖拽客厅里已摆放的家具
     await drawer.getByRole('button', { name: /客厅/ }).click();

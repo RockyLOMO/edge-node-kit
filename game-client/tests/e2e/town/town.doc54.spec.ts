@@ -33,12 +33,15 @@ test.describe('54 号小镇步态、统一接触流与脚印 / 水花（1180×82
     const stageBox = await stage.boundingBox();
     expect(stageBox).not.toBeNull();
     await page.mouse.click(stageBox!.x + stageBox!.width * 0.65, stageBox!.y + stageBox!.height * 0.62);
-    await page.waitForTimeout(900);
-
-    const movedBox = await player.boundingBox();
-    expect(movedBox).not.toBeNull();
-    const movedDist = Math.hypot(movedBox!.x - startBox!.x, movedBox!.y - startBox!.y);
-    expect(movedDist).toBeGreaterThan(8);
+    await expect
+      .poll(
+        async () => {
+          const movedBox = await player.boundingBox();
+          return movedBox ? Math.hypot(movedBox.x - startBox!.x, movedBox.y - startBox!.y) : 0;
+        },
+        { timeout: scaledTimeout('ACTOR_ARRIVED', 10_000) },
+      )
+      .toBeGreaterThan(8);
 
     // 读取小镇真实渲染层：如果鸭子动物或人物在水面/亭内，地面脚印绝不画进水面
     const layerCheck = await page.evaluate(() => {

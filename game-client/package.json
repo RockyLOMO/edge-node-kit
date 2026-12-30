@@ -2,7 +2,7 @@
   "name": "dream-town-game",
   "private": true,
   "version": "0.1.0",
-  "description": "苏小莓的梦幻小镇 —— 纯前端儿童过家家游戏（P0）",
+  "description": "星语小镇 —— 面向儿童的绘本风轻休闲过家家游戏",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

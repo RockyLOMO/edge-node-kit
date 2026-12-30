@@ -13,9 +13,13 @@ const [command, ...args] = process.argv.slice(2);
 while (args[0] === '--') args.shift();
 const repeated = { type: 'string', multiple: true };
 const flag = { type: 'boolean' };
+// agent:new 用法：--plan <docs/NN-…md> 执行编号计划；--name <slug> 免方案短名建轻量 Feat（feat/yyyyMM-<slug>）；
+// --bug --title <标题> 建 Bug；不带 --apply 只预演；--apply 默认自动装依赖（--no-deps 跳过）。
 const options = {
   plan: { type: 'string' },
+  name: { type: 'string' },
   bug: flag,
+  'no-deps': flag,
   detached: flag,
   title: { type: 'string' },
   agent: { type: 'string' },
@@ -28,6 +32,8 @@ const options = {
   main: flag,
   apply: flag,
   push: flag,
+  'testhub-batch': repeated,
+  'testhub-prepare': flag,
   cancel: { type: 'string' },
   recover: { type: 'string' },
 };
@@ -83,7 +89,7 @@ async function adviseNewTask(task, values) {
       knownPaths: git(root, ['ls-files', '--cached', '-z']).split('\0'),
       newPaths: newAdvicePaths(changes),
       paths: [...hints, ...changes.flatMap(({ path, oldPath }) => oldPath ? [oldPath, path] : [path])],
-      text: [values.title, task.planPath, planText].filter(Boolean).join('\n'),
+      text: [values.title ?? values.name, task.planPath, planText].filter(Boolean).join('\n'),
       changedTests: changes.map(({ path }) => path),
     });
   } catch {
@@ -128,13 +134,17 @@ try {
   let result;
   switch (command) {
     case 'new': {
-      if (id || values.branch) throw new Error('New task IDs and branches are generated from --plan or --bug');
-      if (!values.plan && !values.bug) {
+      if (id || values.branch) throw new Error('New task IDs and branches are generated from --plan, --name or --bug');
+      if (values.name && (values.plan || values.bug)) throw new Error('--name is mutually exclusive with --plan and --bug');
+      if (!values.plan && !values.bug && !values.name) {
         result = { kind: 'none', taskId: null, created: false, applied: false, note: 'Discussion, review and docs-only work need no task worktree' };
         break;
       }
-      const { kind } = classifyTask({ plan: values.plan, bug: values.bug, title: values.title });
-      result = await newTask(cwd, { ...claim(values, id), kind, plan: values.plan, bug: values.bug });
+      const { kind } = classifyTask({ plan: values.plan, bug: values.bug, name: values.name, title: values.title });
+      result = await newTask(cwd, {
+        ...claim(values, id), kind, plan: values.plan, bug: values.bug, name: values.name,
+        deps: values['no-deps'] !== true,
+      });
       result = { ...result, testAdvice: await adviseNewTask(result, values) };
       break;
     }
@@ -155,7 +165,10 @@ try {
     // 按实际变更装这个任务工作区的依赖（46 号 §17.4）：不带 --apply 只报哪些工程要装
     case 'deps': result = await installDeps(cwd, id, { apply: applying(values) }); break;
     case 'integrate':
-      result = await promoteTask(cwd, id, values.target ?? 'main', { apply: values.apply, push: values.push });
+      result = await promoteTask(cwd, id, values.target ?? 'main', {
+        apply: values.apply, push: values.push,
+        testhubBatch: values['testhub-batch'] ?? [], testhubPrepare: values['testhub-prepare'] === true,
+      });
       break;
     case 'revert':
       if (values.target && values.target !== 'preview') throw new Error('agent:revert withdraws a task from preview: --target preview');
@@ -176,7 +189,12 @@ try {
 } catch (error) {
   // 退出码（46 号 §4.2）：1 候选验证里用例没过，2 阻塞（资源 / 权限 / 冲突），3 证据过期、验收过期、重试后目标仍在动
   const code = [1, 2, 3].includes(error.exitCode) ? error.exitCode : /stale/i.test(error.message) ? 3 : 2;
-  console.log(JSON.stringify({ command, taskId: id ?? null, status: ['failed', 'blocked', 'stale'][code - 1], reason: error.message, applied: false }, null, 2));
+  console.log(JSON.stringify({
+    command, taskId: id ?? null, status: ['failed', 'blocked', 'stale'][code - 1], reason: error.message,
+    applied: error.applied === true,
+    ...(Array.isArray(error.reasons) ? { reasons: error.reasons.slice(0, 40) } : {}),
+    ...(Array.isArray(error.captureDirs) ? { captureDirs: error.captureDirs } : {}),
+  }, null, 2));
   console.error(error.message);
   process.exitCode = code;
 }

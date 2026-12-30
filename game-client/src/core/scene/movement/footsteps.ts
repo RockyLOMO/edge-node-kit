@@ -8,14 +8,14 @@
  * - 每帧每 actor 最多 2 枚：低帧率走过的长线段按真实距离补点，超出预算的旧印直接丢弃，不留到下一帧补。
  *
  * 每 actor 的上限、寿命、颜色由 ui/scene/footprintLayer.ts 按材质执行；这里只负责「在哪里落印」。
- * 49 号 §5.1：采样器同时是人物步态相位的唯一来源（gaitCyclePhase），腿脚画面与脚印共用。
+ * 人物和宠物的步态相位、着地事件由 ActorMotionController 按实际步态档计算。下方独立采样器只按给定间距布点。
  */
 import type { Content } from '../../content';
 import type { Outfit } from '../../types';
 import type { Vec2 } from '../../home/roomNav';
 import type { ResolvedCollider } from '../navigation/entityGeometry';
 import { circleVsShape } from '../navigation/collision';
-import { GAIT_SPECS, type GaitKind } from './gait';
+import { GAIT_SPECS } from './gait';
 
 export type FootprintSurface = 'home_wood' | 'indoor_tile' | 'grass' | 'paving' | 'sand' | 'water' | 'none';
 
@@ -145,15 +145,6 @@ export function resetFootstepSampler(s: FootstepSampler, x: number, y: number): 
   s.lastX = x;
   s.lastY = y;
   s.has = true;
-}
-
-/**
- * 49 号 §5.1：步态决定步距——走 24、跑 34、蹦跳 26；动物用各自物种的步距。
- * 人物的腿脚画面和这里的脚印读同一个相位（gaitCyclePhase），落脚和印一一对应。
- */
-export function footprintStride(kind: FootprintKind, gait?: GaitKind): number {
-  if (kind === 'human_bare' || kind === 'human_sock' || kind === 'human_shoe') return gait ? GAIT_SPECS[gait].stride : FOOTPRINT_SHAPES.human_shoe.stride;
-  return FOOTPRINT_SHAPES[kind].stride;
 }
 
 /**

@@ -1,10 +1,12 @@
 /**
- * 梦幻小镇（town）的语音：居民的名字和台词、魔法拼图 / 寻宝、小镇地图上的按钮。
+ * 星语小镇（town）的语音：居民的名字和台词、魔法拼图 / 寻宝、小镇地图上的按钮。
  * 只导出 registerTown(registry)。
  */
 import { FLOWERS, TOWN_MIMI_DONE, TOWN_RESIDENTS } from './tables.mjs';
+import { registerStreetDialogue } from './streetDialogue.mjs';
 
 export function registerTown(r) {
+  registerStreetDialogue(r);
   const resident = r.scope('town', 'resident');
   for (const [key, en, line] of TOWN_RESIDENTS) {
     resident.name(key, en, { category: 'town' });

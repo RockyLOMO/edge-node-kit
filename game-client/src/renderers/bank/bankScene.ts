@@ -78,7 +78,7 @@ export function renderBankBackgroundSVG(nowServingCode = 'A01', counterNo: 1 | 2
       .join('')}
 
     <!-- 1. 入口区 (Entrance 0..310) -->
-    <g id="bank-zone-entrance-art">
+    <g>
       <g transform="translate(${A.entranceDoor.x} ${A.entranceDoor.y})">${renderBankDoubleDoorSVG({ labelEn: 'STARLIGHT BANK' })}</g>
       <ellipse cx="${A.entranceDoor.x}" cy="212" rx="48" ry="11" fill="#3B82F6" stroke="#1D4ED8" stroke-width="1.8"/>
       <text x="${A.entranceDoor.x}" y="216" text-anchor="middle" font-size="9" font-weight="900" fill="#FFFFFF" data-artwork-text="true">WELCOME</text>
@@ -90,7 +90,7 @@ export function renderBankBackgroundSVG(nowServingCode = 'A01', counterNo: 1 | 2
     </g>
 
     <!-- 2. 取号区 (Ticket Machine 310..620) -->
-    <g id="bank-zone-ticket-art">
+    <g>
       <!-- 利率与换币海报 -->
       <rect x="336" y="64" width="90" height="94" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="2"/>
       <rect x="342" y="70" width="78" height="22" rx="6" fill="#DBEAFE"/>
@@ -113,7 +113,7 @@ export function renderBankBackgroundSVG(nowServingCode = 'A01', counterNo: 1 | 2
     </g>
 
     <!-- 3. 等候区 (Waiting Area 620..980) -->
-    <g id="bank-zone-waiting-art">
+    <g>
       <!-- 悬空 LED 叫号屏 -->
       <line x1="762" y1="30" x2="762" y2="76" stroke="#64748B" stroke-width="2.6"/>
       <line x1="848" y1="30" x2="848" y2="76" stroke="#64748B" stroke-width="2.6"/>
@@ -129,7 +129,7 @@ export function renderBankBackgroundSVG(nowServingCode = 'A01', counterNo: 1 | 2
     </g>
 
     <!-- 4. 柜台区背景墙 (Counters 980..1360) -->
-    <g id="bank-zone-counters-art">
+    <g>
       <rect x="1002" y="48" width="340" height="128" rx="12" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="2.2"/>
       <text x="1172" y="72" text-anchor="middle" font-size="13" font-weight="900" fill="#1E3A8A" data-artwork-text="true">★ STARLIGHT BANK COUNTERS ★</text>
       <text x="${A.counter1.x}" y="92" text-anchor="middle" font-size="9.5" font-weight="800" fill="#2563EB">COUNTER 1 · Exchange 兑换</text>
@@ -137,7 +137,7 @@ export function renderBankBackgroundSVG(nowServingCode = 'A01', counterNo: 1 | 2
     </g>
 
     <!-- 5. 出口区与金库装饰 (Exit 1360..1620) -->
-    <g id="bank-zone-exit-art">
+    <g>
       <g transform="translate(1418 184)">${renderBankVaultDecorSVG()}</g>
       <g transform="translate(${A.exitDoor.x} ${A.exitDoor.y})">${renderBankDoubleDoorSVG({ labelEn: 'EXIT → TOWN' })}</g>
       <ellipse cx="${A.exitDoor.x}" cy="212" rx="46" ry="10.5" fill="#10B981" stroke="#047857" stroke-width="1.8"/>

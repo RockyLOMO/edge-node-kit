@@ -52,7 +52,7 @@ function makeNoopLeasePool() {
   return { calls: 0, closed: false, run(fn) { this.calls += 1; return fn({}); }, async close() { this.closed = true; } };
 }
 
-test('createLeasePool shares one outer withHeavyLease across concurrent runs, honors idle grace and close()', async () => {
+test('createLeasePool shares one outer withCpuGroup across concurrent runs, honors idle grace and close()', async () => {
   let outerCalls = 0;
   let loadCalls = 0;
   let activeOuter = 0;
@@ -61,12 +61,12 @@ test('createLeasePool shares one outer withHeavyLease across concurrent runs, ho
   const fakeLoad = () => {
     loadCalls += 1;
     return {
-      withHeavyLease: async (cb, opts) => {
+      withCpuGroup: async (cb, opts) => {
         outerCalls += 1;
         activeOuter += 1;
         optsSeen.push(opts);
         try {
-          await cb({ env: { XIAOWANG_HEAVY_LEASE: 'fake-123' } });
+          await cb({ groupName: 'Local\\Xiaowang.Tests.fake-123' });
         } finally {
           activeOuter -= 1;
           releasedOuter += 1;
@@ -78,55 +78,55 @@ test('createLeasePool shares one outer withHeavyLease across concurrent runs, ho
   const pool = createLeasePool({ loadResources: fakeLoad, idleMs: 20 });
   try {
     const results = await Promise.all([
-      pool.run(async (env) => { await new Promise((r) => setTimeout(r, 30)); return env.XIAOWANG_HEAVY_LEASE + '-a'; }, { hardCapPercent: 65 }),
-      pool.run(async (env) => { await new Promise((r) => setTimeout(r, 30)); return env.XIAOWANG_HEAVY_LEASE + '-b'; }),
-      pool.run(async (env) => { await new Promise((r) => setTimeout(r, 30)); return env.XIAOWANG_HEAVY_LEASE + '-c'; }),
+      pool.run(async (env) => { await new Promise((r) => setTimeout(r, 30)); return env.XW_TESTHUB_CPU_GROUP + '-a'; }, { hardCapPercent: 65 }),
+      pool.run(async (env) => { await new Promise((r) => setTimeout(r, 30)); return env.XW_TESTHUB_CPU_GROUP + '-b'; }),
+      pool.run(async (env) => { await new Promise((r) => setTimeout(r, 30)); return env.XW_TESTHUB_CPU_GROUP + '-c'; }),
     ]);
-    assert.deepEqual(results, ['fake-123-a', 'fake-123-b', 'fake-123-c']);
-    assert.equal(outerCalls, 1, 'concurrent runs share one outer lease');
+    assert.deepEqual(results, ['Local\\Xiaowang.Tests.fake-123-a', 'Local\\Xiaowang.Tests.fake-123-b', 'Local\\Xiaowang.Tests.fake-123-c']);
+    assert.equal(outerCalls, 1, 'concurrent runs share one CPU group session');
     assert.equal(loadCalls, 1, 'loadResources only loaded once');
-    assert.equal(optsSeen[0].taskId, 'testhub-multi-instance');
     assert.equal(optsSeen[0].hardCapPercent, 65);
-    assert.equal(activeOuter, 1, 'outer lease still held during idle grace window');
+    assert.equal(optsSeen[0].taskId, undefined, 'withCpuGroup never passes scheduler queue taskId');
+    assert.equal(activeOuter, 1, 'outer CPU group still held during idle grace window');
 
-    // 宽限期内新任务复用同一会话，不新开租约。
-    const again = await pool.run(async (env) => env.XIAOWANG_HEAVY_LEASE);
-    assert.equal(again, 'fake-123');
+    // 宽限期内新任务复用同一会话，不新开 CPU 组。
+    const again = await pool.run(async (env) => env.XW_TESTHUB_CPU_GROUP);
+    assert.equal(again, 'Local\\Xiaowang.Tests.fake-123');
     assert.equal(outerCalls, 1, 'task arriving inside idleMs reuses session');
 
-    // 宽限期结束后释放外层租约。
+    // 宽限期结束后释放外层会话。
     await new Promise((r) => setTimeout(r, 70));
-    assert.equal(releasedOuter, 1, 'outer lease released after idleMs with no tasks');
+    assert.equal(releasedOuter, 1, 'outer CPU group released after idleMs with no tasks');
     assert.equal(activeOuter, 0);
 
     // 下一次任务重建会话，close() 立即释放不等 idleMs。
-    await pool.run(async (env) => env.XIAOWANG_HEAVY_LEASE, { hardCapPercent: 60 });
+    await pool.run(async (env) => env.XW_TESTHUB_CPU_GROUP, { hardCapPercent: 60 });
     assert.equal(outerCalls, 2);
     assert.equal(optsSeen[1].hardCapPercent, 60);
     assert.equal(releasedOuter, 1);
     await pool.close();
-    assert.equal(releasedOuter, 2, 'close() releases outer lease promptly');
+    assert.equal(releasedOuter, 2, 'close() releases outer session promptly');
     await assert.rejects(pool.run(async () => 1), /closed/);
   } finally {
     await pool.close();
   }
 
-  // 外层抛错：等待租约就绪的 run 拒绝且不永久挂起，下一轮可重建会话。
+  // 外层抛错：等待会话就绪的 run 拒绝且不永久挂起，下一轮可重建会话。
   let attempt = 0;
   const flakyPool = createLeasePool({
     loadResources: () => ({
-      withHeavyLease: async (cb) => {
+      withCpuGroup: async (cb) => {
         attempt += 1;
         if (attempt === 1) throw new Error('slot busy denied');
-        await cb({ env: { XIAOWANG_HEAVY_LEASE: 'recovered-token' } });
+        await cb({ groupName: 'Local\\Xiaowang.Tests.recovered-token' });
       },
     }),
     idleMs: 10,
   });
   try {
     await assert.rejects(flakyPool.run(async () => 'never'), /slot busy denied/);
-    const ok = await flakyPool.run(async (env) => env.XIAOWANG_HEAVY_LEASE);
-    assert.equal(ok, 'recovered-token');
+    const ok = await flakyPool.run(async (env) => env.XW_TESTHUB_CPU_GROUP);
+    assert.equal(ok, 'Local\\Xiaowang.Tests.recovered-token');
     assert.equal(attempt, 2);
   } finally {
     await flakyPool.close();

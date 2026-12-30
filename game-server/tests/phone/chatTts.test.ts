@@ -1,5 +1,5 @@
 /**
- * 短信里的居民聊天（家庭中枢大模型）、居民回复的在线朗读（微软 Edge 语音）和天气选城市。
+ * 短信里的居民聊天（直连 relay-hub 大模型对话）、居民回复的在线朗读（微软 Edge 语音）和天气选城市（仍走家庭中枢）。
  * 上游全部用注入的假实现，不连真实网络。
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import type { PhoneChatHistoryDto, WeatherDto } from '../../../shared/protocol.t
 import { hourlyValidAtMs } from '../../../shared/weather/weather.ts';
 import type { ChatServiceOptions } from '../../src/phone/chat.ts';
 import { readHubConfig } from '../../src/phone/hub.ts';
+import { readChatRelayConfig } from '../../src/phone/chatRelay.ts';
 import type { TtsServiceOptions } from '../../src/phone/tts.ts';
 import { secMsGecV2 } from '../../src/phone/tts.ts';
 import type { WeatherFetcher, WeatherServiceOptions } from '../../src/weather/weather.ts';
@@ -29,18 +30,18 @@ afterEach(async () => {
   while (apps.length) await apps.pop()!.cleanup();
 });
 
-interface HubCall {
+interface RelayCall {
   url: string;
   method: string;
   auth: string | null;
   body: Record<string, unknown> | null;
 }
 
-function stubHub(handler: (call: HubCall) => Response | Promise<Response>): { calls: HubCall[]; fetchImpl: typeof fetch } {
-  const calls: HubCall[] = [];
+function stubRelay(handler: (call: RelayCall) => Response | Promise<Response>): { calls: RelayCall[]; fetchImpl: typeof fetch } {
+  const calls: RelayCall[] = [];
   const fetchImpl = (async (input: unknown, init?: RequestInit): Promise<Response> => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    const call: HubCall = {
+    const call: RelayCall = {
       url: String(input),
       method: init?.method ?? 'GET',
       auth: headers.authorization ?? null,
@@ -72,7 +73,7 @@ async function setup(
   opts: { chat?: ChatServiceOptions; tts?: TtsServiceOptions; weather?: WeatherServiceOptions } = {},
 ): Promise<TestApp & { cookie: string }> {
   // 不读机器上的真实配置：没传就明确是「没配置」，传了就只覆盖给出的那几项
-  const chat: ChatServiceOptions = { ...opts.chat, hub: { token: null, username: null, password: null, ...(opts.chat?.hub ?? {}) } };
+  const chat: ChatServiceOptions = { ...opts.chat, relay: { baseUrl: 'https://relay.test', token: null, ...(opts.chat?.relay ?? {}) } };
   const weather: WeatherServiceOptions = { upstreamEnabled: false, ...opts.weather };
   const t = await createTestApp({}, { chat, tts: opts.tts, weather });
   apps.push(t);
@@ -136,8 +137,8 @@ describe('居民聊天', () => {
   });
 
   it('流式转发 meta / delta / done，记住会话，第二条消息带同一个 chatId；不转发 thinking，不带昵称', async () => {
-    const { calls, fetchImpl } = stubHub((call) => (call.url.endsWith('/api/llm/chat') ? sse(replyEvents('chat-1')) : json({ code: 1, data: [] })));
-    const { app, cookie } = await setup({ chat: { hub: { baseUrl: 'https://hub.test', token: 'hub-token' }, fetchImpl } });
+    const { calls, fetchImpl } = stubRelay((call) => (call.url.endsWith('/api/llm/chat') ? sse(replyEvents('chat-1')) : json({ code: 1, data: [] })));
+    const { app, cookie } = await setup({ chat: { relay: { baseUrl: 'https://relay.test', token: 'relay-token' }, fetchImpl } });
 
     const res = await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'Hi!' }, { cookie });
     expect(res.statusCode).toBe(200);
@@ -146,12 +147,13 @@ describe('居民聊天', () => {
     expect(res.body).toContain('event: delta\ndata: {"text":"Hello, "}');
     expect(res.body).toContain('event: done');
     expect(res.body).not.toContain('thinking');
-    expect(calls[0].auth).toBe('Bearer hub-token');
+    expect(calls[0].auth).toBe('Bearer relay-token');
     expect(calls[0].body?.chatId).toBeUndefined();
     expect(calls[0].body?.thinking).toBe(false);
     expect(String(calls[0].body?.text)).toContain('Mayor Claire');
     expect(String(calls[0].body?.text).endsWith(`${CHILD_MESSAGE_MARKER}\nHi!`)).toBe(true);
     expect(String(calls[0].body?.text)).not.toContain('小莓');
+    expect(calls.every((c) => c.url.startsWith('https://relay.test/') && !c.url.includes('/api/auth/login'))).toBe(true);
 
     const again = await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'How are you?' }, { cookie });
     expect(again.statusCode).toBe(200);
@@ -160,7 +162,7 @@ describe('居民聊天', () => {
 
   it('历史：孩子原文去掉包装，对方回答拆成英文 + 中文', async () => {
     const wrapped = wrapForHub({ id: 'claire', name: 'Mayor Claire', role: 'the mayor', trait: 'Kind.' }, 'Hi!');
-    const { fetchImpl } = stubHub((call) =>
+    const { fetchImpl } = stubRelay((call) =>
       call.url.includes('/api/llm/chats/')
         ? json({
             code: 1,
@@ -171,7 +173,7 @@ describe('居民聊天', () => {
           })
         : sse(replyEvents('chat-1')),
     );
-    const { app, cookie } = await setup({ chat: { hub: { baseUrl: 'https://hub.test', token: 'hub-token' }, fetchImpl } });
+    const { app, cookie } = await setup({ chat: { relay: { baseUrl: 'https://relay.test', token: 'relay-token' }, fetchImpl } });
     await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'Hi!' }, { cookie });
 
     const hist = await send(app, 'GET', '/api/v1/saves/c1/phone/chat/claire', undefined, { cookie });
@@ -186,8 +188,8 @@ describe('居民聊天', () => {
   });
 
   it('上游在流开始前拒绝：转成给孩子看的 error 事件，不透出上游原文', async () => {
-    const { fetchImpl } = stubHub(() => json({ code: 2, msg: '会话正在回复中，请稍后再试: chat-9' }));
-    const { app, cookie } = await setup({ chat: { hub: { baseUrl: 'https://hub.test', token: 'hub-token' }, fetchImpl } });
+    const { fetchImpl } = stubRelay(() => json({ code: 2, msg: '会话正在回复中，请稍后再试: chat-9' }));
+    const { app, cookie } = await setup({ chat: { relay: { baseUrl: 'https://relay.test', token: 'relay-token' }, fetchImpl } });
     const res = await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'Hi!' }, { cookie });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('event: error');
@@ -197,12 +199,12 @@ describe('居民聊天', () => {
 
   it('上游会话没了：丢掉旧映射，当作新会话重发一次', async () => {
     let missing = false;
-    const { calls, fetchImpl } = stubHub((call) => {
+    const { calls, fetchImpl } = stubRelay((call) => {
       if (!call.url.endsWith('/api/llm/chat')) return json({ code: 1, data: [] });
       if (missing && call.body?.chatId) return json({ code: 2, msg: '会话不存在: chat-1' });
       return sse(replyEvents(missing ? 'chat-2' : 'chat-1'));
     });
-    const { app, cookie } = await setup({ chat: { hub: { baseUrl: 'https://hub.test', token: 'hub-token' }, fetchImpl } });
+    const { app, cookie } = await setup({ chat: { relay: { baseUrl: 'https://relay.test', token: 'relay-token' }, fetchImpl } });
     await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'Hi!' }, { cookie });
     missing = true;
     const res = await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'Again' }, { cookie });
@@ -212,8 +214,8 @@ describe('居民聊天', () => {
   });
 
   it('内容校验、限流、账号隔离', async () => {
-    const { calls, fetchImpl } = stubHub(() => sse(replyEvents('chat-1')));
-    const { app, cookie } = await setup({ chat: { hub: { baseUrl: 'https://hub.test', token: 'hub-token' }, fetchImpl, maxMessagesPerMinute: 1 } });
+    const { calls, fetchImpl } = stubRelay(() => sse(replyEvents('chat-1')));
+    const { app, cookie } = await setup({ chat: { relay: { baseUrl: 'https://relay.test', token: 'relay-token' }, fetchImpl, maxMessagesPerMinute: 1 } });
     expect((await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: '   ' }, { cookie })).statusCode).toBe(400);
     expect((await send(app, 'POST', '/api/v1/saves/c1/phone/chat/mimi', { text: 'Hi' }, { cookie })).statusCode).toBe(400);
     expect((await send(app, 'POST', '/api/v1/saves/c1/phone/chat/claire', { text: 'x'.repeat(501) }, { cookie })).statusCode).toBe(400);
@@ -335,7 +337,7 @@ describe('天气按城市名查', () => {
   });
 });
 
-describe('中枢凭据文件', () => {
+describe('中枢凭据文件（天气仍用）', () => {
   it('按「服务 → 项目」读 services.json；环境变量优先；文件不在就退回内置默认', () => {
     const dir = mkdtempSync(join(tmpdir(), 'hub-creds-'));
     const file = join(dir, 'services.json');
@@ -359,5 +361,45 @@ describe('中枢凭据文件', () => {
       password: null,
     });
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+const RELAY_DEFAULT = 'https://git.example.invalid:6015';
+
+describe('relay-hub 聊天凭据配置', () => {
+  it('读 services.json 的 relay-hub 段，不读 xiaofan-home-hub；环境变量优先；缺文件退回 6015 默认地址', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-creds-'));
+    const file = join(dir, 'services.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        'xiaofan-home-hub': {
+          defaults: { baseUrl: 'https://hub.example:6410' },
+          projects: { xiaowang: { username: 'xw', password: 'hub-pw', token: 'hub-only-token' } },
+        },
+        'relay-hub': {
+          defaults: { baseUrl: 'https://relay.example:6015' },
+          projects: { xiaowang: { token: 'relay-proj-token' }, other: { apiKey: 'relay-other-key' } },
+        },
+      }),
+    );
+    try {
+      expect(readChatRelayConfig({ HUB_CREDENTIALS_FILE: file })).toEqual({ baseUrl: 'https://relay.example:6015', token: 'relay-proj-token' });
+      expect(readChatRelayConfig({ HUB_CREDENTIALS_FILE: file, CHAT_RELAY_PROJECT: 'other' })).toEqual({ baseUrl: 'https://relay.example:6015', token: 'relay-other-key' });
+      expect(readChatRelayConfig({ HUB_CREDENTIALS_FILE: file, LLM_RELAY_API_KEY: 'env-llm-key' }).token).toBe('env-llm-key');
+      expect(
+        readChatRelayConfig({
+          CHAT_RELAY_CREDENTIALS_FILE: file,
+          CHAT_RELAY_BASE_URL: 'http://127.0.0.1:6015/',
+          CHAT_RELAY_TOKEN: 'explicit-token',
+        }),
+      ).toEqual({ baseUrl: 'http://127.0.0.1:6015', token: 'explicit-token' });
+      // 只有家庭中枢凭据、没配 relay-hub 凭据时，绝不拿 hub 的 token/账号去假装能用
+      writeFileSync(file, JSON.stringify({ 'xiaofan-home-hub': { projects: { xiaowang: { username: 'xw', password: 'hub-pw' } } } }));
+      expect(readChatRelayConfig({ HUB_CREDENTIALS_FILE: file })).toEqual({ baseUrl: RELAY_DEFAULT, token: null });
+      expect(readChatRelayConfig({ CHAT_RELAY_CREDENTIALS_FILE: join(dir, 'missing.json') })).toEqual({ baseUrl: RELAY_DEFAULT, token: null });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

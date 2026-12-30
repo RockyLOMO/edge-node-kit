@@ -39,6 +39,7 @@ export interface BusPanelTarget {
 }
 
 export interface BusStopPanelHandlers {
+  readonly onAskAboutPark?: () => void;
   readonly onChooseLine: (routeId: BusRouteId) => void;
   readonly onChooseDestination: (toStop: BusStopId) => void;
   readonly onStopWaiting: () => void;
@@ -135,18 +136,22 @@ export function busStopPanel(a: PanelArgs): ObjectMenuConfig {
   }
   if (a.view === 'destinations') {
     if (!a.routeId) return { ...base, icon: '🚏', actions: [] };
+    const stops: ObjectMenuAction[] = busDestinationsFrom(a.routeId, a.stopId).map((to) => ({
+      id: `to_${to}`,
+      icon: '🚏',
+      en: stopOf(to).en,
+      zh: stopOf(to).zh,
+      onClick: () => a.handlers.onChooseDestination(to),
+    }));
+    if (a.handlers.onAskAboutPark && a.stopId !== 'bus_park') stops.push({
+      id: 'ask_park', icon: '🌳', en: 'To the park?', zh: '到公园吗？', kind: 'navigate', onClick: a.handlers.onAskAboutPark,
+    });
     return {
       ...base,
       icon: busLineBadge(a.routeId),
       subtitleEn: lineEn(a.routeId),
       subtitleZh: lineZh(a.routeId),
-      actions: busDestinationsFrom(a.routeId, a.stopId).map((to) => ({
-        id: `to_${to}`,
-        icon: '🚏',
-        en: stopOf(to).en,
-        zh: stopOf(to).zh,
-        onClick: () => a.handlers.onChooseDestination(to),
-      })),
+      actions: stops,
     };
   }
   if (a.routeId && a.toStop) {

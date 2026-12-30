@@ -15,6 +15,7 @@ import {
   stepActorMotion,
 } from '../../../src/core/scene/movement/actorMovement';
 import { PET_STUCK_GIVEUP_MS } from '../../../src/core/actor/petAi';
+import { DEFAULT_HUMAN_RUN_SCALE, runScaleOf } from '../../../src/core/scene/movement/biomechanics';
 import type { GeometryDef } from '../../../src/core/scene/navigation/entityGeometry';
 import { EntityGeometryRegistry } from '../../../src/core/scene/entityRegistry';
 import { createActorFootprint } from '../../../src/core/scene/navigation/collision';
@@ -40,7 +41,7 @@ function run(walker: PlayerWalker, seconds: number, onTick?: (i: number) => void
 }
 
 describe('41 号 P0：统一人物移动核心', () => {
-  it('四张物理地图（小屋 / 小镇 / 超市 / 银行）的主角在相同距离下耗时一致：步行 108、小跑 184 世界单位 / 秒', () => {
+  it('四张物理地图（小屋 / 小镇 / 超市 / 银行）的主角在相同距离下耗时一致：步行按地面速度等速，水平小跑按 DEFAULT_HUMAN_RUN_SCALE 倍率', () => {
     const cases: Array<{ name: string; nav: NavGrid; from: Vec2 }> = [
       { name: 'home', nav: buildNavGrid(new Map(), []), from: { x: 120, y: 300 } },
       { name: 'town', nav: buildTownNavGrid(), from: { x: TOWN_DEFAULT_SPAWN.x, y: TOWN_DEFAULT_SPAWN.y } },
@@ -68,12 +69,13 @@ describe('41 号 P0：统一人物移动核心', () => {
       expect(Math.abs(elapsed - ACTOR_WALK_SPEED / ACTOR_WALK_SPEED), `${c.name} walk time`).toBeLessThanOrEqual(DT / 1000 + 1e-9);
       expect(walker.pos.x).toBeCloseTo(walkTarget.x, 5);
 
-      // 小跑：同一个人换到小跑模式，0.5 秒走 92、1 秒走完 184
+      // 小跑：T-10 起水平小跑默认倍率 runScale.x（DEFAULT_HUMAN_RUN_SCALE 与步距同源），按屏幕距离等速推进
+      const jogHorizSpeed = ACTOR_JOG_SPEED * runScaleOf(DEFAULT_HUMAN_RUN_SCALE, 1, 0);
       const jogWalker = new PlayerWalker(c.from, { grid: c.nav });
       jogWalker.motion.jogging = true;
-      jogWalker.motion.path = [{ x: c.from.x + ACTOR_JOG_SPEED, y: c.from.y }];
+      jogWalker.motion.path = [{ x: c.from.x + jogHorizSpeed, y: c.from.y }];
       for (let i = 0; i < 50; i++) jogWalker.tick(DT);
-      expect(jogWalker.pos.x - c.from.x, `${c.name} 小跑 0.5 秒的距离`).toBeCloseTo(ACTOR_JOG_SPEED * 0.5, 6);
+      expect(jogWalker.pos.x - c.from.x, `${c.name} 小跑 0.5 秒的距离`).toBeCloseTo(jogHorizSpeed * 0.5, 6);
       let jogElapsed = 0.5;
       while (jogWalker.walking && jogElapsed < 5) {
         jogWalker.tick(DT);

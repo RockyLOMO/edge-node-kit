@@ -39,6 +39,7 @@ export interface HomeMenuHost {
   /** 50 号：院子泳池下水 / 上岸 / 泼水，宠物小屋门口看看 */
   runPoolAction?(kind: 'get_in' | 'get_out' | 'splash'): void;
   lookInPetHouse?(): void;
+  runSwingAction?(kind: 'sit' | 'push' | 'get_off'): void;
   // 厨房回调
   toggleFridgeDoor(targetId: string, worldX: number, worldY: number): boolean;
   openKitchenModal(entry: 'fridge' | 'stove' | 'dining'): void;
@@ -172,6 +173,54 @@ export function buildPetHouseMenu(host: HomeMenuHost, x: number, y: number): Obj
         onClick: () => host.lookInPetHouse?.(),
       },
     ],
+  };
+}
+
+/** 院子秋千菜单（坐上来 / 荡高一点 / 下来） */
+export function buildSwingMenu(host: HomeMenuHost, x: number, y: number): ObjectMenuConfig {
+  const lang = host.game.s.settings.languageMode;
+  const onSwing = host.activeSeat?.id === 'garden_swing';
+  return {
+    targetId: 'builtin:garden_swing',
+    titleEn: 'Swing',
+    titleZh: '秋千',
+    icon: '🌸',
+    languageMode: lang,
+    worldX: x,
+    worldY: y - 54,
+    worldWidth: 80,
+    worldHeight: 92,
+    onListenNoun: () => host.speakNounAndBubble(x, y - 92, 'Swing', '秋千'),
+    actions: onSwing
+      ? [
+          {
+            id: 'swing_push',
+            icon: '🌬️',
+            en: 'Push Higher!',
+            zh: '荡高一点',
+            variant: 'pink',
+            kind: 'edit',
+            onClick: () => host.runSwingAction?.('push'),
+          },
+          {
+            id: 'swing_off',
+            icon: '😊',
+            en: 'Get Off',
+            zh: '下来',
+            variant: 'cream',
+            onClick: () => host.runSwingAction?.('get_off'),
+          },
+        ]
+      : [
+          {
+            id: 'swing_sit',
+            icon: '🌸',
+            en: 'Swing',
+            zh: '荡秋千',
+            variant: 'pink',
+            onClick: () => host.runSwingAction?.('sit'),
+          },
+        ],
   };
 }
 

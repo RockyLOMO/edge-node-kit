@@ -1,12 +1,12 @@
 /**
- * 短信里的居民聊天：把孩子的消息转给家庭中枢的大模型对话接口，再把流式回答原样转给游戏。
+ * 短信里的居民聊天：把孩子的消息直接转给 relay-hub 的大模型对话接口（/api/llm/**），再把流式回答原样转给游戏。
  *
  * 约束：
  * - 一个角色的一位居民对应上游的一个 chatId（映射存在 `phone_chats` 表），上下文由上游保存；
  *   聊天内容不进游戏存档，也不在本服务落盘；日志里只有长度和编号，没有原文；
- * - 上游接口没有 system 角色：人设和输出格式随每条消息一起发（`shared/phone/phoneChat.ts` 的 `wrapForHub`）；
+ * - 人设和输出格式继续随每条消息一起包装发送（`shared/phone/phoneChat.ts` 的 `wrapForHub`），不依赖外部 system 配置；
  * - 不向上游发送孩子的昵称、账号或任何身份信息，只发消息原文和居民设定；
- * - 上游没配置 / 登录失效 / 连不上时如实报错（CHAT_UNAVAILABLE），客户端不会假装能聊；
+ * - 上游没配置 / 凭证无效（401）/ 连不上时如实报错（CHAT_UNAVAILABLE），客户端不会假装能聊；
  * - 同一个会话同一时刻只有一个进行中的回答；每个账号每分钟条数有限流。
  */
 import type { FastifyInstance } from 'fastify';
@@ -21,16 +21,16 @@ import type { PhoneChatHistoryDto, PhoneChatMessageDto } from '../../../shared/p
 import type { Auth } from '../auth/auth.ts';
 import type { Db } from '../db.ts';
 import { AppError, validationFailed } from '../errors.ts';
-import { readHubConfig, type HubConfig } from './hub.ts';
+import { readChatRelayConfig, type ChatRelayConfig } from './chatRelay.ts';
 import type { PhoneService } from './phone.ts';
 import { PHONE_PERSONAS } from './phonePersonas.ts';
 import { RateLimiter } from '../auth/security.ts';
 
-export { readHubConfig, type HubConfig } from './hub.ts';
+export { readChatRelayConfig, type ChatRelayConfig } from './chatRelay.ts';
 
 export interface ChatServiceOptions {
   nowMs?: () => number;
-  hub?: Partial<HubConfig>;
+  relay?: Partial<ChatRelayConfig>;
   /** 注入 fetch（测试用） */
   fetchImpl?: typeof fetch;
   /** 每个账号每分钟最多发几条 */
@@ -64,23 +64,18 @@ function friendlyUpstreamError(msg: string): string {
   return '聊天服务暂时连不上，请稍后再试';
 }
 
-/** 家庭中枢的登录与对话接口（token 只在内存里，不写日志） */
-class HubClient {
-  private readonly cfg: HubConfig;
+/** relay-hub 的对话接口客户端：Bearer 凭证直连，token 只在内存里，不写日志 */
+class RelayChatClient {
+  private readonly cfg: ChatRelayConfig;
   private readonly fetchImpl: typeof fetch;
-  private readonly nowMs: () => number;
-  private token: string | null;
-  private expiresAtMs = 0;
 
-  constructor(cfg: HubConfig, fetchImpl: typeof fetch, nowMs: () => number) {
+  constructor(cfg: ChatRelayConfig, fetchImpl: typeof fetch) {
     this.cfg = cfg;
     this.fetchImpl = fetchImpl;
-    this.nowMs = nowMs;
-    this.token = cfg.token;
   }
 
   get configured(): boolean {
-    return Boolean(this.token || (this.cfg.username && this.cfg.password));
+    return Boolean(this.cfg.token && this.cfg.baseUrl);
   }
 
   async chat(body: { chatId?: string; text: string }, signal: AbortSignal): Promise<Response> {
@@ -99,49 +94,21 @@ class HubClient {
     await this.request(`/api/llm/chats/${encodeURIComponent(chatId)}`, { method: 'DELETE', signal: AbortSignal.timeout(5_000) }).catch(() => null);
   }
 
-  private async authToken(refresh: boolean): Promise<string> {
-    if (this.token && !refresh && (this.expiresAtMs === 0 || this.expiresAtMs - this.nowMs() > 60_000)) return this.token;
-    if (!this.cfg.username || !this.cfg.password) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务的登录已失效，请重新配置');
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.cfg.baseUrl}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: this.cfg.username, password: this.cfg.password, deviceId: 'dreamtown-server', deviceName: 'Dream Town Server' }),
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch {
-      throw new AppError('CHAT_UNAVAILABLE', 503, '连不上聊天服务，请稍后再试');
-    }
-    const body = (await res.json().catch(() => null)) as { code?: number; msg?: string | null; data?: { token?: string; expiresAt?: string } } | null;
-    if (!res.ok || body?.code !== 1 || !body.data?.token) {
-      throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务登录失败，请检查账号配置');
-    }
-    this.token = body.data.token;
-    this.expiresAtMs = Date.parse(body.data.expiresAt ?? '') || 0;
-    return this.token;
-  }
-
-  /** 带 token 请求；401 时（账号密码模式）重新登录一次再试 */
   private async request(path: string, init: { method: string; body?: string; signal?: AbortSignal }): Promise<Response> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const token = await this.authToken(attempt > 0);
-      const res = await this.fetchImpl(`${this.cfg.baseUrl}${path}`, {
-        method: init.method,
-        headers: { authorization: `Bearer ${token}`, ...(init.body ? { 'content-type': 'application/json' } : {}) },
-        body: init.body,
-        signal: init.signal,
-      });
-      if (res.status !== 401 || attempt > 0 || !(this.cfg.username && this.cfg.password)) return res;
-    }
-    throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务的登录已失效，请重新配置');
+    if (!this.cfg.token) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务还没有配置');
+    return await this.fetchImpl(`${this.cfg.baseUrl}${path}`, {
+      method: init.method,
+      headers: { authorization: `Bearer ${this.cfg.token}`, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+      body: init.body,
+      signal: init.signal,
+    });
   }
 }
 
 export class ChatService {
   private readonly db: Db;
   private readonly phone: PhoneService;
-  private readonly hub: HubClient;
+  private readonly relay: RelayChatClient;
   private readonly limiter: RateLimiter;
   private readonly nowMs: () => number;
   private readonly inFlight = new Set<string>();
@@ -150,13 +117,13 @@ export class ChatService {
     this.db = db;
     this.phone = phone;
     this.nowMs = opts.nowMs ?? (() => Date.now());
-    this.hub = new HubClient({ ...readHubConfig(), ...opts.hub }, opts.fetchImpl ?? ((...args) => fetch(...args)), this.nowMs);
+    this.relay = new RelayChatClient({ ...readChatRelayConfig(), ...opts.relay }, opts.fetchImpl ?? ((...args) => fetch(...args)));
     this.limiter = new RateLimiter(60_000, opts.maxMessagesPerMinute ?? 20);
   }
 
   /** 有没有配置聊天服务（没配就如实告诉客户端） */
   get available(): boolean {
-    return this.hub.configured;
+    return this.relay.configured;
   }
 
   private mapping(userId: string, characterId: string, npcId: string): string | null {
@@ -187,15 +154,15 @@ export class ChatService {
       .prepare('SELECT chat_id FROM phone_chats WHERE user_id = ? AND character_id = ?')
       .all(userId, characterId) as Array<{ chat_id: string }>;
     this.db.raw.prepare('DELETE FROM phone_chats WHERE user_id = ? AND character_id = ?').run(userId, characterId);
-    if (!this.hub.configured) return;
-    for (const row of rows) await this.hub.deleteChat(row.chat_id);
+    if (!this.relay.configured) return;
+    for (const row of rows) await this.relay.deleteChat(row.chat_id);
   }
 
   /** 流开始前就能确定的失败：角色、居民、内容、限流、是否配置。抛 AppError，按普通接口错误返回 */
   assertReady(userId: string, characterId: string, npcId: string, rawText: string): string {
     this.phone.assertChar(userId, characterId);
     if (!PHONE_PERSONAS[npcId]) throw validationFailed('没有这位居民');
-    if (!this.hub.configured) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务还没有配置');
+    if (!this.relay.configured) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务还没有配置');
     const text = sanitizeChatText(rawText);
     if (!text) throw validationFailed('先写点内容再发送哦');
     if (text.length > CHAT_MESSAGE_MAX_CHARS) throw validationFailed('这条消息太长啦，分成几条发吧');
@@ -210,8 +177,8 @@ export class ChatService {
     this.phone.assertChar(userId, characterId);
     if (!PHONE_PERSONAS[npcId]) throw validationFailed('没有这位居民');
     const chatId = this.mapping(userId, characterId, npcId);
-    if (!chatId || !this.hub.configured) return { npcId, chatId, available: this.hub.configured, messages: [] };
-    const result = await this.hub.history(chatId);
+    if (!chatId || !this.relay.configured) return { npcId, chatId, available: this.relay.configured, messages: [] };
+    const result = await this.relay.history(chatId);
     if (!result.ok) {
       if (!result.notFound) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天记录暂时取不回来，请稍后再试');
       this.forget(userId, characterId, npcId);
@@ -238,9 +205,9 @@ export class ChatService {
       const wrapped = wrapForHub(PHONE_PERSONAS[npcId], text);
       let chatId = this.mapping(userId, characterId, npcId) ?? undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const result = await this.relay(userId, characterId, npcId, chatId, wrapped, emit, signal);
+        const result = await this.relayOnce(userId, characterId, npcId, chatId, wrapped, emit, signal);
         if (result === 'missing-chat' && chatId) {
-          // 上游那边的会话没了（比如中枢重置过）：丢掉旧映射，当作新会话重发一次
+          // relay-hub 那边的会话没了（比如换了存储或清过库）：丢掉旧映射，当作新会话重发一次
           this.forget(userId, characterId, npcId);
           chatId = undefined;
           continue;
@@ -252,7 +219,7 @@ export class ChatService {
     }
   }
 
-  private async relay(
+  private async relayOnce(
     userId: string,
     characterId: string,
     npcId: string,
@@ -263,13 +230,13 @@ export class ChatService {
   ): Promise<RelayResult> {
     let res: Response;
     try {
-      res = await this.hub.chat({ chatId, text }, signal);
+      res = await this.relay.chat({ chatId, text }, signal);
     } catch (error) {
       if (signal.aborted) return 'error';
       if (error instanceof AppError) throw error;
       throw new AppError('CHAT_UNAVAILABLE', 503, '连不上聊天服务，请稍后再试');
     }
-    if (res.status === 401) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务的登录已失效，请重新配置');
+    if (res.status === 401) throw new AppError('CHAT_UNAVAILABLE', 503, '聊天服务凭证无效（401），请检查 relay-hub 配置');
     if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
       const body = (await res.json().catch(() => null)) as { code?: number; msg?: string | null } | null;
       const msg = `${body?.msg ?? ''}`;

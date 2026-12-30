@@ -47,7 +47,7 @@ const GUIDE_TIPS = [
 ];
 /** 小镇居民手册 8 张卡片的正文（activities/townGuideBook.ts 的 speakCard） */
 const TOWN_GUIDE_CARDS = [
-  'Walk through your front door to explore Dream Town. Visit the Supermarket, Starlight Bank, Bakery, and Magic Garden on foot!',
+  'Walk through your front door to explore Starry Town. Visit the Supermarket, Starlight Bank, Bakery, and Magic Garden on foot!',
   'Tap the Bag Rack by the front door to wear your Backpack. A backpack keeps both hands free for pushing a shopping cart!',
   'Open your Star Phone from the top bar to read Messages from Mayor Claire, check your Stickers, Photos, and Recipe Shopping Lists.',
   'Borrow a shopping cart at the entrance before passing the one-way gate. If you carry a handbag, tap Put Bag in Cart and Take Cart!',

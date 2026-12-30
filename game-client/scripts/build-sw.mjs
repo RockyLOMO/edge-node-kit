@@ -74,6 +74,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // 根作用域的游戏 worker 也可能控制同站子路径的首次访问。
   if (/^\\/(?:[^/]+\\/)?gm(?:\\/|$)/.test(url.pathname) || url.pathname.includes('/assets/gm-')) return;
+  // 同域部署的 TestHub 看板有自己的服务端与登录凭据：导航和子资源都直接交给网络，绝不回退成游戏外壳。
+  if (/^\\/testhub(?:\\/|$)/.test(url.pathname)) return;
+  // GM 专属 Motion Lab（/lab/ 与子路径下的 lab/）：由服务端按 GM 角色鉴权，导航与分包一律直连网络，绝不回退游戏外壳。
+  if (/^\\/(?:[^/]+\\/)?lab(?:\\/|$)/.test(url.pathname)) return;
   if (url.pathname.includes('/api/') || /\\/(?:release|versions)\\.json$/.test(url.pathname)) return;
   if (url.pathname.includes('/assets/audio/') && request.cache === 'reload') return;
   if (request.mode === 'navigate') {

@@ -93,6 +93,8 @@ export interface ActorGaitState {
   frequency?: number;
   tailAmplitude?: number;
   earAmplitude?: number;
+  /** 单位相位地面路程对应的根屏幕纵向位移比 Σ|dy|/ΣgroundLen（120ms 指数平滑；正/背面景深步幅与真实屏幕纵向行程同源） */
+  screenYRatio?: number;
 }
 function stationaryActionRate(actionAnim: string | undefined, duckSwim: boolean): number {
   if (duckSwim || actionAnim === 'swim') return 0.0007;
@@ -154,6 +156,7 @@ export class ActorMotionController {
       this.epoch += 1;
       this.contactSeq = 0;
       state.cumulativePhase = 0;
+      state.screenYRatio = undefined;
     }
     state.epoch = this.epoch;
     state.seq = this.contactSeq;
@@ -258,26 +261,36 @@ export class ActorMotionController {
       input.surface !== 'water' &&
       contactKind === 'ground';
     const trace = input.trace;
+    let sumAbsDy = 0, sumGroundLen = 0;
     for (let i=0; i<=(trace?.length ?? 0); i++) {
       const to = trace?.[i] ?? input;
       const dx=to.x-this.x, dy=to.y-this.y;
       const length=Math.hypot(dx,dy);
       if (length<1e-6) continue;
       moved=true;
-      const horizontal=state.facing==='right'||state.facing==='left';
-      const dir = Math.abs(dx) > Math.abs(dy)*(horizontal?.83:1.2) ? dx>0?'right':'left' : dy>0?'down':'up';
+      const horizontal = state.facing === 'right' || state.facing === 'left';
+      // 朝向迟滞带（|dx|/|dy| ∈ [2/3, 1.1] 保持原朝向）：离开上下步态需 |dx| > 1.1|dy|，离开水平步态需 |dy| > 1.5|dx|，
+      // 45° 附近斜向优先保持 / 进入水平侧视，减少斜向走误入上下步态；首次无朝向时 |dx| >= |dy| 取水平
+      const dir = state.facing
+        ? horizontal
+          ? Math.abs(dy) > Math.abs(dx) * 1.5 ? (dy > 0 ? 'down' : 'up') : dx >= 0 ? 'right' : 'left'
+          : Math.abs(dx) > Math.abs(dy) * 1.1 ? (dx > 0 ? 'right' : 'left') : dy >= 0 ? 'down' : 'up'
+        : Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'down' : 'up';
       if (!state.facing || (dir!==state.facing && now-this.lastTurn>=90)) {
         state.facing=dir;
         this.lastTurn=now;
       }
-      const use25d = Boolean(input.perspective25d) && (Boolean(state.species) || state.kind !== 'run');
+      // 与 actorMovement.stepActorMotion 的 m.frameTravel.ground 同一口径：walk / skip 按透视还原地面路程
+      // （移动层屏幕纵移乘 perspectiveSpeedScale），run 按屏幕路程（宠物跟随 catch_up m.jogging=true 与 petAi 快跑
+      // 都按未缩放屏幕速度推进，人物 run 同样不乘 0.78）。否则宠物 run 纵向 groundLen = dy/0.78 比横向快 28%，步频分裂。
+      const use25d = Boolean(input.perspective25d) && state.kind !== 'run';
       // 人物（无自定义 profile）走 / 跑按这一段的移动方向取有效步距：相位、落脚、IK 的 state.spec 同一个数；
-      // 宠物、自定义 profile、skip 保持原有 2.5D 地面路程与 profile 不变。
+      // 宠物、自定义 profile、skip 使用各自 profile 计算步距与落脚点（不套人形方向步距；groundLen 口径统一由上方 use25d 决定）。
       const externalSpec = state.spec !== undefined && state.spec !== this.installedSpec;
       let groundLen: number;
       let profile: ContactProfile;
       if (!state.species && state.profile === undefined && !externalSpec && (state.kind === 'walk' || state.kind === 'run')) {
-        // 人物按这一段移动方向取有效步距（走水平 26 垂直 24、跑水平 48 垂直 40），相位、落脚与 IK 的 state.spec 同一个数；
+        // 人物按这一段移动方向取有效步距（walk 26/26、run 48/48，HUMAN_DIRECTIONAL_STRIDE），相位、落脚与 IK 的 state.spec 同一个数；
         // 直线每帧复用同一份 spec / profile，只有首次、转向或换步态时才重建。
         const horizontalShare = Math.abs(dx) / length;
         const cached = this.directionCache;
@@ -291,8 +304,9 @@ export class ActorMotionController {
           profile = { ...people[state.kind], distance: 2 * spec.stride };
           this.directionCache = { kind: state.kind, horizontal: horizontalShare, spec, profile };
         }
-        // 2.5D 下步行屏幕速度按透视缩放（垂直 ×0.78），相位仍按真实地面路程推进：
-        // 垂直坐标还原 1/0.78 后配合垂直有效步距 24，步频比基准约提高 4%；跑步不透视，直接用屏幕路程。位移本身不变。
+        // 相位地面路程 groundLen 与 actorMovement.stepActorMotion 的 m.frameTravel.ground 同一口径（见上方 use25d）：
+        // 步行 / skip 屏幕纵移乘 perspectiveSpeedScale（×0.78）并用 perspectiveGroundDistance 还原地面路程，四向步频一致；
+        // 跑步屏幕速度不乘 0.78，groundLen 同步用屏幕路程 length，保证位移与相位严格同源。
         groundLen = use25d ? perspectiveGroundDistance(dx, dy) : length;
         state.spec = spec;
         this.installedSpec = spec;
@@ -305,6 +319,8 @@ export class ActorMotionController {
         profile = p;
         groundLen = use25d ? perspectiveGroundDistance(dx, dy) : length;
       }
+      sumAbsDy += Math.abs(dy);
+      sumGroundLen += groundLen;
       const deltaPhase = groundLen / profile.distance;
       const startPhase = state.phase;
       const end = startPhase + deltaPhase;
@@ -365,6 +381,10 @@ export class ActorMotionController {
       this.y=to.y;
     }
     if(moved){
+      if (sumGroundLen > 1e-9) {
+        const ratioY = sumAbsDy / sumGroundLen;
+        state.screenYRatio = reset || state.screenYRatio === undefined ? ratioY : state.screenYRatio + (ratioY - state.screenYRatio) * (-Math.expm1(-Math.max(0, elapsed) / 120));
+      }
       state.time=(state.time??0)+elapsed/1000;
       const target=state.kind==='run'?1:.55;
       state.energy=(state.energy??0)+(target-(state.energy??0))*(-Math.expm1(-elapsed/160));

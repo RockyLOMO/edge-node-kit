@@ -1,9 +1,11 @@
 import type { FacingDir, PetKind } from '../../../core/types';
 import { animals, type ActorGaitState, type ContactProfile } from '../../../core/scene/movement/actorMotion';
-import { animalPose, animalSideTorso, petLegReach, type PetLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
+import { PET_CANVAS_UNITS_PER_WORLD } from '../../../core/scene/actor/petSpecies';
+import { animalBobScale, animalPose, animalSideTorso, petLegReach, petLegSafeRadius, type PetLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
 import {
   QUADRUPED_FRONT_BACK_DEPTH_SCALE,
   QUADRUPED_FRONT_BACK_LIFT_SCALE,
+  PERSPECTIVE_Y_SCALE,
   createQuadrupedTorsoMatrix,
   solveQuadrupedLimbIK,
   transformQuadrupedSocket,
@@ -226,21 +228,11 @@ export function bindAnimalRig(root: Element) {
       write(torsoTf);
     }
 
-    // 正 / 背面：行程是景深，画成屏幕纵向位移，比例 QUADRUPED_FRONT_BACK_DEPTH_SCALE（0.5）。侧视的行程现在是真实步幅
-    // （猫走约 ±17 画布单位），0.5 倍会让正 / 背面挂点最低的后腿在离地那一瞬缩成一个点（挂点离踝只有 5.7），
-    // 所以再乘一个比例：最短的腿在极端相位还留 FRONT_BACK_LEG_ROOM；算下来和以前 ±3～4 的纵向位移差不多，这两个视角的样子不变。
-    // 鸭泳没有支撑期行程，划水的景深仍按原来的 0.5 画，不缩。
-    const depthScale =
-      side || !reach || state.swimming
-        ? QUADRUPED_FRONT_BACK_DEPTH_SCALE
-        : Math.max(
-            0,
-            Math.min(
-              QUADRUPED_FRONT_BACK_DEPTH_SCALE,
-              (Math.min(...next.paws.map((p) => p.y - p.ankleOff - p.sy)) - FRONT_BACK_LEG_ROOM) /
-                Math.max(1e-6, ...reach.travel.filter(Number.isFinite)),
-            ),
-          );
+    // 正 / 背面：前后是景深，画成屏幕纵向位移（迈向镜头的爪子下沉、后撤的上收，背面相反），抬脚只露一点。
+    // 理想景深斜率 = 根屏幕纵向位移 / 相位地面路程（state.screenYRatio，与 stepActorMotion / advance 同源）。
+    // 受腿几何约束时按「窗口内单一直线」收缩：上收界为 upAllow（保留 FRONT_BACK_LEG_ROOM）、
+    // 下伸界为 downAllow（petLegSafeRadius 可达圆半径内扣除躯干起伏上界），把 [−upAllow, downAllow] 窗口放不下的部分
+    // 均匀缩放为 kFit 并平移到窗口中心，支撑全程一条直线无平台无折角，两端点严格落在腿长安全窗内。
 
     for (const p of next.paws) {
       const index = facing === 'left' || facing === 'up' ? p.index ^ 1 : p.index;
@@ -249,14 +241,32 @@ export function bindAnimalRig(root: Element) {
       // 侧面：脚沿地面前后迈步、抬起，行程中点在肩 / 髋挂点（data-socket）的垂线下方——落地时在前、离地在后，前后对称，
       // 腿能用上整个可达半径；摆幅不超过 petLegReach 的半程上限（Lab 给了够不着的 stride 时腿不被 IK 钳直）。
       // 鸭泳没有支撑期行程，划水是绕爪心静止位置的往返，中点不动。
-      // 正 / 背面：前后是景深，画成屏幕纵向位移（迈向镜头的爪子下沉、后撤的上收，背面相反），抬脚只露一点；
-      // 腿从躯干内的挂点画到踝，始终连着躯干和脚掌。
       const half = reach?.half[p.index] ?? Infinity;
-      const forward = Math.max(-half, Math.min(half, foot.forward));
+      const forward = side || state.swimming ? Math.max(-half, Math.min(half, foot.forward)) : foot.forward;
       const targetPawX = side ? (state.swimming ? p.x : p.sx) + forward : p.x + pose.sway * 0.35;
-      const targetPawY = side
-        ? p.y - foot.height
-        : p.y - foot.height * QUADRUPED_FRONT_BACK_LIFT_SCALE + forward * (facing === 'up' ? -1 : 1) * depthScale;
+      let depthY = 0;
+      if (side) {
+        depthY = p.y - foot.height;
+      } else if (state.swimming) {
+        depthY = p.y - foot.height * QUADRUPED_FRONT_BACK_LIFT_SCALE + foot.forward * QUADRUPED_FRONT_BACK_DEPTH_SCALE;
+      } else {
+        const profile = state.profile ?? animals[species][+(state.kind === 'run')];
+        const stanceFrac = profile.feet.find((f) => f.index === index)?.stance ?? 0.5;
+        const halfExc = (profile.distance * stanceFrac) / (2 * PET_CANVAS_UNITS_PER_WORLD);
+        const ratio = state.screenYRatio ?? PERSPECTIVE_Y_SCALE;
+        const restSpanY = p.y - p.ankleOff - p.sy;
+        const upAllow = Math.max(0, restSpanY - FRONT_BACK_LEG_ROOM);
+        const safeR = petLegSafeRadius(p.bone);
+        const maxSafeDy = Math.sqrt(Math.max(0, safeR * safeR - (p.x - p.sx) * (p.x - p.sx)));
+        const torsoLiftMax = profile.bob * animalBobScale(species);
+        const downAllow = Math.max(0, maxSafeDy - restSpanY - torsoLiftMax);
+        const kFit = halfExc * ratio > 1e-6 ? Math.min(1, (upAllow + downAllow) / (2 * halfExc * ratio)) : 1;
+        // 支撑期 foot.forward 是线性的，乘统一 kFit 再加窗口中心 c 使整条轨迹同为直线（无中点折角误差峰）且两端恰好落在 [-upAllow, downAllow]
+        const center = (downAllow - upAllow) / 2;
+        const rawDepth = foot.forward * (facing === 'up' ? -1 : 1);
+        depthY = p.y - foot.height * QUADRUPED_FRONT_BACK_LIFT_SCALE + center + rawDepth * ratio * kFit;
+      }
+      const targetPawY = depthY;
       const ik = solveQuadrupedLimbIK({
         socketX: sock.x,
         socketY: sock.y,

@@ -11,6 +11,7 @@ import { homeBuiltInRegistry, homeOwnerInstanceIds } from '../scene/home/homeEnt
  */
 import type { FacingDir, FurnitureDef, PlacedFurniture } from '../types';
 import type { ObjectInspection } from '../interaction/voiceBinding';
+import { canonicalChairFacing } from '../scene/interaction/seatTypes';
 import { CELL, GARDEN, WALL_ROWS, artTransform, sizeOf, type HomeZoneId } from './room';
 
 export type HomeObjectFunction =
@@ -52,6 +53,7 @@ export type HomeObjectFunction =
   | 'swim_pool'
   | 'pet_house'
   | 'wish_fountain'
+  | 'use_swing'
   | 'garden_deco'
   | 'none';
 
@@ -282,12 +284,12 @@ export const BUILT_IN_HOME_OBJECTS: readonly BuiltInHomeObject[] = [
     wordZh: '长椅',
     x: GARDEN.bench.seats[0].x,
     y: GARDEN.bench.seats[0].y,
-    sortY: 318,
+    sortY: GARDEN.bench.sortY,
     standX: GARDEN.bench.approach.x,
     standY: GARDEN.bench.approach.y,
     seatX: GARDEN.bench.seats[0].x,
     seatY: GARDEN.bench.seats[0].y,
-    seatFacing: 'down',
+    seatFacing: GARDEN.bench.facing,
   },
   {
     id: 'garden_wish_fountain',
@@ -300,6 +302,21 @@ export const BUILT_IN_HOME_OBJECTS: readonly BuiltInHomeObject[] = [
     sortY: GARDEN.fountain.maxY + 2,
     standX: GARDEN.fountain.approach.x,
     standY: GARDEN.fountain.approach.y,
+  },
+  {
+    id: 'garden_swing',
+    zone: 'garden',
+    fn: 'use_swing',
+    wordEn: 'Swing',
+    wordZh: '秋千',
+    x: GARDEN.swing.x,
+    y: GARDEN.swing.y,
+    sortY: GARDEN.swing.y,
+    standX: GARDEN.swing.approach.x,
+    standY: GARDEN.swing.approach.y,
+    seatX: GARDEN.swing.seatX,
+    seatY: GARDEN.swing.seatY,
+    seatFacing: GARDEN.swing.facing,
   },
   ...GARDEN.trees.map((t) => ({
     id: t.id,
@@ -430,6 +447,6 @@ export function chairSeatSpec(def: FurnitureDef, p: PlacedFurniture): { x: numbe
   const { w, h } = sizeOf(def, p.rotation);
   const cx = p.x * CELL + (w * CELL) * 0.5;
   const bottom = (p.y + WALL_ROWS + h) * CELL;
-  const facing: FacingDir = p.rotation === 2 ? 'left' : p.rotation === 1 ? 'right' : p.rotation === 3 ? 'up' : 'down';
+  const facing = canonicalChairFacing(p.rotation === 2 ? 'left' : p.rotation === 1 ? 'right' : p.rotation === 3 ? 'up' : 'down');
   return { x: cx, y: facing === 'up' ? bottom - 12 : bottom - 4, facing };
 }

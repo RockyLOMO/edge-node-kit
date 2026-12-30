@@ -72,7 +72,7 @@ export function updateTask(cwd, id, change, { expected, repo = repoContext(cwd) 
 const manifestOf = (root, taskId) => join(root, 'tools', 'testing', 'regressions', taskId + '.json');
 export const regressionId = (root, taskId) => existsSync(manifestOf(root, taskId)) ? taskId : null;
 
-async function verificationPlan(path, taskId, base, coverage, dependencyRoot) {
+export async function verificationPlan(path, taskId, base, coverage, dependencyRoot) {
   const { createPlan } = await verificationModule(path, 'impact.mjs');
   return createPlan({ root: path, base, taskId, regressionTaskId: regressionId(path, taskId), coverage, dependencyRoot });
 }
@@ -111,7 +111,7 @@ export async function candidateGate(path, { taskId, kind, baseSha, sourceBaseSha
   return candidateProof(path, { taskId, kind, sourceBaseSha, headSha, sourceSha, phase }, plan, evidence);
 }
 
-function candidateProof(path, { taskId, kind, sourceBaseSha, headSha, sourceSha, phase }, plan, evidence) {
+export function candidateProof(path, { taskId, kind, sourceBaseSha, headSha, sourceSha, phase }, plan, evidence) {
   const state = checkoutState(path);
   if (state.dirty || plan.headSha !== headSha || state.head !== headSha) throw new Error('Candidate changed during verification');
   const gate = regressionGate(path, { taskId, kind, plan, baseSha: sourceBaseSha, headSha, sourceSha, evidence, phase });
@@ -270,9 +270,10 @@ export function mergeTree(repo, base, ours, theirs) {
 
 /** 用 plumbing 造提交：不经过 index、工作区和钩子；作者是源提交的作者，提交者是它的提交者，提交时间是现在 */
 export function commitTree(repo, tree, parents, paragraphs, source) {
-  const [authorName, authorEmail, authorDate, committerName, committerEmail] = git(repo, ['log', '-1', '--format=%an%x00%ae%x00%aI%x00%cn%x00%ce', source]).trimEnd().split('\0');
+  const [authorName, authorEmail, authorDate, committerName, committerEmail, committerDate] = git(repo, ['log', '-1', '--format=%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI', source]).trimEnd().split('\0');
+  // 提交者日期固定取源提交日期：同一 (targetSha, source.head) 建出的候选合并提交 SHA 恒定，prepare 与 integrate 可精确对上 TestHub 证据
   return git(repo, ['commit-tree', tree, ...parents.flatMap(parent => ['-p', parent]), ...paragraphs.filter(Boolean).flatMap(text => ['-m', text])], {
-    env: { GIT_AUTHOR_NAME: authorName, GIT_AUTHOR_EMAIL: authorEmail, GIT_AUTHOR_DATE: authorDate, GIT_COMMITTER_NAME: committerName, GIT_COMMITTER_EMAIL: committerEmail },
+    env: { GIT_AUTHOR_NAME: authorName, GIT_AUTHOR_EMAIL: authorEmail, GIT_AUTHOR_DATE: authorDate, GIT_COMMITTER_NAME: committerName, GIT_COMMITTER_EMAIL: committerEmail, GIT_COMMITTER_DATE: committerDate },
   }).trim();
 }
 

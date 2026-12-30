@@ -329,12 +329,15 @@ describe('公共底层：所有长裤裤腿是一条连续整体（膝盖无拼�
                 for (const layer of ['stripe', 'seam']) {
                   const deco = group.querySelector(`[data-pant-layer="${layer}"]`);
                   if (!deco) continue;
+                  const dText = deco.getAttribute('d') ?? '';
                   const dPts = polylineInCanvas(deco, view);
-                  if (dPts.length < 2) { issues.push(`${tag} ${layer} path malformed`); continue; }
+                  // 一条跨膝脊柱折线（3 顶点 start/knee/hem、单 M 子路径）；不除以极端透视缩短下接近 0 的 shinLen 投影，改卡两端贴裤腰/裤脚
+                  if ((dText.match(/M/g) ?? []).length !== 1 || dPts.length !== 3) { issues.push(`${tag} ${layer} path is not one continuous hip->knee->hem polyline`); continue; }
                   const first = dPts[0]!;
                   const last = dPts[dPts.length - 1]!;
                   const firstRel = (first.x - knee.x) * ((hip.x - knee.x) / (Math.hypot(hip.x - knee.x, hip.y - knee.y) || 1)) + (first.y - knee.y) * ((hip.y - knee.y) / (Math.hypot(hip.x - knee.x, hip.y - knee.y) || 1));
-                  if (!(firstRel > 6 && alongShin(last) > shinLen * 0.5)) issues.push(`${tag} ${layer} decoration does not run continuously across the knee`);
+                  const endGap = Math.hypot(last.x - hem.x, last.y - hem.y);
+                  if (!(firstRel > 6 && endGap <= strokeW * 0.55)) issues.push(`${tag} ${layer} decoration does not run continuously from hip to hem (endGap=${endGap.toFixed(2)}, w=${strokeW.toFixed(1)})`);
                 }
               }
             }

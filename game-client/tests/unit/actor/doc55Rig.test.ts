@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BodyType, FacingDir, ItemDef, Look } from '../../../src/core/types';
 import { renderCharacterSVG } from '../../../src/renderers/actor/character';
-import { GARMENT_DESIGNS, type GarmentDesignEntry } from '../../../src/renderers/actor/clothingArt';
+import { GARMENT_DESIGNS, garmentInk, hoodOpening, type GarmentDesignEntry } from '../../../src/renderers/actor/clothingArt';
 import {
   BASE_GARMENT_SPECS,
   TWELVE_SAMPLE_IDS,
@@ -149,6 +149,17 @@ describe('55 号 Phase C：12 款样板、防穿模规则与四向骨骼渲染',
     const footArt = straightSvg.indexOf('class="rig-foot"', firstShin);
     expect(tuckedPants).toBeGreaterThan(firstShin);
     expect(footArt).toBeGreaterThan(tuckedPants);
+    // 塞靴的等宽内芯和缝线都要裁在各自活动裤片内；外盖靴的裤片不需要收口裁剪。
+    const clips = [...straightSvg.matchAll(/<clipPath id="(pant_\w+)"><use href="#([^"]+)"\/><\/clipPath>/g)];
+    expect(new Set(clips.map(m => m[1])).size).toBe(2);
+    for (const [, clip, shape] of clips) {
+      expect(straightSvg).toMatch(new RegExp(`<path data-pant-layer="silhouette"[^>]* id="${shape}"`));
+      for (const layer of ['outline', 'fill', 'seam']) {
+        const lines = straightSvg.match(new RegExp(`<path data-pant-layer="${layer}"[^>]*>`, 'g')) ?? [];
+        expect(lines.filter(line => line.includes(`clip-path="url(#${clip})"`))).toHaveLength(1);
+      }
+    }
+    expect(wideSvg).not.toContain('<clipPath id="pant_');
   });
 
   it('裤筒静止时盖住皮肤腿、长裤裤脚一直盖到脚踝（连续单条裤线无膝盖拼接）', () => {
@@ -231,12 +242,13 @@ describe('55 号 Phase C：12 款样板、防穿模规则与四向骨骼渲染',
     }
   });
 
-  it('短袖上衣只盖到上臂中段，不画前臂袖片；泡泡袖礼裙是「粗段 + 收口段」；每层袖子底下垫一条白色描边', () => {
+  it('短袖上衣只盖到上臂中段，不画前臂袖片；泡泡袖礼裙是「粗段 + 收口段」；每层袖子底下垫一条同色深描边', () => {
     const tee = renderGarmentLayers(buildLookForSample('top_plain_star', 'girl'), 'front', 's1');
-    // 第一条是垫在袖子底下的白色描边：和袖身同一段、宽 1.4，侧面看同色的袖子和衣身才分得开
+    // 第一条是垫在袖子底下的墨线：和袖身同一段、宽 2.2，侧面看同色的袖子和衣身才分得开
     const teeStrokes = tee.sleeves[0].strokes;
-    expect(teeStrokes[0]!.fill).toBe('#FFFFFF');
-    expect(teeStrokes[0]!.width - teeStrokes[1]!.width).toBeCloseTo(1.4);
+    expect(teeStrokes[0]!.fill).toBe(garmentInk(BASE_GARMENT_SPECS.top_plain_star));
+    expect(teeStrokes[0]!.fill).not.toBe('#FFFFFF');
+    expect(teeStrokes[0]!.width - teeStrokes[1]!.width).toBeCloseTo(2.2);
     expect(teeStrokes[0]!.upper).toEqual(teeStrokes[1]!.upper);
     expect(teeStrokes[0]!.fore).toEqual(teeStrokes[1]!.fore);
     const teeBody = teeStrokes.slice(1);
@@ -244,13 +256,142 @@ describe('55 号 Phase C：12 款样板、防穿模规则与四向骨骼渲染',
     expect(teeBody[0]!.fore).toBeNull();
     expect(teeBody[0]!.upper[1]).toBeGreaterThan(0.4);
     expect(teeBody[0]!.upper[1]).toBeLessThan(0.8);
+    for (const id of ['top_plain_star', 'top_raglan', 'top_polo', 'dress_overalls_denim', 'dress_pajama_bunny']) {
+      const svg = renderCharacterSVG(buildLookForSample(id, 'girl'), content, { facing: 'down', still: true });
+      expect(svg.match(/<path data-forearm="[ab]"[^>]*stroke-linecap="butt"/g), id).toHaveLength(2);
+    }
+    const raglan = renderGarmentLayers(buildLookForSample('top_raglan', 'girl'), 'front', 's3');
+    expect(raglan.sleeves[0].strokes[0].upper).toEqual([0, .7]);
 
     const gownStrokes = renderGarmentLayers(buildLookForSample('dress_galaxy_ball', 'girl'), 'front', 's2').sleeves[0].strokes.slice(1);
-    expect(gownStrokes).toHaveLength(2);
-    // 粗段（宽 19）在前、收口段（窄）紧接其后
+    expect(gownStrokes).toHaveLength(3);
+    // 泡泡袖的粗段在前、收口段紧接其后
     expect(gownStrokes[0]!.width).toBeGreaterThan(gownStrokes[1]!.width);
     expect(gownStrokes[1]!.upper[0]).toBe(gownStrokes[0]!.upper[1]);
+    expect(gownStrokes[1]!.fill).toBe(garmentInk(BASE_GARMENT_SPECS.dress_galaxy_ball));
+    expect(gownStrokes[1]!.flatUpper && gownStrokes[2]!.flatUpper).toBe(true);
+    expect(gownStrokes[2]!.width).toBeLessThan(gownStrokes[1]!.width);
+    expect(gownStrokes[2]!.upper[0]).toBeGreaterThan(gownStrokes[1]!.upper[0]);
+    expect(gownStrokes[2]!.upper[1]).toBeLessThan(gownStrokes[1]!.upper[1]);
+    expect(gownStrokes[2]!.fill).not.toBe(gownStrokes[1]!.fill);
     expect(gownStrokes.every((stroke) => stroke.fore === null)).toBe(true);
+  });
+
+  it('开襟的两片衣身各自闭合、描边，背面没有开口，格裙和百褶裙都有暗褶', () => {
+    const look = buildLookForSample('outerwear_cardigan', 'girl');
+    const ink = garmentInk(BASE_GARMENT_SPECS.outerwear_cardigan);
+    for (const view of ['front', 'left', 'right', 'back'] as const) {
+      const { outerwear, torso } = renderGarmentLayers(look, view, `coat-${view}`);
+      expect(torso).toContain('data-garment="top_plain_star"');
+      expect(outerwear).not.toContain('<mask');
+      const panels = outerwear.match(/<path [^>]*data-placket="panel"[^>]*>/g) ?? [];
+      expect(panels).toHaveLength(view === 'back' ? 0 : 2);
+      for (const panel of panels) {
+        expect(panel).toMatch(/d="M[^"]+Z"/);
+        expect(panel).toContain(`stroke="${ink}"`);
+      }
+      for (const id of ['bottom_academy_pleats', 'bottom_plaid_kilt']) {
+        const { skirt } = renderGarmentLayers(buildLookForSample(id, 'girl'), view, `fold-${view}`);
+        expect(skirt).toContain(`stroke="${garmentInk(BASE_GARMENT_SPECS[id])}" opacity=".52"`);
+        expect(skirt).toContain(`fill="${garmentInk(BASE_GARMENT_SPECS[id])}" opacity=".24"`);
+      }
+    }
+  });
+
+  it('帽兜正侧面与刘海使用同一开口，后视图闭合', () => {
+    for (const id of ['dress_pajama_bunny', 'dress_dino_onesie']) {
+      const look = buildLookForSample(id, 'girl');
+      for (const view of ['front', 'right', 'left'] as const) {
+        const layers = renderGarmentLayers(look, view, `hood-${view}`);
+        expect(layers.headFront).toContain(hoodOpening(view));
+        const svg = renderCharacterSVG(look, content, { facing: view === 'front' ? 'down' : view, still: true });
+        expect(svg.split(hoodOpening(view))).toHaveLength(3); // 帽檐开口和刘海裁剪各一次
+        expect(layers.headBack).not.toContain(hoodOpening(view));
+      }
+    }
+  });
+
+  it('撞色连帽衫、开衫和领结衫都用圆头袖身包住肘关节，平口压线只留在手腕', () => {
+    for (const id of ['top_hoodie_star', 'outerwear_cardigan', 'top_bow_shirt']) {
+      const layers = renderGarmentLayers(buildLookForSample(id, 'girl'), 'front', id);
+      const [outline, sleeve, edge, cuff] = layers.sleeves.at(-1)!.strokes;
+      expect(outline.fore).toEqual([0, 1]);
+      expect(sleeve.fore![0]).toBe(0);
+      expect(sleeve.flatFore).toBeFalsy();
+      expect(edge.fore![1]).toBe(1);
+      expect(edge.flatFore && cuff.flatFore).toBe(true);
+      expect(edge.width).toBeGreaterThan(cuff.width);
+      expect(sleeve.fill).not.toBe(cuff.fill);
+    }
+  });
+
+  it('只将空手的外层平口压在腕关节上，叠穿、手套与握持不透出内袖', () => {
+    const look = buildLookForSample('outerwear_cardigan', 'girl');
+    const outfit = { ...look.outfit, top: 'top_hoodie_star' };
+    for (const [gloves, prop] of [['gloves_none', 'none'], ['gloves_lace', 'none'], ['gloves_none', 'microphone']] as const) {
+      const svg = renderCharacterSVG({ ...look, outfit: { ...outfit, gloves } }, content, { facing: 'down', still: true, prop });
+      const sleeves = svg.match(/<path class="rig-sleeve-stroke"[^>]*>/g) ?? [];
+      expect(sleeves.every(tag => tag.includes('data-garment="outerwear_cardigan"'))).toBe(true);
+      const hand = svg.indexOf('class="layer-hand" data-hand="right"');
+      const bands = sleeves.filter(tag => tag.includes('data-limb="a" data-seg="fore"') && !tag.includes('data-span="0,'));
+      expect(hand).toBeGreaterThan(-1);
+      expect(bands).toHaveLength(2);
+      for (const band of bands) expect(svg.indexOf(band) > hand).toBe(gloves === 'gloves_none' && prop === 'none');
+    }
+  });
+
+  it('裤筒放量从修身到宽松递增，背带裤沿用直筒，短裤两侧各多留一单位', () => {
+    const legwear = (id: string) => renderGarmentLayers(buildLookForSample(id, 'girl'), 'front', id).legwear!;
+    const pants = ['bottom_leggings_star', 'bottom_jeans_straight', 'bottom_wide_leg', 'bottom_relaxed_chinos'];
+    expect(pants.map(id => legwear(id).thigh!.padX)).toEqual([5, 6.5, 7.5, 8]);
+    for (const id of pants) expect(legwear(id).shin!.padX).toBe(legwear(id).thigh!.padX);
+    expect(legwear('dress_overalls_denim').shin!.padX).toBe(6.5);
+    expect(legwear('bottom_bermuda_straight').thigh!.padX).toBe(7.5);
+    expect(legwear('bottom_relaxed_cargo_shorts').thigh!.padX).toBe(9);
+    for (const [id, width] of [['bottom_jeans_straight', 26], ['bottom_cargo_shorts', 28], ['bottom_relaxed_cargo_shorts', 31]] as const) {
+      const svg = renderCharacterSVG(buildLookForSample(id, 'boy'), content, { facing: 'down', still: true });
+      const widths = [...svg.matchAll(/class="rig-pants"[^>]*data-w="([\d.]+)"/g)].map(match => Number(match[1]));
+      expect(widths, id).toEqual([width, width]);
+    }
+  });
+
+  it('连体帽衫的平口袖边和裤脚罗纹分别随上臂、前臂和裤筒运动', () => {
+    for (const [id, seg] of [['dress_pajama_bunny', 'upper'], ['dress_dino_onesie', 'fore']]) {
+      const look = buildLookForSample(id, 'girl');
+      const svg = renderCharacterSVG(look, content, { facing: 'down', still: true });
+      for (const limb of ['a', 'b']) {
+        const bands = svg.match(new RegExp(`<path class="rig-sleeve-stroke" data-limb="${limb}" data-seg="${seg}"[^>]*data-garment="${id}"[^>]*stroke-linecap="butt"[^>]*>`, 'g')) ?? [];
+        expect(bands.length).toBeGreaterThanOrEqual(3);
+      }
+      for (const layer of ['fold', 'cuff', 'gather']) {
+        expect(svg.match(new RegExp(`<path data-pant-layer="${layer}"`, 'g'))).toHaveLength(2);
+      }
+      const ribbed = svg.match(/<path data-pant-layer="cuff"[^>]*>/g)!;
+      for (const cuff of ribbed) expect(cuff).toContain(`fill="${BASE_GARMENT_SPECS[id].primary}"`);
+    }
+  });
+
+  it('裤装轮廓与翻边按面料深色描边，工装袋的翻盖和扣子跟随同一骨骼节点', () => {
+    for (const [id, height] of [['dress_overalls_denim', 12], ['bottom_cargo_shorts', 6], ['bottom_relaxed_cargo_shorts', 6]] as const) {
+      const { legwear } = renderGarmentLayers(buildLookForSample(id, 'boy'), 'front', id);
+      const tube = legwear!.shin ?? legwear!.thigh!;
+      expect(tube.cuff?.height, id).toBe(height);
+      expect(tube.cuff?.fill).not.toBe(tube.fill);
+    }
+    const cuff = renderCharacterSVG(buildLookForSample('bottom_bermuda_cuff', 'boy'), content, { facing: 'down', still: true });
+    const ink = garmentInk(BASE_GARMENT_SPECS.bottom_bermuda_cuff);
+    for (const [layer, width] of [['silhouette-edge', '2'], ['cuff', '1.25']]) {
+      const tags = cuff.match(new RegExp(`<path data-pant-layer="${layer}"[^>]*>`, 'g')) ?? [];
+      expect(tags).toHaveLength(2);
+      for (const tag of tags) expect(tag).toContain(`stroke="${ink}" stroke-width="${width}"`);
+    }
+    const cargo = renderCharacterSVG(buildLookForSample('bottom_relaxed_cargo_shorts', 'boy'), content, { facing: 'down', still: true });
+    const pockets = cargo.match(/<g data-pant-tf="pocket"[^>]*>[\s\S]*?<\/g>/g) ?? [];
+    expect(pockets).toHaveLength(2);
+    for (const pocket of pockets) {
+      expect(pocket.match(/<path /g)).toHaveLength(2);
+      expect(pocket).toContain('<circle ');
+    }
   });
 
   it('每款样板的设计特征互不相同：领口 / 胸前图案 / 下摆按款式区分，不只是换颜色', () => {
@@ -265,8 +406,9 @@ describe('55 号 Phase C：12 款样板、防穿模规则与四向骨骼渲染',
       }
       return renderGarmentLayers({ ...look, outfit }, 'front', `feat-${sampleId}`).torso;
     };
-    // 星星图案（黄色五角星，以胸口为中心）
-    expect(front('top_plain_star')).toMatch(/<path d="M0 -10L4\.2 -4\.2L10 0[^"]*" transform="translate\(160 238\)" fill="#FEF08A"/);
+    // 胸口的星形沿用当前调色板的滚边色，几何和中心位置仍由样板约束。
+    const star = front('top_plain_star').match(/<path d="M0 -10L4\.2 -4\.2L10 0[^"]*" transform="translate\(160 238\)" fill="([^"]+)"/);
+    expect(star?.[1]).toBe(BASE_GARMENT_SPECS.top_plain_star.trim);
     // 卫衣：领口抽绳
     expect(front('top_hoodie_star')).toContain('M150 204 L148 228 M170 204 L172 228');
     // 背面不画领口和胸前图案
@@ -278,13 +420,13 @@ describe('55 号 Phase C：12 款样板、防穿模规则与四向骨骼渲染',
     expect(hoodBack).toContain('M140 203 C142 230, 178 230, 180 203 Q160 213 140 203 Z"');
   });
 
-  it('U02：82 款衣装基础设计 × 2 身形 × 4 朝向都出图；非裙装没有裙摆、裙装男女都是裙；同组任意两款至少两处不是换颜色的设计区别', () => {
-    expect(GARMENT_DESIGNS).toHaveLength(82);
-    expect(new Set(GARMENT_DESIGNS.map((d) => d.geometryId)).size).toBe(82);
-    // 55 号 §5.1–5.9 的分组数量
+  it('U02：110 款衣装基础设计 × 2 身形 × 4 朝向都出图；非裙装没有裙摆、裙装男女都是裙；同组任意两款至少两处不是换颜色的设计区别', () => {
+    expect(GARMENT_DESIGNS).toHaveLength(110);
+    expect(new Set(GARMENT_DESIGNS.map((d) => d.geometryId)).size).toBe(110);
+    // 55 号 §5.1–5.9 的分组数量（另含后续直筒 4 分 / 直筒长裤新增款）
     const counts: Record<string, number> = {};
     for (const d of GARMENT_DESIGNS) counts[designGroupOf(d)] = (counts[designGroupOf(d)] ?? 0) + 1;
-    expect(counts).toEqual({ dress: 13, skirt: 3, top: 12, sweater: 8, outerwear: 8, shorts: 10, pants: 10, overalls: 4, onepiece: 8, sport: 6 });
+    expect(counts).toEqual({ dress: 19, skirt: 3, top: 18, sweater: 8, outerwear: 18, shorts: 12, pants: 14, overalls: 4, onepiece: 8, sport: 6 });
 
     for (const bodyType of bodyTypes) {
       for (const d of GARMENT_DESIGNS) {

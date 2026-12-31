@@ -18,7 +18,8 @@ import {
 import { makeId } from '../../core/rng';
 import { artNode } from '../../ui/rendering/art';
 import { h } from '../../ui/dom';
-import { celebrate, openModal } from '../../ui/feedback';
+import { openModal } from '../../ui/feedback';
+import { triggerCelebration } from '../../ui/motion/celebration';
 import { availableActivity, playPanel } from './playPanel';
 
 let sortingDemonstrated = false;
@@ -94,26 +95,40 @@ export function openSorting(game: Game, mode: 'sort' | 'find' = 'sort', allowQue
       placed = demo ? [{ index: demo.index, side: question.kind === 'place' ? question.side : 0, demo: true }] : [];
     }
   };
-  const narrate = (): void => {
-    if (!finding) {
-      game.speakPrompt('Pick a toy, then put it in a box.');
-      return;
-    }
-    const current = line();
-    game.speakPrompt(current.en);
-    // 示范那一句等题目读完再说
-    if (current.demo) window.setTimeout(() => { if (game.s.settings.actionVoice) game.speakAction(current.demo!.en); }, 1300);
-  };
+  let cancelDemoTimer: (() => void) | null = null;
+  let narrate: () => void = () => undefined;
   reset(adaptiveLevelOf(game.s.progress.mastery, 'mini_games'));
-  narrate();
+  let narratedInit = false;
   playPanel(game, finding ? ['Find Objects', '场景找物'] : ['Toy Sorting', '整理玩具'], (panel) => {
+    narrate = (): void => {
+      cancelDemoTimer?.();
+      cancelDemoTimer = null;
+      if (!finding) {
+        game.speakPrompt('Pick a toy, then put it in a box.');
+        return;
+      }
+      const current = line();
+      game.speakPrompt(current.en);
+      // 示范那一句等题目读完再说
+      if (current.demo) {
+        const demoEn = current.demo.en;
+        cancelDemoTimer = panel.scope.after(1300, () => {
+          cancelDemoTimer = null;
+          if (game.s.settings.actionVoice) game.speakAction(demoEn);
+        });
+      }
+    };
+    if (!narratedInit) {
+      narratedInit = true;
+      narrate();
+    }
     const offered = allowQuest && !finding ? availableActivity(game, 'sorting') : undefined;
     const result = (en: string, zh: string, success = false) => {
       const label = success ? panel.label('Well Done!', '太棒啦！') : panel.label('Try Again', '再试一次');
       openModal({ title: success ? 'Well Done! / 太棒啦！' : 'Try Again / 再试一次', titleContent: label, kind: success ? 'reward' : 'notice', className: 'modal-notice',
         content: h('p', { class: 'activity-result' }, panel.label(en, zh)),
         actions: [{ label: panel.label('OK', '知道啦'), variant: success ? 'pink' : 'cream' }] });
-      if (success) celebrate();
+      if (success) triggerCelebration();
     };
     /** 43 号 H16：这一局真实做对了，才记结构化证据（规则核心按实例 id 重新出题核对答案） */
     const submitEvidence = (): void => {

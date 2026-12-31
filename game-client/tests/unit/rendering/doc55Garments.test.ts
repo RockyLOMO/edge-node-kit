@@ -10,7 +10,7 @@
  * 限值 0.25 骨长），短袖 32 条 PASS。55 号把袖片改成绑在手臂两段骨上的描边子段（`.rig-sleeve-stroke`，
  * 上臂 / 前臂分别用和皮肤手臂同一组肩 / 肘 / 腕坐标每帧重写 d），所以长袖袖口始终骑在前臂上。
  *
- * 288 个 case 全在矩阵里，限值不变（D13 默认 0.25 骨长）：
+ * 原 §10.2 的 288 个 case 继续保留，新样本沿用同一限值（D13 默认 0.25 骨长）：
  * - 12 套 §10.2 搭配 × 2 身形（女 / 男）× 3 步态（走 / 跑 / 蹦）× 4 朝向 = 288 个 case 全部 PASS；
  * - 长袖 120 个 case（hoodie-jeans / hoodie-shorts / jacket-tee / pajama / sweater-kilt × 2 身形 × 3 步态 × 4 向）
  *   与短 / 中袖 168 个 case（其余 7 套 × 2 × 3 × 4）实测都在 0.01 骨长以内（D13 默认限值 0.25，不放宽）。
@@ -36,7 +36,9 @@ import {
   garmentRigTable,
   readGarmentTableFromMarkup,
 } from '../../dynamic-visual/scenarios/doc55Garments.js';
+import { CONTINUOUS_OUTFIT_IDS } from '../../dynamic-visual/scenarios/doc55GarmentsContinuous.js';
 import { getGarmentSpec } from '../../../src/renderers/actor/clothing';
+import { garmentDesignOf, shoeDesignOf } from '../../../src/renderers/actor/clothingArt';
 import { humanLabMarkup } from '../../dynamic-visual/adapters/human.js';
 import { garmentBindingsOf } from '../../dynamic-visual/adapters/garment.js';
 import { checkGarmentContract, expectedGarmentContract } from '../../dynamic-visual/garmentContract.js';
@@ -88,14 +90,14 @@ const NOT_APPLICABLE_IDS = [
 ];
 
 describe('doc55.garments：声明面（合同，不是从渲染结果反推）', () => {
-  it('矩阵形态：16 套搭配 × 2 身形 × 走 / 跑 / 蹦 × 四向 = 384 个 case，每个 32 相位 + 接缝帧', () => {
+  it('矩阵形态：18 套搭配 × 2 身形 × 走 / 跑 / 蹦 × 四向 = 432 个 case，每个 32 相位 + 接缝帧', () => {
     expect(scenario.id).toBe(GARMENT_SCENARIO_ID);
-    expect(GARMENT_MATRIX_COUNTS.outfits).toBe(16);
+    expect(GARMENT_MATRIX_COUNTS.outfits).toBe(18);
     expect(GARMENT_MATRIX_COUNTS.bodyTypes).toBe(2);
     expect(GARMENT_MATRIX_COUNTS.gaits).toBe(3);
-    expect(GARMENT_MATRIX_COUNTS.cases).toBe(384);
-    expect(scenario.cases).toHaveLength(384);
-    expect(new Set(scenario.cases.map((c) => c.id)).size).toBe(384);
+    expect(GARMENT_MATRIX_COUNTS.cases).toBe(432);
+    expect(scenario.cases).toHaveLength(432);
+    expect(new Set(scenario.cases.map((c) => c.id)).size).toBe(432);
     const expected = GARMENT_OUTFITS.flatMap((o) =>
       GARMENT_BODY_TYPES.flatMap((b) => GARMENT_GAITS.flatMap((g) => GARMENT_FACINGS.map((f) => garmentCaseId(o.id, b, g, f)))),
     );
@@ -107,6 +109,21 @@ describe('doc55.garments：声明面（合同，不是从渲染结果反推）',
       expect(c.timeline, c.id).toEqual({ kind: 'cycle', phases: 32, minFrames: GARMENT_FRAMES_PER_CASE, seamCheck: true, sampleMode: 'fixed-phase' });
       expect(c.adapterId, c.id).toBe('doc55.human');
     }
+  });
+
+  it('固定相位与连续回放共用六类鞋履、露脚背、塞靴、阔腿盖靴与开襟长袖叠穿样本', () => {
+    const samples = CONTINUOUS_OUTFIT_IDS.map((id) => GARMENT_OUTFITS.find((o) => o.id === id)!.look.outfit);
+    const styles = samples.map((look) => shoeDesignOf(look.shoes)?.style);
+    expect(styles).toEqual(expect.arrayContaining(['canvas', 'basketball', 'runner', 'mary_jane', 'ankle_boot', 'rainbow_boot']));
+    const bottoms = (style: string) => samples.filter((_, i) => styles[i] === style).map((look) => garmentDesignOf(look.bottom));
+    expect(bottoms('basketball')).toContainEqual(expect.objectContaining({ legs: 'shorts' }));
+    expect(bottoms('mary_jane')).toContainEqual(expect.objectContaining({ legs: 'skirt' }));
+    expect(bottoms('rainbow_boot')).toContainEqual(expect.objectContaining({ legs: 'pants', fit: 'straight', tuckInBoot: true }));
+    const wide = samples[styles.indexOf('ankle_boot')]!;
+    expect(garmentDesignOf(wide.bottom)).toMatchObject({ legs: 'pants', fit: 'wide', tuckInBoot: false });
+    expect(garmentDesignOf(wide.outerwear)).toMatchObject({ closure: 'open_buttons', sleeveLength: 'long' });
+    expect(garmentDesignOf(wide.top)?.sleeveLength).toBe('long');
+    expect(expectedGarmentContract(wide).layers.map((layer) => layer.garmentId)).toEqual([wide.outerwear]);
   });
 
   it('每个 case 都声明 D13 + D12（D12 永远最后），D07 / D08 用渲染后的肢体方向角；其余检测器逐条写了不适用理由', () => {
@@ -250,7 +267,7 @@ describe('doc55.garments：声明面（合同，不是从渲染结果反推）',
 });
 
 describe('doc55.garments：真实跑（生产渲染器 + rig + 控制器）', () => {
-  it('384 个 case 全部跑完；D07 / D08 PASS；D13 全部 PASS 且实测 ≤ 0.01 骨长；D12 没有画面仍 BLOCKED', async () => {
+  it('432 个 case 全部跑完；D07 / D08 PASS；D13 全部 PASS 且实测 ≤ 0.01 骨长；D12 没有画面仍 BLOCKED', async () => {
     const adapter = new HumanLabAdapter();
     const rows: string[] = [];
     const bad: string[] = [];
@@ -285,11 +302,11 @@ describe('doc55.garments：真实跑（生产渲染器 + rig + 控制器）', ()
     expect(bad, ['D07 / D08 必须 PASS，D13 必须与实测表一致', ...rows].join('\n')).toEqual([]);
   }, 900_000);
 
-  it('长袖 120 条与短 / 中袖 264 条全部 PASS，袖口都骑在各自的骨段上（原 0.25 骨长限值，不放宽）', async () => {
+  it('长袖 168 条与短 / 中袖 264 条全部 PASS，袖口都骑在各自的骨段上（原 0.25 骨长限值，不放宽）', async () => {
     const adapter = new HumanLabAdapter();
     const longCases = scenario.cases.filter((c) => (c.parameters.longSleeves as number) > 0);
     const shortCases = scenario.cases.filter((c) => (c.parameters.longSleeves as number) === 0);
-    expect(longCases).toHaveLength(120);
+    expect(longCases).toHaveLength(168);
     expect(shortCases).toHaveLength(264);
 
     const failing: string[] = [];
@@ -298,7 +315,7 @@ describe('doc55.garments：真实跑（生产渲染器 + rig + 控制器）', ()
       const d13 = report.assertions.find((a) => a.id === D13_ID)!;
       if (d13.verdict !== 'PASS') failing.push(`${testCase.id}: ${describeAssertion(d13)}`);
     }
-    expect(failing, ['384 个 case 的 D13 必须全部 PASS', ...failing].join('\n')).toEqual([]);
+    expect(failing, ['432 个 case 的 D13 必须全部 PASS', ...failing].join('\n')).toEqual([]);
   }, 900_000);
 
   it('同一个 case 跑两遍，D13 的结论与数值逐位相同', async () => {

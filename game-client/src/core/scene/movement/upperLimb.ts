@@ -10,6 +10,16 @@ export interface ArmAngles {
   twist:number; wrist:number; deviation:number; curl:number;
 }
 export const REST:ArmAngles={swing:-2, abduction:16, flex:21.8, yaw:72, twist:72, wrist:0, deviation:0, curl:.22};
+
+/** 空手站姿与步态起止共用。女孩舒展双臂并略偏腕，男孩放松垂手。动作、预览和握持沿用 REST。 */
+const STANDING_ARMS: Record<BodyType, ArmAngles> = {
+  girl: { ...REST, abduction: 26, flex: 8, yaw: 0, twist: -45, wrist: -10, deviation: -14, curl: .12 },
+  boy: { ...REST, flex: 13 },
+};
+export function standRest(body: BodyType = 'girl'): Readonly<ArmAngles> {
+  return STANDING_ARMS[body];
+}
+
 export const BONES = {girl:[34,32],boy:[35,33]} as const;
 const rad=Math.PI/180;
 const vec=(x:number,y:number,z:number)=>({x,y,z});

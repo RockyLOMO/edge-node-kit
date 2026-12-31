@@ -22,12 +22,14 @@ import {
   content,
   createCharacter,
   expect,
+  expectInvariant,
   fastTest as test,
   gotoScene,
   openApp,
   readSave,
   registerAccount,
   saveUntil,
+  waitAnimationFrames,
   waitForHomeCameraSettled,
   waitForSceneCameraSettled,
   waitForViewport,
@@ -128,10 +130,9 @@ test.describe('Doc 37 V3.1 全链路端到端验收（统一交互/银行/钱包
     await saveShot(page, info, '03-ipad-home-edge-nav-offscreen');
     // Doc 38 §2.3：屏外指示器改为纯被动只读提示，点击绝不强制拉回镜头
     await offscreenBtn.click({ force: true });
-    // 负向观察窗口：给页面一小段时间做出「把镜头拉回主角」这种不该有的反应，再断言指示器还在。
-    // 页面表现正确时不会报告任何事件，只能观察一段真实时间，所以这段时长不套机器倍率。
-    await page.waitForTimeout(250);
-    await expect(offscreenBtn).toBeVisible();
+    await expectInvariant(page, async () => {
+      await expect(offscreenBtn).toBeVisible();
+    }, { durationMs: 250 });
 
     // 6. 真实化星光手机：10 个 App 桌面 + 服务端克莱尔引导短信与每日 15 币零花钱 + 人类联系人详情 + 心愿板零传送 + 天气 + 儿童频道/相机/浏览器占位
     await page.locator('[data-open-phone="true"]').click();
@@ -152,10 +153,12 @@ test.describe('Doc 37 V3.1 全链路端到端验收（统一交互/银行/钱包
     await claimBtn.click();
     await saveUntil(page, (s) => Number((s.inventory as Record<string, unknown>).coins) === coinsBeforeSms + 15);
 
-    // 回桌面 → 联系人（100% 人类，8 位）→ 点开阿阳详情页再点拨号验证诚实未接通界面
+    // 回桌面 → 联系人（25 位真人，8 位开放短信）→ 点开阿阳详情页再点拨号验证诚实未接通界面
     await phoneModal.locator('[data-sp-home="true"]').click();
     await phoneModal.locator('[data-sp-app="contacts"]').click();
-    await expect(phoneModal.locator('[data-sp-contact]')).toHaveCount(8);
+    await expect(phoneModal.locator('[data-sp-contact]')).toHaveCount(25);
+    await expect(phoneModal.locator('[data-sp-contact="chloe"]')).toContainText('Chloe');
+    await expect(phoneModal.locator('[data-sp-contact="hugo"]')).toContainText('Hugo');
     await expect(phoneModal.locator('[data-sp-contact="iris"]')).toContainText('Iris');
     await expect(phoneModal.locator('[data-sp-contact="zoe"]')).toContainText('Zoe');
     await expect(phoneModal.locator('[data-sp-contact="mimi"]')).toHaveCount(0);
@@ -247,10 +250,9 @@ test.describe('Doc 37 V3.1 全链路端到端验收（统一交互/银行/钱包
     await page.locator('[data-bank-hotspot="ticket_kiosk"]').click({ force: true });
     await expect(page.locator('[data-object-menu="true"]')).toBeVisible({ timeout: scaledTimeout('UI_READY', 6_000) });
     await page.locator('[data-oam-action="ticket_exchange"]').click();
-    // 主角先走到取号机，服务端确认开始这笔业务之后才出号
+    // 主角先走到取号机，服务端确认开始这笔业务之后才出号，再等柜台叫号（Counter #）
     await expect(page.locator('[data-scene-status-slot="true"]')).toContainText(/A02/, { timeout: scaledTimeout('ACTOR_ARRIVED', 8_000) });
-    // 叫号是产品的真实等待：出号后 2.2 秒才叫号（bank.ts issueTicket），这段时间不套倍率
-    await page.waitForTimeout(2600);
+    await expect(page.locator('[data-scene-status-slot="true"]')).toContainText(/Counter #/, { timeout: scaledTimeout('UI_READY', 8_000) });
 
     // 切镜到柜台区并点击 1 号柜台（切镜只移镜头，人不走；热点出了视口就点不到，所以换区要先切镜）
     const panBank = async (dir: 'left' | 'right') => {
@@ -292,10 +294,9 @@ test.describe('Doc 37 V3.1 全链路端到端验收（统一交互/银行/钱包
     await page.locator('[data-bank-hotspot="ticket_kiosk"]').click({ force: true });
     await expect(page.locator('[data-object-menu="true"]')).toBeVisible({ timeout: scaledTimeout('UI_READY', 6_000) });
     await page.locator('[data-oam-action="ticket_deposit"]').click();
-    // 同上：走到取号机、服务端确认之后才出号
+    // 同上：走到取号机、服务端确认之后才出号，再等柜台叫号（Counter #）
     await expect(page.locator('[data-scene-status-slot="true"]')).toContainText(/B\d{2}/, { timeout: scaledTimeout('ACTOR_ARRIVED', 8_000) });
-    // 同样要等产品的 2.2 秒叫号
-    await page.waitForTimeout(2600);
+    await expect(page.locator('[data-scene-status-slot="true"]')).toContainText(/Counter #/, { timeout: scaledTimeout('UI_READY', 8_000) });
     await panBank('right');
     // 47 号 §3.1：柜台只有一个可执行动作，点一次直接走到柜台办理，不弹只有一项的菜单
     await page.locator('[data-bank-hotspot="counter_1"]').click({ force: true });
@@ -329,9 +330,8 @@ test.describe('Doc 37 V3.1 全链路端到端验收（统一交互/银行/钱包
     await closeAllDialogs(page);
     await page.context().setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    // 负向观察窗口：离线期间已经失败的请求，控制台报错会晚一点才发出来。先让它们发完，再关掉上面的离线报错放行——
-    // 之后再有报错就算真问题。请求失败没有统一的「都报完了」事件，只能观察一段真实时间，所以不套机器倍率。
-    await page.waitForTimeout(300);
+    // 离线期间已失败请求的控制台日志会延后一两帧送达，推进若干渲染帧后再收紧离线放行开关
+    await waitAnimationFrames(page, 6, 300);
     allowOfflineNetwork = false;
 
     // 11. 银行出口大门 → 成对门户返回小镇星光银行门前

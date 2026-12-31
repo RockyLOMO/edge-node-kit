@@ -4,10 +4,11 @@
 import type { ItemDef } from '../../core/types';
 import { WEARABLE_BAG_SKIN_MAP } from '../../core/inventory/inventory';
 import { renderBagIconSVG, renderHandheldIconSVG } from './bagArt';
-import { NEW_BANGS, SHIRT_ICON_FIT, newCrownSVG, newDressSVG, newHairBack, newPetAccessory, newShoeSVG, newWingsSVG } from '../actor/wardrobe';
+import { NEW_BANGS, SHIRT_ICON_FIT, goldCrownArt, newCrownSVG, newDressSVG, newHairBack, newPetAccessory, newWingsSVG } from '../actor/wardrobe';
+import { garmentInk } from '../actor/clothingArt';
 import { hairDesignOf, hairIconArt } from '../actor/hairArt';
 import { headwearDesignOf, headwearIconArt } from '../actor/headwearArt';
-import { splitPaletteSuffix } from '../actor/clothingPalettes';
+import { CLASSIC_BLONDE, CLOTHING_PALETTES, splitPaletteSuffix } from '../actor/clothingPalettes';
 import { wornIconSVG } from '../actor/wornIcons';
 import { scopeIds, svgUid } from '../uid';
 
@@ -59,12 +60,13 @@ export function renderItemIconSVG(item: ItemDef, size = 54): string {
 
 function itemIconSVG(item: ItemDef, size = 54): string {
   if (item.none) return NONE(item.zh, size);
-  const c = item.color ?? '#FF8AC2';
-  const a = item.accent ?? '#FFD1E8';
+  const hair = item.slot === 'hairStyle' || item.slot === 'hairColor';
+  const c = item.color ?? (hair ? CLASSIC_BLONDE.color : CLOTHING_PALETTES.P01.primary);
+  const a = item.accent ?? (hair ? item.shade ?? CLASSIC_BLONDE.shade : CLOTHING_PALETTES.P01.accent);
   const open = (viewBox = '0 0 60 60') => `<svg width="${size}" height="${size}" viewBox="${viewBox}" role="img" aria-label="${item.zh}">`;
   const trim = DRESS_TRIM[item.trim ?? 'none'] ?? DRESS_TRIM.none;
 
-  // 55 号新款的图标是「穿在假人身上裁下来的那一块」（旧物品沿用下面原来的图标）
+  // 全部鞋与 55 号新款的图标是「穿在假人身上裁下来的那一块」（旧物品沿用下面原来的图标）
   const worn = wornIconSVG(item, size);
   if (worn) return worn;
 
@@ -73,9 +75,9 @@ function itemIconSVG(item: ItemDef, size = 54): string {
       const style = item.hairStyle ?? 'long';
       // 55 号新增的 24 款发型：图标按款式表出图（后发 + 脸 + 刘海 + 鬓发）
       const design = hairDesignOf(style);
-      if (design) return `${open()}${hairIconArt(design, c, item.shade ?? '#D97706')}</svg>`;
+      const shade = item.shade ?? CLASSIC_BLONDE.shade;
+      if (design) return `${open()}${hairIconArt(design, c, shade)}</svg>`;
       if (NEW_BANGS[style]) {
-        const shade = '#D97706';
         return `${open()}<g transform="translate(-10 -9) scale(.25)">${newHairBack(style, c, shade)}<ellipse cx="160" cy="139" rx="49" ry="48" fill="#FFE2CE"/><path d="${NEW_BANGS[style]}" fill="${c}" stroke="${shade}" stroke-width="3"/></g></svg>`;
       }
       const d = HAIR_STYLE[item.hairStyle ?? 'long'] ?? HAIR_STYLE.long;
@@ -92,7 +94,7 @@ function itemIconSVG(item: ItemDef, size = 54): string {
       if (extra) return `${open()}<g transform="${item.variant === 'shirt' ? SHIRT_ICON_FIT : 'translate(0 4)'}">${extra}</g></svg>`;
       const fill = item.gradient === 'aurora' ? 'url(#miniAurora)' : c;
       return `${open()}<defs><linearGradient id="miniAurora" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF7EB6"/><stop offset="50%" stop-color="#C084FC"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient></defs>
-        <path d="M21 11 L26 16 L34 16 L39 11 L43 18 L38 25 L50 50 C38 55, 22 55, 10 50 L22 25 L17 18 Z" fill="${fill}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M21 11 L26 16 L34 16 L39 11 L43 18 L38 25 L50 50 C38 55, 22 55, 10 50 L22 25 L17 18 Z" fill="${fill}" stroke="${garmentInk({ shade: item.shade ?? c })}" stroke-width="1.6" stroke-linejoin="round"/>
         <rect x="21" y="23" width="18" height="4" rx="2" fill="#FEF08A"/>
         ${trim(a)}
         <circle cx="30" cy="44" r="1.6" fill="#FFFFFF"/></svg>`;
@@ -114,18 +116,6 @@ function itemIconSVG(item: ItemDef, size = 54): string {
     case 'outerwear': {
       const stroke = item.shade ?? '#475569';
       return `${open()}<path d="M17 13 L25 13 L30 20 L35 13 L43 13 L52 26 L46 47 L40 45 L42 29 L42 49 L18 49 L18 29 L20 45 L14 47 L8 26 Z" fill="${c}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/><path d="M30 20 L30 49" stroke="${a}" stroke-width="2.2" stroke-linecap="round"/><path d="M24 13 L28 21 M36 13 L32 21" stroke="${a}" stroke-width="2" stroke-linecap="round"/></svg>`;
-    }
-    case 'shoes': {
-      const extra = newShoeSVG(item);
-      if (extra) return `${open()}<g transform="translate(19 42) scale(1.15)">${extra}</g><g transform="translate(42 36) scale(1.05)">${extra}</g></svg>`;
-      if (item.glass) {
-        return `${open()}<ellipse cx="22" cy="38" rx="12" ry="7" fill="rgba(186,230,253,0.8)" stroke="#38BDF8" stroke-width="2"/><ellipse cx="40" cy="34" rx="12" ry="7" fill="rgba(186,230,253,0.8)" stroke="#38BDF8" stroke-width="2"/>${star(40, 30, 3, '#fff')}${star(20, 36, 2.2, '#fff')}</svg>`;
-      }
-      // 蝴蝶结芭蕾鞋：鞋面上各系一个白色蝴蝶结
-      if (item.id === 'shoes_ribbon') {
-        return `${open()}<ellipse cx="22" cy="38" rx="12" ry="7" fill="${c}" stroke="#BE185D" stroke-width="2"/><ellipse cx="40" cy="34" rx="12" ry="7" fill="${c}" stroke="#BE185D" stroke-width="2"/>${bow(22, 31, 4.6, a, '#BE185D')}${bow(40, 27, 4.6, a, '#BE185D')}</svg>`;
-      }
-      return `${open()}<ellipse cx="22" cy="38" rx="12" ry="7" fill="${c}" stroke="#BE185D" stroke-width="2"/><ellipse cx="40" cy="34" rx="12" ry="7" fill="${c}" stroke="#BE185D" stroke-width="2"/><rect x="16" y="30" width="12" height="4" rx="2" fill="${a}"/><rect x="34" y="26" width="12" height="4" rx="2" fill="${a}"/></svg>`;
     }
     case 'socks': {
       // 一双袜子：侧面轮廓，袜口用强调色；长袜的袜筒更高
@@ -174,7 +164,7 @@ function itemIconSVG(item: ItemDef, size = 54): string {
     case 'crown': {
       // 55 号的 16 款头饰：图标就是戴在头上的那一副（正面）
       const headwear = headwearDesignOf(splitPaletteSuffix(item.geometryId ?? item.id).baseId);
-      if (headwear) return `${open()}${headwearIconArt(headwear, c, a, item.shade ?? '#A83267')}</svg>`;
+      if (headwear) return `${open()}${headwearIconArt(headwear, c, a, item.shade ?? CLOTHING_PALETTES.P01.shade)}</svg>`;
       const extra = newCrownSVG(item);
       if (extra) return `${open()}${extra}</svg>`;
       if (item.id === 'crown_bow') return `${open()}${bow(30, 31, 13, '#FF6FA8', '#BE185D')}</svg>`;
@@ -186,7 +176,8 @@ function itemIconSVG(item: ItemDef, size = 54): string {
       if (item.id === 'crown_star_moon') {
         return `${open()}<path d="M8 47 Q30 39 52 47" fill="none" stroke="#DDD6FE" stroke-width="3" stroke-linecap="round"/><circle cx="14" cy="46" r="2.4" fill="#fff" stroke="#A78BFA" stroke-width="1"/><circle cx="46" cy="46" r="2.4" fill="#fff" stroke="#A78BFA" stroke-width="1"/><path d="M30 8 A19 19 0 1 0 30 44 A26 26 0 0 1 30 8 Z" fill="${c}" stroke="#7C3AED" stroke-width="2" stroke-linejoin="round"/>${star(47, 20, 8.5, '#FDE047')}${star(55, 37, 3.8, '#F9A8D4')}</svg>`;
       }
-      return `${open()}<path d="M10 42 L15 20 L24 30 L30 14 L36 30 L45 20 L50 42 Z" fill="${c}" stroke="${item.id === 'crown_pearl' ? '#A855F7' : '#B45309'}" stroke-width="2" stroke-linejoin="round"/><circle cx="30" cy="33" r="4" fill="#EC4899" stroke="#fff" stroke-width="1.2"/>${item.id === 'crown_pearl' ? `<circle cx="15" cy="20" r="3" fill="#fff" stroke="#C084FC" stroke-width="1.2"/><circle cx="30" cy="14" r="3.4" fill="#fff" stroke="#C084FC" stroke-width="1.2"/><circle cx="45" cy="20" r="3" fill="#fff" stroke="#C084FC" stroke-width="1.2"/>` : ''}</svg>`;
+      if (item.id !== 'crown_pearl') return `${open('120 19 80 80')}${goldCrownArt('#FFD688')}</svg>`;
+      return `${open()}<path d="M10 42 L15 20 L24 30 L30 14 L36 30 L45 20 L50 42 Z" fill="${c}" stroke="#A855F7" stroke-width="2" stroke-linejoin="round"/><circle cx="30" cy="33" r="4" fill="#EC4899" stroke="#fff" stroke-width="1.2"/><circle cx="15" cy="20" r="3" fill="#fff" stroke="#C084FC" stroke-width="1.2"/><circle cx="30" cy="14" r="3.4" fill="#fff" stroke="#C084FC" stroke-width="1.2"/><circle cx="45" cy="20" r="3" fill="#fff" stroke="#C084FC" stroke-width="1.2"/></svg>`;
     }
     case 'wings': {
       const extra = newWingsSVG(item);

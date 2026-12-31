@@ -95,7 +95,8 @@ import { economyGateway, shouldUseServerEconomy } from '../../storage/economyGat
 import { bilingual } from '../../ui/education/bilingual';
 import { h, mount, svgNode, withKeptFocus } from '../../ui/dom';
 import { createCharacterPreview } from '../../ui/entry/characterPreview';
-import { candyBtn, celebrate, motionOn, closeModal, hasOpenModal, openModal, toast, type ModalHandle } from '../../ui/feedback';
+import { candyBtn, motionOn, closeModal, hasOpenModal, openModal, toast, type ModalHandle } from '../../ui/feedback';
+import { triggerCelebration } from '../../ui/motion/celebration';
 import { LandscapeViewportController, clientDeltaToLogical } from '../../ui/interaction/landscapeViewport';
 import { focusPointCamera2D, focusZoneCamera2D, zoneForCamera2D } from '../../ui/interaction/sceneCamera';
 import { FootprintLayer } from '../../ui/scene/movement/footprintLayer';
@@ -1368,7 +1369,7 @@ export function hairSalonScene(game: Game): Scene {
 
               if (pendingReveal.remainingZones.length === 0) {
                 pendingReveal = null;
-                celebrate();
+                triggerCelebration();
                 game.speakPrompt('Your hair looks great!');
                 showBubble(seat.approach.x, seat.approach.y - 64, 'Your hair looks great!', '全部造型完成啦，闪闪发光真好看！', '🌟');
               } else {

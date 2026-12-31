@@ -1,21 +1,32 @@
 /**
- * 60 号 §8.1 / §8.2 的用例索引 game-client/tests/dynamic-visual/manifest.json：生成、过期核对、分片，以及 planner 和 selection.mjs 的一致性。
+ * 60 号 §8.1 / §8.2 的用例索引 game-client/tests/dynamic-visual/manifest.json：生成源核对、过期核对、分片，以及 planner 和 selection.mjs 的一致性。
  *
- * - 清单只在这里生成：从真实场景（scenarios/doc57Pets.ts、scenarios/doc57Traces.ts）经 core/planner.ts 的 buildDependencyIndex 取出
- *   每个 case 的 scenario / caseId / caseHash / dependencies / timeline，加上下面这张「哪个文件跑哪些场景」的 RUNNERS 表；
- *   工具链（tools/testing/impact.mjs）只读清单，不 import 任何 .ts。
- * - 默认只核对：提交着的清单必须和现在从场景生成的一字不差；场景 / adapter / 协议这些源文件改了而清单没重新生成，这里红，
- *   verify 的计划同时 BLOCKED（selection.mjs 的 readCaseIndex 按源文件摘要核对）。改了场景就重新生成：
- *   在 `game-client/` 下 `UPDATE_DYNAMIC_VISUAL_MANIFEST=1 npx vitest run tests/unit/rendering/dynamicVisualSelection.test.ts`
- *   （PowerShell：`$env:UPDATE_DYNAMIC_VISUAL_MANIFEST='1'; npx vitest run tests/unit/rendering/dynamicVisualSelection.test.ts; Remove-Item Env:UPDATE_DYNAMIC_VISUAL_MANIFEST`）。
+ * - 清单的唯一生成源在 game-client/tests/dynamic-visual/manifest-source.ts（RUNNERS / SOURCES / generateDynamicVisualManifest）；
+ *   本文件只做核对：提交着的清单必须和现在从场景生成的一字不差；场景 / adapter / 协议这些源文件改了而清单没重新生成，这里红，
+ *   verify 的计划同时 BLOCKED（selection.mjs 的 readCaseIndex 按源文件摘要核对）。
+ * - 改了场景 / adapter / 协议后重录基线（纯 Node 资产生成脚本，不跑 vitest，Agent 本地也可直接执行）：
+ *   在仓库根执行 `node tools/testing/update-baselines.mjs dynamic-manifest`（`--check` 只核对不写盘）。
  * - core/planner.ts 的 resolveAffectedCases（经 DynamicVisualRegistry）只是 selection.mjs 那条规则的 TypeScript 入口：这里在 320 组改动上
  *   逐项核对两边（outcome / reason / caseIds / paths / deletedDependencies / matrixSourcesChanged）完全一致。
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+} from 'vitest';
 import {
   PLAN_ENV,
   ROOT_ENV,
@@ -46,7 +57,12 @@ import { WorldTraceAdapter } from '../../dynamic-visual/adapters/worldTrace.js';
 import { buildDependencyIndex, type AffectedCasesResult } from '../../dynamic-visual/core/planner.js';
 import { DynamicVisualRegistry, computeCaseKey, type ScenarioDef } from '../../dynamic-visual/core/registry.js';
 import type { AdapterCapabilities, ScenarioAdapter } from '../../dynamic-visual/core/types.js';
-import { POLICY_VERSION, PROTOCOL_VERSION, VISUAL_REVIEW_ASSERTION_ID, type CaseDef } from '../../dynamic-visual/core/types.js';
+import {
+  POLICY_VERSION,
+  PROTOCOL_VERSION,
+  VISUAL_REVIEW_ASSERTION_ID,
+  type CaseDef,
+} from '../../dynamic-visual/core/types.js';
 import { selectShard } from '../../e2e/domains/dynamicVisual.js';
 import { DOC57_TRACES_SCENARIO, DOC57_TRACES_DEPENDENCIES, DOC57_TRACES_SCENARIO_ID } from '../../dynamic-visual/scenarios/doc57Traces.js';
 import {
@@ -63,119 +79,35 @@ import {
   RELAXED_PANTS_OUTFITS,
   buildDoc55GarmentsScenario,
 } from '../../dynamic-visual/scenarios/doc55Garments.js';
-import {
-  GARMENT_CONTINUOUS_SCENARIO_ID,
-  buildDoc55GarmentsContinuousScenario,
-} from '../../dynamic-visual/scenarios/doc55GarmentsContinuous.js';
-import {
-  GARMENT_LAB_SCENARIO_ID,
-  buildDoc55GarmentsLabScenario,
-} from '../../dynamic-visual/scenarios/doc55GarmentsLab.js';
-import {
-  ACCESSORY_LAB_SCENARIO_ID,
-  buildDoc55AccessoriesLabScenario,
-} from '../../dynamic-visual/scenarios/doc55AccessoriesLab.js';
-import {
-  DOC54_PET_ACTIONS_SCENARIO_ID,
-  PET_ACTION_DEPENDENCIES,
-  DOC54_PET_ACTIONS_SCENARIO,
-} from '../../dynamic-visual/scenarios/doc54PetActions.js';
+import { CONTINUOUS_OUTFIT_IDS, GARMENT_CONTINUOUS_SCENARIO_ID, buildDoc55GarmentsContinuousScenario } from '../../dynamic-visual/scenarios/doc55GarmentsContinuous.js';
+import { GARMENT_LAB_SCENARIO_ID, buildDoc55GarmentsLabScenario } from '../../dynamic-visual/scenarios/doc55GarmentsLab.js';
+import { ACCESSORY_LAB_SCENARIO_ID, buildDoc55AccessoriesLabScenario } from '../../dynamic-visual/scenarios/doc55AccessoriesLab.js';
+import { DOC54_PET_ACTIONS_SCENARIO_ID, DOC54_PET_ACTIONS_SCENARIO } from '../../dynamic-visual/scenarios/doc54PetActions.js';
 
 import { MARKET_LIFE_ADAPTER, MARKET_LIFE_SCENARIO, MARKET_LIFE_SPEC } from '../../dynamic-visual/scenarios/doc65MarketLife.js';
-import { KITCHEN_CONTACT_SCENARIO, KITCHEN_HANDS_ADAPTER, KITCHEN_HANDS_SCENARIO, KITCHEN_HANDS_SPEC } from '../../dynamic-visual/scenarios/doc66KitchenHands.js';
+import {
+  KITCHEN_CONTACT_SCENARIO,
+  KITCHEN_HANDS_ADAPTER,
+  KITCHEN_HANDS_SCENARIO,
+  KITCHEN_HANDS_SPEC,
+} from '../../dynamic-visual/scenarios/doc66KitchenHands.js';
+import {
+  PLAN74_ACTIONS_ADAPTER,
+  PLAN74_ACTIONS_SCENARIO,
+  PLAN74_ACTIONS_SCENARIO_ID,
+  PLAN74_ACTIONS_SPEC,
+  PLAN74_ACTION_IDS,
+} from '../../dynamic-visual/scenarios/doc74Actions.js';
+import {
+  RUNNERS,
+  SOURCES,
+  generateDynamicVisualManifest,
+  MANIFEST_REL_PATH,
+} from '../../dynamic-visual/manifest-source.js';
 
-const UPDATE = process.env.UPDATE_DYNAMIC_VISUAL_MANIFEST === '1';
-const GENERATOR = 'game-client/tests/unit/rendering/dynamicVisualSelection.test.ts（UPDATE_DYNAMIC_VISUAL_MANIFEST=1）';
 const gameDir = resolve(__dirname, '../../..');
 const repoDir = resolve(gameDir, '..');
-const manifestFile = join(repoDir, 'game-client/tests/dynamic-visual/manifest.json');
-
-/**
- * 哪个文件跑哪些场景（仓库相对路径）。e2e 的动态视觉 spec 按 game-client/tests/e2e/<...>.dynamic-visual-<...>.spec.ts 命名；
- * wholeFile 的 spec（基线冒烟规格，case 写在 spec 里、没有场景）不按 case 选，由 registry 的域规则整份决定跑不跑，但它的证据照常过门禁。
- * 新 spec 接入场景：在这里加一行，重新生成清单——verify:plan 就会按 case 选中它。
- */
-const RUNNERS: readonly RunnerInput[] = [
-  { file: 'game-client/tests/e2e/home/home.dynamic-visual-base.spec.ts', kind: 'e2e', runner: 'lab', scenarios: [], wholeFile: true },
-  // 55 号服饰矩阵的浏览器通道：真实渲染 + 真实截图 + 同一套断言 / 报告。case 写在 scenarios/doc55GarmentsLab.ts，
-  // 绑在 doc55.garments.lab 上按 caseHash 选择并切成 8 片；spec 用 selectShard 只跑选中的分片
-  {
-    file: 'game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts',
-    kind: 'e2e',
-    runner: 'lab',
-    scenarios: [GARMENT_LAB_SCENARIO_ID],
-    shardCount: 8,
-  },
-  // 55 号 T24 服饰连续循环矩阵（2 身形 × 4 向 × 3 步态 = 24 组 3 周期 1×/0.25× 真实回放）
-  {
-    file: 'game-client/tests/e2e/home/home.dynamic-visual-garments-continuous.spec.ts',
-    kind: 'e2e',
-    runner: 'lab',
-    scenarios: [GARMENT_CONTINUOUS_SCENARIO_ID],
-    shardCount: 20,
-  },
-  // 55 号 H-11 持物附着（D02）+ 服饰 / 背包分层遮挡（D09）的浏览器通道：28 个 case 切成 4 片
-  {
-    file: 'game-client/tests/e2e/home/home.dynamic-visual-accessories.spec.ts',
-    kind: 'e2e',
-    runner: 'lab',
-    scenarios: [ACCESSORY_LAB_SCENARIO_ID],
-    shardCount: 4,
-  },
-  // 57 号宠物扩展矩阵的浏览器 lane：绑在 doc57.pets.extended 上，按 caseHash 选择并切成 3 片；spec 用 selectShard 只跑选中的分片
-  // 同一份 spec 也跑连续回放矩阵（doc57.pets.continuous，4 案）：改 pets.ts / motionLab.ts 时 36 个固定相位 + 4 个连续 case 一起被选中
-  {
-    file: 'game-client/tests/e2e/home/home.dynamic-visual-pets.spec.ts',
-    kind: 'e2e',
-    runner: 'lab',
-    scenarios: [PET_EXTENDED_SCENARIO_ID, PET_CONTINUOUS_SCENARIO_ID],
-    shardCount: 3,
-  },
-  {
-    file: 'game-client/tests/e2e/home/home.dynamic-visual-pet-actions.spec.ts',
-    kind: 'e2e',
-    runner: 'lab',
-    scenarios: [DOC54_PET_ACTIONS_SCENARIO_ID],
-    shardCount: 2,
-  },
-  { file: MARKET_LIFE_SPEC, kind: 'e2e', runner: 'scene', scenarios: [MARKET_LIFE_SCENARIO.id], shardCount: 1 },
-  { file: KITCHEN_HANDS_SPEC, kind: 'e2e', runner: 'scene', scenarios: [KITCHEN_HANDS_SCENARIO.id, KITCHEN_CONTACT_SCENARIO.id], shardCount: 12 },
-  { file: 'game-client/tests/unit/actor/doc54AnimalGait.test.ts', kind: 'unit', runner: 'node', scenarios: [DOC54_PET_ACTIONS_SCENARIO_ID] },
-  { file: 'game-client/tests/unit/rendering/dynamicVisualPets.test.ts', kind: 'unit', runner: 'node', scenarios: [PET_SCENARIO_ID] },
-  // 扩展矩阵（D14 / D15）有自己的 scenario id 和 unit runner：默认矩阵的 caseHash 不变，扩展矩阵也不会游离在选择面之外
-  { file: 'game-client/tests/unit/core/doc57PetExtendedDetectors.test.ts', kind: 'unit', runner: 'node', scenarios: [PET_EXTENDED_SCENARIO_ID] },
-  { file: 'game-client/tests/unit/rendering/dynamicVisualTraces.test.ts', kind: 'unit', runner: 'node', scenarios: [DOC57_TRACES_SCENARIO_ID] },
-  // 55 号服饰矩阵（D13）：同一套统一入口——改 character.ts / clothing.ts / actorGaitRig.ts 就会按 case 选中它
-  { file: 'game-client/tests/unit/rendering/doc55Garments.test.ts', kind: 'unit', runner: 'node', scenarios: [GARMENT_SCENARIO_ID] },
-];
-
-/** 清单的源：改了它们 case 的定义 / 依赖 / 哈希就可能变。宠物场景的连接表和骨表是从真实渲染器的标记读的，所以那几个生产文件也算 */
-const SOURCES = [...new Set([
-  'game-client/tests/dynamic-visual/selection.mjs',
-  'game-client/tests/dynamic-visual/core/types.ts',
-  'game-client/tests/dynamic-visual/core/registry.ts',
-  'game-client/tests/dynamic-visual/core/planner.ts',
-  'game-client/tests/dynamic-visual/assertions/index.ts',
-  'game-client/tests/dynamic-visual/adapters/contracts.ts',
-  'game-client/tests/dynamic-visual/adapters/baselineAdapters.ts',
-  'game-client/tests/dynamic-visual/adapters/pet.ts',
-  'game-client/tests/dynamic-visual/adapters/human.ts',
-  'game-client/tests/dynamic-visual/adapters/garment.ts',
-  'game-client/tests/dynamic-visual/adapters/worldTrace.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc57Pets.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc57Traces.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc55Garments.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc55GarmentsContinuous.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc55GarmentsLab.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc55AccessoriesLab.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc54PetActions.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc65MarketLife.ts',
-  'game-client/tests/dynamic-visual/scenarios/doc66KitchenHands.ts',
-  ...PET_ACTION_DEPENDENCIES.filter((path) => path.startsWith('game-client/src/')),
-  ...PET_PRODUCTION_DEPENDENCIES.filter((path) => path.startsWith('game-client/src/')),
-  // 服饰 case 的 parameters.look 里的空槽 id 来自 shared/actor/clothing.ts：改了它 caseHash 就变，所以它也是清单的源
-  'shared/actor/clothing.ts',
-])];
+const manifestFile = join(repoDir, MANIFEST_REL_PATH);
 
 const globals = globalThis as Record<string, unknown>;
 let prevDocument: unknown;
@@ -198,47 +130,6 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest('hex
 /** 文本换行统一成 LF：同一份提交按各台机器自己的 autocrlf 检出（测试服是 CRLF），和生成器的输出比之前先统一 */
 const toLf = (text: string): string => text.replace(/\r\n/g, '\n');
 
-/** 真实场景 → 清单（纯函数：同样的场景 + 源文件 = 同样的文本） */
-function generate() {
-  const scenarios = [
-    buildDoc57PetsScenario(),
-    buildDoc57PetsScenario({ extendedDetectors: true }),
-    buildDoc57PetContinuousScenario(),
-    DOC54_PET_ACTIONS_SCENARIO,
-    DOC57_TRACES_SCENARIO,
-    buildDoc55GarmentsScenario(),
-    buildDoc55GarmentsContinuousScenario(),
-    buildDoc55GarmentsLabScenario(),
-    buildDoc55AccessoriesLabScenario(),
-    MARKET_LIFE_SCENARIO,
-    KITCHEN_HANDS_SCENARIO, KITCHEN_CONTACT_SCENARIO,
-  ];
-  const index = buildDependencyIndex(scenarios);
-  const entries = index.entries.map((entry) => ({
-    scenario: { id: entry.scenarioId, domain: entry.domain, dependencies: [...(index.scenarioDependencies.get(entry.scenarioId) ?? [])] },
-    case: entry.case,
-    caseHash: computeCaseKey(entry.case).caseHash,
-  }));
-  const { manifest, problems } = buildCaseManifest({
-    runners: RUNNERS,
-    entries,
-    sources: SOURCES,
-    protocolVersion: PROTOCOL_VERSION,
-    generator: GENERATOR,
-    read: (rel) => readFileSync(join(repoDir, rel), 'utf8'),
-  });
-  const referencedFiles = new Set([
-    ...manifest.sources,
-    ...manifest.runners.map((r) => r.file),
-    ...manifest.scenarios.flatMap((s) => s.dependencies),
-    ...manifest.cases.flatMap((c) => c.dependencies),
-  ]);
-  const missingFiles = [...referencedFiles]
-    .filter((file) => !statSync(join(repoDir, file), { throwIfNoEntry: false })?.isFile())
-    .map((file) => `动态视觉清单引用的文件不存在：${file}`);
-  return { manifest, problems: [...problems, ...missingFiles] };
-}
-
 /** 真实场景登记进注册表（planner 那条路径要用） */
 function realRegistry() {
   const reg = new DynamicVisualRegistry();
@@ -251,6 +142,7 @@ function realRegistry() {
   reg.registerAdapter(labAdapterStub('lab.accessory', ['human'], ['walk', 'run', 'skip'], ['anchors', 'pose', 'state', 'layers']));
   reg.registerAdapter(labAdapterStub(MARKET_LIFE_ADAPTER, ['human'], ['push_cart_through_entry'], ['collision', 'state'], 'scene'));
   reg.registerAdapter(labAdapterStub(KITCHEN_HANDS_ADAPTER, ['human'], ['cut', 'pour', 'stir', 'fridge', 'crack', 'scoop'], ['state'], 'scene', ['transition']));
+  reg.registerAdapter(labAdapterStub(PLAN74_ACTIONS_ADAPTER, ['human'], [...PLAN74_ACTION_IDS], ['state'], 'scene', ['transition']));
   reg.registerScenario(buildDoc57PetsScenario());
   reg.registerScenario(buildDoc57PetsScenario({ extendedDetectors: true }));
   reg.registerScenario(buildDoc57PetContinuousScenario());
@@ -263,6 +155,7 @@ function realRegistry() {
   reg.registerScenario(MARKET_LIFE_SCENARIO);
   reg.registerScenario(KITCHEN_HANDS_SCENARIO);
   reg.registerScenario(KITCHEN_CONTACT_SCENARIO);
+  reg.registerScenario(PLAN74_ACTIONS_SCENARIO);
   return reg;
 }
 
@@ -299,7 +192,7 @@ function labAdapterStub(
   } as unknown as ScenarioAdapter;
 }
 
-/** 真实场景（宠物 36 + 扩展 36 + 连续 4 + 宠物行为 35 + 实际路径 64 + 服饰 384 + 服饰连续 120 + 服饰浏览器 384 + 持物 / 分层 / 背包 28 + 超市 1 + 厨房 96 = 1188） */
+/** 真实场景（宠物 36 + 扩展 36 + 连续 4 + 宠物行为 35 + 实际路径 64 + 服饰 432 + 服饰连续 192 + 服饰浏览器 432 + 持物 / 分层 / 背包 28 + 超市 1 + 厨房 96 + 74 小镇动作 11 = 1367） */
 const REAL_SCENARIOS: readonly ScenarioDef[] = [
   buildDoc57PetsScenario(),
   buildDoc57PetsScenario({ extendedDetectors: true }),
@@ -312,6 +205,7 @@ const REAL_SCENARIOS: readonly ScenarioDef[] = [
   buildDoc55AccessoriesLabScenario(),
   MARKET_LIFE_SCENARIO,
   KITCHEN_HANDS_SCENARIO, KITCHEN_CONTACT_SCENARIO,
+  PLAN74_ACTIONS_SCENARIO,
 ];
 
 // ---------------------------------------------------------------------------
@@ -468,9 +362,9 @@ function expectAgree(registry: DynamicVisualRegistry, manifest: CaseManifest, ch
 // ---------------------------------------------------------------------------
 
 describe('60 号 §8.1 / §8.2: 用例索引 manifest.json', () => {
-  const { manifest, problems } = generate();
+  const { manifest, problems } = generateDynamicVisualManifest(repoDir);
 
-  it('清单从真实场景生成：1188 个 case、每个都有 runner、哈希是 caseKey 的 SHA-256、场景依赖排序、无结构问题', () => {
+  it('清单从真实场景生成：1367 个 case、每个都有 runner、哈希是 caseKey 的 SHA-256、场景依赖排序、无结构问题', () => {
     const PET_SPEC = 'game-client/tests/e2e/home/home.dynamic-visual-pets.spec.ts';
     const PET_ACTION_SPEC = 'game-client/tests/e2e/home/home.dynamic-visual-pet-actions.spec.ts';
     const GARMENT_SPEC = 'game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts';
@@ -480,16 +374,19 @@ describe('60 号 §8.1 / §8.2: 用例索引 manifest.json', () => {
     expect(manifest.schemaVersion).toBe(1);
     expect(manifest.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(manifest.policyVersion).toBe(SELECTION_POLICY);
-    expect(manifest.totals.cases).toBe(1188);
+    expect(manifest.totals.cases).toBe(1367);
     expect(manifest.cases.filter((c) => c.scenario === PET_SCENARIO_ID)).toHaveLength(36);
     expect(manifest.cases.filter((c) => c.scenario === DOC54_PET_ACTIONS_SCENARIO_ID)).toHaveLength(35);
     expect(manifest.cases.filter((c) => c.scenario === PET_EXTENDED_SCENARIO_ID)).toHaveLength(36);
     expect(manifest.cases.filter((c) => c.scenario === PET_CONTINUOUS_SCENARIO_ID)).toHaveLength(4);
     expect(manifest.cases.filter((c) => c.scenario === DOC57_TRACES_SCENARIO_ID)).toHaveLength(64);
-    expect(manifest.cases.filter((c) => c.scenario === GARMENT_SCENARIO_ID)).toHaveLength(384);
-    expect(manifest.cases.filter((c) => c.scenario === GARMENT_CONTINUOUS_SCENARIO_ID)).toHaveLength(120);
-    expect(manifest.cases.filter((c) => c.scenario === GARMENT_LAB_SCENARIO_ID)).toHaveLength(384);
-    for (const { id } of RELAXED_PANTS_OUTFITS) {
+    expect(manifest.cases.filter((c) => c.scenario === GARMENT_SCENARIO_ID)).toHaveLength(432);
+    expect(manifest.cases.filter((c) => c.scenario === GARMENT_CONTINUOUS_SCENARIO_ID)).toHaveLength(192);
+    expect(manifest.cases.filter((c) => c.scenario === GARMENT_LAB_SCENARIO_ID)).toHaveLength(432);
+    expect(CONTINUOUS_OUTFIT_IDS).toEqual([
+      'jacket-tee', ...RELAXED_PANTS_OUTFITS.map((o) => o.id), 'hoodie-shorts-basket', 'cardigan-wide-boots', 'sweater-kilt',
+    ]);
+    for (const id of CONTINUOUS_OUTFIT_IDS) {
       for (const scenario of [GARMENT_SCENARIO_ID, GARMENT_LAB_SCENARIO_ID, GARMENT_CONTINUOUS_SCENARIO_ID]) {
         expect(manifest.cases.filter((c) => c.scenario === scenario && c.caseId.includes(`.${id}.`)), `${id} / ${scenario}`).toHaveLength(24);
       }
@@ -500,7 +397,7 @@ describe('60 号 §8.1 / §8.2: 用例索引 manifest.json', () => {
       expect(new Set(scenario.cases.map(c => c.parameters.stepId)).size).toBe(4);
     }
     expect(manifest.scenarios.map((s) => s.id).sort()).toEqual(
-      [KITCHEN_HANDS_SCENARIO.id, KITCHEN_CONTACT_SCENARIO.id, MARKET_LIFE_SCENARIO.id, ACCESSORY_LAB_SCENARIO_ID, DOC54_PET_ACTIONS_SCENARIO_ID, DOC57_TRACES_SCENARIO_ID, GARMENT_CONTINUOUS_SCENARIO_ID, GARMENT_LAB_SCENARIO_ID, GARMENT_SCENARIO_ID, PET_CONTINUOUS_SCENARIO_ID, PET_EXTENDED_SCENARIO_ID, PET_SCENARIO_ID].sort(),
+      [KITCHEN_HANDS_SCENARIO.id, KITCHEN_CONTACT_SCENARIO.id, MARKET_LIFE_SCENARIO.id, ACCESSORY_LAB_SCENARIO_ID, DOC54_PET_ACTIONS_SCENARIO_ID, DOC57_TRACES_SCENARIO_ID, GARMENT_CONTINUOUS_SCENARIO_ID, GARMENT_LAB_SCENARIO_ID, GARMENT_SCENARIO_ID, PET_CONTINUOUS_SCENARIO_ID, PET_EXTENDED_SCENARIO_ID, PET_SCENARIO_ID, PLAN74_ACTIONS_SCENARIO_ID].sort(),
     );
     for (const s of manifest.scenarios) {
       expect(s.dependencies, s.id).toEqual([...s.dependencies].sort());
@@ -519,8 +416,9 @@ describe('60 号 §8.1 / §8.2: 用例索引 manifest.json', () => {
       else if (c.scenario === ACCESSORY_LAB_SCENARIO_ID) expect(c.spec).toBe(ACCESSORY_SPEC);
       else if (c.scenario === MARKET_LIFE_SCENARIO.id) expect(c.spec).toBe(MARKET_LIFE_SPEC);
       else if (c.scenario === KITCHEN_HANDS_SCENARIO.id || c.scenario === KITCHEN_CONTACT_SCENARIO.id) expect(c.spec).toBe(KITCHEN_HANDS_SPEC);
+      else if (c.scenario === PLAN74_ACTIONS_SCENARIO_ID) expect(c.spec).toBe(PLAN74_ACTIONS_SPEC);
       else expect(c.spec).toBeNull();
-      if (c.scenario === PET_CONTINUOUS_SCENARIO_ID || c.scenario === GARMENT_CONTINUOUS_SCENARIO_ID || c.scenario === GARMENT_LAB_SCENARIO_ID || c.scenario === ACCESSORY_LAB_SCENARIO_ID || c.scenario === MARKET_LIFE_SCENARIO.id || c.scenario === KITCHEN_HANDS_SCENARIO.id || c.scenario === KITCHEN_CONTACT_SCENARIO.id) {
+      if (c.scenario === PET_CONTINUOUS_SCENARIO_ID || c.scenario === GARMENT_CONTINUOUS_SCENARIO_ID || c.scenario === GARMENT_LAB_SCENARIO_ID || c.scenario === ACCESSORY_LAB_SCENARIO_ID || c.scenario === MARKET_LIFE_SCENARIO.id || c.scenario === KITCHEN_HANDS_SCENARIO.id || c.scenario === KITCHEN_CONTACT_SCENARIO.id || c.scenario === PLAN74_ACTIONS_SCENARIO_ID) {
         expect(c.unit).toBeUndefined();
       } else {
         const unitRunners = RUNNERS.filter((r) => r.kind === 'unit' && r.scenarios.includes(c.scenario));
@@ -535,8 +433,11 @@ describe('60 号 §8.1 / §8.2: 用例索引 manifest.json', () => {
     expect(petRunner).toMatchObject({ kind: 'e2e', runner: 'lab', scenarios: [PET_EXTENDED_SCENARIO_ID, PET_CONTINUOUS_SCENARIO_ID], shardCount: 3 });
     expect(petRunner?.wholeFile).toBeUndefined();
     const garmentRunner = manifest.runners.find((r) => r.file === GARMENT_SPEC);
-    expect(garmentRunner).toMatchObject({ kind: 'e2e', runner: 'lab', scenarios: [GARMENT_LAB_SCENARIO_ID], shardCount: 8 });
+    expect(garmentRunner).toMatchObject({ kind: 'e2e', runner: 'lab', scenarios: [GARMENT_LAB_SCENARIO_ID], shardCount: 16 });
     expect(garmentRunner?.wholeFile).toBeUndefined();
+    const garmentContRunner = manifest.runners.find((r) => r.file === GARMENT_CONT_SPEC);
+    expect(garmentContRunner).toMatchObject({ kind: 'e2e', runner: 'lab', scenarios: [GARMENT_CONTINUOUS_SCENARIO_ID], shardCount: 32 });
+    expect(garmentContRunner?.wholeFile).toBeUndefined();
     const accessoryRunner = manifest.runners.find((r) => r.file === ACCESSORY_SPEC);
     expect(accessoryRunner).toMatchObject({ kind: 'e2e', runner: 'lab', scenarios: [ACCESSORY_LAB_SCENARIO_ID], shardCount: 4 });
     expect(accessoryRunner?.wholeFile).toBeUndefined();
@@ -553,22 +454,18 @@ describe('60 号 §8.1 / §8.2: 用例索引 manifest.json', () => {
     expect(sourcesDigestOf(SOURCES, readAs((text) => toLf(text).replace(/\n/g, '\r\n'))), '整份 CRLF 的检出').toBe(manifest.sourcesDigest);
     expect(sourcesDigestOf(SOURCES, readAs(toLf)), '整份 LF 的检出').toBe(manifest.sourcesDigest);
     // 生成是确定性的：同样的输入一字不差
-    expect(serializeCaseManifest(generate().manifest)).toBe(serializeCaseManifest(manifest));
+    expect(serializeCaseManifest(generateDynamicVisualManifest(repoDir).manifest)).toBe(serializeCaseManifest(manifest));
   });
 
-  it('提交着的清单没有过期（默认核对；改了场景 / adapter / 协议就重新生成）', () => {
-    expect(existsSync(manifestFile), 'game-client/tests/dynamic-visual/manifest.json 不存在：在 game-client/ 下 UPDATE_DYNAMIC_VISUAL_MANIFEST=1 npx vitest run tests/unit/rendering/dynamicVisualSelection.test.ts').toBe(true);
+  it('提交着的清单没有过期（默认核对；改了场景 / adapter / 协议就用纯 Node 生成器重新生成）', () => {
+    const regenerateCmd = 'node tools/testing/update-baselines.mjs dynamic-manifest';
+    expect(existsSync(manifestFile), `game-client/tests/dynamic-visual/manifest.json 不存在：在仓库根执行 ${regenerateCmd}`).toBe(true);
     // 检出的换行按各台机器的 autocrlf 来（测试服是 CRLF）：按内容比，不按字节比。真正有没有过期看下面 readCaseIndex 的核对
     const committed = toLf(readFileSync(manifestFile, 'utf8'));
-    expect(committed, '提交的清单和生成器现在的输出不一致（改了场景 / adapter / 协议就重新生成）：在 game-client/ 下 UPDATE_DYNAMIC_VISUAL_MANIFEST=1 npx vitest run tests/unit/rendering/dynamicVisualSelection.test.ts').toBe(serializeCaseManifest(manifest));
+    expect(committed, `提交的清单和生成器现在的输出不一致（改了场景 / adapter / 协议就执行 ${regenerateCmd} 重新生成）`).toBe(serializeCaseManifest(manifest));
     const index = readCaseIndex(repoDir);
     expect(index?.stale, index?.problems.join('\n')).toBe(false);
-    expect(index?.manifest?.cases.length).toBe(1188);
-  });
-
-  it.skipIf(!UPDATE)('UPDATE_DYNAMIC_VISUAL_MANIFEST=1：写出 manifest.json @opt-in', () => {
-    expect(problems).toEqual([]);
-    writeFileSync(manifestFile, serializeCaseManifest(manifest), 'utf8');
+    expect(index?.manifest?.cases.length).toBe(1367);
   });
 
   it('协议 / 策略常量和 core/types.ts 相同：selection.mjs 是工具链那份，协议升了它也必须升', () => {
@@ -657,7 +554,7 @@ describe('60 号 §8.1 / U60-05：planner.ts 和 selection.mjs 是同一条规�
     expect(reg.resolveAffectedCases([{ path: GARMENT, status: 'D' }]).deletedDependencies).toEqual([GARMENT]);
   });
 
-  it('真实场景（宠物 36 + 扩展 36 + 连续 4 + 实际路径 64 + 服饰 384 + 服饰浏览器 384 + 持物 / 分层 / 背包 28）：160 组改动，两条路径逐项一致，按场景声明的依赖选对矩阵', () => {
+  it('真实场景（宠物 36 + 扩展 36 + 连续 4 + 实际路径 64 + 服饰 432 + 服饰浏览器 432 + 持物 / 分层 / 背包 28）：160 组改动，两条路径逐项一致，按场景声明的依赖选对矩阵', () => {
     const reg = realRegistry();
     const manifest = manifestOf(REAL_SCENARIOS, RUNNERS);
     const pool = [
@@ -675,24 +572,24 @@ describe('60 号 §8.1 / U60-05：planner.ts 和 selection.mjs 是同一条规�
     expect(pets.outcome).toBe('selected');
     expect(pets.caseIds).toHaveLength(111);
     expect(pets.caseIds.every((id) => id.startsWith('doc57.pet.') || id.startsWith('doc54.pet_action.'))).toBe(true);
-    // 只改服饰渲染：Node 服饰 384 + 服饰连续 120 + 浏览器服饰 384 + 持物 / 分层 / 背包 28 = 916，加厨房双手 96
+    // 只改服饰渲染：Node 服饰 432 + 服饰连续 192 + 浏览器服饰 432 + 持物 / 分层 / 背包 28 = 1084，加厨房双手 96
     const clothing = reg.resolveAffectedCases(['game-client/src/renderers/actor/clothing.ts']);
     expect(clothing.outcome).toBe('selected');
-    expect(clothing.caseIds).toHaveLength(1012);
+    expect(clothing.caseIds).toHaveLength(1180);
     expect(clothing.caseIds.every((id) => id.startsWith('doc55.garment.') || id.startsWith('doc55.garments.continuous.') || id.startsWith('lab.garment.') || id.startsWith('lab.accessory.') || id.startsWith('doc66.kitchen-hands.') || id.startsWith('doc67.kitchen-contact.'))).toBe(true);
-    // 只改人物渲染：1012 个服饰 / 连续 / 持物 / 厨房双手 case 全选（character.ts 是它们的生产依赖）
+    // 只改人物渲染：1180 个服饰 / 连续 / 持物 / 厨房双手 case 全选（character.ts 是它们的生产依赖）
     const character = reg.resolveAffectedCases(['game-client/src/renderers/actor/character.ts']);
     expect(character.outcome).toBe('selected');
-    expect(character.caseIds).toHaveLength(1012);
+    expect(character.caseIds).toHaveLength(1180);
     // 只改房间的碰撞体（trace 场景的场景级依赖）：64 个 trace case 全选，宠物不选
     const room = reg.resolveAffectedCases(['game-client/src/core/home/room.ts']);
     expect(room.outcome).toBe('selected');
     expect(room.caseIds).toHaveLength(64);
     expect(room.matrixSourcesChanged).toEqual(['game-client/src/core/home/room.ts']);
-    // gait.ts 是 trace 场景的场景级依赖（宠物 case 没声明它），服饰 / 连续 / 持物 case 声明了它：64 + 384 + 120 + 384 + 28 = 980，selected 而不是全量
+    // gait.ts 是 trace 场景的场景级依赖（宠物 case 没声明它），服饰 / 连续 / 持物 case 声明了它：64 + 432 + 192 + 432 + 28 = 1148，selected 而不是全量
     const gait = reg.resolveAffectedCases(['game-client/src/core/scene/movement/gait.ts']);
     expect(gait.outcome).toBe('selected');
-    expect(gait.caseIds).toHaveLength(980);
+    expect(gait.caseIds).toHaveLength(1148);
     expect(gait.caseIds.every((id) => /^(?:doc57\.trace\.|doc55\.garment\.|doc55\.garments\.continuous\.|lab\.garment\.|lab\.accessory\.)/.test(id))).toBe(true);
     // 只改持物渲染器 bagArt.ts（持物握点 data-grip-point 的真实来源）：持物 / 背包分层的 28 个 case 全选，同时标记矩阵源变了
     const bagArt = reg.resolveAffectedCases(['game-client/src/renderers/inventory/bagArt.ts']);
@@ -700,7 +597,7 @@ describe('60 号 §8.1 / U60-05：planner.ts 和 selection.mjs 是同一条规�
     expect(bagArt.caseIds).toHaveLength(28);
     expect(bagArt.caseIds.every((id) => id.startsWith('lab.accessory.'))).toBe(true);
     expect(bagArt.matrixSourcesChanged).toEqual(['game-client/src/renderers/inventory/bagArt.ts']);
-    expect(reg.resolveAffectedCases(['game-client/src/core/scene/clock/worldClock.ts']).caseIds).toHaveLength(1188);
+    expect(reg.resolveAffectedCases(['game-client/src/core/scene/clock/worldClock.ts']).caseIds).toHaveLength(1367);
     // petAi.ts 是 trace 场景的场景级依赖（矩阵生成器的输入）：64 个 trace case 全选
     expect(reg.resolveAffectedCases(['game-client/src/core/actor/petAi.ts']).caseIds).toHaveLength(64);
     // 写错的路径（多了 scene/）没有任何 case 声明：未知生产依赖 → 保守全量
@@ -725,28 +622,29 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
     // 只改服饰渲染：带上服饰、持物分层及厨房双手 runner
     const garments = planDynamicRunners(resolveDynamicSelection(['game-client/src/renderers/actor/clothing.ts'], manifest), manifest);
     expect(garments.runners.filter((r) => r.count > 0).map((r) => [r.file, r.count])).toEqual([
-      ['game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts', 384],
-      ['game-client/tests/e2e/home/home.dynamic-visual-garments-continuous.spec.ts', 120],
+      ['game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts', 432],
+      ['game-client/tests/e2e/home/home.dynamic-visual-garments-continuous.spec.ts', 192],
       ['game-client/tests/e2e/home/home.dynamic-visual-accessories.spec.ts', 28],
       [KITCHEN_HANDS_SPEC, 96],
-      ['game-client/tests/unit/rendering/doc55Garments.test.ts', 384],
+      ['game-client/tests/unit/rendering/doc55Garments.test.ts', 432],
     ]);
     // worldClock.ts 是公共生产模块、没有任何 case 声明它 → 保守全量：所有按 case 选择的 runner 都带上
     expect(resolveDynamicSelection(['game-client/src/core/scene/clock/worldClock.ts'], manifest).reason).toBe('shared-dependency:game-client/src/core/scene/clock/worldClock.ts');
     const full = planDynamicRunners(resolveDynamicSelection(['game-client/src/core/scene/clock/worldClock.ts'], manifest), manifest);
     expect(full.runners.filter((r) => r.count > 0).map((r) => [r.file, r.count])).toEqual([
-      ['game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts', 384],
-      ['game-client/tests/e2e/home/home.dynamic-visual-garments-continuous.spec.ts', 120],
+      ['game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts', 432],
+      ['game-client/tests/e2e/home/home.dynamic-visual-garments-continuous.spec.ts', 192],
       ['game-client/tests/e2e/home/home.dynamic-visual-accessories.spec.ts', 28],
       ['game-client/tests/e2e/home/home.dynamic-visual-pets.spec.ts', 40],
       ['game-client/tests/e2e/home/home.dynamic-visual-pet-actions.spec.ts', 35],
       [MARKET_LIFE_SPEC, 1],
       [KITCHEN_HANDS_SPEC, 96],
+      [PLAN74_ACTIONS_SPEC, 11],
       ['game-client/tests/unit/actor/doc54AnimalGait.test.ts', 35],
       ['game-client/tests/unit/rendering/dynamicVisualPets.test.ts', 36],
       ['game-client/tests/unit/core/doc57PetExtendedDetectors.test.ts', 36],
       ['game-client/tests/unit/rendering/dynamicVisualTraces.test.ts', 64],
-      ['game-client/tests/unit/rendering/doc55Garments.test.ts', 384],
+      ['game-client/tests/unit/rendering/doc55Garments.test.ts', 432],
     ]);
     const docs = planDynamicRunners(resolveDynamicSelection(['docs/a.md', 'tools/x.mjs'], manifest), manifest);
     expect(docs.runners.every((r) => r.count === 0)).toBe(true);
@@ -770,20 +668,20 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
     expect(written.runners[petSpec]).toMatchObject({ runner: 'lab', shardCount: 3, cases: pet.cases, shards: pet.shards, inputFingerprint: 'fp' });
   });
 
-  it('服饰浏览器 384 案切 8 片（48×8）、服饰连续 120 案切 20 片（6×20）、持物 28 案切 4 片（7×4）、厨房双手 96 案切 12 片（8×12），并集 = 计划；写进计划文件带分片', () => {
+  it('服饰固定相位、连续回放、持物和厨房双手按容量分片，分片并集等于计划，写入计划文件后保持一致', () => {
     const garmentSpec = 'game-client/tests/e2e/home/home.dynamic-visual-garments.spec.ts';
     const garmentContSpec = 'game-client/tests/e2e/home/home.dynamic-visual-garments-continuous.spec.ts';
     const accessorySpec = 'game-client/tests/e2e/home/home.dynamic-visual-accessories.spec.ts';
     const clothing = resolveDynamicSelection(['game-client/src/renderers/actor/clothing.ts'], manifest);
     const plan = planDynamicRunners(clothing, manifest);
     const garment = plan.runners.find((r) => r.file === garmentSpec)!;
-    expect(garment).toMatchObject({ kind: 'e2e', runner: 'lab', wholeFile: false, count: 384, shardCount: 8 });
-    expect(garment.shards.map((s) => s.length)).toEqual([48, 48, 48, 48, 48, 48, 48, 48]);
-    expect(shardCoverage(garment.cases, garment.shards)).toEqual([]);
     const garmentCont = plan.runners.find((r) => r.file === garmentContSpec)!;
-    expect(garmentCont).toMatchObject({ kind: 'e2e', runner: 'lab', wholeFile: false, count: 120, shardCount: 20 });
-    expect(garmentCont.shards.map((s) => s.length)).toEqual(Array.from({ length: 20 }, () => 6));
-    expect(shardCoverage(garmentCont.cases, garmentCont.shards)).toEqual([]);
+    for (const [runner, count, capacity] of [[garment, 432, 27], [garmentCont, 192, 6]] as const) {
+      const shardCount = Math.ceil(count / capacity);
+      expect(runner).toMatchObject({ kind: 'e2e', runner: 'lab', wholeFile: false, count, shardCount });
+      expect(runner.shards.map((s) => s.length)).toEqual(Array.from({ length: shardCount }, () => capacity));
+      expect(shardCoverage(runner.cases, runner.shards)).toEqual([]);
+    }
     const accessory = plan.runners.find((r) => r.file === accessorySpec)!;
     expect(accessory).toMatchObject({ kind: 'e2e', runner: 'lab', wholeFile: false, count: 28, shardCount: 4 });
     expect(accessory.shards.map((s) => s.length)).toEqual([7, 7, 7, 7]);
@@ -797,8 +695,8 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
       runners: plan.runners.map((r) => ({ ...r, inputFingerprint: 'fp' })),
     });
     expect(Object.keys(written.runners).sort()).toEqual([accessorySpec, garmentContSpec, garmentSpec, KITCHEN_HANDS_SPEC].sort());
-    expect(written.runners[garmentSpec]).toMatchObject({ runner: 'lab', shardCount: 8, cases: garment.cases, shards: garment.shards, inputFingerprint: 'fp' });
-    expect(written.runners[garmentContSpec]).toMatchObject({ runner: 'lab', shardCount: 20, cases: garmentCont.cases, shards: garmentCont.shards, inputFingerprint: 'fp' });
+    expect(written.runners[garmentSpec]).toMatchObject({ runner: 'lab', shardCount: garment.shardCount, cases: garment.cases, shards: garment.shards, inputFingerprint: 'fp' });
+    expect(written.runners[garmentContSpec]).toMatchObject({ runner: 'lab', shardCount: garmentCont.shardCount, cases: garmentCont.cases, shards: garmentCont.shards, inputFingerprint: 'fp' });
     expect(written.runners[accessorySpec]).toMatchObject({ runner: 'lab', shardCount: 4, cases: accessory.cases, shards: accessory.shards, inputFingerprint: 'fp' });
     expect(written.runners[KITCHEN_HANDS_SPEC]).toMatchObject({ runner: 'scene', shardCount: 12, cases: kitchen.cases, shards: kitchen.shards, inputFingerprint: 'fp' });
     // 只改 bagArt.ts（持物握点）：只命中持物分层这 8 个 case 的 runner，服饰矩阵一个不选
@@ -807,7 +705,7 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
     // 只改服饰场景生成器 / 持物场景生成器：命中对应矩阵全部 case，且矩阵源变了
     const garmentSource = resolveDynamicSelection(['game-client/tests/dynamic-visual/scenarios/doc55GarmentsLab.ts'], manifest);
     expect(garmentSource.outcome).toBe('selected');
-    expect(garmentSource.caseIds).toHaveLength(384);
+    expect(garmentSource.caseIds).toHaveLength(432);
     expect(garmentSource.matrixSourcesChanged).toEqual(['game-client/tests/dynamic-visual/scenarios/doc55GarmentsLab.ts']);
     const accessorySource = resolveDynamicSelection(['game-client/tests/dynamic-visual/scenarios/doc55AccessoriesLab.ts'], manifest);
     expect(accessorySource.outcome).toBe('selected');
@@ -948,7 +846,7 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
     expect(safeGitignore).toMatchObject({ outcome: 'non-input', reason: 'non-input-only', fullFallback: false });
     expect(safeGitignore.caseIds).toHaveLength(0);
 
-    // 3b. .gitignore 影响测试/生产/资源（如 *.mp3 / tests/ / !反选 / 删除）→ 全矩阵 1188
+    // 3b. .gitignore 影响测试/生产/资源（如 *.mp3 / tests/ / !反选 / 删除）→ 全矩阵 1367
     const impactingGitignore = resolveDynamicSelection([
       { path: 'game-client/.gitignore', status: 'M', changedPatterns: ['*.mp3', 'tests/'] },
     ], manifest);
@@ -957,31 +855,31 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
       reason: 'build-or-config:game-client/.gitignore',
       fullFallback: true,
     });
-    expect(impactingGitignore.caseIds).toHaveLength(1188);
+    expect(impactingGitignore.caseIds).toHaveLength(1367);
 
-    // 4. actorGaitRig.ts 变化 → 精准命中 1027 case（872 + 35 宠物行为 + 120 服饰连续）
+    // 4. actorGaitRig.ts 变化 → 精准命中 1195 case（968 + 35 宠物行为 + 192 服饰连续）
     const actorRig = resolveDynamicSelection(['game-client/src/ui/scene/actor/actorGaitRig.ts'], manifest);
     expect(actorRig).toMatchObject({ outcome: 'selected', reason: 'dependency-matched', fullFallback: false });
-    expect(actorRig.caseIds).toHaveLength(1027);
+    expect(actorRig.caseIds).toHaveLength(1195);
 
-    // 5. clothing.ts 变化 → 精准命中 1012 case
+    // 5. clothing.ts 变化 → 精准命中 1180 case
     const clothing = resolveDynamicSelection(['game-client/src/renderers/actor/clothing.ts'], manifest);
     expect(clothing).toMatchObject({ outcome: 'selected', reason: 'dependency-matched', fullFallback: false });
-    expect(clothing.caseIds).toHaveLength(1012);
+    expect(clothing.caseIds).toHaveLength(1180);
 
     // 6. bagArt.ts 变化 → 精准命中 28 case
     const bagArt = resolveDynamicSelection(['game-client/src/renderers/inventory/bagArt.ts'], manifest);
     expect(bagArt).toMatchObject({ outcome: 'selected', reason: 'dependency-matched', fullFallback: false });
     expect(bagArt.caseIds).toHaveLength(28);
 
-    // 7. 未知生产文件变化 → 保守全矩阵 1188 case
+    // 7. 未知生产文件变化 → 保守全矩阵 1367 case
     const unknownProd = resolveDynamicSelection(['game-client/src/scenes/newUnknownExperimental.ts'], manifest);
     expect(unknownProd).toMatchObject({
       outcome: 'full-matrix',
       reason: 'unknown-production-dependency:game-client/src/scenes/newUnknownExperimental.ts',
       fullFallback: true,
     });
-    expect(unknownProd.caseIds).toHaveLength(1188);
+    expect(unknownProd.caseIds).toHaveLength(1367);
 
     // 8a. 多路径混合（无关临时文件 + 文档 + 安全 gitignore + bagArt）→ 仍只选 bagArt 的 28 case
     const mixedScoped = resolveDynamicSelection([
@@ -993,7 +891,7 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
     expect(mixedScoped).toMatchObject({ outcome: 'selected', reason: 'dependency-matched', fullFallback: false });
     expect(mixedScoped.caseIds).toHaveLength(28);
 
-    // 8b. 多路径混合含未知生产文件 → 保守回退 1188 case
+    // 8b. 多路径混合含未知生产文件 → 保守回退 1367 case
     const mixedFallback = resolveDynamicSelection([
       '.workbuddy/memory/2026-12-15.md',
       'game-client/src/scenes/newUnknownExperimental.ts',
@@ -1003,6 +901,6 @@ describe('60 号 §8.2 / U60-06：选择落到 runner、分片、证据键', () 
       reason: 'unknown-production-dependency:game-client/src/scenes/newUnknownExperimental.ts',
       fullFallback: true,
     });
-    expect(mixedFallback.caseIds).toHaveLength(1188);
+    expect(mixedFallback.caseIds).toHaveLength(1367);
   });
 });

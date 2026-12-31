@@ -5,9 +5,7 @@ import { hasBothHandsFree, physicalOfSave, type EquipmentSlot } from '../../core
 import { makeId, Rng } from '../../core/rng';
 import type { BoutiqueStation } from '../../core/scene/boutique/boutiqueMap';
 import { boutiqueWindowLooks, WINDOW_LOOK_NAMES } from '../../core/scene/boutique/windowLooks';
-import { ActorMotionController } from '../../core/scene/movement/actorMotion';
 import { humanFootprintKindOf } from '../../core/scene/movement/footsteps';
-import { ACTOR_JOG_SPEED, ACTOR_WALK_SPEED } from '../../core/scene/navigation/spatialAnchors';
 import type { Expression, FacingDir, ItemDef, Pose } from '../../core/types';
 import { renderCharacter4DirInner } from '../../renderers/actor/character';
 import { renderPetSVG } from '../../renderers/actor/pets';
@@ -18,6 +16,7 @@ import { openOutfitPresetsModal } from '../../ui/actor/outfitPresets';
 import { candyBtn, motionOn, openModal, showSuccessToast, toast } from '../../ui/feedback';
 import { nearestWorkbenchTarget } from '../../ui/interaction/workbenchPointer';
 import { ActorGaitRig } from '../../ui/scene/actor/actorGaitRig';
+import { HumanPreviewMotion } from '../../ui/scene/movement/previewMotion';
 import { fittingBench } from './fittingBench';
 import { fittingSteps } from './fittingSteps';
 import { owns, type Shopping } from './shopping';
@@ -40,8 +39,8 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
   let direction=0, expression:Expression='smile', pose:Pose='stand';
   let hugging=false;
   let cycle: 'walk'|'run'|'twirl'|undefined;
-  let began=0, travel=0, selected:ItemDef|undefined;
-  let rig:ActorGaitRig|undefined, controller=new ActorMotionController();
+  let began=0, selected:ItemDef|undefined;
+  let rig:ActorGaitRig|undefined, preview:HumanPreviewMotion;
   let sort='any';
   const model=h('button',{class:'btq-reflection',type:'button','data-grab':'mirror','aria-label':'Mirror 试衣镜'});
   const mirror=h('div',{class:'btq-mirror'},model);
@@ -63,10 +62,8 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
       if (turn!==direction) setFacing(turn);
       return;
     }
-    travel+=dt*(cycle==='walk'?ACTOR_WALK_SPEED:ACTOR_JOG_SPEED)/1000;
-    controller.advance({key:'fitting',kind:gaitFeet,moving:true,visible:true,surface:'indoor_tile',
-      gait:cycle,x:travel,y:0},ui.clock);
-    rig.apply(controller.state,directions[direction]);
+    const facing=directions[direction];
+    rig.apply(preview.advance(cycle,facing,gaitFeet,dt),facing);
   }));
   function setFacing(index:number) {
     direction=(index+4)%4;
@@ -74,16 +71,17 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
     const svg=model.querySelector('svg');
     svg?.setAttribute('data-facing',directions[direction]);
     svg?.querySelector('.char-flip')?.setAttribute('transform',direction===3?'translate(320 0) scale(-1 1)':'translate(0 0)');
+    if (cycle!=='walk' && cycle!=='run') rig?.apply(null,directions[direction]);
   }
   function paint() {
     const look=trial.look;
     const art=renderCharacter4DirInner(look,game.content,{pose,expression,equippedBags:shop.previewEquipment(),
       ...(hugging?{gesture:'hug_teddy' as const,heldPet:{...game.s.pet,accessory:trial.petAccessory??game.s.pet.accessory}}:{})});
+    preview=new HumanPreviewMotion('fitting','indoor_tile');
     const svg=svgNode(`<svg viewBox="0 0 320 400" class="character-svg room-character">
-      <g class="char-flip"><g class="char-anim"><g data-actor-scale=".33">${art}</g></g></g></svg>`);
+      <g class="char-flip"><g class="char-anim"><g data-actor-scale="${preview.scale}">${art}</g></g></g></svg>`);
     mount(model,svg);
     rig=new ActorGaitRig(svg);
-    controller=new ActorMotionController();
     gaitFeet=footKind();
     setFacing(direction);
     const missing=trial.missing;
@@ -100,7 +98,7 @@ export function openFitting(ctx:BoutiqueContext,shop:Shopping,options:FittingOpt
     expression=kind==='wink'?'wink':'happy';
     paint();
     if (kind==='walk'||kind==='run'||kind==='twirl') {
-      began=ui.clock;travel=0;cycle=kind;
+      began=ui.clock;cycle=kind;
       if (!motionOn()) {setFacing(kind==='twirl'?2:1);cycle=undefined;}
     } else motion.serve(model);
     game.speakActionSpeech(kind==='twirl'?'boutique-actions-turn-2':'boutique-actions-pose-1');

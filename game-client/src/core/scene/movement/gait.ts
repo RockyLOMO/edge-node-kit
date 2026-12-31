@@ -15,8 +15,8 @@
  *
  * 表里的数值是 49 号的调参基线，可以在正常视口里实测后调整；长度是世界单位，角度是度。
  */
-import { REST,projectArm,type ArmAngles,type ArmSolution } from './upperLimb';
-import { FRONT_BACK_SAGITTAL_SCALE, project25dArmDepthY } from './biomechanics';
+import { REST,projectArm,standRest,type ArmAngles,type ArmSolution } from './upperLimb';
+import { project25dArmDepthY } from './biomechanics';
 import type { BodyType, FacingDir } from '../../types';
 
 export type GaitKind = 'walk' | 'run' | 'skip';
@@ -64,44 +64,6 @@ export const GAIT_SPECS: Readonly<Record<GaitKind, GaitSpec>> = {
 };
 
 /**
- * 人物按移动方向的屏幕有效步距（世界单位，每落脚一步）：水平与垂直各一档，斜向连续插值。
- * GAIT_SPECS 里的基准步距 25 / 44 原样保留（宠物、自定义 profile、默认 / 跳跃、Motion Lab 基线不读这张表）；
- * 人物在场景里实际走 / 跑时由 ActorMotionController 按这一段位移的方向取有效步距，
- * 相位推进、落脚事件、IK 脚掌轨迹（state.spec）都读同一个数。人物位移速度不受影响。
- */
-export const HUMAN_DIRECTIONAL_STRIDE = {
-  walk: { horizontal: 26, vertical: 24 },
-  run: { horizontal: 48, vertical: 40 },
-} as const;
-
-/**
- * 人物某一方向的屏幕有效步距：纯水平 = horizontal、纯垂直 = vertical，
- * 斜向用单位方向向量的水平分量 |dx| / hypot(dx, dy) 在两者间线性连续插值（0 垂直、1 水平）。
- * 非人物步态（skip）或零位移返回 GAIT_SPECS[kind] 的基准 stride（walk 25 / run 44）。
- */
-export function directionalHumanStride(kind: GaitKind, dx: number, dy: number): number {
-  const base = GAIT_SPECS[kind].stride;
-  if (kind !== 'walk' && kind !== 'run') return base;
-  const len = Math.hypot(dx, dy);
-  if (!(len > 1e-9)) return base;
-  const range = HUMAN_DIRECTIONAL_STRIDE[kind];
-  const horizontal = Math.abs(dx) / len;
-  return range.vertical + (range.horizontal - range.vertical) * horizontal;
-}
-
-/**
- * 把方向有效步距写进一份步态规格（供 solveGaitFrame / legTransforms / footOffset 等 IK 与落脚数学使用）：
- * 返回新对象，不改传入的 base；skip / 零位移原样返回 base。前端拿 state.spec（控制器每段已写好）或
- * 自己调 directionalHumanStride / 本函数，就能让 IK 与相位、落脚用同一个有效步距。
- */
-export function gaitSpecForDirection(kind: GaitKind, dx: number, dy: number, base: GaitSpec = GAIT_SPECS[kind]): GaitSpec {
-  if (kind !== 'walk' && kind !== 'run') return base;
-  if (!(Math.hypot(dx, dy) > 1e-9)) return base;
-  const stride = directionalHumanStride(kind, dx, dy);
-  return stride === base.stride ? base : { ...base, stride };
-}
-
-/**
  * 侧面（profile）投影下跑步摆臂的收敛比例：肩部弧线（armSwing）收 11%、后摆（backSwing）收 8%；屈肘与时序不变。
  * 66 号：人物方向有效步距把水平跑步步长从 44 加到 48，侧视下全幅摆臂显得过头，所以侧面按跑步权重收一点。
  */
@@ -122,8 +84,8 @@ export function armSpecForView(base: GaitSpec, view: GaitView, runWeight: number
   };
 }
 
-/** 起步 / 停步时步态画面的渐变时长（毫秒） */
-export const GAIT_BLEND_MS = 120;
+/** 起步 / 停步时步态画面的渐变时长（毫秒）：60fps 下恰 8 帧平滑渐入 / 渐出 */
+export const GAIT_BLEND_MS = 128;
 
 /** 「减少动态效果」时的画面幅度：只降低摆幅，不改相位、速度和脚印 */
 export const REDUCED_MOTION_GAIT_SCALE = 0.4;
@@ -147,26 +109,6 @@ export function gaitViewOf(facing: FacingDir): GaitView {
 export function footCyclePhase(spec: GaitSpec, cyclePhase: number, limb: GaitLimb): number {
   const q = cyclePhase - spec.contactAt * 0.5 - (limb === 0 ? 0.5 : 0) + 1e-9;
   return q - Math.floor(q);
-}
-
-export interface FootOffset {
-  /** 相对髋的前后位移（世界单位，正 = 向前） */
-  readonly forward: number;
-  /** 相对髋的抬脚高度（世界单位） */
-  readonly lift: number;
-}
-
-/** 支撑脚线性后移（在世界里不动）；摆动脚从髋后摆到髋前，两端速度为零，并画一条抬脚弧线 */
-export function footOffset(spec: GaitSpec, q: number): FootOffset {
-  // 一个周期两步：支撑相里身体前进的距离
-  const stanceDist = spec.stride * 2 * spec.stance;
-  const ahead = stanceDist * spec.brake;
-  if (q < spec.stance) return { forward: ahead - stanceDist * (q / spec.stance), lift: 0 };
-  const t = (q - spec.stance) / (1 - spec.stance);
-  return {
-    forward: -(stanceDist - ahead) + stanceDist * (t - Math.sin(2 * Math.PI * t) / (2 * Math.PI)),
-    lift: spec.lift * Math.pow(Math.max(0, Math.sin(Math.PI * t)), 1.3),
-  };
 }
 
 /** 髋部相对静止位置的起伏（世界单位，正 = 抬高）：走 / 跑在支撑中段最高、落脚时最低；蹦跳为下蹲 → 腾空 → 缓冲 */
@@ -224,138 +166,87 @@ export interface LimbTransforms {
   readonly shin: string;
   readonly ankleTurn?: number;
   readonly ankleScale?: number;
+  /** 沿静止小腿骨轴缩放的倍率，用于连续裤管的横向宽度补偿。 */
+  readonly pantShinScale?: number;
   readonly foot: string;
   /** 当前帧髋部在 .rig-shin 局部坐标系中的位置：连续裤筒在 .rig-shin 内用一条 hip→knee→hem 折线画整腿 */
   readonly pantHipX: number;
   readonly pantHipY: number;
+  /** ankle 枢轴模式下 shin 变换（rotate(to) scale(1,scale) rotate(-from)）的精确角度与倍率，供裤口横边做局部正交补偿 */
+  readonly pantShinAxial?: { readonly fromDeg: number; readonly toDeg: number; readonly scale: number };
 }
 
 /** 脚尖 / 脚跟离脚底中心的距离（画布单位），脚掌绕它们转动 */
-const TOE = 12;
-const HEEL = 10;
-/** 解析时给腿留的一点余量，避免完全绷直时的数值抖动 */
-const REACH_SLACK = 0.35;
-/** 支撑脚在髋正下方时，腿也不能完全绷直 */
-const STANCE_SLACK = 0.8;
-
-/**
- * 走这一步态时髋比静止低多少（画布单位）：落脚和蹬地时脚在髋前方 / 后方最远处，腿正好伸直够得着，
- * 不靠把脚往回收来凑（那会滑步）。正面的静止站姿腿是直的，迈步时髋必须先沉下去一点；
- * 侧面两脚略分开、膝本来就有点弯，几乎不用沉。
- */
-export function hipDropOf(spec: GaitSpec, legLength: number, restHeight: number, pxPerUnit: number): number {
-  const dist = spec.stride * 2 * spec.stance;
-  const span = Math.min(dist * Math.max(spec.brake, 1 - spec.brake) * pxPerUnit, legLength * 0.9);
-  return Math.max(0, restHeight - Math.sqrt(Math.max(0, (legLength-REACH_SLACK)**2-span**2)));
-}
-
-/** 只在偏离 1 时才输出：沿本地纵轴绕 (cx, cy) 缩放 */
 function scaleYAbout(scale: number, cx: number, cy: number): string {
   if (Math.abs(scale - 1) < 0.004) return '';
   return ` translate(${f1(cx)} ${f1(cy)}) scale(1 ${scale.toFixed(3)}) translate(${f1(-cx)} ${f1(-cy)})`;
 }
 
-/**
- * 一条腿从静止姿态变换到步态相位 q 的 transform（按权重 w 渐变，w = 0 时全部为空串 = 静止）。
- * 大腿绕髋转动并随髋起伏，小腿绕膝转动，脚掌相对地面保持平稳；这里只算transform，不碰 DOM。
- */
-export function legTransforms(
+
+/** 沿静止骨轴缩放，再转至目标角度。侧面美术本身已经弯腿，直接沿画布 Y 缩放会把鞋与踝拉开。 */
+function axialTransform(x: number, y: number, tx: number, ty: number, from: number, to: number, scale: number) {
+  return `translate(${tx.toFixed(4)} ${ty.toFixed(4)}) rotate(${to.toFixed(5)}) scale(1 ${scale.toFixed(6)}) rotate(${(-from).toFixed(5)}) translate(${-x} ${-y})`;
+}
+
+/** 由精确关节坐标生成腿 / 小腿 transform 与 .rig-shin 局部髋点。踝点模式下，sole 坐标指踝关节。 */
+export function limbTransformsFromPose(
   r: LegRigRest,
-  spec: GaitSpec,
-  q: number,
-  hipLiftUnits: number,
-  pxPerUnit: number,
-  view: GaitView,
-  w: number,
-  motionScale = 1,
-  pelvisRise?: number,
-  depthProjection = 0,
-  depthPxPerUnit = pxPerUnit,
+  pose: { hipX: number; hipY: number; kneeX: number; kneeY: number; soleX: number; soleY: number },
+  footTurnDeg: number,
+  side: boolean,
+  pivot: 'sole' | 'ankle' = 'sole',
 ): LimbTransforms {
-  if (w <= 0.002) return { thigh: '', shin: '', foot: '', pantHipX: r.hipX, pantHipY: r.hipY };
-  const k0x = r.kneeX - r.hipX;
-  const k0y = r.kneeY - r.hipY;
-  const s0y = r.soleY - r.hipY;
-  const l1 = Math.hypot(k0x, k0y);
-  const l2 = Math.hypot(r.soleX - r.kneeX, r.soleY - r.kneeY);
-  const side = view === 'side';
-  const drop = hipDropOf(spec, l1 + l2, s0y, pxPerUnit) * w;
-  const grounded = footGrounded(spec, q);
-  const off = footOffset(spec, q);
-  const pitch = footPitchOf(spec, q) * w * motionScale;
-  // 矢状面目标（以「起伏后的髋」为原点，x = 向前，y = 向下）：地面固定，髋抬高时目标相对髋下移，摆动再抬起
-  const fwd = off.forward * pxPerUnit * w;
-  // 正 / 背面的 2.5D 景深投影：在矢状面解算之后，按膝、脚各自的前后位移叠成屏幕纵向位移（迈向镜头的脚下沉、后撤的上收）。
-  // 不并入矢状面目标，否则会被腿长够不着时的直线收回吃掉大半。
-  const depthK = side || !depthProjection ? 0 : (view === 'front' ? 1 : -1) * depthProjection * motionScale * w * (depthPxPerUnit / pxPerUnit);
-  // 有脚踩在地上时髋最多升到「腿还留一点弯曲」的高度，支撑脚不会因为腿绷直被拽着走
-  const liftPx = pelvisRise !== undefined ? drop + pelvisRise : grounded ? Math.min(hipLiftUnits * pxPerUnit * w, drop - STANCE_SLACK * w) : hipLiftUnits * pxPerUnit * w;
-  // 髋此刻在静止位置下方 drop − liftPx：支撑脚的目标钉在地面（相对髋要补回这一段），摆动脚的目标跟着髋走
-  let ax = fwd;
-  let ay = s0y - off.lift * motionScale * pxPerUnit * w + liftPx - drop - (grounded ? 0 : Math.max(0,liftPx-drop));
-  if (pitch !== 0) {
-    // 脚掌绕脚尖（脚跟抬起）或脚跟（脚尖翘起）转动后，脚底原点的新位置
-    const arm = pitch > 0 ? TOE : -HEEL;
-    ax += arm - arm * Math.cos(pitch * DEG);
-    ay -= arm * Math.sin(pitch * DEG);
+  const k0x = r.kneeX - r.hipX, k0y = r.kneeY - r.hipY;
+  const s0x = r.soleX - r.kneeX, s0y = r.soleY - r.kneeY;
+  const l1 = Math.hypot(k0x, k0y) || 1;
+  const l2 = Math.hypot(s0x, s0y) || 1;
+  const { hipX, hipY, kneeX, kneeY, soleX, soleY } = pose;
+  const thighAngle = svgAngleOf(kneeX - hipX, kneeY - hipY) - svgAngleOf(k0x, k0y);
+  const shinAngle = svgAngleOf(soleX - kneeX, soleY - kneeY) - svgAngleOf(s0x, s0y);
+  const thighScale = Math.hypot(kneeX - hipX, kneeY - hipY) / l1;
+  const shinScale = Math.hypot(soleX - kneeX, soleY - kneeY) / l2;
+  if (pivot === 'ankle') {
+    const a = svgAngleOf(k0x, k0y), b = svgAngleOf(s0x, s0y);
+    const target = b + shinAngle;
+    const scale = Math.max(1e-4, shinScale);
+    // 将髋点和鞋都逆解回小腿局部空间。鞋掌保持原始尺寸，俯视鞋型由鞋面投影负责。
+    const vx = hipX - kneeX, vy = hipY - kneeY;
+    const cs = Math.cos(target * DEG), sn = Math.sin(target * DEG);
+    const u = vx * cs + vy * sn, v = (vy * cs - vx * sn) / scale;
+    return {
+      thigh: axialTransform(r.hipX, r.hipY, hipX, hipY, a, a + thighAngle, thighScale),
+      shin: axialTransform(r.kneeX, r.kneeY, kneeX, kneeY, b, target, scale),
+      foot: axialTransform(r.soleX, r.soleY, r.soleX, r.soleY, target - (side ? footTurnDeg : 0), b, 1 / scale),
+      pantShinScale: scale,
+      pantShinAxial: { fromDeg: b, toDeg: target, scale },
+      pantHipX: r.kneeX + u * Math.cos(b * DEG) - v * Math.sin(b * DEG),
+      pantHipY: r.kneeY + u * Math.sin(b * DEG) + v * Math.cos(b * DEG),
+    };
   }
-  // 两段解析：膝只向前弯；够不着时沿直线收回（脚掌转角已经补上了蹬地时的长度）
-  const reach = l1 + l2 - REACH_SLACK;
-  const shortest = Math.abs(l1 - l2) + 1;
-  let d = Math.hypot(ax, ay);
-  if (d > reach || d < shortest) {
-    const k = (d > reach ? reach : shortest) / Math.max(d, 1e-6);
-    ax *= k;
-    ay *= k;
-    d *= k;
-  }
-  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
-  const bend = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  const ux = ax / d;
-  const uy = ay / d;
-  // 与静止姿态按权重插值（静止的腿不一定是一条直线，例如侧面两脚略分开）；正 / 背面再叠上各自的景深纵向位移
-  const kx = lerp(k0x, along * ux + bend * uy, w);
-  const ky = lerp(k0y, along * uy - bend * ux, w) + kx * depthK;
-  const sx = lerp(r.soleX - r.hipX, ax, w);
-  // 景深位移不把脚收到膝盖上：小腿至少留住 45% 的长度（侧面没有景深位移，保持原样）
-  const sy = depthK ? Math.max(lerp(s0y, ay, w) + sx * depthK, ky + l2 * 0.45) : lerp(s0y, ay, w);
-  // 投影：侧面 x 跟着前后位移；正 / 背面左右位置不变，膝向前弯只表现为大腿变短、膝抬高
-  const kvx = side ? kx : 0;
-  const k0vx = side ? k0x : 0;
-  const svx = side ? sx : 0;
-  const s0vx = side ? r.soleX - r.hipX : 0;
-  const thighAngle = svgAngleOf(kvx, ky) - svgAngleOf(k0vx, k0y);
-  const shinAngle = svgAngleOf(svx - kvx, sy - ky) - svgAngleOf(s0vx - k0vx, r.soleY - r.kneeY);
-  const thighScale = Math.hypot(kvx, ky) / l1;
-  const shinScale = Math.hypot(svx - kvx, sy - ky) / l2;
-  const kneeX = side ? r.hipX + kx : r.kneeX;
-  const kneeY = r.hipY + drop - liftPx + ky;
-  // 转角不到 0.05° 就不写（正 / 背面的腿只伸缩，不转）
   const turn = (deg: number, cx: number, cy: number): string => {
-    const v = (Math.round(deg*10)/10).toString();
+    const v = (Math.round(deg * 10) / 10).toString();
     return v === '0' || v === '-0' ? '' : ` rotate(${v} ${f1(cx)} ${f1(cy)})`;
   };
-  // 脚掌保持平稳：侧面抵消小腿的转动并加上落地 / 蹬地的转角；正 / 背面脚尖翘起 / 脚跟离地只是前后方向的缩短
-  const foot = side
-    ? turn(pitch - shinAngle, r.soleX, r.soleY).trim()
-    : scaleYAbout(Math.cos(pitch * DEG) / Math.max(.01,shinScale),r.soleX,r.soleY).trim();
-  // 把画布里的「膝 → 当前髋」向量逆变换回 .rig-shin 局部坐标（shin = T * R(shinAngle) * Sy(shinScale)），
-  // 使连续裤筒在 .rig-shin 局部画 hip→knee→hem 折线时，髋点精确落在真实髋位、膝点精确落在真实膝位。
-  const vx = r.hipX - kneeX;
-  const vy = (r.hipY + drop - liftPx) - kneeY;
-  const rad = shinAngle * DEG;
-  const cs = Math.cos(rad);
-  const sn = Math.sin(rad);
-  const lhx = vx * cs + vy * sn;
-  const lhy = -vx * sn + vy * cs;
+  // 正 / 背面脚掌在 .rig-shin 内做轻微倾角补偿（不改变鞋底基准点位置），侧面沿用抵消小腿转角 + 落地 / 蹬地角
+  const foot = side ? turn(footTurnDeg - shinAngle, r.soleX, r.soleY).trim() : turn(footTurnDeg * 0.25 - shinAngle, r.soleX, r.soleY).trim();
+  // 精确反解 T_shin(pantLocal) = (hipX, hipY)：shin = T(knee-r.knee) ∘ R(shinAngle) ∘ Sy(shinScale)
+  const sEmit = Math.abs(shinScale - 1) < 0.004 ? 1 : Number(shinScale.toFixed(3));
+  const rad = (Math.round(shinAngle * 10) / 10) * DEG;
+  const cs = Math.cos(rad), sn = Math.sin(rad);
+  const vx = hipX - kneeX, vy = hipY - kneeY;
+  // 逆旋转后：局部向量 = (ux, uy_scaled)，其中 uy 在 scaleY 里乘过 sEmit
+  const ux = vx * cs + vy * sn;
+  const uyScaled = -vx * sn + vy * cs;
+  const pantHipX = r.kneeX + ux;
+  const pantHipY = r.kneeY + uyScaled / sEmit;
   return {
-    thigh: `translate(0 ${f1(drop - liftPx)})` + turn(thighAngle, r.hipX, r.hipY) + scaleYAbout(thighScale, r.hipX, r.hipY),
+    thigh: `translate(${f1(hipX - r.hipX)} ${f1(hipY - r.hipY)})` + turn(thighAngle, r.hipX, r.hipY) + scaleYAbout(thighScale, r.hipX, r.hipY),
     shin: `translate(${f1(kneeX - r.kneeX)} ${f1(kneeY - r.kneeY)})` + turn(shinAngle, r.kneeX, r.kneeY) + scaleYAbout(shinScale, r.kneeX, r.kneeY),
-    ankleTurn:side?(pitch-shinAngle)*DEG:0,
-    ankleScale:side?1:Math.cos(pitch*DEG)/Math.max(.01,shinScale),
+    ankleTurn: side ? footTurnDeg * DEG : 0,
+    ankleScale: side ? 1 : 1,
     foot,
-    pantHipX: r.kneeX + lhx,
-    pantHipY: r.kneeY + lhy / Math.max(0.05, shinScale),
+    pantHipX,
+    pantHipY,
   };
 }
 
@@ -421,12 +312,12 @@ export function handAngleOf(dirX: number, dirY: number): number {
 
 /**
  * 手臂摆动：drive ∈ [−1, 1] 来自对侧的脚；swing 缩小摆幅（手里拿着东西时），
- * 屈肘角从静止值渐变到当前步态的值。turn 是手掌相对静止姿态的转角。
+ * 屈肘角从静止值渐变到当前步态的值。偏腕站姿用静态掌角计算 turn，直腕时可沿用前臂方向。
  */
-export function armPoseOf(r: ArmRigRest, spec: GaitSpec, drive: number, view: GaitView, w: number, swing = 1, motionScale = 1, elbowDrive = drive, wristDrive = drive*.84, override?:Partial<ArmAngles>): ArmRigPose {
+export function armPoseOf(r: ArmRigRest, spec: GaitSpec, drive: number, view: GaitView, w: number, swing = 1, motionScale = 1, elbowDrive = drive, wristDrive = drive*.84, override?:Partial<ArmAngles>, restHandAngle?: number): ArmRigPose {
   const facing=r.facing??(view==='front'?'down':view==='back'?'up':'right');
   const side=(r.inward===1)===(facing==='down'||facing==='right')?'right':'left';
-  const base=r.rest??REST;
+  const base=r.rest??(override ? REST : standRest(r.body));
   const carrying=Boolean(r.rest);
   const weight=w*motionScale*swing;
   // 平滑非对称肩摆钟摆（消除 drive=0 处的速度折角；步行由大臂整体带动小臂，小臂保持恒定自然微屈）
@@ -436,12 +327,16 @@ export function armPoseOf(r: ArmRigRest, spec: GaitSpec, drive: number, view: Ga
   const run=smooth(Math.max(0,Math.min(1,(spec.minFlex-20)/38)));
   const skip=(1-run)*smooth(Math.max(0,Math.min(1,(spec.elbow-25)/33)));
   const walkBlend=Math.max(0,1-run-skip);
-  const walkAbduction=15.5-8.5*forward;
-  // 步行时小臂相对大臂的姿态固定：肘的屈伸轴和轴向旋转都不随摆动变化，大臂带动小臂整体摆，手掌不会在前后摆之间翻面
-  const walkYaw=18;
-  const walkTwist=22;
-  const runSkipAbduction=7+run*3+skip*2;
-  const runSkipYaw=2+(32*run+21*skip)*forward*(1.5-.5*forward);
+  const fb=view!=='side';
+  // 正 / 背面步行按真实人体自然摆臂（side 保持原式逐位不变；携带物分支不读这几个量也不受影响）：
+  // 后摆收在身侧（abduction ≤ 12.4°，不再大幅外张成翅膀压过前摆），前摆顺自然携物角微向身前内收，
+  // 使正背面左右摆幅收敛到 ~13–14px、与对侧腿形成清晰交叉协调；纵向结合 2.5D 俯视投影保持反相且不拉伸臂长。
+  const walkAbduction = fb ? 8.2 - 4.2 * drive : 15.5 - 8.5 * forward;
+  // 步行时前臂沿自然携物角随前摆轻柔内收，轴向旋角恒定，手掌不会在前后摆之间翻面
+  const walkYaw = fb ? 54 + 18 * drive : 18;
+  const walkTwist = fb ? 52 : 22;
+  const runSkipAbduction=fb?7+run*3+skip*2+1.9475-2.8787*forward-5.7011*drive+.0642*drive*drive:7+run*3+skip*2;
+  const runSkipYaw=fb?2+(32*run+21*skip)*forward*(1.5-.5*forward)+.188-.376*forward-.7932*drive:2+(32*run+21*skip)*forward*(1.5-.5*forward);
   const runSkipTwist=(13+run*44+skip*25)*forward;
   const targetAbduction=walkBlend*walkAbduction+(1-walkBlend)*runSkipAbduction;
   const targetYaw=walkBlend*walkYaw+(1-walkBlend)*runSkipYaw;
@@ -462,7 +357,7 @@ export function armPoseOf(r: ArmRigRest, spec: GaitSpec, drive: number, view: Ga
     yaw:lerp(base.yaw,targetYaw,weight),
     twist:lerp(base.twist,targetTwist,weight),
     wrist:lerp(base.wrist,(spec.wrist??1)*wristDrive,weight),
-    deviation:base.deviation,
+    deviation:lerp(base.deviation,REST.deviation,weight),
     curl:lerp(base.curl,.24+run*.43+skip*.14,weight)
   };
   if(override) Object.assign(angles,override);
@@ -473,7 +368,7 @@ export function armPoseOf(r: ArmRigRest, spec: GaitSpec, drive: number, view: Ga
   const depthWristY=active&&!override?project25dArmDepthY(solution.wrist,view,weight,run):0;
   const ex=active?r.sx+solution.ex:r.ex,ey=active?r.sy+solution.ey+depthElbowY:r.ey;
   const wx=active?r.sx+solution.wx:r.wx,wy=active?r.sy+solution.wy+depthWristY:r.wy;
-  const turn=active?angleDelta(handAngleOf(r.wx-r.ex,r.wy-r.ey),projection.angle):0;
+  const turn=active?angleDelta(restHandAngle??handAngleOf(r.wx-r.ex,r.wy-r.ey),projection.angle):0;
   return {solution,projection,d:elbowRounded(r.sx,r.sy,ex,ey,wx,wy),ex,ey,wx,wy,swing:swingDeg*weight,turn};
 }
 
@@ -489,11 +384,6 @@ export interface GaitFrameInput {
   readonly facing: FacingDir;
   readonly pxPerUnit: number;
   readonly motionScale: number;
-  /**
-   * 正 / 背面 2.5D 景深投影系数（默认 0 = 纯正交几何，实景 rig 传入 FRONT_BACK_FOOT_DEPTH_SIN）。
-   * 大于 0 时正 / 背面的矢状面按 FRONT_BACK_SAGITTAL_SCALE 折算前后位移，其余以屏幕纵向位移补在解算之后。
-   */
-  readonly depthProjection?: number;
 }
 
 export interface GaitLegs {
@@ -509,56 +399,3 @@ export interface GaitFrame {
   /** 这一帧髋相对静止位置升高了多少（画布单位，负 = 下沉） */
   readonly hipRise: number;
 }
-
-/**
- * 解算一帧：两条腿 + 躯干（世界单位 → 画布单位的比例由调用方给出）。
- * 有脚踩在地上时髋最多升到「腿还留一点弯曲」的高度，支撑脚才不会因为腿绷直被拽着走。
- */
-export function solveGaitFrame(input: GaitFrameInput, legs: GaitLegs): GaitFrame {
-  const spec = input.spec ?? GAIT_SPECS[input.kind];
-  const view = gaitViewOf(input.facing);
-  const w = input.blend;
-  const qa = footCyclePhase(spec, input.phase, 0);
-  const qb = footCyclePhase(spec, input.phase, 1);
-  // Intersect both legs' reach before solving either knee. Swing feet clear the ground
-  // even when the pelvis has to sink at double support.
-  const depth = input.depthProjection ?? 0;
-  // 正 / 背面带景深投影时，矢状面只按 FRONT_BACK_SAGITTAL_SCALE 折算前后位移（髋不必为了够到前方的脚大幅下沉）
-  const px = view === 'side' || !depth ? input.pxPerUnit : input.pxPerUnit * FRONT_BACK_SAGITTAL_SCALE;
-  const limit = (leg: LegRigRest, q: number) => {
-    if (!footGrounded(spec,q)) return Infinity;
-    const pitch = footPitchOf(spec,q)*input.motionScale*DEG;
-    const pivot = pitch>0 ? TOE : -HEEL;
-    const x = footOffset(spec,q).forward*px + pivot*(1-Math.cos(pitch));
-    const reach = legLengthOf(leg)-REACH_SLACK;
-    return Math.sqrt(Math.max(0,reach*reach-x*x)) + pivot*Math.sin(pitch) - (leg.soleY-leg.hipY);
-  };
-  const lift = hipLiftOf(spec,input.phase)*input.motionScale;
-  // Begin lowering the pelvis before double support. A hard reach clamp alone produces
-  // a sharp down-up pulse on every heel strike, especially on short legs.
-  const landing = Math.min(limit(legs.a,0),limit(legs.b,0),0);
-  const target = input.kind==='walk' ? landing + lift*px :
-    input.kind==='run' ? landing + (spec.bob ? lift/spec.bob : 0)*(3*input.motionScale-landing) : lift*px;
-  // Anticipate the next landing so the hips never snap down on contact.
-  const bound = (leg: LegRigRest, q: number) => {
-    if (q<spec.stance) return limit(leg,q);
-    const t = (q-spec.stance)/(1-spec.stance);
-    const edge = t<.5 ? limit(leg,spec.stance-1e-8) : limit(leg,0);
-    return lerp(edge,Math.max(target,0),smooth(Math.min(1,Math.min(t,1-t)*(input.kind==='walk'?6:12))));
-  };
-  const rise = Math.min(target,bound(legs.a,qa),bound(legs.b,qb))*w;
-  const pitchBreath = view === 'side' && spec.lean > 0
-    ? Math.sin(4 * Math.PI * (input.phase - 0.14)) * (input.kind === 'walk' ? 0.9 : input.kind === 'run' ? 1.8 : 1.2)
-    : 0;
-  return {
-    view,
-    torso: (view==='side' ? '' : `translate(${f1(Math.sin(input.phase*2*Math.PI)*w*input.motionScale*(spec.sway??1.4))} 0) `) + torsoTransform(rise, spec.lean + pitchBreath, view, w * input.motionScale, legs.a.hipX, legs.a.hipY),
-    legs: [
-      legTransforms(legs.a, spec, qa, lift, px, view, w, input.motionScale, rise, depth, input.pxPerUnit),
-      legTransforms(legs.b, spec, qb, lift, px, view, w, input.motionScale, rise, depth, input.pxPerUnit),
-    ],
-    hipRise: rise,
-  };
-}
-
-const legLengthOf = (r: LegRigRest): number => Math.hypot(r.kneeX - r.hipX, r.kneeY - r.hipY) + Math.hypot(r.soleX - r.kneeX, r.soleY - r.kneeY);

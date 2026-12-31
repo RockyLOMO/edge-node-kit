@@ -19,6 +19,12 @@ export interface PantGeomSpec {
   readonly hemPathT: number;
   /** 裤筒宽度（fill 描边宽度） */
   readonly width: number;
+  /** 裤片外轮廓顶端（大腿根）宽度，缺省等于 width */
+  readonly topWidth?: number;
+  /** 裤片外轮廓裤脚平口宽度，缺省等于 width */
+  readonly hemWidth?: number;
+  /** 当前帧 shin 缩放变换的 from/to/scale（角度制，对应 rotate(to) scale(1,scale) rotate(-from)）；给出后裤口横边在画布上垂直于裤筒轴 */
+  readonly shinAxial?: { readonly fromDeg: number; readonly toDeg: number; readonly scale: number };
 }
 
 export interface LegLocalRest {
@@ -33,10 +39,12 @@ export interface LegLocalRest {
 export interface PantComputed {
   /** 主折线（.rig-shin 局部坐标）：长裤 [start, knee, hem]，短裤 [start, hem] */
   readonly spine: readonly PantPt[];
-  /** 圆头描边外缘的真实裤脚位置（spine 末端沿末段方向再伸 width/2） */
+  /** 真实裤脚位置。短裤在大腿投影极短时仍保留裤口，内芯可以缩至零长。 */
   readonly hemTip: PantPt;
   /** 末段单位方向 */
   readonly hemDir: PantPt;
+  /** 裤口横边在局部坐标中的单位方向（默认垂直 hemDir；有 shinAxial 时经 shin 线性变换补偿后在画布上垂直于画布裤轴） */
+  readonly hemEdge: PantPt;
   /** 大腿段起止（用于口袋等只在大腿上的装饰，远离膝盖） */
   readonly thighA: PantPt;
   readonly thighB: PantPt;
@@ -51,19 +59,19 @@ export function computePantPoints(hip: PantPt, rest: LegLocalRest, spec: PantGeo
   const knee = { x: rest.kneeX, y: rest.kneeY };
   const tdx = knee.x - hip.x;
   const tdy = knee.y - hip.y;
-  const tl = len(tdx, tdy);
-  const tux = tdx / tl;
-  const tuy = tdy / tl;
+  const tl = Math.hypot(tdx, tdy);
+  const tux = tl ? tdx / tl : 0;
+  const tuy = tl ? tdy / tl : 1;
   const start = { x: hip.x - tux * spec.topExtend, y: hip.y - tuy * spec.topExtend };
 
   if (spec.kind === 'shorts') {
-    const hem = { x: hip.x + tdx * spec.thighCoverT, y: hip.y + tdy * spec.thighCoverT };
-    const sdx = hem.x - start.x;
-    const sdy = hem.y - start.y;
-    const sl = len(sdx, sdy);
-    const dir = { x: sdx / sl, y: sdy / sl };
-    const hemTip = { x: hem.x + dir.x * spec.width * 0.5, y: hem.y + dir.y * spec.width * 0.5 };
-    return { spine: [start, hem], hemTip, hemDir: dir, thighA: start, thighB: hem, shinSpan: sl };
+    // 大腿迎向镜头时投影可能短于半个裤宽。裤口方向始终取髋→膝，
+    // 不能用已扣半径的内芯反推方向，否则它一旦越过起点，裤口就会反跳整整一个裤宽。
+    const hx = hip.x + tdx * spec.thighCoverT, hy = hip.y + tdy * spec.thighCoverT;
+    const hemTip = tl ? { x: hx + tux * spec.width * .5, y: hy + tuy * spec.width * .5 } : hip;
+    const span = tl ? Math.max(0, spec.topExtend + tl * spec.thighCoverT) : 0;
+    const hem = span ? { x: hx, y: hy } : start;
+    return { spine: [start, hem], hemTip, hemDir: { x: tux, y: tuy }, hemEdge: { x: -tuy, y: tux }, thighA: start, thighB: hem, shinSpan: span };
   }
 
   const sdx = rest.soleX - knee.x;
@@ -72,7 +80,31 @@ export function computePantPoints(hip: PantPt, rest: LegLocalRest, spec: PantGeo
   const dir = { x: sdx / sl, y: sdy / sl };
   const hem = { x: knee.x + sdx * spec.hemPathT, y: knee.y + sdy * spec.hemPathT };
   const hemTip = { x: hem.x + dir.x * spec.width * 0.5, y: hem.y + dir.y * spec.width * 0.5 };
-  return { spine: [start, knee, hem], hemTip, hemDir: dir, thighA: start, thighB: knee, shinSpan: sl };
+  const baseEdge = { x: -dir.y, y: dir.x };
+  let hemEdge = baseEdge;
+  const ax = spec.shinAxial;
+  if (ax && Number.isFinite(ax.fromDeg) && Number.isFinite(ax.toDeg) && Number.isFinite(ax.scale) && Math.abs(ax.scale) > 1e-9) {
+    // shin 变换的线性部分 L = R(toDeg) · scale(1, scale) · R(-fromDeg)（SVG rotate 为 (x,y)→(x cos - y sin, x sin + y cos)）
+    const fr = (ax.fromDeg * Math.PI) / 180, tr = (ax.toDeg * Math.PI) / 180;
+    const cf = Math.cos(fr), sf = Math.sin(fr), ct = Math.cos(tr), st = Math.sin(tr), sc = ax.scale;
+    const l00 = cf * ct + sf * sc * st, l01 = sf * ct - cf * sc * st;
+    const l10 = cf * st - sf * sc * ct, l11 = sf * st + cf * sc * ct;
+    // 画布裤轴方向 = L(s_ground)，其中 s_ground = rest.sole - knee；裤口横边方向 e = 归一化(L^-1 · normal(L·s_ground))，
+    // 使画布上的裤口横边 L(e) 严格垂直于画布裤轴，同时裤脚中点仍落在裤脊柱延长线上。相似变换下精确退化为 baseEdge。
+    const cx = l00 * sdx + l01 * sdy, cy = l10 * sdx + l11 * sdy;
+    const det = l00 * l11 - l01 * l10;
+    if (Math.hypot(cx, cy) > 1e-9 && Math.abs(det) > 1e-12) {
+      const nx = -cy, ny = cx; // 平行于画布法向即可，归一化在局部做
+      const ex = (l11 * nx - l01 * ny) / det, ey = (-l10 * nx + l00 * ny) / det;
+      const el = Math.hypot(ex, ey);
+      if (el > 1e-12) {
+        const ux = ex / el, uy = ey / el;
+        const sgn = ux * baseEdge.x + uy * baseEdge.y >= 0 ? 1 : -1;
+        hemEdge = { x: ux * sgn, y: uy * sgn };
+      }
+    }
+  }
+  return { spine: [start, knee, hem], hemTip, hemDir: dir, hemEdge, thighA: start, thighB: knee, shinSpan: sl };
 }
 
 export function pantSpineD(points: readonly PantPt[]): string {

@@ -1082,7 +1082,7 @@ export function mountCookStage(opts: CookStageOptions): CookStageHandle {
       motion.serve(presentation);
     }
     void celebration.show(response, presentation);
-    toast(label('Ready to serve!', '出锅啦！'), 'success', 1850, { suppressCelebration: true });
+    toast(label('Ready to serve!', '出锅啦！'), 'success', 1850);
     assist.focus({ preventScroll: true });
   }
 

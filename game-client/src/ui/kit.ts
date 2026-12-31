@@ -13,7 +13,8 @@ import { resolveHumanNpcId } from '../core/actor/humanNpcs';
 import type { Game } from '../game';
 import { h, mount, svgNode, withKeptFocus, type Child } from './dom';
 import { artNode } from './rendering/art';
-import { candyBtn, celebrate, closeModal, openModal, toast, type ButtonVariant, type ModalAction, type ModalHandle } from './feedback';
+import { candyBtn, closeModal, openModal, toast, type ButtonVariant, type ModalAction, type ModalHandle } from './feedback';
+import { triggerCelebration } from './motion/celebration';
 import { renderCharacterSVG } from '../renderers/actor/character';
 import { renderSticker } from '../renderers/registry';
 import { renderIconSVG } from '../renderers/icons';
@@ -199,7 +200,7 @@ export function openGuide(game: Game, questId?: string): ModalHandle {
           label: c.label,
           variant: 'pink' as const,
           onClick: () => {
-            void game.do({ type: 'startQuest', templateId: c.template, doneSteps: 3 }).then((ok) => {
+            void game.do({ type: 'startQuest', templateId: c.template }).then((ok) => {
               if (ok) {
                 const target = game.s.quests.find((q) => q.templateId === c.template)?.scene ?? choice.scene;
                 toast(`已选择！走出门步行前往「${sceneName(game, target)}」吧～`, 'success');
@@ -528,7 +529,7 @@ export function presentJournal(game: Game, entries: JournalEntry[]): void {
     return;
   }
   game.audio.fanfare();
-  celebrate();
+  triggerCelebration();
   const lines: Child[] = [];
   if (levelUp) {
     lines.push(h('div', { class: 'milestone-line level-up-badge' }, label(`Level Up! Now Lv.${levelUp.level}!`, `✨ 成长徽章升级！晋升至 Lv.${levelUp.level}！`)));
@@ -548,7 +549,7 @@ export function presentJournal(game: Game, entries: JournalEntry[]): void {
         label: c.label,
         variant: 'pink',
         onClick: () =>
-          void game.do({ type: 'startQuest', templateId: c.template, doneSteps: 3 }).then((ok) => {
+          void game.do({ type: 'startQuest', templateId: c.template }).then((ok) => {
             if (ok) {
               const dest = game.s.quests.find((q) => q.templateId === c.template)?.scene ?? choice.scene;
               toast(`已选择！步行去「${sceneName(game, dest)}」继续故事吧～`, 'success');

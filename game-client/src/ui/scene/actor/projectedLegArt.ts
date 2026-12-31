@@ -1,0 +1,210 @@
+/**
+ * 77 号人物投影附层。在角色装配时一次性备齐鞋跟、鞋头和底纹。
+ * 求解器负责踝关节的位姿，鞋履仅在该关节的局部坐标中改变可见面。
+ */
+import type { GaitView, LegRigRest } from '../../../core/scene/movement/gait';
+import {
+  HUMAN_STRIDE_ARM, STRIDE_ANKLE_HEIGHT, STRIDE_HEEL, STRIDE_TOE, type HumanGait3DLegPose,
+} from '../../../core/scene/movement/humanGait3d';
+import { outsoleOf } from '../../../renderers/actor/shoeArt';
+import { svgUid } from '../../../renderers/uid';
+import type { PantRuntimeParams } from '../../../renderers/actor/pantArt';
+
+const f = (n: number) => String(Math.round(n * 100) / 100);
+const NS = 'http://www.w3.org/2000/svg';
+const shoeLayers = new WeakMap<Element, ReturnType<typeof buildShoe>>();
+
+function path(group: Element, d: string, fill: string, stroke: string, width: number) {
+  const el = document.createElementNS(NS, 'path');
+  el.setAttribute('d', d);
+  el.setAttribute('fill', fill);
+  el.setAttribute('stroke', stroke);
+  el.setAttribute('stroke-width', String(width));
+  el.setAttribute('stroke-linecap', 'round');
+  el.setAttribute('stroke-linejoin', 'round');
+  return group.appendChild(el);
+}
+
+function panel(foot: Element, name: string) {
+  const group = document.createElementNS(NS, 'g');
+  group.setAttribute('data-shoe-view', name);
+  group.setAttribute('display', 'none');
+  return foot.appendChild(group);
+}
+
+function buildShoe(foot: Element, shoe: Element, direction: string) {
+  const tf = shoe.getAttribute('transform') ?? '';
+  if (direction.includes('dir-side')) return { shoe, tf };
+  const back = direction.includes('dir-up');
+  const edge = shoe.getAttribute('data-edge') ?? '#573948';
+  const top = Number(shoe.getAttribute('data-top') ?? -11);
+  const outsole = outsoleOf(shoe.getAttribute('data-outsole'));
+  const upper = back ? panel(foot, 'heel') : shoe;
+  if (back) {
+    // 转身时仅切换后跟投影视图。引用同一只鞋的后帮，避免走跑时用通用色块遮掉原款细节。
+    const id = `heel_${svgUid()}`;
+    shoe.firstElementChild!.setAttribute('id', id);
+    const use = document.createElementNS(NS, 'use');
+    use.setAttribute('href', `#${id}`);
+    upper.appendChild(use);
+  }
+  const sole = panel(foot, 'sole');
+  path(sole, outsole.contour, outsole.fill, edge, 1.2);
+  path(sole, outsole.tread, 'none', edge, outsole.width).setAttribute('data-shoe-tread', '');
+  return { shoe, tf, upper, sole, top };
+}
+
+/** 由人物骨架在挂载、换装时调用；每个方向的鞋归属于它自己的 rig-foot。 */
+export function prepareProjectedShoes(root: Element): void {
+  for (const foot of root.querySelectorAll('.rig-foot')) {
+    const shoe = foot.querySelector('.layer-shoe');
+    if (!shoe || shoeLayers.has(foot)) continue;
+    const direction = (foot.closest('.dir-view') ?? root).getAttribute('class') ?? '';
+    shoeLayers.set(foot, buildShoe(foot, shoe, direction));
+  }
+}
+
+/** 保存第一次绑定时的静止值；同值不写，方向切换、停步均可无损恢复。 */
+function attribute(node: Element, name: string) {
+  const rest = node.getAttribute(name);
+  let last = rest;
+  return (value: string | null = rest) => {
+    if (last === value) return;
+    last = value;
+    if (value === null) node.removeAttribute(name);
+    else node.setAttribute(name, value);
+  };
+}
+
+function bindShoe(layers: ReturnType<typeof buildShoe>, view: GaitView) {
+  const { shoe, tf, upper, sole, top } = layers;
+  if (!upper || !sole || top === undefined) {
+    const shape = attribute(shoe, 'transform');
+    // 侧面角度由 rig-foot 绕踝旋转，鞋型本身的橡胶底下缘在局部 y=3.6。
+    return { apply: (_pitch: number, blend: number) => shape(`${tf} translate(0 ${f(-3.6 * blend)})`), reset: () => shape() };
+  }
+  const visible = attribute(shoe, 'display');
+  const face = attribute(upper, 'display'), surface = attribute(sole, 'display');
+  const faceTf = attribute(upper, 'transform'), surfaceTf = attribute(sole, 'transform');
+  const back = view === 'back';
+  const toe = back ? undefined : attribute(upper, 'data-shoe-view');
+  return {
+    apply(pitch: number, blend: number) {
+      // 相机俯视 12°，鞋口固定在本款鞋帮高度，只有足尖/后跟向镜头翻起后露出底纹。
+      const angle = ((back ? pitch : -pitch) * blend - HUMAN_STRIDE_ARM.cameraDeg) * Math.PI / 180;
+      const s = Math.sin(angle), h = STRIDE_ANKLE_HEIGHT * (Math.cos(angle) - 1);
+      const depth = h - (back ? STRIDE_HEEL : STRIDE_TOE) * s;
+      const bottom = depth + (back ? 4 : 5);
+      const stretch = Math.min(1.35, Math.max(.48, (bottom - top) / ((back ? 6 : 8) - top)));
+      if (back) visible('none');
+      toe?.('toe');
+      face(null);
+      faceTf(`${tf} translate(0 ${top}) scale(1 ${f(stretch)}) translate(0 ${-top})`);
+      surface(s > .012 ? null : 'none');
+      if (s > .012) surfaceTf(`${tf} translate(0 ${f(depth)}) scale(1 ${f(s)})${back ? '' : ' translate(0 31) scale(1 -1)'}`);
+      else if (!blend) surfaceTf();
+    },
+    reset() { visible(); toe?.(); face(); surface(); faceTf(); surfaceTf(); },
+  };
+}
+
+function bindCalf(foot: Element, rest: LegRigRest) {
+  const shin = foot.parentNode as Element | null;
+  const skin = shin?.firstElementChild;
+  const rect = skin?.nextElementSibling;
+  if (skin?.tagName !== 'path' || rect?.tagName !== 'rect') return;
+  const line = attribute(skin, 'd'), show = attribute(rect, 'display');
+  // 静态小腿矩形一直画到鞋底。圆头肤色线则正好伸到踝心，始终与鞋帮重叠。
+  const d = `M${rest.kneeX} ${rest.kneeY}L${rest.soleX} ${rest.soleY - STRIDE_ANKLE_HEIGHT}`;
+  return { apply() { line(d); show('none'); }, reset() { line(); show(); } };
+}
+
+/** 侧面站姿的皮肤矩形原绕膝外撇；运动时将它的中心线精确落到大腿骨上。 */
+function bindThigh(foot: Element, rest: LegRigRest, length: number) {
+  const shin = foot.parentNode as Element | null;
+  const skin = shin?.previousElementSibling?.firstElementChild;
+  if (skin?.tagName !== 'rect') return;
+  const transform = attribute(skin, 'transform');
+  const height = attribute(skin, 'height');
+  const x = Number(skin.getAttribute('x')) + Number(skin.getAttribute('width')) / 2;
+  const y = Number(skin.getAttribute('y'));
+  const turn = Math.atan2(rest.hipX - rest.kneeX, rest.kneeY - rest.hipY) * 180 / Math.PI;
+  const tf = `translate(${rest.hipX} ${rest.hipY}) rotate(${f(turn)}) translate(${-x} ${-y - 4})`;
+  const h = f(length + 11);
+  return { apply() { transform(tf); height(h); }, reset() { transform(); height(); } };
+}
+
+/** 裤片在小腿节点里。保持髋膝轴不动，只消除小腿缩短投影对裤片横向的缩放、剪切。
+ * v 是静止小腿轴，p 是小腿局部坐标里的大腿轴，n 是它的法线。 */
+function bindShorts(pants: Element, r: LegRigRest) {
+  const tf = attribute(pants, 'transform');
+  const dx = r.soleX - r.kneeX, dy = r.soleY - STRIDE_ANKLE_HEIGHT - r.kneeY;
+  const length = Math.hypot(dx, dy) || 1;
+  const vx = dx / length, vy = dy / length;
+  return {
+    reset: () => tf(),
+    correct(px: number, py: number, scale: number) {
+      const nx = -py, ny = px, k = scale * scale - 1;
+      const dot = px * vx + py * vy;
+      const stretch = Math.sqrt(Math.max(.000001, 1 + k * dot * dot));
+      const shear = k * dot * (nx * vx + ny * vy) / (stretch * stretch);
+      const ax = (nx - shear * px) * stretch / scale - nx;
+      const ay = (ny - shear * py) * stretch / scale - ny;
+      const pivot = nx * r.kneeX + ny * r.kneeY;
+      const matrix = [1 + ax * nx, ay * nx, ax * ny, 1 + ay * ny, -ax * pivot, -ay * pivot];
+      tf(`matrix(${matrix.map(v => v.toFixed(6)).join(' ')})`);
+      return stretch;
+    },
+  };
+}
+
+export function bindProjectedLegArt(foot: Element, pants: Element | undefined, view: GaitView, rest: LegRigRest) {
+  const layers = shoeLayers.get(foot);
+  const shoe = layers && bindShoe(layers, view);
+  const calf = shoe && bindCalf(foot, rest);
+  const shorts = pants?.getAttribute('data-kind') === 'shorts' ? bindShorts(pants, rest) : null;
+  const thigh = Math.hypot(rest.kneeX - rest.hipX, rest.kneeY - rest.hipY);
+  const skin = shorts && view === 'side' && bindThigh(foot, rest, thigh);
+  let active = false;
+  const reset = () => {
+    if (!active) return;
+    active = false;
+    shoe?.reset();
+    calf?.reset();
+    shorts?.reset();
+    if (skin) skin.reset();
+  };
+  return {
+    reset,
+    stand() {
+      // 站定时骨骼回到静止值，背向镜头的鞋跟沿用零俯仰投影，踝线仍收在鞋帮内。
+      if (!shoe || view !== 'back') return reset();
+      active = true;
+      shorts?.reset();
+      calf?.apply();
+      shoe.apply(0, 0);
+    },
+    apply(pose: HumanGait3DLegPose, blend: number) {
+      if (!pose.ankle || !blend) return reset();
+      active = true;
+      calf?.apply();
+      if (skin) skin.apply();
+      shoe?.apply(pose.footPitchDeg, blend);
+    },
+    pantParams(params: PantRuntimeParams, hip: { x: number; y: number }, blend: number, scale = 1) {
+      if (!active || !shorts) return params;
+      // 斜投影改变小腿局部坐标中的大腿长度。扣回 pantGeometry 的圆头半径，
+      // 让裤口、翻边和缝线共享同一个相对髋膝位置，不随小腿缩放而滑到膝盖上。
+      const dx = rest.kneeX - hip.x, dy = rest.kneeY - hip.y;
+      const length = Math.max(1, Math.hypot(dx, dy));
+      const stretch = shorts.correct(dx / length, dy / length, scale);
+      const radius = params.width / 2;
+      const hem = Math.min(.72, Math.max(.5, params.thighCoverT + radius / Math.max(1, thigh)));
+      const target = hem - radius / length;
+      return {
+        ...params, thighCoverT: params.thighCoverT + (target - params.thighCoverT) * blend,
+        topExtend: params.topExtend / stretch, cuffHeight: params.cuffHeight / stretch,
+      };
+    },
+  };
+}

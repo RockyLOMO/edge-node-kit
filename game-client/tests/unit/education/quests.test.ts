@@ -348,7 +348,7 @@ describe('任务顺序', () => {
     const bedSpot = findFreeSpot(content.furniture, save.rooms[0].furniture, content.furniture.get('bed')!, 0, { minCol: HOME_MIN_COL, maxCol: HOME_MAX_COL })!;
     apply(save, { type: 'place', room: 'home', instanceId: 'f_bed', x: bedSpot.x, y: bedSpot.y, rotation: 0, z: 0 }, content, NOW + 2);
     apply(save, { type: 'petAction', action: 'pet' }, content, NOW + 3);
-    apply(save, { type: 'startQuest', templateId: 'story_new_home_dress', seed: 'branch', doneSteps: 3 }, content, NOW + 4);
+    apply(save, { type: 'startQuest', templateId: 'story_new_home_dress', seed: 'branch' }, content, NOW + 4);
     apply(save, { type: 'startQuest', templateId: 'wish_dress_one', seed: 'order' }, content, NOW + 5);
     apply(save, { type: 'visit', scene: 'boutique' }, content, NOW + 6);
     expect(save.quests.map((q) => q.templateId)).toEqual(['story_new_home_dress', 'wish_dress_one']);
@@ -421,8 +421,10 @@ describe('完整故事链', () => {
     save = reload(save, content);
 
     // ② 选择「做甜品」分支，带着已完成的前三步继续
-    apply(save, { type: 'startQuest', templateId: 'story_new_home_cook', seed: 'branch', doneSteps: 3 }, content);
-    expect(save.quests.find((q) => q.templateId === 'story_new_home_cook')!.stepIndex).toBe(3);
+    apply(save, { type: 'startQuest', templateId: 'story_new_home_cook', seed: 'branch' }, content);
+    expect(save.quests.find((q) => q.templateId === 'story_new_home_cook')).toMatchObject({
+      stepIndex: 3, stepId: 'story_new_home_cook.04',
+    });
     apply(save, { type: 'visit', scene: 'bakery' }, content);
     apply(
       save,

@@ -25,11 +25,12 @@ import { buildHomeEntityRegistry, HOME_MAP_ID } from '../../../src/core/scene/ho
 import { BANK_MAP_ID, buildBankEntityRegistry } from '../../../src/core/scene/bank/bankSceneDef';
 import type { PlacedFurniture } from '../../../src/core/types';
 import { loadContent } from '../../helpers';
+import { buildDoc57TraceFixture, caseId, diffRecorded, pathLength, serializeFixture, waypointsOf, type Fixture } from '../../dynamic-visual/doc57TraceFixture.js';
 import { runDynamicVisualCase, RUNNER_EVENT_COVERAGE_ID, type RunCaseReport } from '../../dynamic-visual/core/runner.js';
 import { DynamicVisualRegistry } from '../../dynamic-visual/core/registry.js';
 import { ALL_ASSERTIONS, D10_SpeedSyncCheck } from '../../dynamic-visual/assertions/index.js';
 import { penetrationAt, type Obstacle } from '../../dynamic-visual/probes/trajectory.js';
-import { PROTOCOL_VERSION, VISUAL_REVIEW_ASSERTION_ID, type CaseDef, type Point, type Verdict } from '../../dynamic-visual/core/types.js';
+import { VISUAL_REVIEW_ASSERTION_ID, type CaseDef, type Point } from '../../dynamic-visual/core/types.js';
 import type { FrameBody } from '../../dynamic-visual/adapters/contracts.js';
 import { WorldTraceAdapter, screenFactor, type SpeedContractSpec } from '../../dynamic-visual/adapters/worldTrace.js';
 import {
@@ -47,22 +48,8 @@ import {
 const FIXTURE_PATH = fileURLToPath(new URL('../../dynamic-visual/fixtures/doc57-trace.json', import.meta.url));
 const UPDATE = process.env.UPDATE_DOC57_TRACE_FIXTURE === '1';
 /** 夹具里录哪几种帧长：最细的参考 + 最粗的 */
-const RECORDED_SLICES: readonly number[] = [16, 250];
-/** 夹具数值的比较容差：夹具存 4 位小数，现场值和它相差不超过 1e-3 */
-const FIXTURE_TOLERANCE = 1e-3;
 const D10 = 'D10_SpeedSyncCheck';
 
-/** 这一帧走过的路程：按 trace 折线逐段 hypot(dx, dy / yScale)（yScale = 1 就是屏幕路程）；没有 trace 就按首尾直线 */
-function frameLength(prev: { root?: { x: number; y: number } }, curr: { root?: { x: number; y: number }; trace?: readonly { x: number; y: number }[] }, yScale: number): number {
-  const pts = curr.trace && curr.trace.length >= 2 ? curr.trace : [prev.root!, curr.root!];
-  let len = 0;
-  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, (pts[i]!.y - pts[i - 1]!.y) / yScale);
-  return len;
-}
-
-// ---------------------------------------------------------------------------
-// 故障注入：在真实 trace 上动手脚（只改测试里这一份 adapter，生产 adapter 不带任何故障开关）
-// ---------------------------------------------------------------------------
 interface Faults {
   teleport?: { frame: number; dx: number; dy: number };
   intoObstacle?: { frame: number; x: number; y: number; radius: number; obstacles: readonly Obstacle[] };
@@ -107,164 +94,7 @@ class TamperingWorldTraceAdapter extends WorldTraceAdapter {
 // ---------------------------------------------------------------------------
 // 夹具：真实 trace 的紧凑记录
 // ---------------------------------------------------------------------------
-interface FixturePlan {
-  t0: number;
-  pts: number[][];
-  tMs: number[];
-}
-interface FixtureFrame {
-  t: number;
-  x: number;
-  y: number;
-  m?: 1;
-  b?: 1;
-  r?: 1;
-  p?: number;
-  wp?: number[][];
-  e?: string[];
-}
-interface FixtureCase {
-  route: string;
-  slice: number;
-  role: string;
-  frames: number;
-  durationMs: number;
-  end: number[];
-  pathLength: number;
-  dispatchStatus: string;
-  replans: number;
-  verdicts: Record<string, Verdict>;
-  plans: FixturePlan[];
-  samples: FixtureFrame[];
-}
-interface Fixture {
-  kind: string;
-  protocol: string;
-  adapter: string;
-  generator: string;
-  slices: number[];
-  contract: Record<string, number>;
-  obstacles: { home: number[][]; bank: number[][]; sofa: number[] };
-  cases: Record<string, FixtureCase>;
-}
-
-const r4 = (v: number): number => Math.round(v * 1e4) / 1e4;
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
-
-/** 实际走过的屏幕路程：按每帧的 trace 折线逐段累加（拐弯那一帧是 L 形，不能按帧首尾的直线算） */
-function pathLength(report: RunCaseReport): number {
-  let len = 0;
-  for (let i = 1; i < report.frames.length; i++) len += frameLength(report.frames[i - 1]!, report.frames[i]!, 1);
-  return len;
-}
-
-/** 这一帧真的走到的路径点（trace 去掉帧首位置和当前帧位置） */
-function waypointsOf(sample: RunCaseReport['frames'][number]): number[][] {
-  const trace = sample.trace ?? [];
-  if (trace.length < 3) return [];
-  return trace.slice(1, -1).map((p) => [r4(p.x), r4(p.y)]);
-}
-
-function recordCase(def: WorldTraceRouteDef, testCase: CaseDef, report: RunCaseReport): FixtureCase {
-  const plans: FixturePlan[] = [];
-  const seenPlan = new Map<number, number>();
-  const samples: FixtureFrame[] = [];
-  for (const s of report.frames) {
-    const planIndex = s.state.planIndex as number;
-    let planRef: number | undefined;
-    if (s.plannedTrace && planIndex > 0) {
-      if (!seenPlan.has(planIndex)) {
-        seenPlan.set(planIndex, plans.length);
-        plans.push({
-          t0: r4((s.state.plannedTraceTMs as readonly number[])[0]),
-          pts: s.plannedTrace.map((p) => [r4(p.x), r4(p.y)]),
-          tMs: (s.state.plannedTraceTMs as readonly number[]).map(r4),
-        });
-      }
-      planRef = seenPlan.get(planIndex)! + 1;
-    }
-    const frame: FixtureFrame = { t: s.tMs, x: r4(s.root!.x), y: r4(s.root!.y) };
-    if (s.state.moving === true) frame.m = 1;
-    if (s.state.blocked === true) frame.b = 1;
-    if (s.state.replanned === true) frame.r = 1;
-    if (planRef !== undefined) frame.p = planRef;
-    const wp = waypointsOf(s);
-    if (wp.length) frame.wp = wp;
-    const events = s.events.filter((e) => !e.startsWith('plant:') && !e.startsWith('lift:') && !e.startsWith('lost:'));
-    if (events.length) frame.e = [...events];
-    samples.push(frame);
-  }
-  const last = report.frames[report.frames.length - 1];
-  const verdicts: Record<string, Verdict> = {};
-  for (const a of report.assertions) verdicts[a.id] = a.verdict;
-  return {
-    route: def.route.id,
-    slice: testCase.parameters.frameSliceMs as number,
-    role: testCase.parameters.sliceRole as string,
-    frames: report.frames.length,
-    durationMs: r4(report.frames[report.frames.length - 1].tMs - report.frames[0].tMs),
-    end: [r4(last.root!.x), r4(last.root!.y)],
-    pathLength: r4(pathLength(report)),
-    dispatchStatus: (last.state.dispatchStatus as string) ?? '',
-    replans: (last.state.replans as number) ?? 0,
-    verdicts,
-    plans,
-    samples,
-  };
-}
-
-/** 一行一帧：机器读、git diff 不至于一行几十 KB */
-function serializeFixture(fixture: Fixture): string {
-  const lines: string[] = ['{'];
-  lines.push(`  "kind": ${JSON.stringify(fixture.kind)},`);
-  lines.push(`  "protocol": ${JSON.stringify(fixture.protocol)},`);
-  lines.push(`  "adapter": ${JSON.stringify(fixture.adapter)},`);
-  lines.push(`  "generator": ${JSON.stringify(fixture.generator)},`);
-  lines.push(`  "slices": ${JSON.stringify(fixture.slices)},`);
-  lines.push(`  "contract": ${JSON.stringify(fixture.contract)},`);
-  lines.push(`  "obstacles": {"home": ${JSON.stringify(fixture.obstacles.home)}, "bank": ${JSON.stringify(fixture.obstacles.bank)}, "sofa": ${JSON.stringify(fixture.obstacles.sofa)}},`);
-  lines.push('  "cases": {');
-  const ids = Object.keys(fixture.cases);
-  ids.forEach((id, i) => {
-    const c = fixture.cases[id]!;
-    const { samples, ...head } = c;
-    // 头部字段一行、samples 一行一帧：head 的最后一个 } 去掉，让 samples 留在同一个对象里
-    lines.push(`    ${JSON.stringify(id)}: ${JSON.stringify(head).slice(0, -1)}, "samples": [`);
-    samples.forEach((s, k) => lines.push(`      ${JSON.stringify(s)}${k < samples.length - 1 ? ',' : ''}`));
-    lines.push(`    ]}${i < ids.length - 1 ? ',' : ''}`);
-  });
-  lines.push('  }', '}', '');
-  return lines.join('\n');
-}
-
-/** 现场记录 vs 夹具：数值容差 FIXTURE_TOLERANCE，其余逐字相等；返回差异清单 */
-function diffRecorded(live: unknown, stored: unknown, path: string, out: string[]): void {
-  if (Array.isArray(live) && Array.isArray(stored)) {
-    if (live.length !== stored.length) {
-      out.push(`${path}: length ${live.length} != ${stored.length}`);
-      return;
-    }
-    live.forEach((v, i) => diffRecorded(v, stored[i], `${path}[${i}]`, out));
-    return;
-  }
-  if (typeof live === 'number' && typeof stored === 'number') {
-    if (Math.abs(live - stored) > FIXTURE_TOLERANCE) out.push(`${path}: ${live} != ${stored}`);
-    return;
-  }
-  if (live && stored && typeof live === 'object' && typeof stored === 'object') {
-    const a = live as Record<string, unknown>;
-    const b = stored as Record<string, unknown>;
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (a[k] === undefined || b[k] === undefined) {
-        if (a[k] !== b[k]) out.push(`${path}.${k}: ${JSON.stringify(a[k])} != ${JSON.stringify(b[k])}`);
-        continue;
-      }
-      diffRecorded(a[k], b[k], `${path}.${k}`, out);
-    }
-    return;
-  }
-  if (live !== stored) out.push(`${path}: ${JSON.stringify(live)} != ${JSON.stringify(stored)}`);
-}
 
 const rectTuple = (o: Obstacle): number[] => (o.kind === 'rect' ? [o.minX, o.minY, o.maxX, o.maxY] : [NaN]);
 const aabbTuples = (colliders: ReadonlyArray<{ aabb: { minX: number; minY: number; maxX: number; maxY: number } }>): number[][] =>
@@ -295,10 +125,6 @@ function assertionOf(report: RunCaseReport, id: string) {
   const a = report.assertions.find((x) => x.id === id);
   if (!a) throw new Error(`assertion ${id} did not run`);
   return a;
-}
-
-function caseId(routeId: string, slice: number, role: 'full' | 'cruise' = 'full'): string {
-  return `doc57.trace.${routeId}.${slice}ms${role === 'cruise' ? '.cruise' : ''}`;
 }
 
 beforeAll(async () => {
@@ -334,19 +160,19 @@ describe('57 T14/T15: 独立合同 pin（公布常量）', () => {
     expect(screenFactor(150, -150, CONTRACT.perspectiveYScale) * CONTRACT.walk).toBeCloseTo(52.187, 3);
   });
 
-  it('独立障碍 fixture 和生产几何一一相等（62 号 V3 小屋 29 块 + 66 号院门后墙 1 块、银行 6 块、沙发）', () => {
+  it('独立障碍 fixture 和生产几何一一相等（小屋现有 34 块含门后墙与新增 3 花坛、秋千，银行 6 块、沙发）', () => {
     const content = loadContent();
     const home = buildHomeEntityRegistry({ defs: content.furniture, placed: [], extendedHome: true });
     expect(aabbTuples(home.queryMapColliders(HOME_MAP_ID))).toEqual(HOME_OBSTACLES.map(rectTuple).sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]));
-    // 62 号 V3 的 29 块 + 66 号院门门洞上方新增的后墙碰撞（garden_door_back_wall）
-    expect(HOME_OBSTACLES).toHaveLength(30);
+    // 原 30 块（含 garden_door_back_wall）+ 院子上方 3 座新花坛（garden_flower_05..07）+ 秋千（garden_swing）= 34 块
+    expect(HOME_OBSTACLES).toHaveLength(34);
     const bank = buildBankEntityRegistry();
     expect(aabbTuples(bank.queryMapColliders(BANK_MAP_ID))).toEqual(BANK_OBSTACLES.map(rectTuple).sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]));
     const placed: PlacedFurniture = { instanceId: 'doc57_sofa_on_path', furnitureId: 'sofa', x: 5, y: 4, rotation: 0, z: 0, state: {}, placedAt: 1 };
     const placedHome = buildHomeEntityRegistry({ defs: content.furniture, placed: [placed], extendedHome: true });
     expect(aabbTuples(placedHome.getResolved(placed.instanceId)!.colliders)).toEqual([rectTuple(SOFA_OBSTACLE)]);
     // 右餐椅南沿的接触线 = 椅腿下沿 + 身位 + sweepMove 的推出余量
-    const chair = HOME_OBSTACLES.find((o) => o.kind === 'rect' && o.minX === 1074)!;
+    const chair = HOME_OBSTACLES.find((o) => o.kind === 'rect' && o.minX === 1090)!;
     if (chair.kind !== 'rect') throw new Error('chair fixture must be a rect');
     expect(TABLE_CONTACT_Y).toBe(chair.maxY + HUMANOID_RADIUS + 0.01);
   });
@@ -519,10 +345,10 @@ describe('57 T14/T15: 反例（在真实 trace 上注入故障）', () => {
   it('脚点落在右餐椅椅腿里 → D04 FAIL（残余穿透按独立 fixture 算）', async () => {
     const tc = DOC57_TRACES_SCENARIO.cases.find((c) => c.id === caseId('obstacle-stop', 16))!;
     const adapter = new TamperingWorldTraceAdapter();
-    adapter.faults.intoObstacle = { frame: 12, x: 1090, y: 270, radius: HUMANOID_RADIUS, obstacles: HOME_OBSTACLES };
+    adapter.faults.intoObstacle = { frame: 12, x: 1106, y: 270, radius: HUMANOID_RADIUS, obstacles: HOME_OBSTACLES };
     const report = await run(tc, adapter);
     const d04 = assertionOf(report, 'D04_CollisionCheck');
-    expect(penetrationAt(1090, 270, HUMANOID_RADIUS, HOME_OBSTACLES), '椅腿里的穿透深度').toBeGreaterThan(10);
+    expect(penetrationAt(1106, 270, HUMANOID_RADIUS, HOME_OBSTACLES), '椅腿里的穿透深度').toBeGreaterThan(10);
     expect(d04.verdict).toBe('FAIL');
     expect(d04.frameIds).toEqual([12]);
     expect(d04.reason).toContain('Penetration');
@@ -593,39 +419,15 @@ describe('57 T14/T15: 反例（在真实 trace 上注入故障）', () => {
 // 5. 夹具：真实 trace 的回归基线
 // ---------------------------------------------------------------------------
 describe('57 T14: 真实 trace 夹具 fixtures/doc57-trace.json', () => {
-  function liveFixture(): Fixture {
-    const cases: Record<string, FixtureCase> = {};
-    for (const def of WORLD_TRACE_ROUTES) {
-      for (const slice of RECORDED_SLICES) {
-        const id = caseId(def.route.id, slice);
-        cases[id] = recordCase(def, DOC57_TRACES_SCENARIO.cases.find((c) => c.id === id)!, reports.get(id)!);
-      }
-    }
-    return {
-      kind: 'doc57-worldtrace-fixture',
-      protocol: PROTOCOL_VERSION,
-      adapter: 'doc57.worldTrace@1.0.0',
-      generator: 'game-client/tests/unit/rendering/dynamicVisualTraces.test.ts（UPDATE_DOC57_TRACE_FIXTURE=1）',
-      slices: [...RECORDED_SLICES],
-      contract: { ...CONTRACT },
-      obstacles: {
-        home: HOME_OBSTACLES.map(rectTuple),
-        bank: BANK_OBSTACLES.map(rectTuple),
-        sofa: rectTuple(SOFA_OBSTACLE),
-      },
-      cases,
-    };
-  }
-
   it(UPDATE ? '重新生成夹具' : '已提交的夹具 = 现在录出来的 trace（容差 1e-3）', () => {
-    const live = liveFixture();
+    const live = buildDoc57TraceFixture(reports);
     if (UPDATE) {
       const text = serializeFixture(live);
       expect(() => JSON.parse(text), '写出的夹具必须是合法 JSON').not.toThrow();
       writeFileSync(FIXTURE_PATH, text);
       return;
     }
-    expect(existsSync(FIXTURE_PATH), '夹具不存在：UPDATE_DOC57_TRACE_FIXTURE=1 npx vitest run tests/unit/rendering/dynamicVisualTraces.test.ts').toBe(true);
+    expect(existsSync(FIXTURE_PATH), '夹具不存在：node tools/testing/update-baselines.mjs dynamic-traces').toBe(true);
     const stored = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as Fixture;
     expect(stored.kind).toBe(live.kind);
     expect(stored.protocol).toBe(live.protocol);

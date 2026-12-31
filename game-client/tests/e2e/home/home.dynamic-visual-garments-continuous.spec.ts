@@ -1,8 +1,8 @@
 /**
  * 服饰连续循环（1×/0.25× × ≥3 周期）与起停、转向、坐起、持物和叠穿门禁。
  *
- * 与既有 288 个固定相位服饰 case（doc55.garments.lab）互补、绝不复制扩充旧数组：
- * 1. doc55.garments.continuous（每款 24 组 = 2 身形 × 4 朝向 × walk/run/skip）：
+ * 与 432 个固定相位服饰 case（doc55.garments.lab）共用搭配目录：
+ * 1. doc55.garments.continuous（8 款各 24 组 = 2 身形 × 4 朝向 × walk/run/skip）：
  *    每组在 Motion Lab 真实 rAF 连续回放 ≥ 3 个完整周期，真实录制 1× 原速与 0.25× 慢速两段 WebM 视频，
  *    核对 D07 运动连续性、D13 袖片附着绑定、frameTiming 完整性与产物 SHA-256，D12 保持视觉审阅待签收（BLOCKED）；
  * 2. 起步 / 停步 / 转向 / 坐起 / 持物 / 叠穿真实动态过渡：
@@ -33,7 +33,7 @@ import {
 } from '../domains/dynamicVisual';
 import { LabGarmentPageAdapter } from '../domains/labGarmentAdapter';
 import { openScene } from '../domains/fixture';
-import { expect, test } from '../helpers';
+import { expect, expectInvariant, test, waitAnimationFrames } from '../helpers';
 
 test.setTimeout(scaledTimeout('TEST_TOTAL', 480_000));
 
@@ -133,7 +133,8 @@ test.describe('服饰连续循环矩阵（每款双身形 × 四向 × 三步态
         testInfo,
         inputFingerprint: await visualInputFingerprint(CONTINUOUS_DEPS, repoRootOf()),
       });
-      const adapter = new LabGarmentPageAdapter({ bridge, playbackWindowMs: 40 });
+      // 固定运动量毫秒步长（纯 Node 实测最大相邻臂角变化 run 38.1° / walk 7.6° / skip 11.1°，远低于 D07 60° 阈值；每 case 帧数不超过原窗口均值）
+      const adapter = new LabGarmentPageAdapter({ bridge, fixedMotionStepMs: { run: 12, walk: 28, skip: 40 } });
       const reports: RunCaseReport[] = [];
       for (const c of group.cases) {
         const report = await run.runCase(c, adapter);
@@ -166,14 +167,20 @@ test('55 号 T24：起步 / 停步 / 转向 / 坐起 / 持物 / 叠穿真实动�
     // 1) 停步静止：四向同时挂载，连续观察期间 DOM writes === 0、SVG rebuilds 不增长
     await bridge.setView({ facing: null, zoom: 2, focus: '全身', overlay: '关闭' });
     const idleA = await readTelemetry();
-    await page.waitForTimeout(180);
+    await expectInvariant(
+      page,
+      async () => {
+        const cur = await readTelemetry();
+        expect(cur.svgRebuilds, `${bodyType} stop idle svgRebuilds`).toBe(idleA.svgRebuilds);
+        expect(cur.totalDomWrites, `${bodyType} stop idle totalDomWrites === idleA`).toBe(idleA.totalDomWrites);
+      },
+      { durationMs: 180 },
+    );
     const idleB = await readTelemetry();
-    expect(idleB.svgRebuilds, `${bodyType} stop idle svgRebuilds`).toBe(idleA.svgRebuilds);
-    expect(idleB.totalDomWrites, `${bodyType} stop idle totalDomWrites === idleA`).toBe(idleA.totalDomWrites);
 
     // 2) 起步 & 四向运动：连续播放并读取 down/right/up/left 视图，只改 transform/d，不触发任何 SVG 重建
     await bridge.setPlaying(true);
-    await page.waitForTimeout(180);
+    await waitAnimationFrames(page, 6, 180);
     for (const facing of ['down', 'right', 'up', 'left'] as const) {
       const liveRead = await bridge.read(facing, {
         points: {
@@ -191,9 +198,14 @@ test('55 号 T24：起步 / 停步 / 转向 / 坐起 / 持物 / 叠穿真实动�
     await bridge.setPlaying(false);
     await bridge.seek(0);
     const stoppedA = await readTelemetry();
-    await page.waitForTimeout(150);
-    const stoppedB = await readTelemetry();
-    expect(stoppedB.totalDomWrites, `${bodyType} 停步稳态零写入`).toBe(stoppedA.totalDomWrites);
+    await expectInvariant(
+      page,
+      async () => {
+        const cur = await readTelemetry();
+        expect(cur.totalDomWrites, `${bodyType} 停步稳态零写入`).toBe(stoppedA.totalDomWrites);
+      },
+      { durationMs: 150 },
+    );
 
     // 4) 坐下态 + 起身回走 + 持物与叠穿（魔杖 + 双肩包 + 外衣压内搭）
     await bridge.setView({ facing: 'down', zoom: 2, focus: '全身', overlay: '关闭' });

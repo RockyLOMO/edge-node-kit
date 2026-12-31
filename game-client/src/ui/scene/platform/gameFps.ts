@@ -24,7 +24,13 @@ function visibleScene(scene: ShellScene): ReturnType<typeof reportScene> {
  * One read-only browser frame sample per visible game HUD. It also covers modal and
  * static scenes with no world clock. Never advances a simulation or enables profiling.
  */
-export function mountGameFps(scope: SceneScope, game: Game, sceneId: ShellScene): void {
+export function mountGameFps(
+  scope: SceneScope,
+  game: Game,
+  sceneId: ShellScene,
+  opts: { reportable?: boolean } = {},
+): void {
+  const reportable = opts.reportable ?? true;
   const badge = h('div', { class: 'game-fps', 'data-game-fps': '', 'aria-live': 'off', text: EMPTY });
   const intervals: number[] = [];
   const generation = game.sessionGeneration;
@@ -40,7 +46,7 @@ export function mountGameFps(scope: SceneScope, game: Game, sceneId: ShellScene)
 
   function canReport() {
     return focused && document.hasFocus() && document.visibilityState === 'visible' && navigator.onLine !== false
-      && !suspended && !rotating && sceneId !== 'parent' && game.hasProfile && game.sessionGeneration === generation
+      && !suspended && !rotating && reportable && game.hasProfile && game.sessionGeneration === generation
       && game.account.canSync && !!game.account.user && !game.account.signingOut;
   }
   function resetWindow() {

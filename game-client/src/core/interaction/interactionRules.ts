@@ -7,6 +7,7 @@
  * - 未拥有服饰绝不可通过拖拽或快捷操作穿戴解锁；
  * - 积木自动堆叠计数用于自然英语数数。
  */
+import { isFreeToUse } from '../../../../shared/actor/clothing';
 import type { ItemDef } from '../types';
 import {
   clampWorldFloor,
@@ -18,6 +19,7 @@ import {
   TOYBOX_MAX_CAPACITY,
 } from './location';
 import {
+  isFreelyPlaceableSmallItem,
   SCENE_ITEM_DEF_MAP,
   sameObjectRef,
   type AnchorSpec,
@@ -89,15 +91,21 @@ export function canDropItem(
 
   if (target.kind === 'surface') {
     if (target.owner.kind === 'item') return { ok: false, reason: 'invalid_target' };
+    if (!isFreelyPlaceableSmallItem(def)) return { ok: false, reason: 'invalid_target' };
     const cap = target.capacity ?? 2;
     const existing = itemsAtAnchor(items, target.owner, target.anchorId).filter((it) => it.instanceId !== instanceId);
-    // 积木允许在合法表面轻度堆叠至多 4 块
-    const maxCap = item.defId.startsWith('block_') ? Math.max(cap, 4) : cap;
-    if (existing.length >= maxCap) return { ok: false, reason: 'surface_full' };
+    // 积木可垂直轻度堆叠至多 4 块，不挤占毛绒玩具/书本的表面槽位
+    if (item.defId.startsWith('block_')) {
+      const existingBlocks = existing.filter((it) => it.defId.startsWith('block_')).length;
+      if (existingBlocks >= 4) return { ok: false, reason: 'surface_full' };
+    } else if (existing.length >= cap) {
+      return { ok: false, reason: 'surface_full' };
+    }
     return { ok: true, nextLocation: { kind: 'anchor', owner: target.owner, anchorId: target.anchorId } };
   }
 
   if (target.kind === 'floor') {
+    if (!isFreelyPlaceableSmallItem(def)) return { ok: false, reason: 'invalid_target' };
     const clamped = clampWorldFloor(target.x, target.y);
     return {
       ok: true,
@@ -213,7 +221,7 @@ export function countBlockGroup(items: readonly SceneItemInstance[], instanceId:
 /** 严格服饰所有权检查：衣柜直接穿戴 / 拖拽穿戴绝不能绕过购买解锁（与 rules.ts::assertOwnedItem / actionService 统一） */
 export function canEquipWardrobeItem(item: ItemDef | undefined, ownedItems: readonly string[]): boolean {
   if (!item) return false;
-  if (item.none) return true;
+  if (item.none || isFreeToUse(item)) return true;
   return ownedItems.includes(item.id);
 }
 
@@ -233,7 +241,7 @@ export function findBestDropTarget(
   }
 
   let bestAnchor: AnchorSpec | null = null;
-  let bestDist = 48;
+  let bestDist = 54;
   for (const a of anchors) {
     const d = Math.hypot(worldPt.x - a.x, worldPt.y - a.y);
     if (d < bestDist) {

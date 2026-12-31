@@ -1,6 +1,6 @@
 /**
  * 55 号服饰矩阵（60 号 §6「人物 / 服饰」、55 号 §5.16 先行 12 款样板门禁、§10.2 永久组合矩阵的服饰那一半）：
- * 12 套固定搭配（§10.2）× 2 身形（女 / 男）× 3 步态（走 / 跑 / 蹦）× 4 朝向 = 288 个循环 case，
+ * 18 套搭配（§10.2 原 12 套、4 套宽松裤和 2 套长袖鞋履）× 2 身形 × 3 步态 × 4 朝向 = 432 个循环 case，
  * 每个 32 相位 + 接缝帧 = 33 帧。全部走 doc55.human adapter（生产 renderCharacter4DirInner + ActorGaitRig +
  * ActorMotionController，Node 假 DOM）。
  * 静态姿态（站 / 坐 / 躺 / 床 / 雨伞 / 购物车）与 12 款样板实体见 tests/unit/doc55SamplePoses.test.ts；
@@ -66,22 +66,32 @@ export const GARMENT_MAX_SEAM_DEG = 3;
 export const GARMENT_MAX_DELTA_DEG = 35;
 
 /**
- * 改到它们就重跑这 288 个 case 的真实生产路径（相对仓库根）。
+ * 改到它们就重跑整个矩阵的真实生产路径（相对仓库根）。
  * shared/actor/clothing.ts 是前后端共用的槽位 / 空槽真相；core/default.ts 的 normalizeOutfit 决定样衣 id 能不能落到 effectiveOutfit。
  */
 export const GARMENT_PRODUCTION_DEPENDENCIES: readonly string[] = [
   'shared/actor/clothing.ts',
   'game-client/src/core/save/default.ts',
   'game-client/src/core/types.ts',
+  'game-client/src/core/scene/actor/pantGeometry.ts',
   'game-client/src/core/scene/movement/gait.ts',
+  'game-client/src/core/scene/movement/humanGait3d.ts',
+  'game-client/src/core/scene/movement/humanStrideCycle.ts',
+  'game-client/src/core/scene/movement/upperLimb.ts',
   'game-client/src/core/scene/movement/actorMotion.ts',
   'game-client/src/core/scene/movement/footsteps.ts',
   'game-client/src/core/scene/movement/biomechanics.ts',
   'game-client/src/renderers/actor/character.ts',
   'game-client/src/renderers/actor/clothing.ts',
   'game-client/src/renderers/actor/clothingArt.ts',
+  'game-client/src/renderers/actor/clothingPalettes.ts',
+  'game-client/src/renderers/actor/hairArt.ts',
   'game-client/src/renderers/actor/limbs.ts',
+  'game-client/src/renderers/actor/pantArt.ts',
+  'game-client/src/renderers/actor/shoeArt.ts',
   'game-client/src/ui/scene/actor/actorGaitRig.ts',
+  'game-client/src/ui/scene/actor/projectedBackArms.ts',
+  'game-client/src/ui/scene/actor/projectedLegArt.ts',
   'game-client/src/ui/scene/actor/worldActorNode.ts',
   'game-client/src/ui/feedback.ts',
   'game-client/tests/dynamic-visual/adapters/human.ts',
@@ -126,8 +136,28 @@ export const RELAXED_PANTS_OUTFITS = [
   { id: 'relaxed-cargo-pants', label: '宽松工装长裤', bottom: 'bottom_relaxed_cargo_pants', shoes: 'shoes_rainbow_boot' },
 ] as const;
 
+/** 与连续回放共用，短裤露出高帮鞋身，阔腿裤盖短靴，开襟外套叠长袖。 */
+export const FOOTWEAR_OUTFITS: readonly GarmentOutfit[] = [
+  {
+    id: 'hoodie-shorts-basket',
+    label: '长袖卫衣 + 运动短裤 + 高帮篮球鞋',
+    look: {
+      appearance: { skin: 'honey', eyes: 'brown', bodyType: 'girl' },
+      outfit: outfit({ top: 'top_hoodie_star', bottom: 'bottom_sport_shorts', socks: 'socks_crew_stripes', shoes: 'shoes_high_basket' }),
+    },
+  },
+  {
+    id: 'cardigan-wide-boots',
+    label: '针织开衫 + 长袖领结衫 + 阔腿裤 + 短靴',
+    look: {
+      appearance: { skin: 'peach', eyes: 'violet', bodyType: 'girl' },
+      outfit: outfit({ outerwear: 'outerwear_cardigan', top: 'top_bow_shirt', bottom: 'bottom_wide_leg', shoes: 'shoes_ankle_boot' }),
+    },
+  },
+];
+
 /**
- * 55 号 §10.2 固定的 12 套组合（全部有袖子；第 12 款手持实体 toy_rocket 与雨伞 / 背包走持物通道 doc55.accessories.lab）。
+ * 55 号 §10.2 原有 12 套组合，末尾依次追加宽松裤和鞋履样本，保持旧 seed。
  * 每套搭配只声明女身 base look，实际 case 由 lookOf() 派生出女 / 男两种身形（appearance.bodyType）。
  * 样衣 id 不在 public/content/items.json 里，所以除样衣以外的槽位一律写显式空槽 id（EMPTY_SLOT_IDS）：
  * 写成空串会被 normalizeOutfit 当成「没设置」而回退到 DEFAULT_OUTFIT，样衣就渲染不出来了。
@@ -251,6 +281,7 @@ export const GARMENT_OUTFITS: readonly GarmentOutfit[] = [
       outfit: outfit({ top: 'top_polo', bottom, shoes }),
     },
   })),
+  ...FOOTWEAR_OUTFITS,
 ];
 
 /** Extra samples are explicitly selected. Keep the original 55 matrix and seeds stable.
@@ -451,7 +482,7 @@ export function garmentCaseSeed(oi: number, bi: number, gi: number, fi: number):
 }
 
 /**
- * 整份矩阵：12 套搭配 × 2 身形 × 3 步态 × 4 朝向 = 288 个 case。
+ * 每套搭配 × 2 身形 × 3 步态 × 4 朝向 = 24 个 case。
  * seed = 550000 + 搭配在目录里的序号 × 2000 + 身形序号 × 500 + 步态序号 × 100 + 朝向序号：
  * 目录末尾追加新搭配不改老 case 的 seed；重排目录会改 seed（seed 是 case 定义的一部分，caseHash 跟着变、旧证据失效——这是对的）。
  */

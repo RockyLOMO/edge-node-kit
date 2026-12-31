@@ -6,7 +6,7 @@
  * - 每到路口，按种子声明的转向（右转 / 左转 / 直行）用一段与两侧车道相切的圆弧连接，不用直线硬连；
  * - 中央环路、回车区按右侧通行绕行（屏幕坐标 y 向下，沿角度递减方向行驶，车道在外侧）；
  * - 车库：车位并排、车头朝南，经场内通道、出入口连接道接到南住宅街；
- * - 每条路径都做审计：采样间距、最小转弯半径、整车包络（140×58）全程落在车行面（或车库 / 连接道）内、
+ * - 每条路径都做审计：采样间距、最小转弯半径、整车包络全程落在车行面（或车库 / 连接道）内、
  *   车道在中心线右侧、朝向连续（不逆行）。审计不过的路线，场景不得开通。
  *
  * 屏幕坐标 y 向下。行驶方向 d=(dx,dy) 的右侧法向是 (−dy,dx)：朝东时右侧是南（+y），
@@ -25,6 +25,8 @@ import {
   BUS_ROUTE_SEEDS,
   BUS_STOP_SEEDS,
   BUS_VEHICLE,
+  busDoorAt,
+  busBodyAt,
   type BusConflictZone,
   type BusLegEnd,
   type BusLegKind,
@@ -46,15 +48,18 @@ export const BUS_LANE_OFFSET = ROAD_CROSS_SECTION.main.vehicleHalf / 2;
 /** 相邻采样点的最大间距（世界单位） */
 const SAMPLE_STEP = 6;
 /**
- * 转角半径（按 58×140 的车身在标准路口里扫掠校验得出）：
- * - 右转 40：车身右侧离路缘还有 11，车尾向左外摆，摆向路口中间；
- * - 左转 160：车头右前角会朝目标车道的远侧路缘扫出去 hypot(R+29,70) − R，要不超过车道中心到路缘的 43，
- *   R 至少要 138；取 160 时全程不出车行面，左转的车走一条经过路口中心的大弧；
- * - 出入口 90：车库连接道只有 100 宽，车尾外摆 hypot(R+29,70) − R 要不超过 50。
+ * 刚性长车左转时外角距弯心 hypot(R + 半宽, 半长)，直道先沿本车道内收，再走大半径相切弧。
+ * 右转摆向路口内部；车库出入口用自己的半径与宽度，全程由 auditPath 复核车身扫掠。
  */
-const TURN_RADIUS = { right: 40, left: 160, gate: 90 } as const;
-/** 回库路径在岔口之前带着的一截与环线重合的车道（至少要放得下左转的切线长 160 + 43） */
-const DEPOT_IN_LEAD = 240;
+const TURN_RADIUS = { right: 40, left: 314, gate: 112 } as const;
+/** 出口方向受限时，先用大半径容纳长车的外摆，再以相切小弧接短车道。 */
+interface TurnTransition { readonly fraction: number; readonly radius: number }
+const DEPOT_ENTRY: TurnTransition = { fraction: 1 / 3, radius: 225 };
+export const BUS_LEFT_INSET = 12;
+const SHIFT_RUN = 160;
+/** 环道留出车身外角及道路栅格的余量。 */
+export const BUS_RING_INSET = 8;
+const DEPOT_IN_LEAD = TURN_RADIUS.left + SHIFT_RUN + BUS_LANE_OFFSET;
 
 type Turn = NonNullable<BusLegSeed['turn']>;
 type Dir = 1 | -1;
@@ -348,8 +353,6 @@ const leftOf = (d: Vec2): Vec2 => ({ x: d.y, y: -d.x });
 
 /** 最近一次连接从 a 的末端裁掉（正）或延长（负）了多少：前一段的长度要跟着改 */
 let joinTrim = 0;
-/** 这一次连接强制使用的转角半径（出入口通道两头的转弯），每次连接前重置 */
-let forcedRadius: number | undefined;
 
 /** 把裁剪 / 拼接后的片段写回 a */
 function adopt(a: Frag, head: Frag): void {
@@ -362,15 +365,18 @@ function adopt(a: Frag, head: Frag): void {
 
 /**
  * 把 a（已经开到路口的车道）和 b（路口之后的车道）接起来，结果写回 a。
- * 两条都是直线车道时用一段相切圆弧连接：a 的末端、b 的起点都按「两条车道线的交点」重新裁 / 接——
+ * 两条都是直线车道时用相切圆弧连接：a 的末端、b 的起点都按「两条车道线的交点」重新裁 / 接——
  * 裁掉越过交点的部分，不够的沿原方向直线延长到圆弧起点；有一头是圆形车道（中央环路、回车区）时按圆弧相切求切点。
  * 接不上（方向相反、要裁的比车道本身还长、方向和种子声明的不一致）时记下问题并返回 −1。
  * anyTurn：种子没有声明转向（回库路径从环线上岔开的那个路口）时，按两条车道的实际关系决定左转还是右转。
  * 返回值：接上去的圆弧长度（直线相接为 0）。
  */
-function joinFrags(a: Frag, b: Frag, turn: Turn | undefined, where: string, problems: string[], anyTurn = false): number {
-  if (a.circle && !b.circle) return joinCircleLine(a, b, turn !== 'left', where, problems);
-  if (b.circle && !a.circle) return joinLineCircle(a, b, turn !== 'left', where, problems);
+function joinFrags(
+  a: Frag, b: Frag, turn: Turn | undefined, where: string, problems: string[],
+  anyTurn = false, forcedRadius?: number, transition?: TurnTransition,
+): number {
+  if (a.circle && !b.circle) return joinCircleLine(a, b, turn !== 'left', where, problems, forcedRadius);
+  if (b.circle && !a.circle) return joinLineCircle(a, b, turn !== 'left', where, problems, forcedRadius);
   const aEnd = a.pts[a.pts.length - 1];
   const bStart = b.pts[0];
   const da = dirAt(a.pts, true);
@@ -403,9 +409,12 @@ function joinFrags(a: Frag, b: Frag, turn: Turn | undefined, where: string, prob
   const ry = bStart.y - aEnd.y;
   const u = cross(rx, ry, db.x, db.y) / crossV;
   const v = cross(rx, ry, da.x, da.y) / crossV;
-  const t = radius * Math.tan(phi / 2);
-  const cutA = t - u;
-  const cutB = v + t;
+  // 圆弧总位移沿两段车道的分量，就是交点到前后切点的长度。双弧共用中间切线。
+  const firstAngle = transition ? phi * transition.fraction : phi;
+  const first = turnEnd({ x: 0, y: 0 }, da, right, radius, firstAngle);
+  const delta = transition ? turnEnd(first.end, first.d1, right, transition.radius, phi - firstAngle).end : first.end;
+  const cutA = cross(delta.x, delta.y, db.x, db.y) / crossV - u;
+  const cutB = v + cross(da.x, da.y, delta.x, delta.y) / crossV;
   const lenA = fragLength(a);
   const lenB = fragLength(b);
   if (cutA > lenA + EPS) {
@@ -427,7 +436,10 @@ function joinFrags(a: Frag, b: Frag, turn: Turn | undefined, where: string, prob
   if (cutA < -EPS) extendFrag(head, -cutA, true);
   joinTrim = cutA;
   const tail = cutB > EPS ? sliceFrag(b, cutB, lenB) : b;
-  const arc = arcFrag(head.pts[head.pts.length - 1], da, tail.pts[0], right, radius);
+  const start = head.pts[head.pts.length - 1];
+  const end = transition ? { x: start.x + first.end.x, y: start.y + first.end.y } : tail.pts[0];
+  const arc = arcFrag(start, da, end, right, radius);
+  if (transition) appendFrag(arc, arcFrag(end, first.d1, tail.pts[0], right, transition.radius));
   const arcLen = fragLength(arc);
   appendFrag(head, arc);
   appendFrag(head, tail);
@@ -502,15 +514,41 @@ function isBend(c: Curve, s: number): boolean {
 }
 
 /**
- * 道路链上从 s0 走到 s1 的车道（dir=+1 沿采样顺序，−1 逆着）：中心线向行进方向右侧偏移 offset。
+ * 道路链上从 s0 走到 s1 的车道（dir=+1 沿采样顺序，−1 逆着）：中心线向行进方向右侧偏移，到左弯前渐进内收。
  * 闭合曲线的弧长回绕；采样间距 4。
  */
-function laneFrag(road: Road, s0: number, s1: number, dir: Dir, offset: number): Frag {
+function laneFrag(
+  road: Road, s0: number, s1: number, dir: Dir, where: string, problems: string[], entry?: Turn, exit?: Turn,
+): Frag {
   const c = road.curve;
   const { pts: line, cum } = c;
   const { tan, bend } = roadTangents(road);
   const span = c.closed ? ((((dir > 0 ? s1 - s0 : s0 - s1) % c.length) + c.length) % c.length) : Math.abs(s1 - s0);
   const count = Math.max(1, Math.ceil(span / 4));
+  // 左转前后只在右侧车道内横移。相连的短弯之间保持内收，避免不足一车长内反复摆动。
+  const step = span / count;
+  const inset = new Float64Array(count + 1);
+  let last = -Infinity;
+  for (let k = 0; k <= count; k += 1) {
+    const s = k * step;
+    const i = curveIndexOf(c, wrapS(c, s0 + dir * s));
+    const leftBend = bend[i] && dir * cross(tan[i * 2], tan[i * 2 + 1], tan[i * 2 + 2], tan[i * 2 + 3]) < 0;
+    if (!leftBend && !(entry === 'left' && s <= TURN_RADIUS.left) && !(exit === 'left' && span - s <= TURN_RADIUS.left)) continue;
+    if ((k - last) * step < 2 * SHIFT_RUN) inset.fill(BUS_LEFT_INSET, last + 1, k);
+    inset[k] = BUS_LEFT_INSET;
+    last = k;
+  }
+  if (last >= 0) {
+    for (const dir of [1, -1]) {
+      let distance = Infinity;
+      for (let k = dir > 0 ? 0 : count; k >= 0 && k <= count; k += dir) {
+        distance = inset[k] === BUS_LEFT_INSET ? 0 : distance + step;
+        if (distance >= SHIFT_RUN) continue;
+        const t = 1 - distance / SHIFT_RUN;
+        inset[k] = Math.max(inset[k], BUS_LEFT_INSET * t * t * (3 - 2 * t));
+      }
+    }
+  }
   const pts: Vec2[] = [];
   const limits: number[] = [];
   for (let k = 0; k <= count; k += 1) {
@@ -520,12 +558,15 @@ function laneFrag(road: Road, s0: number, s1: number, dir: Dir, offset: number):
     const t = seg < EPS ? 0 : (ss - cum[i]) / seg;
     const dx = dir * (tan[i * 2] + (tan[i * 2 + 2] - tan[i * 2]) * t);
     const dy = dir * (tan[i * 2 + 1] + (tan[i * 2 + 3] - tan[i * 2 + 1]) * t);
-    pts.push({ x: line[i].x + (line[i + 1].x - line[i].x) * t - dy * offset, y: line[i].y + (line[i + 1].y - line[i].y) * t + dx * offset });
+    const lane = BUS_LANE_OFFSET - inset[k];
+    pts.push({ x: line[i].x + (line[i + 1].x - line[i].x) * t - dy * lane, y: line[i].y + (line[i + 1].y - line[i].y) * t + dx * lane });
     limits.push(bend[i] ? BUS_VEHICLE.vCurve : BUS_VEHICLE.vMax);
   }
   let length = 0;
   for (let i = 1; i < pts.length; i += 1) length += len(pts[i - 1], pts[i]);
-  return { pts, limits, onLane: pts.map(() => true), length };
+  const frag = { pts, limits, onLane: pts.map(() => true), length };
+  checkRightSide(road, frag, dir, inset, where, problems);
+  return frag;
 }
 
 /** 圆形车道：从径向角 thetaIn 绕到 thetaOut（角度递减 = 右侧通行的逆时针绕行），全程弯道限速 */
@@ -603,8 +644,19 @@ function filletLineCircle(p: Vec2, d: Vec2, right: boolean, radius: number, c: C
   return found;
 }
 
+/**
+ * 切点来自解析圆，sliceFrag 却按折线弦长截断。把同一切点写回圆弧端点，
+ * 避免把弧弦误差当作一段新的短直线，令长车在接缝处突然改变朝向。
+ */
+function setCircleTangent(f: Frag, start: boolean, point: Vec2): void {
+  const i = start ? 0 : f.pts.length - 1;
+  const neighbour = f.pts[start ? i + 1 : i - 1];
+  if (neighbour) f.length += len(point, neighbour) - len(f.pts[i], neighbour);
+  f.pts[i] = point;
+}
+
 /** 直线车道 → 圆形车道（驶入中央环路、驶入回车区） */
-function joinLineCircle(a: Frag, b: Frag, right: boolean, where: string, problems: string[]): number {
+function joinLineCircle(a: Frag, b: Frag, right: boolean, where: string, problems: string[], forcedRadius?: number): number {
   const c = b.circle!;
   const da = dirAt(a.pts, true);
   const radius = forcedRadius ?? TURN_RADIUS[right ? 'right' : 'left'];
@@ -620,6 +672,7 @@ function joinLineCircle(a: Frag, b: Frag, right: boolean, where: string, problem
   }
   const head = fil.t < -EPS ? sliceFrag(a, 0, lenA + fil.t) : a;
   const tail = cutB > EPS ? sliceFrag(b, cutB, lenB) : b;
+  setCircleTangent(tail, true, fil.point);
   if (fil.t > EPS) extendFrag(head, fil.t, true);
   joinTrim = -fil.t;
   const arc = arcFrag(head.pts[head.pts.length - 1], da, fil.point, right, radius);
@@ -632,7 +685,7 @@ function joinLineCircle(a: Frag, b: Frag, right: boolean, where: string, problem
 }
 
 /** 圆形车道 → 直线车道（驶出中央环路、从回车区驶出） */
-function joinCircleLine(a: Frag, b: Frag, right: boolean, where: string, problems: string[]): number {
+function joinCircleLine(a: Frag, b: Frag, right: boolean, where: string, problems: string[], forcedRadius?: number): number {
   const c = a.circle!;
   const db = dirAt(b.pts, false);
   const radius = forcedRadius ?? TURN_RADIUS[right ? 'right' : 'left'];
@@ -648,6 +701,7 @@ function joinCircleLine(a: Frag, b: Frag, right: boolean, where: string, problem
   }
   const head = cutA > EPS ? sliceFrag(a, 0, lenA - cutA) : a;
   const tail = fil.t > EPS ? sliceFrag(b, fil.t, lenB) : b;
+  setCircleTangent(head, false, fil.point);
   if (fil.t < -EPS) extendFrag(tail, -fil.t, false);
   joinTrim = cutA;
   const arc = arcFrag(fil.point, fil.heading, tail.pts[0], right, radius);
@@ -660,12 +714,12 @@ function joinCircleLine(a: Frag, b: Frag, right: boolean, where: string, problem
 }
 
 /**
- * 中央环路的车道：右侧通行、逆时针绕行，车道在环外侧（中心线半径 + 车道偏移）。
+ * 中央环路的车道：右侧通行、逆时针绕行，车道在环外侧（常规车道偏移扣除外角净距）。
  * 从 junc 那条臂驶入、绕差不多一整圈、再从同一条臂驶出；两端落在进出车道中心线与环车道的交点上。
  */
 function ringLane(road: Road, junc: Vec2): Frag {
   const circle = road.def.circle!;
-  const r = circle.radius + BUS_LANE_OFFSET;
+  const r = circle.radius + BUS_LANE_OFFSET - BUS_RING_INSET;
   const alpha = Math.asin(BUS_LANE_OFFSET / r);
   const arm = Math.atan2(junc.y - circle.y, junc.x - circle.x);
   return circleLaneFrag({ x: circle.x, y: circle.y }, r, arm - alpha, arm + alpha - TAU);
@@ -673,7 +727,7 @@ function ringLane(road: Road, junc: Vec2): Frag {
 
 /**
  * 终点回车区的车道：车行圆面里居中的圆，从西行车道进、逆时针绕大半圈、从东行车道出。
- * 半径取「车行面半径 − 车道偏移」，但 140 长的车身在这条圆上车头 / 车尾的外侧角离圆心 hypot(r + 29, 70)，
+ * 半径取「车行面半径 − 车道偏移」，但车身在这条圆上车头 / 车尾的外侧角离圆心 hypot(r + 半宽, 半长)，
  * 不能超过车行圆面半径（160）：超过就把半径收到刚好留 6 的余量。
  */
 function terminalLane(terminal: { readonly x: number; readonly y: number; readonly radius: number }): Frag {
@@ -754,9 +808,9 @@ interface SeedOptions {
   /** 路径最后接上的一段（回库：出入口通道） */
   readonly tail?: Frag;
   readonly tailTurn?: Turn;
-  /** lead / tail 那一头转弯用的半径（省略 = 路口的默认半径） */
+  /** 首段转入主路的半径，末段转入短车道时的相切换弧配置。 */
   readonly leadRadius?: number;
-  readonly tailRadius?: number;
+  readonly tailTransition?: TurnTransition;
 }
 
 /** 复制一段路径片段（拼接会原地修改，公用的片段每条路径各拿一份） */
@@ -778,20 +832,19 @@ function compileSeeds(roads: Roads, terminal: Vec2, label: string, seeds: readon
   let anyTurn = opts.lead !== undefined && opts.firstTurn === undefined;
   if (opts.lead) legs.push({ ...(opts.leadLeg ?? { roadId: 'depot', dir: 1 as const, kind: 'depot' as const }), length: fragLength(opts.lead) });
   /** 接上一段：先记下转角圆弧，再把被裁 / 被延长的长度记到前一段上，最后记这一段车道自己的长度 */
-  const attach = (roadId: string, dir: Dir, kind: BusLegKind, frag: Frag, joint: string, radius?: number): boolean => {
+  const attach = (roadId: string, dir: Dir, kind: BusLegKind, frag: Frag, joint: string, radius?: number, transition?: TurnTransition): boolean => {
     if (acc.pts.length === 0) {
       acc = frag;
       legs.push({ roadId, dir, kind, length: fragLength(frag) });
       return true;
     }
     joinTrim = 0;
-    forcedRadius = radius;
     const before = fragLength(acc);
     // 圆弧的转向：两条车道相接处的行进方向（圆形车道取它起点上的绕行方向）
     const da = dirAt(acc.pts, true);
     const db = circleOrDir(frag);
     const turn: 'right' | 'left' = cross(da.x, da.y, db.x, db.y) > 0 ? 'right' : 'left';
-    const arc = joinFrags(acc, frag, prevTurn, joint, problems, anyTurn);
+    const arc = joinFrags(acc, frag, prevTurn, joint, problems, anyTurn, radius, transition);
     if (arc < 0) return false;
     const last = legs[legs.length - 1];
     if (last && joinTrim !== 0) last.length -= joinTrim;
@@ -816,8 +869,8 @@ function compileSeeds(roads: Roads, terminal: Vec2, label: string, seeds: readon
       pieces.push({ frag: ringLane(road, junctionPoint(arm) ?? road.curve.pts[0]), kind: 'ring' });
       if (seed.dir !== -1) problems.push(`${where}: 中央环路是逆时针单行，dir 必须是 -1`);
     } else {
-      const frag = laneFrag(road, endS(road, from, terminal, where, problems), endS(road, seed.to, terminal, `${where}终点`, problems), seed.dir, BUS_LANE_OFFSET);
-      checkRightSide(road, frag, seed.dir, where, problems);
+      const frag = laneFrag(road, endS(road, from, terminal, where, problems), endS(road, seed.to, terminal, `${where}终点`, problems), seed.dir, where, problems,
+        prevTurn, seed.turn ?? (i === seeds.length - 1 ? opts.tailTurn : undefined));
       pieces.push({ frag, kind: 'lane' });
       if (seed.turn === 'loop') {
         pieces.push({ frag: terminalLane({ x: terminal.x, y: terminal.y, radius: terminalRadius(roads) }), kind: 'terminal' });
@@ -832,7 +885,7 @@ function compileSeeds(roads: Roads, terminal: Vec2, label: string, seeds: readon
   }
   if (opts.tail) {
     prevTurn = opts.tailTurn;
-    attach('depot', seeds[0].dir, 'depot', opts.tail, `${label} 第 ${seeds.length} 段接到出入口通道`, opts.tailRadius);
+    attach('depot', seeds[0].dir, 'depot', opts.tail, `${label} 第 ${seeds.length} 段接到出入口通道`, undefined, opts.tailTransition);
   }
   return { frag: acc, legs: legs.map((leg) => ({ ...leg })) };
 }
@@ -849,17 +902,19 @@ function terminalRadius(roads: Roads): number {
 }
 
 /** 车道在行进方向右侧、距中心线一个车道偏移：每段抽 5 个点按道路中心线复核（不逆行） */
-function checkRightSide(road: Road, frag: Frag, dir: Dir, where: string, problems: string[]): void {
+function checkRightSide(road: Road, frag: Frag, dir: Dir, inset: Float64Array, where: string, problems: string[]): void {
   const last = frag.pts.length - 1;
   for (const k of [0, 0.25, 0.5, 0.75, 1]) {
-    const p = frag.pts[Math.round(k * last)];
+    const index = Math.round(k * last);
+    const p = frag.pts[index];
+    const expected = BUS_LANE_OFFSET - inset[index];
     const proj = curveProject(road.curve, p);
     const q = curvePointAt(road.curve, proj.s);
     const t = curveTangentAt(road.curve, proj.s);
     // dot(p − q, rightOf(dir·t)) = dir · cross(t, p − q)
     const side = dir * cross(t.x, t.y, p.x - q.x, p.y - q.y);
-    if (Math.abs(side - BUS_LANE_OFFSET) > 0.5) {
-      problems.push(`${where}: 车道偏离了行进方向右侧 ${BUS_LANE_OFFSET}（实测 ${side.toFixed(1)}）`);
+    if (Math.abs(side - expected) > 0.5 || side <= BUS_VEHICLE.width / 2) {
+      problems.push(`${where}: 车道偏离了行进方向右侧 ${expected.toFixed(1)}（实测 ${side.toFixed(1)}）`);
       return;
     }
   }
@@ -870,26 +925,20 @@ function checkRightSide(road: Road, frag: Frag, dir: Dir, where: string, problem
 /**
  * 每个车位开到出入口的走法（车位中心 → 先向南直行 lead → 两段半径 radius 的反向圆弧横移到出入口通道 → 直行到出入口）。
  * 横移量 = 出入口 x − 车位 x，必须不超过 2·radius；lead 让车尾外摆时已经驶出车位排、不扫到旁边停着的车。
- * 这四个值经整车扫掠审计复核（车身不出场地、不压别的车位里停着的车）。
+ * 四个车位使用同一套参数，经整车扫掠审计复核（车身不出场地、不压别的车位里停着的车）。
  */
-const YARD_PLAN: ReadonlyArray<{ readonly lead: number; readonly radius: number }> = [
-  { lead: 40, radius: 104.5 },
-  { lead: 105, radius: 49.5 },
-  { lead: 85, radius: 40 },
-  { lead: 90, radius: 70 },
-];
+const YARD_PLAN = { lead: 150, radius: 160 } as const;
 
 /** 车位 → 出入口（车头朝南开出） */
 function slotOutFrag(index: number): Frag {
   const slot = BUS_DEPOT_SEED.slots[index];
-  const plan = YARD_PLAN[index];
   const gate = BUS_DEPOT_SEED.gate;
-  const radius = plan.radius;
+  const radius = YARD_PLAN.radius;
   const shift = gate.x - slot.x;
   const theta = Math.acos(Math.max(-1, Math.min(1, 1 - Math.abs(shift) / (2 * radius))));
   // 车头朝南时向东（+x）是左转
   const east = shift > 0;
-  const start = { x: slot.x, y: slot.y + plan.lead };
+  const start = { x: slot.x, y: slot.y + YARD_PLAN.lead };
   const first = turnEnd(start, SOUTH, !east, radius, theta);
   const second = turnEnd(first.end, first.d1, east, radius, theta);
   const frag = lineFrag({ x: slot.x, y: slot.y }, start);
@@ -1039,17 +1088,14 @@ const MAX_GAP = 6.5;
 const MAX_STEP_TURN = (12 * Math.PI) / 180;
 /** 直线段的判定：一步转过的角度不到 0.5° 就不算弯 */
 const STRAIGHT_TURN = (0.5 * Math.PI) / 180;
-/** 扫掠审计沿车身周边取点的间距（车长 140、车宽 58，一圈 396） */
+/** 扫掠审计沿车身周边取点的间距 */
 const BODY_MARK_STEP = 14;
 const BODY_MARKS: readonly Vec2[] = (() => {
-  const halfL = BUS_VEHICLE.length / 2;
-  const halfW = BUS_VEHICLE.width / 2;
-  // 车身局部坐标：车头朝 +x、右侧 +y；沿周边（右前角起逆着车头方向）等距取点
-  const corners: ReadonlyArray<readonly [number, number]> = [[halfL, halfW], [-halfL, halfW], [-halfL, -halfW], [halfL, -halfW]];
+  const corners = busBodyAt({ x: 0, y: 0, heading: 0 }).points;
   const out: Vec2[] = [];
   for (let k = 0; k < 4; k += 1) {
-    const [ax, ay] = corners[k];
-    const [bx, by] = corners[(k + 1) % 4];
+    const { x: ax, y: ay } = corners[k];
+    const { x: bx, y: by } = corners[(k + 1) % 4];
     const side = Math.hypot(bx - ax, by - ay);
     const n = Math.ceil(side / BODY_MARK_STEP);
     for (let i = 0; i < n; i += 1) out.push({ x: ax + ((bx - ax) * i) / n, y: ay + ((by - ay) * i) / n });
@@ -1069,7 +1115,7 @@ const inRect = (x: number, y: number, r: { readonly x: number; readonly y: numbe
 /**
  * 一条路径的三项审计：
  * - 采样间距 ≤ 6，每一步转过的角度连续（没有接歪的折角），全程最小转弯半径 ≥ 30；
- * - 整车包络（140×58）沿路径每隔 ≤ 6 取一个车位，车身周边的点全部落在车行面里；
+ * - 整车包络沿路径每隔 ≤ 6 取一个车位，车身周边的点全部落在车行面里；
  *   yard = 车库 / 进出库路径，允许压在车库场地与出入口连接道里；
  * - blocked：车里不能压到的矩形（别的车位里停着的车）。
  */
@@ -1388,7 +1434,7 @@ function buildNetwork(network: TownRoadNetwork): Built {
       boarding: { ...a.boarding },
       alight: { ...a.alight },
       stopS: { ...a.stopS },
-      door: { x: a.boarding.x, y: a.stopS.y + BUS_VEHICLE.width / 2 },
+      door: busDoorAt({ ...a.stopS, heading: 0 }),
     };
   }
 
@@ -1416,17 +1462,23 @@ function buildNetwork(network: TownRoadNetwork): Built {
     const from = inSeeds[0].from;
     let lead: Frag | undefined;
     let leadLeg: SeedOptions['leadLeg'];
+    let firstTurn: Turn | undefined;
     if (from && 'junction' in from) {
       const arrive = arrivingLeg(roads, BUS_LOOP_LEG_SEEDS[seed.id], inSeeds[0], from.junction);
       const road = arrive ? roads.get(arrive.road) : undefined;
       if (!arrive || !road || road.def.circle) own.push(`${seed.id}: 环线上没有开到路口 ${from.junction} 的那一段，回库路径接不上`);
       else {
         const at = endS(road, from, centreOf(terminal), `${seed.id} 回库引道`, own);
-        lead = laneFrag(road, at - arrive.dir * DEPOT_IN_LEAD, at, arrive.dir, BUS_LANE_OFFSET);
+        const outRoad = roads.get(inSeeds[0].road)!;
+        const before = travelDir(road, arrive.dir, at);
+        const after = travelDir(outRoad, inSeeds[0].dir, endS(outRoad, from, centreOf(terminal), '回库岔路', own));
+        const bend = cross(before.x, before.y, after.x, after.y);
+        firstTurn = Math.abs(bend) < EPS ? 'straight' : bend < 0 ? 'left' : 'right';
+        lead = laneFrag(road, at - arrive.dir * DEPOT_IN_LEAD, at, arrive.dir, '回库引道', own, undefined, firstTurn);
         leadLeg = { roadId: arrive.road, dir: arrive.dir, kind: 'lane' };
       }
     }
-    const back = compileSeeds(roads, centreOf(terminal), `${seed.id} 回库`, inSeeds, { lead, leadLeg, tail: reversed(cloneFrag(gateLane)), tailTurn: 'left' }, own);
+    const back = compileSeeds(roads, centreOf(terminal), `${seed.id} 回库`, inSeeds, { lead, leadLeg, firstTurn, tail: reversed(cloneFrag(gateLane)), tailTurn: 'left', tailTransition: DEPOT_ENTRY }, own);
     const depotIn = makePath(`${seed.id}.depotIn`, back.frag, false);
     const depotInFromS = projectOnPath(path, depotIn.pts[0]);
     checkHandover(`${seed.id} 环线在回库点接回库路径起点`, path.pointAt(depotInFromS), depotIn.pointAt(0), own);
@@ -1463,7 +1515,7 @@ function buildNetwork(network: TownRoadNetwork): Built {
   const slotOut = slotFrags.map((f, i) => makePath(`yard.slotOut.${i}`, f, false));
   const slotIn = slotFrags.map((f, i) => makePath(`yard.slotIn.${i}`, reversed(f), false));
   BUS_DEPOT_SEED.slots.forEach((slot, i) => {
-    const plan = YARD_PLAN[i];
+    const plan = YARD_PLAN;
     if (Math.abs(BUS_DEPOT_SEED.gate.x - slot.x) > 2 * plan.radius) problems.push(`yard.slotOut.${i}: 车位离出入口通道太远，半径 ${plan.radius} 的 S 弯横移不过去`);
     const parked = BUS_DEPOT_SEED.slots
       .filter((_, j) => j !== i)
@@ -1483,8 +1535,11 @@ function buildNetwork(network: TownRoadNetwork): Built {
   };
 
   // 车库出入口：整条连接道加上两头转弯扫过的那一截车道都在一个不超时放行的冲突区里（同一时间只允许一辆车进出）。
-  // 圆心在连接道下沿的正中；半径要盖住回库左转的起点（离圆心 hypot(160 + 43, 160 − 43) ≈ 206）。
-  const gateZone: BusConflictZone = { id: 'gate', x: gate.x, y: BUS_DEPOT_DRIVEWAY.y + BUS_DEPOT_DRIVEWAY.h, r: 220 };
+  // 覆盖回库左转前横移的完整区段，保证场内等候车辆不会提前占用出口。
+  const gateZone: BusConflictZone = {
+    id: 'gate', x: gate.x, y: BUS_DEPOT_DRIVEWAY.y + BUS_DEPOT_DRIVEWAY.h,
+    r: Math.hypot(TURN_RADIUS.left + SHIFT_RUN, 3 * BUS_LANE_OFFSET) + 10,
+  };
   const { zones, stray, crossings } = conflictZones(lanePaths, gateZone);
   problems.push(...stray.map((at) => `公交路径在 ${at} 交叉，但那里没有任何路口，设不了冲突区`));
 

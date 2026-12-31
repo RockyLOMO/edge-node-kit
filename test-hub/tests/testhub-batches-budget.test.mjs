@@ -284,11 +284,13 @@ test('Hub 端到端：按机器 cpuBudget 设置与隔离、workDir 上报、统
   const histB = batchesAdmin.items.find((b) => b.id === 'hist-batch-001');
   assert.ok(histB && histB.historyOnly === true, '历史物理批次也进入统一批次列表');
 
-  // machineKind 过滤
+  // machineKind 过滤（按批次实际包含的物理 / GA 执行单元判定；纯物理或纯 GA 互不混入）
   const gaOnly = await (await http('GET', '/v1/batches?machineKind=ga&limit=100', adminToken)).json();
-  assert.ok(gaOnly.items.length >= 2 && gaOnly.items.every((b) => b.source === 'ga-ci'));
+  assert.ok(gaOnly.items.some((b) => b.id === gaBatchId), 'machineKind=ga 命中 GA 批次');
+  assert.ok(!gaOnly.items.some((b) => b.id === physJobId || b.id === 'hist-batch-001'), '纯物理批次不进 machineKind=ga');
   const physOnly = await (await http('GET', '/v1/batches?machineKind=physical&limit=100', adminToken)).json();
-  assert.ok(physOnly.items.length >= 2 && physOnly.items.every((b) => b.source !== 'ga-ci'));
+  assert.ok(physOnly.items.some((b) => b.id === physJobId) && physOnly.items.some((b) => b.id === 'hist-batch-001'));
+  assert.ok(!physOnly.items.some((b) => b.source === 'ga-ci'), '纯 GA 批次不进 machineKind=physical');
 
   // 按文件/错误关键字搜批次（原「测试执行记录搜索」能力并入批次列表）
   const kwBatches = await (await http('GET', '/v1/batches?q=unique-boom-keyword-123', adminToken)).json();
@@ -375,4 +377,121 @@ test('Hub 默认管理员凭据（无 viewer.sha256 时）：可登录读取并�
     headers: { authorization: wrongBasic, 'content-type': 'application/json' },
     body: JSON.stringify({ weight: 3 }),
   })).status, 401);
+});
+
+test('看板状态接口短缓存：TTL 内复用，策略/标签/账本变化立即失效，TTL 到期后自动重算', async (t) => {
+  const { dir, onClose } = makeScope(t, 'th-status-cache-');
+  const repoDir = join(dir, 'repo');
+  const svcDir = join(dir, 'svc');
+  mkdirSync(repoDir, { recursive: true });
+  mkdirSync(svcDir, { recursive: true });
+  const adminToken = key(), token1 = key();
+  const viewerBasic = 'Basic ' + Buffer.from('viewer:' + key()).toString('base64');
+  writeFileSync(join(svcDir, 'viewer.sha256'), createHash('sha256').update(viewerBasic).digest('hex'));
+  const svc = await start({
+    dir: svcDir, port: 0, adminToken,
+    agents: { 'pc-1': token1 },
+    repos: { repo: { path: repoDir, profile: 'node' } },
+  }, { statusCacheTtlMs: 150 });
+  onClose(() => svc.close());
+  const base = 'http://127.0.0.1:' + svc.server.address().port;
+  // 先让 pc-1 上报心跳（nodes 列表来自账本已登记机器），否则尚未连接的机器不在 nodes 里
+  const sock = createSocket({ baseUrl: base, token: token1 });
+  t.after(() => sock.close());
+  const sessionId = randomUUID();
+  assert.equal((await sock.call('health', { sessionId, cpuPercent: 17, busy: false, cpus: 8 })).ok, true);
+  const getStatus = async (auth = viewerBasic, path = '/api/status') => {
+    const res = await fetch(base + path, { headers: { authorization: auth } });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const pc1 = (s) => s.nodes.find((n) => n.machineId === 'pc-1');
+
+  const s1 = await getStatus();
+  assert.ok(pc1(s1), 'pc-1 心跳后应在 nodes 里');
+  assert.equal(pc1(s1).cpuPercent, 17);
+  const s2 = await getStatus();
+  assert.equal(s1.updatedAt, s2.updatedAt, '短 TTL 内第二次请求直接命中缓存（同一 payload）');
+  const viewerStatus = await getStatus('Bearer ' + adminToken, '/v1/viewer-status');
+  assert.equal(viewerStatus.updatedAt, s1.updatedAt, '/api/status 与 /v1/viewer-status 共用同一份缓存');
+
+  // 策略写盘改变 policyText：TTL 内立即失效
+  const upd = await fetch(base + '/v1/nodes/pc-1/policy', {
+    method: 'POST', headers: { authorization: viewerBasic, 'content-type': 'application/json' }, body: JSON.stringify({ weight: 9 }),
+  });
+  assert.equal(upd.status, 200);
+  assert.equal(pc1(await getStatus()).weight, 9, '策略修改后 TTL 内立即看到新权重');
+
+  // Hub 侧标签（不写账本 seq）：labelsKey 变化立即失效
+  const lbl = await fetch(base + '/v1/nodes/pc-1/labels', {
+    method: 'POST', headers: { authorization: viewerBasic, 'content-type': 'application/json' }, body: JSON.stringify({ add: ['cache-check'] }),
+  });
+  assert.equal(lbl.status, 200);
+  assert.ok(pc1(await getStatus()).labels.includes('cache-check'), '标签修改后 TTL 内立即可见');
+
+  // 账本事件（agent health）改变 seq：TTL 内立即失效
+  assert.equal((await sock.call('health', { sessionId, cpuPercent: 23, busy: false, cpus: 8 })).ok, true);
+  assert.equal(pc1(await getStatus()).cpuPercent, 23, 'agent 心跳快照更新后 TTL 内立即可见');
+
+  // 没有任何状态变更时，TTL 到期会重算（updatedAt 前进）
+  const beforeExpiry = await getStatus();
+  await new Promise((r) => setTimeout(r, 260));
+  const afterExpiry = await getStatus();
+  assert.notEqual(afterExpiry.updatedAt, beforeExpiry.updatedAt, 'TTL 到期后重新构建 payload');
+});
+
+test('runTick 非账本 GA 批次清理：保留规则不变，清理扫描低频执行而非每拍重算', async (t) => {
+  const seed = (jobs) => {
+    const { dir } = makeScope(t, 'th-jobs-ret-');
+    const repoDir = join(dir, 'repo');
+    const svcDir = join(dir, 'svc');
+    mkdirSync(repoDir, { recursive: true });
+    mkdirSync(svcDir, { recursive: true });
+    writeFileSync(join(svcDir, 'testhub-server-state.json'), JSON.stringify({ schemaVersion: 1, jobs }));
+    return { svcDir, repoDir };
+  };
+  const makeGaDispatch = (id, state) => ({
+    id, suite: 'unit', kind: 'game-unit', branch: 'main', sha: SHA,
+    files: [`tests/${id}.test.mjs`], filesInput: `tests/${id}.test.mjs`, shards: '1', ref: 'main',
+    state, attempts: 1, nextAttemptAtMs: 0, requestedAtMs: null, runId: null, lastError: state === 'failed' ? 'dispatch failed' : null,
+  });
+  const adminToken = key();
+  const listJobIds = async (svc) => {
+    const base = 'http://127.0.0.1:' + svc.server.address().port;
+    const res = await fetch(base + '/v1/jobs', { headers: { authorization: 'Bearer ' + adminToken } });
+    assert.equal(res.status, 200);
+    return (await res.json()).map((j) => j.id);
+  };
+
+  // 旧终态（>30 天、dispatch failed -> 单元 blocked -> 批次终态）在扫描执行后应被删除；新非终态保留。
+  const oldId = randomUUID(), recentId = randomUUID(), now = Date.now();
+  const fixture = {
+    [oldId]: { submittedAt: now - 31 * 24 * 3600_000, repo: 'repo', ga: { dispatches: [makeGaDispatch('old', 'failed')] } },
+    [recentId]: { submittedAt: now - 60_000, repo: 'repo', ga: { dispatches: [makeGaDispatch('recent', 'planned')] } },
+  };
+  {
+    const { svcDir, repoDir } = seed(fixture);
+    const svc = await start({ dir: svcDir, port: 0, adminToken, agents: { 'pc-1': key() }, repos: { repo: { path: repoDir, profile: 'node' } } },
+      { tickMs: 20, jobsRetentionScanIntervalMs: 0 });
+    t.after(() => svc.close());
+    const deadline = Date.now() + 5_000;
+    let ids = await listJobIds(svc);
+    while (ids.includes(oldId) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50));
+      ids = await listJobIds(svc);
+    }
+    assert.ok(!ids.includes(oldId), '低频间隔为 0 时清理逻辑照常删除超 30 天的终态非账本任务（保留规则未变）');
+    assert.ok(ids.includes(recentId), '未到期的新 GA 批次不被误删');
+  }
+
+  // 低频间隔未到（如默认 5 分钟）时，即使 tick 每 20ms 跑一次，也不触发旧批次清理
+  {
+    const { svcDir, repoDir } = seed({ [oldId]: fixture[oldId] });
+    const svc = await start({ dir: svcDir, port: 0, adminToken, agents: { 'pc-1': key() }, repos: { repo: { path: repoDir, profile: 'node' } } },
+      { tickMs: 20, jobsRetentionScanIntervalMs: 60_000 });
+    t.after(() => svc.close());
+    await new Promise((r) => setTimeout(r, 300)); // 期间约 15 次 runTick
+    const ids = await listJobIds(svc);
+    assert.ok(ids.includes(oldId), '清理间隔未到时即使多次 runTick 也不重算/删除旧批次');
+  }
 });

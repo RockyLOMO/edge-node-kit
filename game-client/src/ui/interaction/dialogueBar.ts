@@ -12,6 +12,8 @@ import { bilingual } from '../education/bilingual';
 import { h, mount, type Child } from '../dom';
 import { candyBtn, type ButtonVariant } from '../feedback';
 import type { SceneScope } from '../scope';
+import { rectIntersectionArea, solvePanelLayout, type PanelPlacement } from '../../core/scene/interaction/panelLayout';
+import type { PanelProjection } from '../scene/sceneRuntime';
 
 export interface DialogueBarAction {
   id?: string;
@@ -38,6 +40,7 @@ export class DialogueBar {
   readonly el: HTMLElement;
   private opened = false;
   private onCloseCb: (() => void) | undefined;
+  private placement?: PanelPlacement;
 
   constructor(private readonly scope: SceneScope) {
     this.el = h('section', {
@@ -60,7 +63,46 @@ export class DialogueBar {
     return this.opened;
   }
 
+  /** A short in-world exchange uses the same safe placement as the object menu.
+   * Unlike an explicit conversation it has no centre-screen fallback. */
+  showAside(opts: {
+    en: string; zh: string; speaker: string; replay: () => void;
+    reply?: { icon: string; label: string; run: () => void };
+    close: () => void;
+  }): void {
+    this.opened = true;
+    this.onCloseCb = opts.close;
+    this.el.className = 'dialogue-aside';
+    this.el.dataset.open = 'true';
+    this.el.setAttribute('aria-label', opts.speaker);
+    this.el.hidden = false;
+    const replay = h('button', { type: 'button', class: 'dialogue-aside-line',
+      'aria-label': `${opts.speaker} · ${opts.en} ${opts.zh} · Replay 重听`, onclick: opts.replay,
+    }, bilingual(opts.en, opts.zh));
+    const reply = opts.reply && h('button', { type: 'button', class: 'dialogue-aside-reply',
+      'aria-label': opts.reply.label, onclick: opts.reply.run,
+    }, opts.reply.icon);
+    mount(this.el, replay, reply ?? null);
+  }
+
+  positionAside(projection: PanelProjection): boolean {
+    const width = 264, height = 82;
+    const layout = solvePanelLayout({ ...projection, strictAvoidance: true, preferredWidth: width, preferredHeight: height,
+      minWidth: width, minHeight: height, previousPlacement: this.placement });
+    if (layout.placement === 'full' || layout.overlapsTarget || layout.rect.width < width || layout.rect.height < height
+      || layout.occludedSides.some(side => side !== 'left' && side !== 'right')
+      || (projection.actorRect && rectIntersectionArea(layout.rect, projection.actorRect) > 0)
+      || projection.avoidRects?.some(r => rectIntersectionArea(layout.rect, r) > 0)) return false;
+    this.placement = layout.placement;
+    const { x, y } = layout.rect;
+    const transform = `translate(${x}px, ${y}px)`;
+    if (this.el.style.transform !== transform) this.el.style.transform = transform;
+    return true;
+  }
+
   show(opts: DialogueBarOptions): void {
+    this.el.className = 'dialogue-bar';
+    this.el.style.removeProperty('transform');
     this.onCloseCb = opts.onClose;
     this.opened = true;
     this.el.hidden = false;
@@ -130,6 +172,7 @@ export class DialogueBar {
     const cb = this.onCloseCb;
     this.onCloseCb = undefined;
     this.opened = false;
+    this.placement = undefined;
     this.el.classList.remove('is-open');
     this.el.dataset.open = 'false';
     this.el.hidden = true;

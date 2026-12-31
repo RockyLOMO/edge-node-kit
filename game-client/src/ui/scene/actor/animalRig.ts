@@ -1,9 +1,11 @@
-import type { FacingDir, PetKind } from '../../../core/types';
-import { animals, type ActorGaitState, type ContactProfile } from '../../../core/scene/movement/actorMotion';
-import { animalPose, animalSideTorso, petLegReach, type PetLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
+import type { FacingDir } from '../../../core/types';
+import { installReachablePetProfile, petMotionProfile, type ActorGaitState, type ContactProfile } from '../../../core/scene/movement/actorMotion';
+import { PET_CANVAS_UNITS_PER_WORLD } from '../../../core/scene/actor/petSpecies';
+import { animalPose, animalSideTorso, petLegReach, petLegSafeRadius, type PetLegReach, type PetLegRest } from '../../../core/scene/movement/animalSolver';
 import {
   QUADRUPED_FRONT_BACK_DEPTH_SCALE,
   QUADRUPED_FRONT_BACK_LIFT_SCALE,
+  PERSPECTIVE_Y_SCALE,
   createQuadrupedTorsoMatrix,
   solveQuadrupedLimbIK,
   transformQuadrupedSocket,
@@ -19,20 +21,11 @@ const angle = (v: number) => Math.round(v * 10) / 10;
 /** 正 / 背面：爪往前 / 往后画成屏幕纵向位移时，离挂点最近的那一瞬腿至少还留这么长（画布单位），不缩成一个点 */
 const FRONT_BACK_LEG_ROOM = 2.2;
 
-/** rig 上一次给这个 ActorGaitState 装进去的 profile：外层（Lab / adapter）之后设了别的对象 = 用户自己的，rig 不再覆盖 */
-const installedProfiles = new WeakMap<ActorGaitState, ContactProfile>();
-
-function reachOf(cache: WeakMap<ContactProfile, PetLegReach>, kind: PetKind, run: boolean, legs: readonly PetLegRest[], profile: ContactProfile): PetLegReach {
-  let reach = cache.get(profile);
-  if (!reach) cache.set(profile, (reach = petLegReach(kind, run, legs, profile)));
-  return reach;
-}
-
 /**
- * 游戏里宠物没有自己的 profile：FootprintLayer 的控制器按 animals 表的原始行程推进相位、落脚印。哪一档腿够不着这么长的行程，
+ * FootprintLayer 的控制器按物种档案的原始行程推进相位、落脚印。哪一档腿够不着这么长的行程，
  * rig 就把够得着的行程装进 state.profile——advance 下一步起按它推进相位和落印，步频提高、地面速度不变；这里的支撑期行程
  * 读的也是 state.profile，所以爪的行程、根的行程、脚印落点始终是同一个数。外层显式设了 profile（Lab 的滑块、doc57.pet adapter）
- * 就不碰，只拿半程上限夹爪的摆幅。鸭泳没有地面支撑、按 animals 表原来的周期游，不装（装过的撤掉）。
+ * 就不碰，只拿半程上限夹爪的摆幅。鸭泳没有地面支撑，按独立泳姿周期游，不装（装过的撤掉）。
  */
 function useReachableProfile(
   state: ActorGaitState,
@@ -41,18 +34,17 @@ function useReachableProfile(
 ): PetLegReach | null {
   if (!legs || !state.species) return null;
   const run = state.kind === 'run';
-  const own = installedProfiles.get(state);
-  const external = state.profile !== undefined && state.profile !== own;
-  if (!external && state.swimming && own) {
-    delete state.profile;
-    installedProfiles.delete(state);
+  const base = petMotionProfile(state.species, state, true);
+  if (state.species === 'duck' && state.swimming) {
+    installReachablePetProfile(state, base, base);
+    return null;
   }
-  const base = external ? state.profile! : animals[state.species][+run];
-  const reach = reachOf(cache, state.species, run, legs, base);
-  if (!external && !state.swimming && state.profile !== reach.profile) {
-    state.profile = reach.profile;
-    installedProfiles.set(state, reach.profile);
+  let reach = cache.get(base);
+  if (!reach) {
+    reach = petLegReach(state.species, run, legs, base);
+    cache.set(base, reach);
   }
+  installReachablePetProfile(state, base, reach.profile);
   return reach;
 }
 
@@ -123,10 +115,26 @@ function bind(root: Element) {
       classes: el.classList,
     }),
   );
-  return { paws, parts };
+  return { paws, parts, submerge: 0, lastTime: undefined as number | undefined };
+}
+
+/** 与控制器共用秒时钟，暂停/慢放时水线也暂停/慢放。换向时保留水深，卸载时归零。 */
+function submergeOf(view: ReturnType<typeof bind>, state: ActorGaitState, target: number): number {
+  if (state.species !== 'duck') {
+    view.submerge = 0;
+    view.lastTime = undefined;
+    return 0;
+  }
+  const now = state.time ?? 0;
+  const dt = Math.max(0, now - (view.lastTime ?? now));
+  view.lastTime = now;
+  view.submerge += (target - view.submerge) * -Math.expm1(-dt / .09);
+  return view.submerge;
 }
 
 function resetView(view: ReturnType<typeof bind>): void {
+  view.submerge = 0;
+  view.lastTime = undefined;
   for (const part of view.parts) {
     part.write(null);
     setRigPartActive(part.el, false);
@@ -155,21 +163,29 @@ export function bindAnimalRig(root: Element) {
     const side = facing === 'left' || facing === 'right';
     const next = state?.species && weight > 0.002 ? views[side ? 1 : facing === 'up' ? 2 : 0] : null;
     hostEl?.classList?.toggle?.('is-rig-active', Boolean(next));
-    if (active && active !== next) resetView(active);
+    if (active && active !== next) {
+      if (next) {
+        next.submerge = active.submerge;
+        next.lastTime = active.lastTime;
+      }
+      resetView(active);
+    }
     if (next && active !== next) for (const part of next.parts) setRigPartActive(part.el, true);
     active = next;
     if (!state?.species) return;
     const species = state.species;
     // 先于姿态：装进去的 profile 这一步 animalPose 就读（权重为 0 的帧也要装，advance 下一帧才按它推进相位）
+    const swimming = species === 'duck' && state.swimming;
     const reach = useReachableProfile(state, reachCache, sideLegs);
     if (!next) return;
     const pose = animalPose(species, state, weight);
+    pose.lift -= submergeOf(next, state, pose.waterSubmergeY ?? 0);
     const torsoMat = side
       ? animalSideTorso(pose)
       : createQuadrupedTorsoMatrix(
           pose.sway,
           -pose.lift,
-          pose.pitch * 0.4,
+          pose.rollDeg === undefined ? pose.pitch * .4 : pose.rollDeg + pose.pitch * .25,
           pose.scaleX,
           pose.scaleY,
           50,
@@ -182,11 +198,9 @@ export function bindAnimalRig(root: Element) {
         continue;
       }
       if (classes.contains('pet-ears')) {
-        if (state.secondary !== false) {
-          const earCx = side ? (species === 'dog' ? 54 : 56) : 50;
-          const earCy = side && species === 'dog' ? 37 : 35;
-          write(`rotate(${angle(pose.ears)} ${earCx} ${earCy})`);
-        }
+        const earCx = side ? (species === 'dog' ? 54 : 56) : 50;
+        const earCy = side && species === 'dog' ? 37 : 35;
+        write(`translate(${earCx} ${earCy}) rotate(${angle(pose.ears)}) translate(${-earCx} ${-earCy})`);
         continue;
       }
       if (classes.contains('pet-tail')) {
@@ -210,7 +224,10 @@ export function bindAnimalRig(root: Element) {
       if (classes.contains('pet-head')) {
         const [nx, ny] = side ? [58, 59] : [50, 61];
         const ns = transformQuadrupedSocket(torsoMat, nx, ny);
-        const headTilt = side ? pose.pitch * 0.28 : pose.sway * 1.1;
+        // 侧视头心 y=46。点头沿颈枢轴转动，前探时头颈连接点仍严格跟随躯干。
+        const nod = pose.headBobX ? Math.atan2(pose.headBobX, ny - 46) * 180 / Math.PI : 0;
+        const headTilt = side ? pose.pitch * (pose.headPitchFactor ?? .28) + nod
+          : pose.familyId ? torsoMat.pitchDeg * pose.headPitchFactor! : pose.sway * 1.1;
         write(`translate(${pos(ns.x)} ${pos(ns.y)}) rotate(${angle(headTilt)}) translate(${-nx} ${-ny})`);
         continue;
       }
@@ -219,28 +236,18 @@ export function bindAnimalRig(root: Element) {
         const wx = leftWing ? 32 : 68;
         const wy = 70;
         const ws = transformQuadrupedSocket(torsoMat, wx, wy);
-        const flap = (leftWing ? -1 : 1) * Math.abs(pose.sway) * 2.2;
+        const flap = (leftWing ? pose.wingFlapL : pose.wingFlapR) ?? (leftWing ? -1 : 1) * Math.abs(pose.sway) * 2.2;
         write(`translate(${pos(ws.x)} ${pos(ws.y)}) rotate(${angle(torsoMat.pitchDeg + flap)}) translate(${-wx} ${-wy})`);
         continue;
       }
       write(torsoTf);
     }
 
-    // 正 / 背面：行程是景深，画成屏幕纵向位移，比例 QUADRUPED_FRONT_BACK_DEPTH_SCALE（0.5）。侧视的行程现在是真实步幅
-    // （猫走约 ±17 画布单位），0.5 倍会让正 / 背面挂点最低的后腿在离地那一瞬缩成一个点（挂点离踝只有 5.7），
-    // 所以再乘一个比例：最短的腿在极端相位还留 FRONT_BACK_LEG_ROOM；算下来和以前 ±3～4 的纵向位移差不多，这两个视角的样子不变。
-    // 鸭泳没有支撑期行程，划水的景深仍按原来的 0.5 画，不缩。
-    const depthScale =
-      side || !reach || state.swimming
-        ? QUADRUPED_FRONT_BACK_DEPTH_SCALE
-        : Math.max(
-            0,
-            Math.min(
-              QUADRUPED_FRONT_BACK_DEPTH_SCALE,
-              (Math.min(...next.paws.map((p) => p.y - p.ankleOff - p.sy)) - FRONT_BACK_LEG_ROOM) /
-                Math.max(1e-6, ...reach.travel.filter(Number.isFinite)),
-            ),
-          );
+    // 正 / 背面：前后是景深，画成屏幕纵向位移（迈向镜头的爪子下沉、后撤的上收，背面相反），抬脚只露一点。
+    // 理想景深斜率 = 根屏幕纵向位移 / 相位地面路程（state.screenYRatio，与 stepActorMotion / advance 同源）。
+    // 受腿几何约束时按「窗口内单一直线」收缩：上收界为 upAllow（保留 FRONT_BACK_LEG_ROOM）、
+    // 下伸界为 downAllow（petLegSafeRadius 可达圆半径内扣除躯干起伏上界），把 [−upAllow, downAllow] 窗口放不下的部分
+    // 均匀缩放为 kFit 并平移到窗口中心，支撑全程一条直线无平台无折角，两端点严格落在腿长安全窗内。
 
     for (const p of next.paws) {
       const index = facing === 'left' || facing === 'up' ? p.index ^ 1 : p.index;
@@ -249,14 +256,38 @@ export function bindAnimalRig(root: Element) {
       // 侧面：脚沿地面前后迈步、抬起，行程中点在肩 / 髋挂点（data-socket）的垂线下方——落地时在前、离地在后，前后对称，
       // 腿能用上整个可达半径；摆幅不超过 petLegReach 的半程上限（Lab 给了够不着的 stride 时腿不被 IK 钳直）。
       // 鸭泳没有支撑期行程，划水是绕爪心静止位置的往返，中点不动。
-      // 正 / 背面：前后是景深，画成屏幕纵向位移（迈向镜头的爪子下沉、后撤的上收，背面相反），抬脚只露一点；
-      // 腿从躯干内的挂点画到踝，始终连着躯干和脚掌。
       const half = reach?.half[p.index] ?? Infinity;
-      const forward = Math.max(-half, Math.min(half, foot.forward));
-      const targetPawX = side ? (state.swimming ? p.x : p.sx) + forward : p.x + pose.sway * 0.35;
-      const targetPawY = side
-        ? p.y - foot.height
-        : p.y - foot.height * QUADRUPED_FRONT_BACK_LIFT_SCALE + forward * (facing === 'up' ? -1 : 1) * depthScale;
+      const forward = side || swimming ? Math.max(-half, Math.min(half, foot.forward)) : foot.forward;
+      const targetPawX = side ? (swimming ? p.x : p.sx) + forward : p.x + pose.sway * 0.35;
+      let depthY = 0;
+      if (side) {
+        depthY = p.y - foot.height;
+      } else if (swimming) {
+        depthY = p.y - foot.height * QUADRUPED_FRONT_BACK_LIFT_SCALE + foot.forward * QUADRUPED_FRONT_BACK_DEPTH_SCALE;
+      } else {
+        const profile = petMotionProfile(species, state);
+        const stanceFrac = profile.feet.find((f) => f.index === index)?.stance ?? 0.5;
+        const halfExc = (profile.distance * stanceFrac) / (2 * PET_CANVAS_UNITS_PER_WORLD);
+        const ratio = state.screenYRatio ?? PERSPECTIVE_Y_SCALE;
+        const restSpanY = p.y - p.ankleOff - p.sy;
+        const hopping = pose.familyId === 'lagomorph_hop';
+        // 兔子蓄力时肩窝随躯干下沉，预先给短腿腾出压缩量，支撑阶段不临时截断纵向步幅。
+        const upAllow = Math.max(0, restSpanY - FRONT_BACK_LEG_ROOM - (hopping ? 3.5 : 0));
+        const safeR = petLegSafeRadius(p.bone);
+        const maxSafeDy = Math.sqrt(Math.max(0, safeR * safeR - (p.x - p.sx) * (p.x - p.sx)));
+        // 腾空阶段脚与躯干一同抬升，只有落地缓冲与俯仰占用伸腿余量，不能重复扣除整段跳高。
+        const torsoLiftMax = hopping ? 3 : profile.bob * 1.32 + (pose.familyId ? 1 : 0);
+        const downAllow = Math.max(0, maxSafeDy - restSpanY - torsoLiftMax);
+        const kFit = halfExc * ratio > 1e-6 ? Math.min(1, (upAllow + downAllow) / (2 * halfExc * ratio)) : 1;
+        // 支撑期 foot.forward 是线性的，乘统一 kFit 再加窗口中心 c 使整条轨迹同为直线（无中点折角误差峰）且两端恰好落在 [-upAllow, downAllow]
+        const center = (downAllow - upAllow) / 2;
+        const rawDepth = foot.forward * (facing === 'up' ? -1 : 1);
+        // 腾空抬升属于全身平移，不按正背面抬爪透视折损，否则大跳会把后腿拉直。
+        const airborne = hopping ? Math.max(0, pose.lift) * Math.min(1, foot.height) : 0;
+        depthY = p.y - (foot.height - airborne) * QUADRUPED_FRONT_BACK_LIFT_SCALE - airborne + center + rawDepth * ratio * kFit;
+      }
+      // 正背面的腾空、蓄力与横滚还会改变实际挂点。投影的爪不能穿过挂点反折到躯干内。
+      const targetPawY = side ? depthY : Math.max(depthY, sock.y + p.ankleOff + FRONT_BACK_LEG_ROOM);
       const ik = solveQuadrupedLimbIK({
         socketX: sock.x,
         socketY: sock.y,
@@ -270,9 +301,9 @@ export function bindAnimalRig(root: Element) {
       const d = `M${fine(ik.sockX)} ${fine(ik.sockY)} Q${fine(ik.kneeX)} ${fine(ik.kneeY)} ${fine(ik.ankleX)} ${fine(ik.ankleY)}`;
       p.outlineD(d);
       p.fillD(d);
-      p.pawTf(
-        `translate(${fine(ik.pawX - p.x)} ${fine(ik.pawY - p.y)})${side ? ` rotate(${angle(foot.pitch * 0.55)} ${p.x} ${p.y})` : ''}`,
-      );
+      const pitch = side ? angle(foot.pitch * (pose.familyId === 'avian_waddle_swim' ? 1 : .55)) : 0;
+      // 绕真实踝点转掌。即使鸭蹼离地翻转，踝挂点仍与小腿末端重合。
+      p.pawTf(`translate(${fine(ik.ankleX)} ${fine(ik.ankleY)}) rotate(${pitch}) translate(${-p.x} ${fine(p.ankleOff - p.y)})`);
       p.ankleCx(String(fine(ik.pawX)));
       p.ankleCy(String(fine(ik.pawY - p.bridgeDy)));
     }

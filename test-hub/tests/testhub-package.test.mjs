@@ -2,14 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const repoRoot = process.cwd().replace(/\\/g, '/').endsWith('/testhub') ? process.cwd() : join(process.cwd());
 
 test('offline app.tgz unpacks into isolated dir with zero shared node_modules: Hub and TestAgent import and roundtrip over Socket.IO', (t) => {
-  const base = mkdtempSync(join(tmpdir(), 'th-pkg-iso-'));
+  // 部分物理机的 TEMP 位于内存盘/subst 盘（如 T:\TEMP），Python 3.13 tarfile filter='data' 的 os.path.realpath 会报 WinError 1；
+  // 用用户主目录（本地 NTFS 固定盘）作为临时基目录，保持 filter='data' 安全过滤不变。
+  const base = mkdtempSync(join(homedir(), '.th-pkg-iso-'));
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 3 }));
   const tgz = join(base, 'app.tgz');
   const appDir = join(base, 'app');
@@ -31,7 +33,7 @@ test('offline app.tgz unpacks into isolated dir with zero shared node_modules: H
   assert.ok(listOut.includes('test-hub/trace-context.mjs'));
   assert.ok(listOut.includes('test-hub/build-info.json'));
   for (const rel of [
-    'test-hub/git-auth.mjs', 'test-hub/branch-sync.mjs', 'test-hub/ga-workspace-sync.mjs', 'test-hub/toolchain.mjs',
+    'test-hub/git-auth.mjs', 'test-hub/branch-sync.mjs', 'test-hub/ga-workspace-sync.mjs', 'test-hub/toolchain.mjs', 'test-hub/retention.mjs',
     'test-hub/scripts/sync-public-mirror.mjs', 'shared/gm/client-error-core.mjs',
   ]) {
     assert.ok(listOut.split(/\r?\n/).includes(rel), '部署包必须包含 ' + rel);

@@ -3,7 +3,7 @@
  *
  * 与固定相位 browser case（doc55.garments.lab）互补：
  * - 每款覆盖 2 身形 × 4 朝向 × 3 步态，共 24 组连续循环；
- * - 含复杂叠穿袖片样板及四款宽松裤装，观察真实 rAF 回放的跟随和遮挡；
+ * - 夹克、四款宽松裤、两款长袖鞋履及格纹裙玛丽珍共 192 组，观察真实 rAF 回放的跟随和遮挡；
  * - 每组录制 ≥ 3 个完整步态周期，且真实录制 1× 原速与 0.25× 四分之一慢速两段 WebM 视频与逐帧 D07 / D13 证据；
  * - D08 0/1 相位接缝不在此连续通道重复声明（归 doc55.garments.lab 的 32 相位通道），D12 视觉审阅永远排最后。
  */
@@ -11,6 +11,7 @@ import type { ScenarioDef } from '../core/registry.js';
 import { D13_ID } from '../assertions/index.js';
 import { VISUAL_REVIEW_ASSERTION_ID, type CaseDef, type Facing } from '../core/types.js';
 import {
+  FOOTWEAR_OUTFITS,
   GARMENT_BODY_TYPES,
   GARMENT_FACINGS,
   GARMENT_GAITS,
@@ -29,7 +30,12 @@ export const GARMENT_CONTINUOUS_SCENARIO_ID = 'doc55.garments.continuous';
 export const GARMENT_CONTINUOUS_DOMAIN = 'garment';
 export const GARMENT_CONTINUOUS_ADAPTER_ID = 'lab.garment';
 export const GARMENT_CONTINUOUS_OUTFIT_ID = 'jacket-tee';
-const CONTINUOUS_OUTFIT_IDS = [GARMENT_CONTINUOUS_OUTFIT_ID, ...RELAXED_PANTS_OUTFITS.map(({ id }) => id)];
+export const CONTINUOUS_OUTFIT_IDS = [
+  GARMENT_CONTINUOUS_OUTFIT_ID,
+  ...RELAXED_PANTS_OUTFITS.map(({ id }) => id),
+  ...FOOTWEAR_OUTFITS.map(({ id }) => id),
+  'sweater-kilt',
+];
 export const GARMENT_CONTINUOUS_CYCLES = 3;
 export const GARMENT_CONTINUOUS_FRAME_RATE = 60;
 export const GARMENT_CONTINUOUS_SPEEDS: readonly number[] = [1, 0.25];

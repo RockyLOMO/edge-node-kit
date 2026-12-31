@@ -6,8 +6,10 @@ import { teddyArtwork } from '../home/furniture';
  * 每次渲染的 defs id 都带实例前缀，多个角色同页不会冲突。
  */
 import type { Content } from '../../core/content';
+import { residentHair, residentHead, residentNeck } from './residentDetails';
 import type { PetRecord } from '../../core/types';
 import { renderPetSVG } from './pets';
+import { SEAT_HIP_CANVAS_Y } from '../../core/scene/interaction/seatTypes';
 import type { ActorArtFrame } from '../../core/scene/actor/indoorActorProfile';
 import type { BodyType, Expression, FacingDir, HumanBodyProfileId, ItemDef, Look, NpcUniform, Outfit, Pose, Species } from '../../core/types';
 import { normalizeOutfit } from '../../core/save/default';
@@ -34,11 +36,15 @@ import {
   sockColorsOf,
   renderSockTube,
   sockShinTopOf,
+  visibleSockTop,
+  bootShaftTubeHeight,
+  calfContour,
   type AnatomicalSide,
   type FootAnchor,
   type FootArt,
   type FootwearState,
   type GripId,
+  type HandAnchor,
   type HandColors,
   type LegRect,
   type LimbPose,
@@ -47,7 +53,7 @@ import {
 import { scopeIds, svgUid } from '../uid';
 import { renderShoppingCartSVG, shoppingCartGeometry } from '../objects/shoppingCart';
 import { renderSkuCargoCrate } from '../fixtures/marketFixtures';
-import { NEW_BANGS, SHIRT_COLLAR, SHIRT_SHORTS, newCrownSVG, newDressSVG, newHairBack, newWandHead, newWingsSVG } from './wardrobe';
+import { NEW_BANGS, SHIRT_COLLAR, SHIRT_SHORTS, goldCrownArt, newCrownSVG, newDressSVG, newHairBack, newWandHead, newWingsSVG } from './wardrobe';
 import {
   BASE_GARMENT_SPECS,
   CLOTHING_PALETTES,
@@ -61,10 +67,10 @@ import {
   type SleeveStrokeSpec,
 } from './clothing';
 import { resolveUniformPlan, type UniformRenderPlan } from './uniformGarments';
-import { sockDesignOf, starPath } from './clothingArt';
-import { renderContinuousPantGroup, type PantArtStyle, type PantRuntimeParams } from './pantArt';
-import { splitPaletteSuffix } from './clothingPalettes';
-import { gradientHairColorOf, hairBackArt, hairDesignOf, hairFrontArt, hairSideBackArt, hairSideTopArt } from './hairArt';
+import { garmentInk, hoodOpening, mixGarmentHex, sockDesignOf, starPath } from './clothingArt';
+import { cargoPocket, renderContinuousPantGroup, type PantArtStyle, type PantRuntimeParams } from './pantArt';
+import { CLASSIC_BLONDE, splitPaletteSuffix } from './clothingPalettes';
+import { crownSeatY, faceHairVolume, gradientHairColorOf, hairBackArt, hairDesignOf, hairFrontArt, hairNapeArt, hairSideBackArt, hairSideTopArt } from './hairArt';
 import { headwearArt, headwearDesignOf, isHairClip, type HeadwearView } from './headwearArt';
 
 export type CharacterProp = 'none' | 'microphone' | 'cart' | 'basket' | 'tray' | 'trolley' | 'box';
@@ -81,6 +87,11 @@ export type ActorGesture =
   | 'offer_cash'
   | 'laser_point'
   | 'point'
+  /** Upper-body actions can also be used on a seated rig. */
+  | 'wave'
+  | 'scoop'
+  | 'taste'
+  | 'water'
   /** 48 号：司机双手握方向盘（配合坐姿使用） */
   | 'steer'
   /** 48 号：右手捏着公交卡刷卡 */
@@ -124,6 +135,8 @@ export interface CharacterRenderOptions {
   pose?: Pose;
   /** 区分真实席地盘坐/屈膝坐地与椅子坐姿（修复图 4 悬浮红粉圆环） */
   floorSit?: boolean;
+  /** A real bench supplies its support plane. Keep it fixed while scaling a seated body. */
+  seatContact?: boolean;
   species?: Species;
   /** 四向朝向（默认正面 down；up 背面；right 3/4 侧面；left 为 right 水平镜像） */
   facing?: FacingDir;
@@ -153,10 +166,10 @@ export interface CharacterRenderOptions {
 }
 
 const SKINS: Record<string, { base: string; leg: string; light: string; dark: string; stroke: string }> = {
-  peach: { base: '#FFE2CE', leg: '#FFE6D5', light: '#FFF2E6', dark: '#FFE0CC', stroke: '#F5C2A8' },
-  cream: { base: '#FFF0E2', leg: '#FFF3E8', light: '#FFF9F2', dark: '#FFE9D6', stroke: '#F8D6C0' },
-  honey: { base: '#F5CFAE', leg: '#F6D6B8', light: '#FBE3CB', dark: '#EDBF99', stroke: '#D9A077' },
-  cocoa: { base: '#B97B56', leg: '#BE835E', light: '#D19A74', dark: '#A96A46', stroke: '#8A5234' },
+  peach: { base: '#FFE2CE', leg: '#FFE6D5', light: '#FFF2E6', dark: '#FFE0CC', stroke: '#B87866' },
+  cream: { base: '#FFF0E2', leg: '#FFF3E8', light: '#FFF9F2', dark: '#FFE9D6', stroke: '#C78B77' },
+  honey: { base: '#F5CFAE', leg: '#F6D6B8', light: '#FBE3CB', dark: '#EDBF99', stroke: '#A7664C' },
+  cocoa: { base: '#B97B56', leg: '#BE835E', light: '#D19A74', dark: '#A96A46', stroke: '#68392E' },
 };
 
 /** 第一人称手部和人物使用相同的肤色。 */
@@ -165,8 +178,8 @@ export function skinPaletteOf(skin: string | null | undefined): Readonly<(typeof
 }
 
 const IRIS: Record<string, [string, string, string]> = {
-  violet: ['#4C1D95', '#9333EA', '#F472B6'],
-  brown: ['#3B2110', '#8B5A2B', '#D9A066'],
+  violet: ['#40214D', '#8854AD', '#E7ADFF'],
+  brown: ['#3F2023', '#905038', '#EDB072'],
   blue: ['#1E3A8A', '#2563EB', '#7DD3FC'],
   green: ['#064E3B', '#059669', '#6EE7B7'],
 };
@@ -182,17 +195,16 @@ function heart(cx: number, cy: number, r: number, fill: string, opacity = 1): st
   return `<path d="M${cx} ${cy + r} C${cx - r * 0.9} ${cy + r * 0.2}, ${cx - r} ${cy - r * 0.7}, ${cx - r * 0.45} ${cy - r * 0.75} C${cx - r * 0.1} ${cy - r * 0.8}, ${cx} ${cy - r * 0.4}, ${cx} ${cy - r * 0.35} C${cx} ${cy - r * 0.4}, ${cx + r * 0.1} ${cy - r * 0.8}, ${cx + r * 0.45} ${cy - r * 0.75} C${cx + r} ${cy - r * 0.7}, ${cx + r * 0.9} ${cy + r * 0.2}, ${cx} ${cy + r} Z" fill="${fill}" opacity="${opacity}"/>`;
 }
 
-/** 头发上的柔光：顶部一圈白色高光往下淡出，发梢带一点阴影，像水彩晕染出来的层次。盖在头发形状的上面 */
-function hairSheen(d: string, uid: string): string {
-  return `<path d="${d}" fill="url(#hairSheen_${uid})"/>`;
-}
-
 function backHair(style: string, color: string, shade: string): string {
   // 55 号新增的 24 款发型：按款式表出图（后发 + 头顶造型）
   const design = hairDesignOf(style);
-  if (design) return `<g class="layer-back-hair">${hairBackArt(design, color, shade)}</g>`;
+  if (design) return `<g class="layer-back-hair" data-hair-length="${design.length}">${hairBackArt(design, color, shade)}</g>`;
   const extra = newHairBack(style, color, shade);
-  if (extra) return `<g class="layer-back-hair">${extra}</g>`;
+  if (extra) {
+    // 早期发型没有 HairDesign。只标明短发，盘发或扎发虽也露出后颈，仍沿用原垂手。
+    const short = style === 'short_curls' || style === 'boy_short' || style === 'boy_curly' || style === 'boy_cap';
+    return `<g class="layer-back-hair"${short ? ' data-hair-length="short"' : ''}>${extra}</g>`;
+  }
   switch (style) {
     case 'twin':
       return `<g class="layer-back-hair">
@@ -204,7 +216,9 @@ function backHair(style: string, color: string, shade: string): string {
       </g>`;
     case 'bob':
       return `<g class="layer-back-hair">
-        <path d="M98 124 C88 160, 90 190, 104 206 C120 216, 200 216, 216 206 C230 190, 232 160, 222 124 C212 78, 108 78, 98 124 Z" fill="${color}" stroke="${shade}" stroke-width="2.6"/>
+        <path d="M98 124 C96 151 77 176 95 188 Q91 181 94 172 Q94 189 111 193 Q107 189 107 184 Q125 195 160 189 Q195 195 213 184 Q213 189 209 193 Q226 189 226 172 Q229 181 225 188 C243 176 224 151 222 124 C212 78 108 78 98 124 Z" fill="${color}" stroke="${shade}" stroke-width="2.1" stroke-linejoin="round"/>
+        <path d="M108 122 C97 150 94 177 109 191 Q103 180 104 169 Q107 190 127 190 Q111 173 115 123 M212 122 C223 150 226 177 211 191 Q217 180 216 169 Q213 190 193 190 Q209 173 205 123" fill="${shade}" opacity=".42"/>
+        <path d="M101 134 Q98 147 93 163 Q93 155 101 134 M219 134 Q222 147 227 163 Q227 155 219 134" fill="#FFDBA6" opacity=".37"/>
       </g>`;
     case 'buns':
       return `<g class="layer-back-hair">
@@ -246,18 +260,13 @@ function backHair(style: string, color: string, shade: string): string {
 function frontHair(style: string, color: string, shade: string, uid: string): string {
   // 55 号新增的 24 款发型：按款式表出图（刘海 + 鬓发）
   const design = hairDesignOf(style);
-  if (design) return hairFrontArt(design, color, shade, (d) => hairSheen(d, uid));
-  const base = (d: string) => `<g class="layer-front-hair">
-        <path d="${d}" fill="${color}" stroke="${shade}" stroke-width="2.4" stroke-linejoin="round"/>
-        ${hairSheen(d, uid)}
-        <path d="M126 92 Q146 84 166 90" fill="none" stroke="rgba(255,255,255,0.62)" stroke-width="4.5" stroke-linecap="round"/>
-        <path d="M178 93 Q188 95 194 101" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="3.5" stroke-linecap="round"/>
-      </g>`;
+  if (design) return hairFrontArt(design, color, shade, uid);
+  const base = (d: string) => hairFrontArt(d, color, shade, uid);
   if (NEW_BANGS[style]) return base(NEW_BANGS[style]);
   switch (style) {
     case 'bob':
       return base(
-        'M102 136 C100 84, 134 68, 160 70 C186 68, 220 84, 218 136 C210 128, 196 124, 186 128 C178 122, 168 124, 160 128 C152 124, 142 122, 134 128 C124 124, 110 128, 102 136 Z',
+        'M100 144 C93 97 118 65 159 70 C202 65 225 97 220 144 Q216 136 210 132 C212 152 216 174 199 185 C205 170 205 148 203 129 Q188 125 180 114 Q181 119 185 122 C166 123 150 112 146 94 Q145 112 157 123 Q144 118 140 103 Q136 119 117 129 C115 148 115 170 121 185 C104 174 108 152 110 132 Q104 136 100 144 Z',
       );
     case 'buns':
       return base(
@@ -267,9 +276,14 @@ function frontHair(style: string, color: string, shade: string, uid: string): st
       return base('M102 136 C100 84, 134 68, 160 70 C186 68, 220 84, 218 136 C204 112, 180 104, 150 112 C132 118, 118 124, 102 136 Z');
     default:
       return base(
-        'M102 136 C100 84, 134 68, 160 70 C186 68, 220 84, 218 136 C210 116, 198 110, 190 124 C185 108, 172 104, 164 123 C156 105, 140 106, 134 124 C126 110, 112 116, 102 136 Z',
+        'M97 135 C93 91 120 69 160 70 C200 69 227 91 223 135 Q191 135 173 106 Q177 117 187 123 Q162 120 151 97 Q150 114 164 124 Q143 115 140 97 C138 117 122 133 97 135 Z',
       );
   }
+}
+
+function underHood(hair: string, uid: string, view: 'front' | 'right'): string {
+  return `<defs><clipPath id="hoodHair_${uid}"><path d="${hoodOpening(view)}"/></clipPath></defs>
+    <g clip-path="url(#hoodHair_${uid})">${hair}</g>`;
 }
 
 function ears(species: Species): string {
@@ -378,15 +392,22 @@ const SHIRT_SHORTS_SIT = 'M126 268H194L202 316H168L160 296L152 316H118Z';
 /** 坐着的短裤（背面）：从背后看是一整片，盖住座面 */
 const SHIRT_SHORTS_SEAT = 'M126 268H194L202 318H118Z';
 
+/** 旧裙正、背、侧和渐变共读目录色，缺色时随基础粉彩色板。 */
+function dressColors(item: ItemDef | undefined) {
+  const fallback = CLOTHING_PALETTES.P01;
+  const bodice = !item?.none && item?.color && item.color !== 'none' ? item.color : fallback.primary;
+  const accent = !item?.none && item?.accent && item.accent !== 'none' ? item.accent : fallback.accent;
+  return { bodice, accent };
+}
+
 function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
   const { skin } = ctx;
   const pose = ctx.charPose;
   const aurora = dress.gradient === 'aurora';
   const skirt = aurora ? `url(#auroraDress_${uid})` : `url(#dressGrad_${uid})`;
-  const safeColor = dress.none || dress.color === 'none' ? undefined : dress.color;
-  const safeAccent = dress.none || dress.accent === 'none' ? undefined : dress.accent;
-  const bodice = aurora ? '#F472B6' : safeColor ?? '#FF8AC2';
-  const accent = safeAccent ?? '#FFD1E8';
+  const { bodice, accent } = dressColors(dress);
+  const topInk = garmentInk({ shade: dress.shade ?? bodice });
+  const shortsInk = garmentInk({ shade: SHIRT_SHORTS });
   const trim = dress.trim ?? 'none';
   // 手臂、腿、脚都来自同一次肢体解析；手势替换掉的手臂不在身体层里画
   const arms = bodyArms(ctx);
@@ -397,7 +418,7 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
     return `<g class="layer-dress is-floor-sit-front" data-pose="floor-sit">
       ${feet.under}${legs}${feet.over}
       ${kneelingShorts(SHIRT_SHORTS)}
-      <path d="M130 210H190L204 244L186 250V296H134V250L116 244Z" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M130 210H190L204 244L186 250V296H134V250L116 244Z" fill="${bodice}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>
       ${shirtCollar(160, 210)}
       ${arms}
     </g>`;
@@ -406,13 +427,13 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
   if (ctx.floorSit) {
     return `<g class="layer-dress is-floor-sit-front" data-pose="floor-sit">
       ${feet.under}${legs}${feet.over}
-      <path d="M134 252H186C204 275 207 302 201 312Q185 320 160 317Q135 320 119 312C113 302 116 275 134 252Z" fill="${skirt}" stroke="#FFFFFF" stroke-width="2.2"/>
+      <path d="M134 252H186C204 275 207 302 201 312Q185 320 160 317Q135 320 119 312C113 302 116 275 134 252Z" fill="${skirt}" stroke="${topInk}" stroke-width="2.2"/>
       <path d="M140 264Q130 293 130 310M180 264Q190 293 190 310" stroke="#FFF" opacity=".45" stroke-width="3.2" fill="none" stroke-linecap="round"/>
       ${star(160, 300, 7, '#FEF08A')}
       <!-- 上身衣与泡芙袖 -->
-      <ellipse cx="122" cy="222" rx="15" ry="13" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>
-      <ellipse cx="198" cy="222" rx="15" ry="13" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>
-      <path d="M134 210 C144 220, 176 220, 186 210 L190 254 C176 260, 144 260, 130 254 Z" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+      <ellipse cx="122" cy="222" rx="15" ry="13" fill="${accent}" stroke="${topInk}" stroke-width="2"/>
+      <ellipse cx="198" cy="222" rx="15" ry="13" fill="${accent}" stroke="${topInk}" stroke-width="2"/>
+      <path d="M134 210 C144 220, 176 220, 186 210 L190 254 C176 260, 144 260, 130 254 Z" fill="${bodice}" stroke="${topInk}" stroke-width="2.2"/>
       <!-- 双手自然搭在腿侧 -->
       ${arms}
     </g>`;
@@ -427,8 +448,8 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
       <path d="M130 268H190L200 318H120Z" fill="${skin.base}"/>
       <ellipse cx="140" cy="316" rx="14" ry="9" fill="${skin.base}"/>
       <ellipse cx="180" cy="316" rx="14" ry="9" fill="${skin.base}"/>
-      <path d="${SHIRT_SHORTS_SIT}" fill="${SHIRT_SHORTS}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
-      <path d="${SHIRT_TOP}" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="${SHIRT_SHORTS_SIT}" fill="${SHIRT_SHORTS}" stroke="${shortsInk}" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="${SHIRT_TOP}" fill="${bodice}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>
       ${shirtCollar(160, 194.2)}
       ${arms}
     </g>`;
@@ -445,13 +466,13 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
       <ellipse cx="140" cy="316" rx="14" ry="9" fill="${skin.base}"/>
       <ellipse cx="180" cy="316" rx="14" ry="9" fill="${skin.base}"/>
       <!-- 搭在膝上的坐姿裙摆（横向展开、贴合座面高度） -->
-      <path d="M134 236 L186 236 C214 256, 226 286, 218 312 C192 324, 128 324, 102 312 C94 286, 106 256, 134 236 Z" fill="${skirt}" stroke="#FFFFFF" stroke-width="2.5"/>
+      <path d="M134 236 L186 236 C214 256, 226 286, 218 312 C192 324, 128 324, 102 312 C94 286, 106 256, 134 236 Z" fill="${skirt}" stroke="${topInk}" stroke-width="2.5"/>
       <path d="M108 304 Q134 316 160 308 Q186 316 212 304" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-dasharray="4 3"/>
       ${star(160, 278, 7, '#FEF08A')}
       <!-- 上身衣与泡芙袖 -->
-      <ellipse cx="122" cy="208" rx="16" ry="14" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>
-      <ellipse cx="198" cy="208" rx="16" ry="14" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>
-      <path d="M134 196 C144 206, 176 206, 186 196 L190 238 C176 245, 144 245, 130 238 Z" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+      <ellipse cx="122" cy="208" rx="16" ry="14" fill="${accent}" stroke="${topInk}" stroke-width="2"/>
+      <ellipse cx="198" cy="208" rx="16" ry="14" fill="${accent}" stroke="${topInk}" stroke-width="2"/>
+      <path d="M134 196 C144 206, 176 206, 186 196 L190 238 C176 245, 144 245, 130 238 Z" fill="${bodice}" stroke="${topInk}" stroke-width="2.2"/>
       <!-- 坐姿自然搭在膝上的双臂 -->
       ${arms}
     </g>`;
@@ -461,7 +482,7 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
     none: '',
     starry:
       star(150, 298, 7, '#FEF08A') + star(178, 318, 5.5, '#FFFFFF') + star(132, 328, 5, '#FEF08A') + star(196, 296, 5, '#FEF08A') + star(166, 268, 4, '#FFFFFF'),
-    ruffle: `<path d="M90 344 C104 334, 112 358, 128 344 C144 358, 152 336, 168 350 C184 336, 192 358, 208 344 C216 352, 224 350, 230 344 L229 350 C208 362, 112 362, 91 350 Z" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>`,
+    ruffle: `<path d="M92 336 Q108 346 124 339 Q142 347 160 341 Q178 347 196 339 Q212 346 228 336 L228 343 Q211 351 196 346 Q177 354 160 348 Q143 354 124 346 Q109 351 92 343 Z" fill="${accent}" stroke="${topInk}" stroke-width="2"/>`,
     lace: [100, 116, 132, 148, 164, 180, 196, 212, 224]
       .map((x, i) => `<circle cx="${x}" cy="${344 + [0, 3, 5, 6, 6, 6, 5, 3, 0][i]}" r="3.2" fill="#FFFFFF" opacity="0.95"/>`)
       .join(''),
@@ -489,9 +510,10 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
           ${newDress ? `${arms}<g transform="translate(64 183) scale(3.2)">${newDress}</g>` : `
           <!-- 蓬蓬裙底衬白纱与华丽主裙摆（随步态微幅自然摆动） -->
           <g class="rig-skirt" data-pivot="160,236">
-          <path d="M104 344 Q122 364 140 348 Q160 366 180 348 Q198 364 216 344 L208 326 L112 326 Z" fill="#FFFFFF" stroke="#FBCFE8" stroke-width="2"/>
+          <path d="M89 341 Q88 353 103 354 Q109 361 121 357 Q132 364 145 359 Q160 364 175 359 Q188 364 199 357 Q211 361 217 354 Q232 353 231 341 L208 326 L112 326 Z" fill="#FFF9F3" stroke="${topInk}" stroke-width="1.6"/>
 
-          <path d="M134 236 L186 236 C216 266, 236 312, 232 346 C208 358, 182 356, 160 352 C138 356, 112 358, 88 346 C84 312, 104 266, 134 236 Z" fill="${skirt}" stroke="#FFFFFF" stroke-width="2.5"/>
+          <path d="M134 236 L186 236 C216 266, 236 312, 232 346 C208 358, 182 356, 160 352 C138 356, 112 358, 88 346 C84 312, 104 266, 134 236 Z" fill="${skirt}" stroke="${topInk}" stroke-width="2.5"/>
+          <path d="M134 238 Q160 251 186 238 L191 245 Q160 257 129 245 Z M142 243 Q121 300 116 353 L107 350 Q119 285 142 243 M178 243 Q199 300 204 353 L213 350 Q201 285 178 243" fill="${topInk}" opacity=".16"/>
           ${trims[trim] ?? ''}
 
           <!-- 裙摆装饰高光与花边 -->
@@ -510,122 +532,145 @@ function dressSVG(dress: ItemDef, ctx: LimbContext, uid: string): string {
           ${arms}
 
           <!-- 公主泡芙袖 -->
-          <ellipse cx="122" cy="208" rx="17" ry="15" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>
-          <ellipse cx="198" cy="208" rx="17" ry="15" fill="${accent}" stroke="#FFFFFF" stroke-width="2"/>
+          <ellipse cx="122" cy="208" rx="17" ry="15" fill="${accent}" stroke="${topInk}" stroke-width="2"/>
+          <ellipse cx="198" cy="208" rx="17" ry="15" fill="${accent}" stroke="${topInk}" stroke-width="2"/>
 
           <!-- 精致上身衣 -->
-          <path d="M134 196 C144 206, 176 206, 186 196 L190 238 C176 245, 144 245, 130 238 Z" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2"/>
-          <path d="M148 206 L160 228 L172 206" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M134 196 C144 206, 176 206, 186 196 L190 238 C176 245, 144 245, 130 238 Z" fill="${bodice}" stroke="${topInk}" stroke-width="2.2"/>
+          <path d="M134 205 Q160 217 186 205" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.2" stroke-linecap="round"/>
 
+          <path d="M134 209 Q160 220 186 209" fill="none" stroke="#FFF9EB" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"/>
+          <path d="M160 222 Q148 216 154 211 Q157 209 160 212 Q163 209 166 211 Q172 216 160 222 Z" fill="#FFCE76" stroke="#975135" stroke-width="1.3"/>
           <!-- 腰间丝带与大蝴蝶结 -->
-          <rect x="131" y="232" width="58" height="10" rx="5" fill="#FFFFFF" opacity="0.95"/>
-          <path d="M160 237 L144 228 C139 233, 139 243, 144 246 Z" fill="#FFE4F0" stroke="#EC4899" stroke-width="1.5"/>
-          <path d="M160 237 L176 228 C181 233, 181 243, 176 246 Z" fill="#FFE4F0" stroke="#EC4899" stroke-width="1.5"/>
+          <rect x="131" y="232" width="58" height="10" rx="5" fill="${accent}" stroke="${topInk}" stroke-width="1.6"/>
+          <path d="M160 237 L144 228 C139 233, 139 243, 144 246 Z" fill="${accent}" stroke="${topInk}" stroke-width="1.5"/>
+          <path d="M160 237 L176 228 C181 233, 181 243, 176 246 Z" fill="${accent}" stroke="${topInk}" stroke-width="1.5"/>
           <circle cx="160" cy="237" r="4.5" fill="#FBBF24" stroke="#fff" stroke-width="1.4"/>`}
         </g>`;
 }
 
+type FaceSkin = Pick<(typeof SKINS)[string], 'base' | 'stroke'>;
+
+function earArt(x: number, skin: FaceSkin, mirror = false): string {
+  return `<g transform="translate(${x} 151) scale(${mirror ? -1 : 1} 1)">
+    <path d="M6 -5 C-1 -18 -13 -11 -10 1 C-8 9 -1 13 6 10" fill="${skin.base}" stroke="${skin.stroke}" stroke-width="1.8"/>
+    <path d="M-7 0 C-7 -9 2 -8 3 4 Q3 11 -3 6 Q-7 3 -7 0" fill="${skin.stroke}" opacity=".28"/>
+    <path d="M-7 0 C-7 -6 -3 -7 0 -3 Q-3 -4 -3 1" fill="${skin.stroke}" opacity=".7"/>
+  </g>`;
+}
+
+type EyeView = 'left' | 'right' | 'profile';
+
+/** 眼尾始终在局部坐标左边，眼珠略向鼻侧，反光方向不随右眼镜像。 */
+function openEye(uid: string, view: EyeView, flip: number, girl: boolean): string {
+  const socket = 'M-13.5 0 C-13.5 -17.6 12.4 -17.6 13.2 0 C13.4 7.2 7.5 11.7 .5 11.7 C-7 11.7 -13.5 7 -13.5 0 Z';
+  const clipId = `eyeClip_${uid}_${view}`;
+  const lashes = girl ? 'M-13.1 1 C-14.1 -4.9 -18.1 -3 -18.1 -8 Q-15.9 -5.9 -12.8 -7.3 Q-15.4 -9 -14.8 -11.7 Q-12.5 -9 -9 -10.8 L-11.7 -3 Z' : '';
+  return `<defs><clipPath id="${clipId}"><path d="${socket}"/></clipPath></defs>
+    <path d="${socket}" fill="#FFFDF8"/>
+    <g clip-path="url(#${clipId})">
+      <g transform="translate(${view === 'profile' ? 1.9 : .65} 0)">
+        <ellipse rx="10.05" ry="11.75" fill="url(#eyeIris_${uid})" stroke="#4A2930" stroke-width=".86"/>
+        <ellipse cy="-1.4" rx="6.05" ry="6.95" fill="#301C28" opacity=".82"/>
+        <path d="M-7.2 3.3 Q-2.3 9.8 7.1 3.6 C5 9.8 -5.2 11.4 -7.2 3.3" fill="#FFDFAC" opacity=".34"/>
+        <circle cx="${-3.65 * flip}" cy="-4.35" r="2.95" fill="#FFF"/>
+        <circle cx="${4.1 * flip}" cy="3.5" r="1.42" fill="#FFF" opacity=".91"/>
+      </g>
+    </g>
+    <path d="M-13.3 2.2 C-16 -18.2 11.7 -20 13.8 -.7 Q13.7 .6 13 -.4 C10.2 -14.9 -10.1 -14.3 -12.3 2.5 Q-12.9 4.8 -13.3 2.2 Z ${lashes}" fill="#47252B"/>`;
+}
+
+function eyeArt(uid: string, expression: Expression, still: boolean, view: EyeView, bodyType: BodyType, eyeshadowColor?: string): string {
+  const profile = view === 'profile';
+  const flip = view === 'right' ? -1 : 1;
+  const x = profile ? 190 : 160 - 27.5 * flip;
+  const closed = expression === 'sleepy' || expression === 'happy' || (view === 'left' && expression === 'wink');
+  const lash = expression === 'sleepy' ? 'M-10 0 Q0 8 10 0' : 'M-10 2 Q0 -10 10 2';
+  const girl = bodyType === 'girl';
+  const brow = girl
+    ? '<path d="M-9.6 -20.6 Q-.6 -26.9 9.3 -22" fill="none" stroke="#885042" stroke-width="1.35" stroke-linecap="round"/>'
+    : '<path d="M-12 -19.1 Q-3 -27.7 10 -22.8 Q12.1 -21.7 10 -19.8 Q-2 -23 -12 -19.1" fill="#5A3329"/>';
+  return `<g transform="translate(${x} 149) scale(${profile ? .73 : flip} 1)">
+    ${eyeshadowColor ? `<path d="M-14.5 -4 C-13.5 -22 10.5 -22 13.5 -3 C8.5 -17 -9.5 -17 -14.5 -4 Z" fill="${eyeshadowColor}" opacity=".64"/>
+      <circle cx="-10.5" cy="-13" r="1.35" fill="#FFF"/>` : ''}
+    ${brow}
+    ${closed ? `<path d="${lash}" stroke="#4A2830" fill="none" stroke-width="2.2" stroke-linecap="round"/>`
+      : `<g class="${still ? '' : 'blink'}">${openEye(uid, view, flip, girl)}</g>`}
+  </g>`;
+}
+
+// 唇妆亮线使用嘴部局部坐标，随说话和表情一起缩放。
+const LIP_GLOSS: Readonly<Record<string, string>> = {
+  lips_melon: '<path d="M-2 2.1Q0 2.9 2 2.1" fill="none" stroke="#FFE4E6" stroke-width=".65" stroke-linecap="round"/>',
+  lips_orange: '<ellipse cy="2.5" rx="1.9" ry=".45" fill="#FDBA74"/>',
+  lips_berry: '<ellipse cx="-2" cy="2.1" rx=".65" ry=".4" fill="#FCE7F3"/><ellipse cx="1" cy="2.4" rx="1.1" ry=".4" fill="#FCE7F3"/>',
+};
+
+function mouthArt(expression: Expression, lips: string, profile = false, lipId = ''): string {
+  const smile = `<path d="M-8.3 -.1 C-4.2 3.6 4.1 3.6 8.3 -.1" fill="none" stroke="#763832" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M-7 .9 Q0 6.4 7 .9 Q0 3.8 -7 .9 Z" fill="${lips}" opacity=".75"/>${LIP_GLOSS[lipId] ?? ''}`;
+  const mouths: Record<Expression, string> = {
+    smile, wink: smile,
+    happy: `<path d="M-11 -1 Q0 16 11 -1 Q0 3 -11 -1 Z" fill="${lips}" stroke="#853E42" stroke-width="1.5"/>`,
+    surprised: `<ellipse cy="2" rx="4.1" ry="5.2" fill="${lips}" stroke="#853E42" stroke-width="1.5"/>`,
+    sleepy: '<path d="M-6 2 Q0 5 6 2" fill="none" stroke="#853E42" stroke-width="1.6" stroke-linecap="round"/>',
+  };
+  const x = profile ? 197 : 160;
+  return `<g class="rig-mouth" transform-origin="${x} 171"><g transform="translate(${x} 171) scale(${profile ? .64 : 1} 1)">${mouths[expression]}</g></g>`;
+}
+
 function faceSVG(
-  skin: { base: string; light: string; dark: string; stroke: string },
+  skin: FaceSkin,
   lipsColor: string,
   blushColor: string | undefined,
   eyeshadowColor: string | undefined,
   expression: Expression,
   still: boolean,
   uid: string,
-  showLegacyJewelry = true,
+  bodyType: BodyType,
+  trim: 'jewelry' | 'plain' | 'hood' = 'jewelry',
+  lipId?: string,
 ): string {
-  const eyeshadow = eyeshadowColor
-    ? `<path d="M119 141 Q134 128 148 140 Q134 136 119 141 Z" fill="${eyeshadowColor}" opacity="0.72"/>
-        <path d="M172 140 Q186 128 201 141 Q186 136 172 140 Z" fill="${eyeshadowColor}" opacity="0.72"/>
-        <circle cx="127" cy="136" r="1.6" fill="#FFFFFF"/>
-        <circle cx="193" cy="136" r="1.6" fill="#FFFFFF"/>`
-    : '';
+  const showLegacyJewelry = trim === 'jewelry';
   const blush = blushColor
     ? // 径向渐变的腮红：中间稍深、边缘晕开，比纯色椭圆柔和
-      `<ellipse cx="120" cy="162" rx="16" ry="10" fill="url(#blushGrad_${uid})"/>
-        <ellipse cx="200" cy="162" rx="16" ry="10" fill="url(#blushGrad_${uid})"/>
-        <circle cx="117" cy="160" r="1.4" fill="#FFFFFF" opacity="0.7"/>
-        <circle cx="203" cy="160" r="1.4" fill="#FFFFFF" opacity="0.7"/>`
+      `<ellipse cx="124" cy="164" rx="17.5" ry="10.5" fill="url(#blushGrad_${uid})"/>
+        <ellipse cx="196" cy="164" rx="17.5" ry="10.5" fill="url(#blushGrad_${uid})"/>`
     : '';
-  const openEye = (cx: number, cy: number, flip: number) => `<ellipse cx="${cx}" cy="${cy}" rx="12.5" ry="13.5" fill="#FFFFFF"/>
-            <ellipse cx="${cx + 0.5 * flip}" cy="${cy + 1}" rx="9.5" ry="11" fill="url(#eyeIris_${uid})"/>
-            <circle cx="${cx + 0.5 * flip}" cy="${cy + 2}" r="5" fill="#2E1065"/>
-            <circle cx="${cx - 3.5 * flip}" cy="${cy - 4}" r="3.6" fill="#FFFFFF"/>
-            <circle cx="${cx + 4.5 * flip}" cy="${cy + 6}" r="1.8" fill="#FFFFFF"/>
-            <path d="M${cx - 5.5} ${cy + 7.5} Q${cx} ${cy + 10.5} ${cx + 5.5} ${cy + 7.5}" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="2" stroke-linecap="round"/>`;
-  const browL = 'M119 144 Q134 132 148 143';
-  const browR = 'M172 143 Q186 132 201 144';
-  const closedL = 'M122 150 Q134 139 146 150';
-  const closedR = 'M174 150 Q186 139 198 150';
-  const lash = (d: string) => `<path d="${d}" fill="none" stroke="#4A1D42" stroke-width="3.2" stroke-linecap="round"/>`;
-  const bothOpen = `<g class="${still ? '' : 'blink'}">${openEye(134, 148, 1)}${lash(browL)}${openEye(186, 148, -1)}${lash(browR)}</g>`;
-  const bothClosed = `${lash(closedL)}${lash(closedR)}`;
-  const eyes =
-    expression === 'happy' || expression === 'sleepy'
-      ? bothClosed
-      : expression === 'wink'
-        ? `<g class="${still ? '' : 'blink'}">${lash(closedL)}${openEye(186, 148, -1)}${lash(browR)}</g>`
-        : expression === 'surprised'
-          ? `<g class="${still ? '' : 'blink'}" transform="translate(160 148) scale(1.1) translate(-160 -148)">${openEye(134, 148, 1)}${openEye(186, 148, -1)}</g>${lash('M119 140 Q134 128 148 139')}${lash('M172 139 Q186 128 201 140')}`
-          : bothOpen;
-
-  const mouths: Record<Expression, string> = {
-    smile: `<path d="M150 171 Q155 168 160 171 Q165 168 170 171 Q160 181 150 171 Z" fill="${lipsColor}"/><ellipse cx="158" cy="173" rx="3.2" ry="1.2" fill="#FFFFFF" opacity="0.65"/>`,
-    wink: `<path d="M150 171 Q155 168 160 171 Q165 168 170 171 Q160 181 150 171 Z" fill="${lipsColor}"/><ellipse cx="158" cy="173" rx="3.2" ry="1.2" fill="#FFFFFF" opacity="0.65"/>`,
-    happy: `<path d="M146 170 Q160 187 174 170 Q160 176 146 170 Z" fill="${lipsColor}" stroke="#831843" stroke-width="1.2"/><ellipse cx="160" cy="178" rx="5" ry="2.6" fill="#FB7185"/>`,
-    surprised: `<ellipse cx="160" cy="174" rx="5" ry="6" fill="${lipsColor}" stroke="#831843" stroke-width="1.2"/>`,
-    sleepy: `<path d="M153 173 Q160 177 167 173" fill="none" stroke="#831843" stroke-width="2" stroke-linecap="round"/>`,
-  };
-
   return `<g class="layer-face">
-          <!-- 脖子与珍珠项链（男孩 / 制服模式不画默认珍珠项链与金耳钉） -->
-          <rect x="151" y="182" width="18" height="20" rx="8" fill="${skin.base}"/>
-          ${showLegacyJewelry ? `<circle cx="147" cy="197" r="3" fill="#FFFFFF" stroke="#F9A8D4" stroke-width="1"/>
-          <circle cx="153.5" cy="200" r="3.2" fill="#FFFFFF" stroke="#F9A8D4" stroke-width="1"/>
-          <circle cx="160" cy="201" r="3.5" fill="#FEF08A" stroke="#F59E0B" stroke-width="1"/>
-          <circle cx="166.5" cy="200" r="3.2" fill="#FFFFFF" stroke="#F9A8D4" stroke-width="1"/>
-          <circle cx="173" cy="197" r="3" fill="#FFFFFF" stroke="#F9A8D4" stroke-width="1"/>` : ''}
-
-          <!-- 小耳朵 -->
-          <circle cx="105" cy="150" r="9" fill="${skin.base}"/>
-          <circle cx="215" cy="150" r="9" fill="${skin.base}"/>
-          ${showLegacyJewelry ? `<circle cx="105" cy="156" r="2.6" fill="#FBBF24"/>
-          <circle cx="215" cy="156" r="2.6" fill="#FBBF24"/>` : ''}
-
-          <!-- 圆润柔和脸蛋 -->
-          <path d="M107 132 C107 98, 213 98, 213 132 C213 172, 190 190, 160 190 C130 190, 107 172, 107 132 Z" fill="url(#skinGrad_${uid})" stroke="${skin.stroke}" stroke-width="1.6"/>
-          ${eyeshadow}
-          ${eyes}
-          <circle cx="160" cy="160" r="1.7" fill="#E5A68E"/>
+          <!-- 颈部与小吊坠（礼裙造型佩戴默认首饰）。下颌两侧的颈影复用刘海的帽檐裁剪。 -->
+          ${trim === 'hood' ? `<path d="M102 161 H218 V195 H102 Z" clip-path="url(#hoodHair_${uid})" fill="${mixGarmentHex(skin.base, skin.stroke, .42)}"/>` : ''}
+          <path d="M151 183 V198 Q160 204 169 198 V183" fill="${skin.base}" stroke="${skin.stroke}" stroke-width="1.6"/>
+          ${showLegacyJewelry ? `<path d="M146 197 Q160 209 174 197" fill="none" stroke="#C7835B" stroke-width="1.4"/>
+          ${heart(160, 204, 3.4, '#E8A544')}` : ''}
+          ${trim === 'hood' ? '' : earArt(104, skin) + earArt(216, skin, true)}
+          ${showLegacyJewelry ? `<circle cx="101" cy="159" r="2.7" fill="#F8A9AD" stroke="#AC5F57"/>
+          <circle cx="219" cy="159" r="2.7" fill="#F8A9AD" stroke="#AC5F57"/>` : ''}
+          <path d="M105 134 C105 72 215 72 215 134 C215 160 207 178 188 185 Q176 190.5 160 190.5 Q144 190.5 132 185 C113 178 105 160 105 134 Z" fill="url(#skinGrad_${uid})" stroke="${mixGarmentHex(skin.stroke, '#64312B', .56)}" stroke-width="1.8"/>
           ${blush}
-          ${mouths[expression]}
+          ${eyeArt(uid, expression, still, 'left', bodyType, eyeshadowColor)}${eyeArt(uid, expression, still, 'right', bodyType, eyeshadowColor)}
+          <circle cx="160" cy="161" r="1.15" fill="#C37556" opacity=".73"/>
+          ${mouthArt(expression, lipsColor, false, lipId)}
         </g>`;
 }
 
 
-function makeupFinish(outfit: Look['outfit'], expression: Expression): string {
-  const cheeks = (design: string) => [119, 201].map((x) => `<g transform="translate(${x} 161)">${design}</g>`).join('');
+function makeupFinish(outfit: Look['outfit']): string {
+  const cheeks = (design: string) => [124, 196].map((x) => `<g transform="translate(${x} 164)">${design}</g>`).join('');
   const blush: Record<string, string> = {
     blush_coral: '<path d="M-5 1L-2 -2M0 2L3 -1" stroke="#FFF7ED" stroke-width="1.4" stroke-linecap="round"/>',
     blush_cream_peach: '<circle cx="-3" r="1.4" fill="#FFF"/><circle cx="1" cy="2" r="1" fill="#FFF"/><circle cx="4" cy="-1" r="1.2" fill="#FFF"/>',
     blush_rose: '<path d="M-4 0Q-3 -5 0 -2Q3 -5 4 0Q3 3 0 4Q-3 3 -4 0Z" fill="#FFF1F2"/>',
   };
   const eye: Record<string, string> = {
-    eyes_gold: star(122, 134, 3.4, '#FDE047') + star(198, 134, 3.4, '#FDE047'),
-    eyes_silver_blue: '<path d="M117 138L124 133M196 133L203 138" stroke="#E0F2FE" stroke-width="2.2" stroke-linecap="round"/>',
-    eyes_apricot: '<circle cx="122" cy="135" r="1.6" fill="#FDBA74"/><circle cx="198" cy="135" r="1.6" fill="#FDBA74"/>',
+    eyes_gold: star(120, 134, 3.4, '#FDE047') + star(200, 134, 3.4, '#FDE047'),
+    eyes_silver_blue: '<path d="M115 138L122 133M198 133L205 138" stroke="#E0F2FE" stroke-width="2.2" stroke-linecap="round"/>',
+    eyes_apricot: '<circle cx="120" cy="135" r="1.6" fill="#FDBA74"/><circle cx="200" cy="135" r="1.6" fill="#FDBA74"/>',
   };
-  const gloss: Record<string, string> = {
-    lips_melon: '<path d="M156 172Q160 174 164 172" fill="none" stroke="#FFE4E6" stroke-width="1.65" stroke-linecap="round"/>',
-    lips_orange: '<ellipse cx="160" cy="174.2" rx="3.8" ry="1.2" fill="#FDBA74"/>',
-    lips_berry: '<ellipse cx="156" cy="172" rx="1.6" ry="1" fill="#FCE7F3"/><ellipse cx="163" cy="173.4" rx="2.1" ry="1" fill="#FCE7F3"/>',
-  };
-  const glossOn = expression === 'smile' || expression === 'wink';
-  return (blush[outfit.blush] ? cheeks(blush[outfit.blush]) : '') + (eye[outfit.eyeshadow] ?? '') + (glossOn ? gloss[outfit.lips] ?? '' : '');
+  return (blush[outfit.blush] ? cheeks(blush[outfit.blush]) : '') + (eye[outfit.eyeshadow] ?? '');
 }
 
-function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 'front'): string {
+function crownSVG(crown: ItemDef | undefined, uid: string, hairStyle: string, view: HeadwearView): string {
   if (!crown || crown.none) return '';
   // 55 号的 16 款头饰：按款式表分正 / 背 / 侧出图（画在头发之后，帽子自然盖住发顶）
   const design = headwearDesignOf(crown.geometryId) ?? headwearDesignOf(crown.id);
@@ -635,7 +680,11 @@ function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 
   const extra = newCrownSVG(crown);
   if (extra) {
     const clip = isHairClip(crown.geometryId ?? crown.id);
-    return `<g class="layer-crown" transform="${clip ? 'translate(173 63) scale(1.35)' : 'translate(90 -7) scale(2.33)'}">${extra}</g>`;
+    // 60×60 图标的发夹中心落在与款式表相同的发际内侧，背面由后发遮住。
+    if (clip && view === 'back') return '';
+    const hairPlacement = view === 'side' ? 'translate(147 71) scale(1.14)' : 'translate(150 77) scale(1.06)';
+    const placement = clip ? hairPlacement : 'translate(90 -7) scale(2.33)';
+    return `<g class="layer-crown" transform="${placement}">${extra}</g>`;
   }
   if (crown.id === 'crown_bow') {
     return `<g class="layer-crown">
@@ -674,12 +723,9 @@ function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 
         ${star(176, 60, 9.5, '#FDE047')}${star(190, 77, 4.5, '#F9A8D4')}
       </g>`;
   }
-  return `<g class="layer-crown">
-      <path d="M130 78 L136 48 L150 64 L160 40 L170 64 L184 48 L190 78 Z" fill="url(#goldCrown_${uid})" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round"/>
-      <circle cx="160" cy="66" r="4.5" fill="#EC4899" stroke="#fff" stroke-width="1.4"/>
-      <circle cx="144" cy="69" r="3" fill="#38BDF8"/>
-      <circle cx="176" cy="69" r="3" fill="#38BDF8"/>
-      <circle cx="160" cy="38" r="3.5" fill="#FEF08A"/>
+  const dy = crownSeatY(hairStyle, view) - 78;
+  return `<g class="layer-crown" data-headwear="crown_gold" data-view="${view}" transform="translate(0 ${dy})">
+      ${goldCrownArt(`url(#goldCrown_${uid})`)}
     </g>`;
 }
 
@@ -688,9 +734,12 @@ function crownSVG(crown: ItemDef | undefined, uid: string, view: HeadwearView = 
  * 身体各分支、手掌、手套、鞋袜、物品图层都只读这一份，不再各自维护坐标。
  */
 interface LimbContext {
+  readonly styling?: Look['appearance']['styling'];
   readonly hugSubject?: string;
   readonly pose: LimbPose;
   readonly charPose: Pose;
+  readonly expression: Expression;
+  readonly still: boolean;
   readonly cargoSkus?: readonly string[];
   readonly floorSit: boolean;
   readonly skin: { readonly base: string; readonly leg: string; readonly stroke: string };
@@ -717,6 +766,8 @@ interface GarmentLimbWear {
 }
 
 const num = (v: number): string => (Math.round(v * 10) / 10).toString();
+/** 人物手臂皮肤线宽唯一来源（上臂、前臂、背面镜像前臂共用，禁止各处硬编码数字） */
+const ARM_SKIN_STROKE_WIDTH = 13;
 
 /** 一段袖片子段的 d：在 (from → to) 这段骨骼上取 [a, b] */
 function sleeveSubPath(from: { x: number; y: number }, to: { x: number; y: number }, a: number, b: number): string {
@@ -728,12 +779,26 @@ function sleeveStrokePath(stroke: SleeveStrokeSpec, d: string, limb?: 'a' | 'b',
   const rigAttrs = limb && seg && span
     ? ` class="rig-sleeve-stroke" data-limb="${limb}" data-seg="${seg}" data-span="${span[0]},${span[1]}"`
     : '';
-  return `<path${rigAttrs} data-garment="${stroke.garmentId}" d="${d}" stroke="${stroke.fill}" stroke-width="${num(stroke.width)}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+  const flat = seg === 'upper' ? stroke.flatUpper : seg === 'fore' && stroke.flatFore;
+  return `<path${rigAttrs} data-garment="${stroke.garmentId}" d="${d}" stroke="${stroke.fill}" stroke-width="${num(stroke.width)}" stroke-linecap="${flat ? 'butt' : 'round'}" stroke-linejoin="round" fill="none"/>`;
 }
 
-/** 某只手臂上的全部袖片（内层在前、外套在后）：seg = 'upper' 画上臂子段，'fore' 画前臂子段 */
-function sleeveArt(wear: GarmentLimbWear | null | undefined, arm: ArmSegment, limb: 'a' | 'b' | undefined, seg: 'upper' | 'fore'): string {
+/** 平切到腕的长袖盖住空手腕根。戴手套或握持时仍由手部决定遮挡。 */
+function coveredWrist(ctx: LimbContext, arm: ArmSegment): boolean {
+  return !ctx.glove && ctx.gripOf(arm.side) === 'relaxed'
+    && !!ctx.garments?.sleeves.at(-1)?.strokes.some(s => s.flatFore && s.fore && s.fore[0] > 0 && s.fore[1] === 1);
+}
+
+function cuffOverPalm(ctx: LimbContext, arm: ArmSegment): boolean {
+  return ctx.pose.view !== 'back' && ctx.pose.hands[arm.side].layer === 'front' && coveredWrist(ctx, arm);
+}
+
+/** 袖片先内后外。透视缩短前臂时袖口可能窄于腕半径，最外层整片前袖一起盖过腕根。 */
+function sleeveArt(ctx: LimbContext, arm: ArmSegment, limb: 'a' | 'b' | undefined, seg: 'upper' | 'fore' | 'cuff'): string {
+  const wear = ctx.garments;
   if (!wear) return '';
+  const topLayer = wear.sleeves.at(-1);
+  const liftCuff = seg !== 'upper' && cuffOverPalm(ctx, arm);
   let out = '';
   for (const layer of wear.sleeves) {
     for (const stroke of layer.strokes) {
@@ -742,7 +807,8 @@ function sleeveArt(wear: GarmentLimbWear | null | undefined, arm: ArmSegment, li
         if (b > a) out += sleeveStrokePath(stroke, sleeveSubPath(arm.shoulder, arm.elbow, a, b), limb, 'upper', stroke.upper);
       } else if (stroke.fore) {
         const [a, b] = stroke.fore;
-        if (b > a) out += sleeveStrokePath(stroke, sleeveSubPath(arm.elbow, arm.wrist, a, b), limb, 'fore', stroke.fore);
+        const overPalm = liftCuff && layer === topLayer;
+        if (b > a && overPalm === (seg === 'cuff')) out += sleeveStrokePath(stroke, sleeveSubPath(arm.elbow, arm.wrist, a, b), limb, 'fore', stroke.fore);
       }
     }
   }
@@ -791,16 +857,16 @@ function tubeArt(
     const yc = y + h - tube.cuff.height;
     out += `<path d="${tubeBandPath(x, yc, w, y, h, rx)}" fill="${tube.cuff.fill}" stroke="${tube.stroke}" stroke-width="${num(tube.strokeWidth)}" stroke-linejoin="round"${tf}/>`;
   }
-  const line = (d: string, color: string, width: number, extra = ''): string => `<path d="${d}" stroke="${color}" stroke-width="${num(width)}" fill="none" stroke-linecap="round"${extra}${tf}/>`;
+  const line = (d: string, color: string, width: number, extra = ''): string => `<path d="${d}" stroke="${color}" stroke-width="${width}" fill="none" stroke-linecap="round"${extra}${tf}/>`;
   const outerX = (inset: number): number => (opts.outer === -1 ? x + inset : x + w - inset);
   if (tube.stripe) out += line(`M${num(outerX(2.8))} ${num(y + 5)} V${num(y + h - 5)}`, tube.stripe, 2.2);
-  if (tube.seam) out += line(`M${num(outerX(3.8))} ${num(y + 5)} V${num(y + h - 5)}`, tube.seam, 1.3, ' stroke-dasharray="2.6 2.4" opacity=".9"');
+  if (tube.seam) out += line(`M${num(outerX(3.8))} ${num(y + 5)} V${num(y + h - 5)}`, tube.seam, 1.15, ' stroke-dasharray="2.6 2.4" opacity=".9"');
   if (tube.crease) out += line(`M${num(cx)} ${num(y + 6)} V${num(y + h - 6)}`, tube.crease, 1, ' opacity=".55"');
   if (tube.check) {
     let grid = '';
     for (const gx of [x + 4, cx, x + w - 4]) grid += `M${num(gx)} ${num(y + 7)} V${num(y + h - 7)} `;
     for (let gy = y + 9; gy < y + h - 6; gy += 7) grid += `M${num(x + 2)} ${num(gy)} H${num(x + w - 2)} `;
-    out += line(grid, tube.check, 1.5, ' opacity=".5"');
+    out += line(grid, tube.check, 1.15, ' opacity=".5"');
   }
   if (tube.print) {
     const r = Math.min(3.4, w * 0.2);
@@ -813,7 +879,7 @@ function tubeArt(
   }
   if (tube.pocket) {
     const px = opts.outer === -1 ? x + 1.6 : x + w - 10.6;
-    out += `<rect x="${num(px)}" y="${num(y + h * 0.4)}" width="9" height="11" rx="2.5" fill="${tube.pocket.fill}" stroke="${tube.stroke}" stroke-width="1.2"${tf}/>`;
+    out += `<g${tf}><g transform="translate(${num(px + 4.5)} ${num(y + h * 0.4 + 5.5)})">${cargoPocket(tube.pocket.fill, tube.stroke)}</g></g>`;
   }
   if (tube.opening) out += legOpeningArt(cx, y + h, w, tube.opening, tf);
   return `${out}</g>`;
@@ -827,20 +893,40 @@ function hipArt(ctx: LimbContext, view: LimbView): string {
   if (!wear || !hip || !rects) return '';
   const side = view === 'side';
   const pad = Math.max(wear.thigh?.padX ?? 2, 2);
-  const left = side ? 137 : Math.min(rects[0].x, rects[1].x) - pad - 1;
-  const right = side ? 185 : Math.max(rects[0].x + rects[0].w, rects[1].x + rects[1].w) + pad + 1;
-  const top = 266;
-  const bottom = 302;
+  const estTubeW = Math.max(rects[0].w, rects[1].w) + 2 * (wear.thigh?.padX ?? pad);
+  const halfTube = side ? estTubeW / 2 + 1.1 : Math.max(rects[0].w, rects[1].w) / 2 + pad;
+  const top = side ? 267 : 266;
+  const bottom = side ? 301 : 305;
+  if (side) {
+    // 侧面骨盆胯片：上段圆润臀线、下缘做成圆弧裆底（盖住两条腿管在裆部以上的交叠区，下面再分出前后两条腿，不再像裙摆或两片叠布）
+    const left = SIDE_HIP_X - halfTube;
+    const right = SIDE_HIP_X + halfTube;
+    const mid = SIDE_HIP_X;
+    const r = Math.min(9, halfTube * 0.9);
+    const shell = `M${num(left)} ${bottom} Q${num(left - 5)} ${top + 24} ${num(left - 3.2)} ${top + 12} Q${num(left - 1)} ${top} ${num(left + r)} ${top} H${num(right - r)} Q${num(right + 1)} ${top} ${num(right + 3.2)} ${top + 12} Q${num(right + 5)} ${top + 24} ${num(right)} ${bottom} Q${num(right)} ${num(bottom + 10)} ${mid} ${num(bottom + 10)} Q${num(left)} ${num(bottom + 10)} ${num(left)} ${bottom} Z M${num(right)} ${bottom} V${bottom}`;
+    const bandTop = top + 3.5;
+    const bandBottom = top + 11;
+    const band = hip.waistband
+      ? `<path d="M${num(left + 0.8)} ${num(bandTop)} H${num(right - 0.8)} L${num(right - 1)} ${num(bandBottom)} H${num(left + 1)} Z" fill="${hip.waistband}"/>`
+      : '';
+    const pocketLine = (d: string): string => `<path d="${d}" stroke="${hip.waistband ?? hip.stroke}" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".85"/>`;
+    const pockets =
+      hip.pockets === 'five_pocket' || hip.pockets === 'slant'
+        ? pocketLine(`M${num(mid - 1)} ${num(bandBottom)} L${num(left + 2.5)} ${num(bandBottom + 7)}`)
+        : '';
+    return `<g class="layer-garment-hip" data-garment="${wear.garmentId}"><path d="${shell}" fill="${hip.fill}"/>${band}${pockets}</g>`;
+  }
+  const left = Math.min(rects[0].x, rects[1].x) - pad;
+  const right = Math.max(rects[0].x + rects[0].w, rects[1].x + rects[1].w) + pad;
   const r = 12;
   const mid = (left + right) / 2;
   // The inner seam lifts between the moving legs. Only the two thigh tubes have hems.
-  const seam = side ? '' : ` H${num(mid + 12)} Q${num(mid)} 288 ${num(mid - 12)} ${bottom}`;
-  // 侧面两条大腿共用一个髋点。站立短裤向裤筒收口，避免腰片两侧悬在腿外。
+  const gap = Math.max(1, (right - left) / 2 - estTubeW);
+  const bend = gap * .62;
+  const seam = `Q${num(mid + bend)} 298 ${num(mid)} 296 Q${num(mid - bend)} 298 ${num(mid - gap)} ${bottom}`;
+  const folds = `<path d="M${num(mid - 1.5)} 295 q-6 -4 -14 -3 q8 -3 14 3 M${num(mid + 1.5)} 295 q6 -4 14 -3 q-8 -3 -14 3" fill="${hip.stroke}" opacity=".35"/>`;
   const waist = `Q${num(left)} ${top} ${num(left + r)} ${top} H${num(right - r)} Q${num(right)} ${top} ${num(right)} ${top + r}`;
-  const halfTube = Math.max(rects[0].w, rects[1].w) / 2 + pad;
-  const shell = side && ctx.rig && (!wear.shin || wear.shin.opening)
-    ? `M${num(SIDE_HIP_X - halfTube)} ${bottom} Q${num(left)} ${HIP_Y - 8} ${num(left)} ${top + r} ${waist} Q${num(right)} ${HIP_Y - 8} ${num(SIDE_HIP_X + halfTube)} ${bottom}`
-    : `M${num(left)} ${bottom} V${top + r} ${waist} V${bottom}`;
+  const shell = `M${num(left)} ${bottom} V${top + r} ${waist} V${bottom}`;
   const bandTop = top + 3;
   const bandBottom = top + 12;
   const band = hip.waistband
@@ -848,13 +934,13 @@ function hipArt(ctx: LimbContext, view: LimbView): string {
     : '';
   const button = hip.button ? `<circle cx="${num(mid)}" cy="${bandTop + 4.5}" r="2.6" fill="${hip.button}" stroke="#B45309" stroke-width="0.9"/>` : '';
   const tab = hip.tab
-    ? `<path d="M${num(mid - 9)} ${bandBottom} V${bandBottom + 8} Q${num(mid)} ${bandBottom + 11} ${num(mid + 9)} ${bandBottom + 8} V${bandBottom}" fill="${hip.tab}" stroke="#FFFFFF" stroke-width="1.2"/><circle cx="${num(mid - 5)}" cy="${bandBottom + 5}" r="2" fill="#FDE047" stroke="#B45309" stroke-width="0.7"/><circle cx="${num(mid + 5)}" cy="${bandBottom + 5}" r="2" fill="#FDE047" stroke="#B45309" stroke-width="0.7"/>`
+    ? `<path d="M${num(mid - 9)} ${bandBottom} V${bandBottom + 8} Q${num(mid)} ${bandBottom + 11} ${num(mid + 9)} ${bandBottom + 8} V${bandBottom}" fill="${hip.tab}" stroke="${hip.stroke}" stroke-width="1.2"/><circle cx="${num(mid - 5)}" cy="${bandBottom + 5}" r="2" fill="#FDE047" stroke="#B45309" stroke-width="0.7"/><circle cx="${num(mid + 5)}" cy="${bandBottom + 5}" r="2" fill="#FDE047" stroke="#B45309" stroke-width="0.7"/>`
     : '';
   const drawstring = hip.drawstring
     ? `<path d="M${num(mid - 5)} ${bandBottom - 1} L${num(mid - 7)} ${bandBottom + 11} M${num(mid + 5)} ${bandBottom - 1} L${num(mid + 7)} ${bandBottom + 11}" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" fill="none"/>`
     : '';
   // 口袋：五袋牛仔裤的弧形袋口、休闲裤的斜插袋线画在前面；工装裤的贴袋在背面和侧面
-  const pocketLine = (d: string): string => `<path d="${d}" stroke="${hip.stroke}" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".9"/>`;
+  const pocketLine = (d: string): string => `<path d="${d}" stroke="${hip.stroke}" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".9"/>`;
   const pockets =
     hip.pockets === 'five_pocket' && view !== 'back'
       ? pocketLine(`M${num(left + 9)} ${bandBottom} Q${num(left + 17)} ${bandBottom + 9} ${num(left + 27)} ${bandBottom} M${num(right - 9)} ${bandBottom} Q${num(right - 17)} ${bandBottom + 9} ${num(right - 27)} ${bandBottom}`)
@@ -863,7 +949,14 @@ function hipArt(ctx: LimbContext, view: LimbView): string {
         : hip.pockets === 'patch' && view !== 'front'
           ? (side ? '' : pocketLine(`M${num(mid - 21)} ${bandBottom + 5} H${num(mid - 7)} V${bandBottom + 15} H${num(mid - 21)} Z M${num(mid + 7)} ${bandBottom + 5} H${num(mid + 21)} V${bandBottom + 15} H${num(mid + 7)} Z`))
           : '';
-  return `<g class="layer-garment-hip" data-garment="${wear.garmentId}"><path d="${shell}${seam}" fill="${hip.fill}"/><path d="${shell}" fill="none" stroke="${hip.stroke}" stroke-width="${num(hip.strokeWidth)}" stroke-linejoin="round"/>${band}${pockets}${tab}${drawstring}${button}${view === 'front' ? hip.ornament ?? '' : ''}</g>`;
+  return `<g class="layer-garment-hip" data-garment="${wear.garmentId}"><path d="${shell} H${num(mid + gap)} ${seam}" fill="${hip.fill}"/><path d="${shell} M${num(mid + gap)} ${bottom} ${seam}" fill="none" stroke="${hip.stroke}" stroke-width="${num(hip.strokeWidth)}" stroke-linejoin="round"/>${folds}${band}${pockets}${tab}${drawstring}${button}${view === 'front' ? hip.ornament ?? '' : ''}</g>`;
+}
+
+/** 长裤遮脚背，阔腿裤还盖住鞋帮。站立与坐姿取同一穿法。 */
+function footCoverage(ctx: LimbContext) {
+  const wear = ctx.garments?.legwear;
+  const coveredInstep = Boolean(wear?.shin);
+  return { coveredInstep, overBoot: coveredInstep && !!wear?.overBoot };
 }
 
 /** 当前鞋是不是高帮 / 靴（裤脚才需要塞进靴筒） */
@@ -912,16 +1005,27 @@ function handSkin(ctx: LimbContext): HandColors {
 
 const inlineForearm = (arm: ArmSegment) => ['jump','twirl','wave','pat','brush','bath_scrub','cover_eyes'].includes(arm.intent.action);
 
-function armStroke(arm:ArmSegment, color: string, limb?: 'a' | 'b', ctx?: LimbContext): string {
-  if(!limb&&inlineForearm(arm))
-    limb=(arm.side==='right')===(arm.facing==='right'||arm.facing==='down')?'a':'b';
-  const split=arm.facing==='down' && !!limb && !inlineForearm(arm);
-  const wear=ctx?.garments;
-  if (!limb) return `<path d="${arm.d}" stroke="${color}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none"/>${sleeveArt(wear,arm,undefined,'upper')}${sleeveArt(wear,arm,undefined,'fore')}`;
+// 轮廓在两段肤色之下，避免肘部出现一圈接缝。复用同一个骨段 d，袖口仍由服装覆盖。
+function armContour(ink: string, upper: string | null, fore?: string): string {
+  // 独立前臂的墨线从肘点后 .8 开始，避免与同起点的平头肤色线叠出抗锯齿横缝。
+  const inset = upper ? '' : ' stroke-dasharray="0 .8 100 0"';
+  return `<g stroke="${ink}" stroke-width="${ARM_SKIN_STROKE_WIDTH + 1.9}" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    ${upper ? `<path data-arm-edge="upper" d="${upper}"/>` : ''}${fore ? `<path data-arm-edge="fore" d="${fore}" stroke-linecap="butt"${inset}/>` : ''}
+  </g>`;
+}
+
+function armStroke(arm: ArmSegment, color: string, limb: 'a' | 'b' | undefined, ctx: LimbContext): string {
+  if (!limb && inlineForearm(arm))
+    limb = (arm.side === 'right') === (arm.facing === 'right' || arm.facing === 'down') ? 'a' : 'b';
+  const split = arm.facing === 'down' && !!limb && !inlineForearm(arm);
+  if (!limb) return armContour(ctx.skin.stroke, arm.d) + `<path d="${arm.d}" stroke="${color}" stroke-width="${ARM_SKIN_STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>${sleeveArt(ctx,arm,undefined,'upper')}${sleeveArt(ctx,arm,undefined,'fore')}`;
   const {shoulder:{x:sx,y:sy},elbow:{x:ex,y:ey},wrist:{x:wx,y:wy}}=arm;
+  const upper = `M${sx} ${sy}L${ex} ${ey}`, fore = `M${ex} ${ey}L${wx} ${wy}`;
   // 皮肤的两段带 data-seg；袖片（class rig-sleeve-stroke）排在其后，骨骼层按 data-seg / data-span 每帧用同一组关节重写 d
-  return `<g class="rig-arm" data-limb="${limb}" data-rest-elbow="${ex},${ey}" data-ends="${sx},${sy},${wx},${wy}" data-body="${arm.bodyType}" data-action="${arm.intent.action}" stroke="${color}" stroke-width="13" stroke-linecap="round" fill="none">
-    <path data-seg="upper" d="M${sx} ${sy}L${ex} ${ey}"/>${split?'':`<path data-seg="fore" d="M${ex} ${ey}L${wx} ${wy}"/>`}${sleeveArt(wear,arm,limb,'upper')}${split?'':sleeveArt(wear,arm,limb,'fore')}
+  const cuff = arm.facing === 'up' && coveredWrist(ctx, arm) ? ' data-covered-wrist=""' : '';
+  return `<g class="rig-arm" data-limb="${limb}" data-rest-elbow="${ex},${ey}" data-ends="${sx},${sy},${wx},${wy}" data-body="${arm.bodyType}" data-action="${arm.intent.action}"${cuff} stroke="${color}" stroke-width="${ARM_SKIN_STROKE_WIDTH}" stroke-linecap="round" fill="none">
+    ${armContour(ctx.skin.stroke, upper, split ? undefined : fore)}
+    <path data-seg="upper" d="${upper}"/>${split?'':`<path data-seg="fore" d="${fore}"/>`}${sleeveArt(ctx,arm,limb,'upper')}${split?'':sleeveArt(ctx,arm,limb,'fore')}
   </g>`;
 }
 
@@ -941,7 +1045,7 @@ function footArtAt(ctx: LimbContext, anchor: FootAnchor): FootArt {
   // 衬衫身形露出大腿：袜筒 / 靴筒沿用那条更长的小腿（与身体画腿用的是同一份）
   const shirt = ctx.shirt && !ctx.floorSit ? shirtLegsFor(ctx.pose.view, ctx.charPose) : null;
   const leg = shirt ? (anchor.slot === 'canvasLeft' || anchor.slot === 'far' ? shirt[0] : shirt[1]) : anchor.leg;
-  return renderFootArt({ anchor: leg === anchor.leg ? anchor : { ...anchor, leg }, state: footwearState(ctx), skin: {fill:anchor.slot==='near'?ctx.skin.base:ctx.skin.leg,stroke:ctx.skin.stroke}, sock: ctx.socks, shoe: ctx.shoes, scale: ctx.pose.limbScale });
+  return renderFootArt({ ...footCoverage(ctx), anchor: leg === anchor.leg ? anchor : { ...anchor, leg }, state: footwearState(ctx), skin: {fill:anchor.slot==='near'?ctx.skin.base:ctx.skin.leg,stroke:ctx.skin.stroke}, sock: ctx.socks, shoe: ctx.shoes, scale: ctx.pose.limbScale });
 }
 
 /** 画布左脚（解剖右脚）与画布右脚（解剖左脚）的足部美术：under 画在小腿之下，over 画在小腿之上 */
@@ -965,7 +1069,7 @@ function legRectArt(l: LegRect, color: string): string {
 }
 
 function kneelingShorts(color: string): string {
-  return `<path d="M128 286H192L186 315Q172 320 161 316L160 308L159 316Q148 320 134 315Z" fill="${color}" stroke="#FFF" stroke-width="2" stroke-linejoin="round"/>`;
+  return `<path d="M128 286H192L186 315Q172 320 161 316L160 308L159 316Q148 320 134 315Z" fill="${color}" stroke="${garmentInk({ shade: color })}" stroke-width="2" stroke-linejoin="round"/>`;
 }
 
 /** Project the knees together from the front, and fold shins back towards the heels in profile. */
@@ -1069,30 +1173,74 @@ function rigLegOf(drawn: LegRect): RigLeg {
   };
 }
 
-/** 55 号新袜子在小腿骨节点里的袜筒：袜口按袜长算，底端到脚踝，宽度和皮肤小腿矩形一样再加一点 */
-function sockShinTubeArt(rig: RigLeg, sock: ItemDef): string {
+type CalfFit = ReturnType<typeof calfContour>;
+
+/** 筒口随袜长确定，经典袜沿用露袜门槛。两类袜都在裤片和鞋帮下方，随腿骨变形。 */
+function rigStockings(rig: RigLeg, anchor: FootAnchor, sock: ItemDef | null, shoe: ItemDef | null, fit?: CalfFit) {
+  const empty = { thighTube: '', sockShin: '' };
+  if (!sock || sockHeightOf(sock) === 'no_show') return empty;
   const l = rig.shin;
-  const ankleY = l.y + l.h - 1;
-  const top = sockShinTopOf(sock, rig.kneeY, ankleY);
-  if (top === null) return '';
-  return renderSockTube(sock, { x: l.x - 0.9, top, w: l.w + 1.8, bottom: ankleY }, l.rot);
+  const design = sockDesignOf(sock.geometryId) ?? sockDesignOf(sock.id);
+  const bottom = design ? l.y + l.h - 1 : anchor.sole.y - 3;
+  const top = design ? sockShinTopOf(sock, rig.kneeY, bottom) : visibleSockTop(sock, shoe, l, bottom);
+  if (top === null) return empty;
+  const height = design?.height ?? sockHeightOf(sock);
+  const full = height === 'tights' || (height === 'knee' && !design && rig.split);
+  const cover = full ? 1 : height === 'over_knee' ? .4 : 0;
+  const thighTube = cover ? sockThighTubeArt(rig.thigh, rig.kneeY, sock, cover, fit?.radius) : '';
+  const sockShin = renderSockTube(sock, { x: l.x - .9, top, w: l.w + 1.8, bottom }, l.rot, fit);
+  return { thighTube, sockShin };
 }
 
 /**
  * 过膝袜 / 连裤袜在大腿骨节点里的袜筒：从大腿矩形底端（越过膝 8）往上盖住这段大腿的 cover，
  * 和小腿袜筒同宽同色；过膝袜的袜口有一道撞色边。带旋转中心的侧面腿跟着同样的旋转。
  */
-function sockThighTubeArt(thigh: LegRect, kneeY: number, sock: ItemDef, cover: number): string {
+function sockThighTubeArt(thigh: LegRect, kneeY: number, sock: ItemDef, cover: number, radius?: number): string {
   const sc = sockColorsOf(sock);
   const bottom = kneeY + 8;
   const top = Math.max(thigh.y - 4, bottom - (bottom - thigh.y) * cover - 2);
-  const x = thigh.x - 0.9;
-  const w = thigh.w + 1.8;
+  const w = radius ? 2 * radius : thigh.w + 1.8;
+  const x = thigh.x + (thigh.w - w) / 2;
   const tf = thigh.rot ? ` transform="rotate(${thigh.rot[0]} ${thigh.rot[1]} ${thigh.rot[2]})"` : '';
   const band = cover < 1
     ? `<rect x="${num(x)}" y="${num(top)}" width="${num(w)}" height="3.4" rx="1.7" fill="${sock.accent ?? '#FFFFFF'}"/>`
     : '';
   return `<g class="rig-sock-thigh"${tf}><rect x="${num(x)}" y="${num(top)}" width="${num(w)}" height="${num(Math.max(0, bottom - top))}" rx="${num(Math.min(4, w / 2))}" fill="${sc.fill}" stroke="${sc.stroke}" stroke-width="1.2"/>${band}</g>`;
+}
+
+/** 大腿收进短裤裤口；靴筒越高，越早收窄到鞋口。几何尺寸只用于皮肤，不改骨长和裤筒。 */
+function exposedLeg(rig: RigLeg, anchor: FootAnchor, ctx: LimbContext, shoe: ItemDef | null, bare: boolean) {
+  const wear = ctx.garments?.legwear;
+  if (wear?.shin) return;
+  const radius = wear?.thigh ? Math.min(10.8, rig.thigh.w / 2 + wear.thigh.padX - 1.4) : 10.8;
+  const scale = ctx.pose.limbScale;
+  const shaft = shoe ? bootShaftTubeHeight(shoeCutOf(shoe), rig.shin.h) : 0;
+  const offset = shoe ? (anchor.heel ? 5 : 8) * scale : 12.5 * scale;
+  const dy = anchor.sole.y - rig.kneeY;
+  const height = Math.min(dy - 6, Math.max(offset, (shaft + 1) * scale));
+  const dx = (anchor.sole.x - rig.kneeX) * (dy - height) / (dy - offset);
+  const ankle = Math.min(radius, (bare ? 6.15 : 7.35) * Math.min(1, scale));
+  const calf = calfContour(rig.kneeX, rig.kneeY, dx, dy - height, radius, ankle);
+  return { radius, calf };
+}
+
+/** 大腿和小腿分别挂在各自骨上，膝盖留一段无横线的圆弧交叠。 */
+function thighSurface(rig: RigLeg, radius: number, fill: string, stroke: string): string {
+  const dx = rig.hipX - rig.kneeX, dy = rig.kneeY - rig.hipY;
+  const top = -Math.hypot(dx, dy);
+  const turn = Math.atan2(dx, dy) * 180 / Math.PI;
+  const r = num(radius);
+  const shape = `M-${r} ${num(top)}Q-${num(radius + .6)} -12 -${r} 0Q0 ${num(1.55 * radius)} ${r} 0Q${num(radius + .6)} -12 ${r} ${num(top)}`;
+  return `<g data-leg-surface="thigh" transform="translate(${rig.kneeX} ${rig.kneeY}) rotate(${num(turn)})"><path d="${shape}" fill="${fill}" stroke="${stroke}" stroke-opacity=".82" stroke-width="1.1" stroke-linecap="round"/></g>`;
+}
+
+function calfSurface(c: CalfFit, fill: string, stroke: string, back: boolean): string {
+  const id = back ? '' : `knee_${svgUid()}`;
+  const knee = back ? '' : `<defs><radialGradient id="${id}"><stop stop-color="#F28B72" stop-opacity=".33"/><stop offset="1" stop-color="#F28B72" stop-opacity="0"/></radialGradient></defs>`
+    + `<ellipse cx="${c.x}" cy="${c.y}" rx="${num(c.radius*.82)}" ry="6" fill="url(#${id})"/>`;
+  return `<g data-leg-surface="calf" transform="${c.transform}"><path d="${c.body}" fill="${fill}"/><path d="${c.shade}" fill="${stroke}" opacity=".1"/>${knee}`
+    + `<path d="${c.edge}" fill="none" stroke="${stroke}" opacity=".82" stroke-width="1.1" stroke-linecap="round"/></g>`;
 }
 
 /**
@@ -1108,41 +1256,28 @@ function rigLegMarkup(ctx: LimbContext, anchor: FootAnchor, color: string = ctx.
   const n = (v: number): string => (Math.round(v * 10) / 10).toString();
   const sock = ctx.socks && !ctx.socks.none ? ctx.socks : null;
   const shoe = ctx.shoes && !ctx.shoes.none ? ctx.shoes : null;
-  // 55 号新袜子：袜筒是腿骨节点里的同形筒（小腿筒在 rig-shin 里跟着小腿转，过膝袜 / 连裤袜的大腿筒在 rig-thigh 里），
-  // 脚掌节点里只留脚上的袜子和鞋。裤筒画在袜筒之上，靴筒再盖住裤脚和袜口。
-  const sockDesign = sock ? sockDesignOf(sock.geometryId) ?? sockDesignOf(sock.id) : undefined;
-  const footArgs = { state: footwearState(ctx), skin: {fill:color,stroke:ctx.skin.stroke}, sock: ctx.socks, shoe: ctx.shoes, scale: ctx.pose.limbScale, skipTube: Boolean(sockDesign) };
-  const footAnchor = sockDesign ? (shirt ? { ...anchor, leg: drawn } : anchor)
-    : rig.split ? { ...anchor, leg: rig.shin } : anchor;
+  const state = footwearState(ctx);
+  const skin = exposedLeg(rig, anchor, ctx, shoe, state === 'bare');
+  const footArgs = { ...footCoverage(ctx), state, skin: { fill: color, stroke: ctx.skin.stroke },
+    sock, shoe, scale: ctx.pose.limbScale, skipTube: true };
+  const footAnchor = rig.split ? { ...anchor, leg: rig.shin } : anchor;
   const { under, over } = renderFootArt({ anchor: footAnchor, ...footArgs });
-  let thighTube = '';
-  let sockShin = '';
-  if (sockDesign && sock) {
-    if (sockDesign.height !== 'no_show') sockShin = sockShinTubeArt(rig, sock);
-    if (sockDesign.height === 'over_knee' || sockDesign.height === 'tights') {
-      // 过膝袜盖到大腿上 40%，连裤袜盖满整段大腿（腰臀另有衣身 / 裙摆 / 裤腰盖着）
-      thighTube = sockThighTubeArt(rig.thigh, rig.kneeY, sock, sockDesign.height === 'tights' ? 1 : 0.4);
-    }
-  } else if (rig.split) {
-    // 旧袜子：袜筒 / 靴筒按小腿段重算（跟着脚掌转）；及膝长袜在衣服下面的大腿段补一段，静止时与原来连成一体
-    if (sock && ['knee', 'over_knee', 'tights'].includes(sockHeightOf(sock)) && (!shoe || shoeCutOf(shoe) !== 'boot')) {
-      thighTube = renderFootArt({ anchor: { ...anchor, sole: { x: anchor.sole.x, y: rig.kneeY + 1 }, leg: rig.thigh }, ...footArgs, state: 'sock' }).over;
-    }
-  }
+  const { thighTube, sockShin } = rigStockings(rig, anchor, sock, shoe, skin?.calf);
   // 连续裤筒在大腿 / 小腿骨之下覆盖整条腿（放在 rig-shin 内统一驱动）；塞进靴筒的画在鞋靴之前，阔腿裤画在之后
-  const wear = ctx.garments?.legwear;
   const outer = limb === 'a' ? -1 : 1;
   const pantsGroup = continuousPantsGroupArt(ctx, rig, limb, outer, anchor.sole);
-  const overBootPants = Boolean(wear?.shin && wear.overBoot);
+  const thigh = skin ? thighSurface(rig, skin.radius, color, ctx.skin.stroke) : '';
+  const calf = skin ? calfSurface(skin.calf, color, ctx.skin.stroke, Boolean(anchor.heel)) : '';
+  const unshod = state === 'bare' || (state === 'sock' && Boolean(skin));
+  // 未穿鞋时保留直达踝心的活动轴线，外缘和袜筒共用其绕膝变换。
   return (
-    `<g class="rig-thigh" data-limb="${limb}">${legRectArt(rig.thigh, color)}${thighTube}</g>` +
+    `<g class="rig-thigh" data-limb="${limb}">${legRectArt(rig.thigh, color)}${thigh}${thighTube}</g>` +
     `<g class="rig-shin" data-limb="${limb}" data-hip="${n(rig.hipX)},${n(rig.hipY)}" data-knee="${n(rig.kneeX)},${n(rig.kneeY)}" data-sole="${n(anchor.sole.x)},${n(anchor.sole.y)}">` +
-    (footArgs.state==='bare'
-      ? `<path class="rig-calf" data-offset="${12.5*footArgs.scale}" d="M${rig.kneeX} ${rig.kneeY}L${anchor.sole.x} ${anchor.sole.y-12.5*footArgs.scale}" stroke="${color}" stroke-width="${rig.shin.w}" stroke-linecap="round"/>`
-      : `<path d="M${n(rig.kneeX)} ${n(rig.kneeY)}L${n(anchor.sole.x)} ${n(anchor.sole.y-5)}" stroke="${color}" stroke-width="${n(rig.shin.w*.9)}" stroke-linecap="round"/>${legRectArt(rig.shin, color)}`) +
-    sockShin +
-    (overBootPants ? '' : pantsGroup) + `<g class="rig-foot" data-limb="${limb}" data-foot="${anchor.side}">${under}${over}</g>` +
-    (overBootPants ? pantsGroup : '') + `</g>`
+    (unshod
+      ? `<g class="rig-calf" data-offset="${12.5*footArgs.scale}"><path d="M${rig.kneeX} ${rig.kneeY}L${anchor.sole.x} ${anchor.sole.y-12.5*footArgs.scale}" stroke="${color}" stroke-width="${rig.shin.w}" stroke-linecap="round"/>${calf}${sockShin}</g>`
+      : `<path data-leg-surface="shin-axis" d="M${n(rig.kneeX)} ${n(rig.kneeY)}L${n(anchor.sole.x)} ${n(anchor.sole.y-5)}" stroke="${color}" stroke-width="${n(rig.shin.w*.9)}" stroke-linecap="round"/>${legRectArt(rig.shin, color)}${calf}${sockShin}`) +
+    (footArgs.overBoot ? '' : pantsGroup) + `<g class="rig-foot" data-limb="${limb}" data-foot="${anchor.side}">${under}${over}</g>` +
+    (footArgs.overBoot ? pantsGroup : '') + `</g>`
   );
 }
 
@@ -1172,6 +1307,8 @@ function continuousPantsGroupArt(
   let w: number;
   let thighCoverT = 1;
   let hemPathT = 1;
+  const tucked = !isShorts && !wear.overBoot && bootLike(ctx);
+  let hemW = 0;
   if (isShorts) {
     const tube = wear.thigh!;
     w = rig.thigh.w + tube.padX * 2;
@@ -1186,11 +1323,13 @@ function continuousPantsGroupArt(
   } else {
     const shinTube = wear.shin!;
     w = rig.shin.w + shinTube.padX * 2;
-    const effCover = !wear.overBoot && bootLike(ctx) ? shinTube.cover : 1;
+    const effCover = tucked ? shinTube.cover : 1;
     const skinTop = rig.shin.y - shinTube.padTop;
     const topAt = !rig.split && shinTube.topAboveKnee !== undefined ? rig.kneeY - shinTube.topAboveKnee : undefined;
     const y = topAt !== undefined ? Math.min(skinTop, topAt) : skinTop;
     const bottomY = y + (rig.shin.y + rig.shin.h + shinTube.padBottom - y) * effCover;
+    // 塞进靴筒的部分藏在不透明靴筒后：外轮廓裤脚宽度收进靴筒矩形内（靴筒宽 = rig.shin.w + 1.8），不露出裤脚侧角
+    hemW = tucked ? Math.min(w, rig.shin.w - 0.6) : w;
     const sDx = soleX - kneeX;
     const sDy = soleY - kneeY;
     const l2 = Math.hypot(sDx, sDy) || 1;
@@ -1202,10 +1341,13 @@ function continuousPantsGroupArt(
   const opening = (isShorts ? wear.thigh : wear.shin)?.opening;
   const params: PantRuntimeParams = {
     kind: isShorts ? 'shorts' : 'pants',
-    topExtend: 6,
+    topExtend: 8,
     thighCoverT,
     hemPathT,
     width: w,
+    // 裤筒顶端与裤脚等宽（等粗直筒筒身）：顶端加宽会在外撇站姿下把两条裤筒画成喇叭裙片
+    topWidth: w,
+    hemWidth: isShorts ? w : hemW,
     outer,
     cuffHeight: cuffed?.height ?? 0,
   };
@@ -1216,12 +1358,15 @@ function continuousPantsGroupArt(
     stroke: tTube.stroke,
     strokeWidth: tTube.strokeWidth,
     width: w,
+    ...(tTube.edge ? { edge: tTube.edge } : {}),
+    // 侧面远侧裤腿压暗一档（绘本前后腿明暗区分），避免两条同色的腿叠成一块裙摆
+    ...(ctx.pose.view === 'side' && limb === 'b' ? { farFill: mixGarmentHex(tTube.fill, tTube.edge ?? '#5B4B8A', 0.36) } : {}),
     ...(tTube.stripe ? { stripe: tTube.stripe } : {}),
     ...(tTube.seam ? { seam: tTube.seam } : {}),
     ...(tTube.crease ? { crease: tTube.crease } : {}),
     ...(tTube.check ? { check: tTube.check } : {}),
     ...(tTube.print ? { print: tTube.print } : {}),
-    ...(cuffed ? { cuff: cuffed } : {}),
+    ...(cuffed && !tucked ? { cuff: cuffed } : {}),
     ...(tTube.colorblock ? { colorblock: tTube.colorblock } : {}),
     ...(tTube.gather ? { gather: true } : {}),
     ...(opening ? { opening } : {}),
@@ -1246,11 +1391,15 @@ function rigLegsMarkup(ctx: LimbContext): string {
 
 function forearms(ctx:LimbContext) {
   if(!ctx.rig||ctx.pose.view!=='front') return '';
+  // 肘、腕已有上臂圆头和手掌关节。分层前臂平切到肘点，避免多出的半圆侵入短袖。
   return (['a','b'] as const).map(key=>{
     if(ctx.pose.gestureArms[key] || inlineForearm(ctx.pose.arms[key])) return '';
     const {elbow:e,wrist:w}=ctx.pose.arms[key];
     // 55 号：长袖的前臂袖片跟着这条前臂走（class rig-sleeve-stroke，骨骼层每帧用肘 / 腕坐标重写 d）
-    return `<path data-forearm="${key}" d="M${e.x} ${e.y}L${w.x} ${w.y}" stroke="${ctx.skin.base}" stroke-width="13" stroke-linecap="round" fill="none"/>` + sleeveArt(ctx.garments, ctx.pose.arms[key], key, 'fore');
+    const d = `M${e.x} ${e.y}L${w.x} ${w.y}`;
+    return `<g data-forearm-layer="${key}">${armContour(ctx.skin.stroke, null, d)}
+      <path data-forearm="${key}" d="${d}" stroke="${ctx.skin.base}" stroke-width="${ARM_SKIN_STROKE_WIDTH}" stroke-linecap="butt" fill="none"/>
+      ${sleeveArt(ctx, ctx.pose.arms[key], key, 'fore')}</g>`;
   }).join('');
 }
 
@@ -1279,11 +1428,22 @@ const BACK_FRONT_OF_BODY_ACTIONS = new Set([
   'sitFloor',
 ]);
 
+function dressedHand(ctx: LimbContext, anchor: HandAnchor, gesture = false) {
+  const skin = anchor.slot === 'far' ? { fill: ctx.skin.leg, stroke: ctx.skin.stroke } : handSkin(ctx);
+  const art = renderHandArt({ width: ctx.palmWidth, anchor, grip: ctx.gripOf(anchor.side), skin, glove: ctx.glove, scale: ctx.pose.limbScale });
+  if (!cuffOverPalm(ctx, anchor.arm)) return art;
+  // 前袖仍跟随前臂骨骼，不随掌心旋转；只移动袖片的画序，不复制路径。
+  const rigged = (ctx.rig && !gesture) || inlineForearm(anchor.arm);
+  const limb = ctx.pose.arms.a.side === anchor.side ? 'a' : 'b';
+  const cuff = sleeveArt(ctx, anchor.arm, rigged ? limb : undefined, 'cuff');
+  return { back: art.back + cuff, front: art.front };
+}
+
 function handLayerFor(ctx: LimbContext, side: AnatomicalSide): { palm: string; fingers: string } {
   const anchor = ctx.pose.hands[side];
   const isGesture = anchor.slot === 'canvasLeft' ? ctx.pose.gestureArms.a : ctx.pose.gestureArms.b;
   if (isGesture) return { palm: '', fingers: '' };
-  const art = renderHandArt({ width: ctx.palmWidth, anchor, grip: ctx.gripOf(side), skin: handSkin(ctx), glove: ctx.glove, scale: ctx.pose.limbScale });
+  const art = dressedHand(ctx, anchor);
   return { palm: art.back, fingers: art.front };
 }
 
@@ -1291,6 +1451,207 @@ function handLayers(ctx: LimbContext): { palms: string; fingers: string } {
   const left = handLayerFor(ctx, 'left');
   const right = handLayerFor(ctx, 'right');
   return { palms: left.palm + right.palm, fingers: left.fingers + right.fingers };
+}
+
+/**
+ * 75 号 P1：站立背面垂手（非坐姿、不伸在身前、relaxed 空手）的「前臂 + 袖片 + 掌心」轻量镜像层。
+ * 原 `.layer-hand` 按契约仍排在 `.layer-back-body` 之前（层序由 doc55Rig / doc55FrameMotion 钉定），后画的
+ * 后背衣身会把小臂和掌心盖住；本层复用同一份前臂/袖片子段与 renderHandArt 掌心图形（仅去掉会被全图计数的
+ * `data-joint` / `data-edge` 属性，外层用独立 class / `data-back-palm`），放在衣身之后、后发和双肩包 frontLayer 之前，
+ * 让长发按实际轮廓覆盖手臂，与步态的近臂层一致。ActorGaitRig 同步写前臂/袖片 d 与掌心 transform / 掌形。
+ */
+/** 单段直线与「x ∈ [wristX-tol, wristX+tol] 且 y ≥ minY」腕部覆盖区域是否相交（先将线段裁到 y ≥ minY 半平面再比 x 区间） */
+function segOverlapsWristBand(x0: number, y0: number, x1: number, y1: number, wristX: number, tol: number, minY: number): boolean {
+  if (Math.max(y0, y1) < minY) return false;
+  let ax = x0, bx = x1;
+  if (y0 < minY || y1 < minY) {
+    const t = (minY - y0) / (y1 - y0 || 1e-9);
+    const ix = x0 + (x1 - x0) * t;
+    if (y0 < minY) ax = ix;
+    else bx = ix;
+  }
+  return Math.max(Math.min(ax, bx), wristX - tol) <= Math.min(Math.max(ax, bx), wristX + tol) + 1e-6;
+}
+
+/**
+ * 规范 SVG 路径求值为折线段序列（支持 M/L/H/V/C/S/Q/T/A/Z 大小写绝对/相对、隐式重复参数，Bézier 与椭圆弧细分）：
+ * 不再用数字两两配对正则（H/V 单参数、A 七参数、相对命令会让数字两两错位）。仅在渲染构建期使用。
+ */
+function pathSegmentsOf(d: string): Array<[number, number, number, number]> {
+  const tokens = d.match(/[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) ?? [];
+  const segs: Array<[number, number, number, number]> = [];
+  let x = 0, y = 0, sx = 0, sy = 0, cmd = '', prevCmdU = '', ctrlX = 0, ctrlY = 0;
+  const lineTo = (nx: number, ny: number) => { segs.push([x, y, nx, ny]); x = nx; y = ny; };
+  const cubicTo = (x1: number, y1: number, x2: number, y2: number, nx: number, ny: number) => {
+    const ox = x, oy = y;
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16, mt = 1 - t;
+      const px = mt * mt * mt * ox + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * nx;
+      const py = mt * mt * mt * oy + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * ny;
+      segs.push([x, y, px, py]); x = px; y = py;
+    }
+    x = nx; y = ny;
+  };
+  const quadTo = (x1: number, y1: number, nx: number, ny: number) => {
+    const ox = x, oy = y;
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12, mt = 1 - t;
+      const px = mt * mt * ox + 2 * mt * t * x1 + t * t * nx;
+      const py = mt * mt * oy + 2 * mt * t * y1 + t * t * ny;
+      segs.push([x, y, px, py]); x = px; y = py;
+    }
+    x = nx; y = ny;
+  };
+  const arcTo = (rxIn: number, ryIn: number, phiDeg: number, laf: number, sf: number, nx: number, ny: number) => {
+    const ox = x, oy = y;
+    const rx0 = Math.abs(rxIn), ry0 = Math.abs(ryIn);
+    if (rx0 < 1e-6 || ry0 < 1e-6) { lineTo(nx, ny); return; }
+    const phi = (phiDeg * Math.PI) / 180, cp = Math.cos(phi), sp = Math.sin(phi);
+    const x1p = cp * (ox - nx) / 2 + sp * (oy - ny) / 2, y1p = -sp * (ox - nx) / 2 + cp * (oy - ny) / 2;
+    const lam = (x1p * x1p) / (rx0 * rx0) + (y1p * y1p) / (ry0 * ry0);
+    const scale = lam > 1 ? Math.sqrt(lam) : 1, rx = rx0 * scale, ry = ry0 * scale;
+    const den = (rx * rx * y1p * y1p) + (ry * ry * x1p * x1p);
+    const coef = den > 0 ? (laf !== sf ? 1 : -1) * Math.sqrt(Math.max(0, (rx * rx * ry * ry - den) / den)) : 0;
+    const cxp = coef * ((rx * y1p) / ry), cyp = coef * (-(ry * x1p) / rx);
+    const cx = cp * cxp - sp * cyp + (ox + nx) / 2, cy = sp * cxp + cp * cyp + (oy + ny) / 2;
+    const ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry, vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
+    const a0 = Math.atan2(uy, ux);
+    let da = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    if (!sf && da > 0) da -= 2 * Math.PI;
+    else if (sf && da < 0) da += 2 * Math.PI;
+    const steps = Math.max(8, Math.ceil((Math.abs(da) / Math.PI) * 16));
+    let px = ox, py = oy;
+    for (let i = 1; i <= steps; i++) {
+      const a = a0 + (da * i) / steps;
+      const qx = cx + rx * Math.cos(a) * cp - ry * Math.sin(a) * sp;
+      const qy = cy + rx * Math.cos(a) * sp + ry * Math.sin(a) * cp;
+      segs.push([px, py, qx, qy]);
+      px = qx; py = qy;
+    }
+    x = nx; y = ny;
+  };
+
+  const arity: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i]!;
+    if (/^[A-Za-z]$/.test(tok)) {
+      cmd = tok;
+      i++;
+      if (tok === 'Z' || tok === 'z') {
+        lineTo(sx, sy);
+        prevCmdU = 'Z'; cmd = '';
+      }
+      continue;
+    }
+    if (!cmd) { i++; continue; }
+    const u = cmd.toUpperCase();
+    const n = arity[u] ?? 0;
+    if (i + n > tokens.length) break;
+    const rel = cmd !== u;
+    const a = tokens.slice(i, i + n).map(Number);
+    i += n;
+    const ox = x, oy = y;
+    switch (u) {
+      case 'M': {
+        const nx = rel ? ox + a[0]! : a[0]!, ny = rel ? oy + a[1]! : a[1]!;
+        x = nx; y = ny; sx = nx; sy = ny;
+        cmd = rel ? 'l' : 'L';
+        prevCmdU = 'M';
+        break;
+      }
+      case 'L': lineTo(rel ? ox + a[0]! : a[0]!, rel ? oy + a[1]! : a[1]!); prevCmdU = 'L'; break;
+      case 'H': lineTo(rel ? ox + a[0]! : a[0]!, oy); prevCmdU = 'H'; break;
+      case 'V': lineTo(ox, rel ? oy + a[0]! : a[0]!); prevCmdU = 'V'; break;
+      case 'C': {
+        const x1 = rel ? ox + a[0]! : a[0]!, y1 = rel ? oy + a[1]! : a[1]!, x2 = rel ? ox + a[2]! : a[2]!, y2 = rel ? oy + a[3]! : a[3]!;
+        cubicTo(x1, y1, x2, y2, rel ? ox + a[4]! : a[4]!, rel ? oy + a[5]! : a[5]!);
+        ctrlX = x2; ctrlY = y2; prevCmdU = 'C';
+        break;
+      }
+      case 'S': {
+        const x1 = (prevCmdU === 'C' || prevCmdU === 'S') ? 2 * ox - ctrlX : ox;
+        const y1 = (prevCmdU === 'C' || prevCmdU === 'S') ? 2 * oy - ctrlY : oy;
+        const x2 = rel ? ox + a[0]! : a[0]!, y2 = rel ? oy + a[1]! : a[1]!;
+        cubicTo(x1, y1, x2, y2, rel ? ox + a[2]! : a[2]!, rel ? oy + a[3]! : a[3]!);
+        ctrlX = x2; ctrlY = y2; prevCmdU = 'S';
+        break;
+      }
+      case 'Q': {
+        const x1 = rel ? ox + a[0]! : a[0]!, y1 = rel ? oy + a[1]! : a[1]!;
+        quadTo(x1, y1, rel ? ox + a[2]! : a[2]!, rel ? oy + a[3]! : a[3]!);
+        ctrlX = x1; ctrlY = y1; prevCmdU = 'Q';
+        break;
+      }
+      case 'T': {
+        const x1 = (prevCmdU === 'Q' || prevCmdU === 'T') ? 2 * ox - ctrlX : ox;
+        const y1 = (prevCmdU === 'Q' || prevCmdU === 'T') ? 2 * oy - ctrlY : oy;
+        quadTo(x1, y1, rel ? ox + a[0]! : a[0]!, rel ? oy + a[1]! : a[1]!);
+        ctrlX = x1; ctrlY = y1; prevCmdU = 'T';
+        break;
+      }
+      case 'A':
+        arcTo(a[0]!, a[1]!, a[2]!, a[3]!, a[4]!, rel ? ox + a[5]! : a[5]!, rel ? oy + a[6]! : a[6]!);
+        prevCmdU = 'A';
+        break;
+      default: prevCmdU = ''; break;
+    }
+  }
+  return segs;
+}
+
+/** 后发几何在该手腕横坐标附近是否真的垂到手腕高度（≥238）：规范路径边界与圆/椭圆几何求交，不被 H/V/A 命令错位干扰 */
+function backHairCoversWrist(hairMarkup: string, wristX: number): boolean {
+  const tol = 38, minY = 238;
+  for (const m of hairMarkup.matchAll(/\sd="([^"]+)"/g)) {
+    for (const [x0, y0, x1, y1] of pathSegmentsOf(m[1]!)) {
+      if (segOverlapsWristBand(x0, y0, x1, y1, wristX, tol, minY)) return true;
+    }
+  }
+  for (const m of hairMarkup.matchAll(/<(circle|ellipse)\b([^>]*?)\/?>/g)) {
+    const attrs = m[2]!;
+    const attrNum = (k: string, def = NaN) => { const v = new RegExp(`\\b${k}="([^"]+)"`).exec(attrs)?.[1]; return v === undefined ? def : Number(v); };
+    const cx = attrNum('cx'), cy = attrNum('cy');
+    const rx = m[1] === 'circle' ? attrNum('r') : attrNum('rx');
+    const ry = m[1] === 'circle' ? attrNum('r') : attrNum('ry');
+    if (![cx, cy, rx, ry].every(Number.isFinite)) continue;
+    if (cy + ry >= minY && Math.abs(cx - wristX) <= tol + rx) return true;
+  }
+  return false;
+}
+
+function backPalmMirrorOf(ctx: LimbContext, side: AnatomicalSide, limb: 'a' | 'b', palmArtBack: string, backHairMarkup: string): string {
+  if (ctx.charPose === 'sit' || ctx.gripOf(side) !== 'relaxed' || !palmArtBack) return '';
+  if (!backHairCoversWrist(backHairMarkup, ctx.pose.hands[side].wrist.x)) return '';
+  const anchor = ctx.pose.hands[side];
+  const isGesture = anchor.slot === 'canvasLeft' ? ctx.pose.gestureArms.a : ctx.pose.gestureArms.b;
+  if (isGesture) return '';
+  const openEnd = palmArtBack.indexOf('>');
+  const closeStart = palmArtBack.lastIndexOf('</g>');
+  if (openEnd < 0 || closeStart <= openEnd) return '';
+  const openTag = palmArtBack.slice(0, openEnd);
+  const tf = /transform="([^"]+)"/.exec(openTag)?.[1];
+  if (!tf) return '';
+  const widthAttr = /data-width="([^"]+)"/.exec(openTag)?.[1];
+  const mirror = /data-contour="([^"]+)"/.exec(openTag)?.[1] ?? '1';
+  const inner = palmArtBack
+    .slice(openEnd + 1, closeStart)
+    .replace(' data-joint="wrist"', '')
+    .replace(/data-edge="[^"]*"\s*/g, '');
+  const { elbow, wrist } = anchor.arm;
+  let foreSleeves = '';
+  for (const layer of ctx.garments?.sleeves ?? []) {
+    for (const stroke of layer.strokes) {
+      if (!stroke.fore) continue;
+      const [a, b] = stroke.fore;
+      if (b <= a) continue;
+      foreSleeves += `<path data-back-part="sleeve" data-back-span="${a},${b}" data-garment="${stroke.garmentId}" d="${sleeveSubPath(elbow, wrist, a, b)}" stroke="${stroke.fill}" stroke-width="${num(stroke.width)}" stroke-linecap="${stroke.flatFore ? 'butt' : 'round'}" stroke-linejoin="round" fill="none"/>`;
+    }
+  }
+  const d = sleeveSubPath(elbow, wrist, 0, 1);
+  const foreSkin = armContour(ctx.skin.stroke, null, d) + `<path data-back-part="skin" d="${d}" fill="none" stroke="${ctx.skin.base}" stroke-width="${ARM_SKIN_STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const hand = `<g class="layer-back-palm-hand" data-back-palm-hand="1" data-back-contour="${mirror}"${widthAttr ? ` data-width="${widthAttr}"` : ''} transform="${tf}">${inner}</g>`;
+  return `<g class="layer-back-palm" data-back-palm="${side}" data-back-limb="${limb}">${foreSkin}${ctx.glove ? foreSleeves + hand : hand + foreSleeves}</g>`;
 }
 
 /** 旧装饰槽（未接入真实装备时的魔杖 / 包包）：抓握点同样落在真实掌心 */
@@ -1456,6 +1817,8 @@ function boyBodySVG(dress: ItemDef | undefined, ctx: LimbContext, uniform: NpcUn
             : uniform === 'bakery'
               ? '#92400E'
               : '#3B82F6';
+  const topInk = garmentInk({ shade: shirt });
+  const shortsInk = garmentInk({ shade: shorts });
   const arms = bodyArms(ctx);
   const feet = feetArt(ctx);
   const legs = legsArt(ctx);
@@ -1468,7 +1831,7 @@ function boyBodySVG(dress: ItemDef | undefined, ctx: LimbContext, uniform: NpcUn
     return `<g class="layer-dress layer-boy-body is-floor-sit-front" data-pose="floor-sit">
       ${feet.under}${legs}${feet.over}
       ${kneelingShorts(shorts)}
-      <path d="M128 212 L192 212 L206 246 L188 252 L188 296 L132 296 L132 252 L114 246 Z" fill="${shirt}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>${isShirt(dress) ? boyNeckline(212) : ''}
+      <path d="M128 212 L192 212 L206 246 L188 252 L188 296 L132 296 L132 252 L114 246 Z" fill="${shirt}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>${isShirt(dress) ? boyNeckline(212) : ''}
       ${arms}
     </g>`;
   }
@@ -1480,9 +1843,9 @@ function boyBodySVG(dress: ItemDef | undefined, ctx: LimbContext, uniform: NpcUn
       <!-- 坐姿膝盖与横向短裤 -->
       <ellipse cx="139" cy="316" rx="14" ry="9" fill="${skin.base}"/>
       <ellipse cx="181" cy="316" rx="14" ry="9" fill="${skin.base}"/>
-      <path d="M122 274 L198 274 L206 316 L166 316 L160 296 L154 316 L114 316 Z" fill="${shorts}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M122 274 L198 274 L206 316 L166 316 L160 296 L154 316 L114 316 Z" fill="${shorts}" stroke="${shortsInk}" stroke-width="2" stroke-linejoin="round"/>
       <!-- 上衣与双臂 -->
-      <path d="M128 198 L192 198 L206 232 L188 238 L188 278 L132 278 L132 238 L114 232 Z" fill="${shirt}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M128 198 L192 198 L206 232 L188 238 L188 278 L132 278 L132 238 L114 232 Z" fill="${shirt}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>
       ${boyNeckline(198)}
       ${arms}
     </g>`;
@@ -1490,10 +1853,10 @@ function boyBodySVG(dress: ItemDef | undefined, ctx: LimbContext, uniform: NpcUn
   return `<g class="layer-dress layer-boy-body">
     ${ctx.rig ? '' : `${feet.under}${legs}${feet.over}`}
     <!-- 短裤 -->
-    <path d="M126 278 L194 278 L198 338 L166 338 L160 308 L154 338 L122 338 Z" fill="${shorts}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M126 278 L194 278 L198 338 L166 338 L160 308 L154 338 L122 338 Z" fill="${shorts}" stroke="${shortsInk}" stroke-width="2" stroke-linejoin="round"/>
     ${arms}
     <!-- 简洁T恤 -->
-    <path d="M128 198 L192 198 L206 232 L188 238 L188 282 L132 282 L132 238 L114 232 Z" fill="${shirt}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M128 198 L192 198 L206 232 L188 238 L188 282 L132 282 L132 238 L114 232 Z" fill="${shirt}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>
     ${boyNeckline(198)}
   </g>`;
 }
@@ -1641,6 +2004,20 @@ export function steeringWheelOf(pose: LimbPose): SteeringWheelAnchor | null {
   return { cx: (l.x + r.x) / 2, cy: (l.y + r.y) / 2, rx: span / 2, ry: pose.view==='side'?18:Math.max(6, span * 0.3) };
 }
 
+/** 方向盘轮圈标记（已用 gesture-prop 壳，正面/侧面共用同一几何，保持单一来源） */
+function steerWheelPropSVG(pose: LimbPose): string {
+  const wheel = steeringWheelOf(pose);
+  if (!wheel) return '';
+  const cx = wheel.cx.toFixed(1);
+  const cy = wheel.cy.toFixed(1);
+  return `<g class="gesture-prop" data-gesture-prop="steering_wheel">
+        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#1F2937" stroke-width="7.5"/>
+        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#64748B" stroke-width="4"/>
+        <path d="M${(wheel.cx - wheel.rx).toFixed(1)} ${cy}H${(wheel.cx + wheel.rx).toFixed(1)}M${cx} ${cy}V${(wheel.cy + wheel.ry).toFixed(1)}" stroke="#475569" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+        <ellipse cx="${cx}" cy="${cy}" rx="8" ry="4.4" fill="#F59E0B" stroke="#B45309" stroke-width="1.4"/>
+      </g>`;
+}
+
 /**
  * 手势层：替换掉的手臂（画在脸和头发之上）、这双手的真实手掌与手指、以及手势自带的小物件。
  * 手臂路径与掌心都来自同一次肢体解析；物件的抓握点落在掌心上，手指压在物件之上。
@@ -1648,26 +2025,67 @@ export function steeringWheelOf(pose: LimbPose): SteeringWheelAnchor | null {
 function gestureOverlaySVG(ctx: LimbContext, gesture: ActorGesture | undefined): string {
   if (!gesture || gesture === 'none') return '';
   const { pose, skin } = ctx;
+  const { left, right } = pose.hands;
+  const active = [left, right].find((h) => h.arm.intent.action === gesture);
+  if (!active) return '';
+  // point 在侧面/背面时 pose.gestureArms 为 false：普通层已画全 2 只手掌（不可再加 layer-hand 造成第三只手），
+  // 标记组内补画同一关节坐标的指向手臂几何，使 <g data-gesture="point"> 有真实非零包围盒且全图手掌数恒为 2。
+  const pointFallback = gesture === 'point' && !pose.gestureArms.a && !pose.gestureArms.b;
   const arms: string[] = [];
   const palms: string[] = [];
   const fingers: string[] = [];
   for (const side of ['left', 'right'] as const) {
     const anchor = pose.hands[side];
+    if (pointFallback) {
+      if (anchor !== active) continue;
+      arms.push(armStroke(anchor.arm, skin.base, undefined, ctx));
+      continue;
+    }
     const isGesture = anchor.slot === 'canvasLeft' ? pose.gestureArms.a : pose.gestureArms.b;
     if (!isGesture) continue;
     // 手势手臂是静态的一整条（不进步态骨骼），袖片按这条手臂的肩 / 肘 / 腕画上去，穿新管线衣服做手势时不会露出裸臂
     arms.push(armStroke(anchor.arm, skin.base, undefined, ctx));
-    const art = renderHandArt({ width:ctx.palmWidth, anchor, grip: ctx.gripOf(side), skin: handSkin(ctx), glove: ctx.glove, scale: pose.limbScale });
+    const art = dressedHand(ctx, anchor, true);
     palms.push(art.back);
     fingers.push(art.front);
   }
-  const {left,right}=pose.hands;
-  const active=[left,right].find(h=>h.arm.intent.action===gesture);
-  if(!active) return '';
   const {palm}=active;
   const cx=(left.palm.x+right.palm.x)/2,cy=(left.palm.y+right.palm.y)/2;
   let props = '';
   switch (gesture) {
+    case 'water': {
+      // Pivot about the grip in palm coordinates. The outlet stays attached to the rotating spout.
+      const dir=pose.view==='front'?-1:1;
+      props=`<g class="gesture-prop" data-gesture-prop="watering_can" data-hand-side="${active.side}" transform="translate(${palm.x} ${palm.y}) scale(${dir} 1)">
+        <g data-can-tilt="">
+          <path d="M6 5Q-5 -2 0 -9Q8 -17 18 -7L25 5" stroke="#286972" stroke-width="7" stroke-linecap="round" fill="none"/>
+          <path d="M6 5Q-5 -2 0 -9Q8 -17 18 -7L25 5" stroke="#8DDFD8" stroke-width="4" stroke-linecap="round" fill="none"/>
+          <path d="M30 6Q49 0 57 -25L65 -22Q61 5 33 18Z" fill="#52B7BC" stroke="#286972" stroke-width="2.4"/>
+          <path d="M5 -10Q19 -14 39 -10L42 13Q41 22 7 19Q1 17 5 -10Z" fill="#5FCBC4" stroke="#286972" stroke-width="2.5"/>
+          <ellipse cx="22" cy="-10" rx="17" ry="4.3" fill="#267C88" stroke="#BDF6DF" stroke-width="2"/>
+          <path d="M8 10L9 -4" stroke="#B8F4E1" stroke-width="3" stroke-linecap="round"/>
+          <path d="M22 12Q10 3 18 0Q22 -1 23 3Q26 -2 30 0Q35 5 22 12Z" fill="#FFE29A" stroke="#AA7447" stroke-width="1.4"/>
+          <path d="M56 -24L57 -32L71 -27L65 -21Z" fill="#FFD98C" stroke="#855B46" stroke-width="2.2"/>
+          <ellipse data-spout="" cx="66" cy="-28" rx="7" ry="2.6" transform="rotate(18 66 -28)" fill="#FFF3B6" stroke="#855B46" stroke-width="1.8"/>
+        </g></g>`;
+      break;
+    }
+    case 'scoop':
+    case 'taste': {
+      const tasting = gesture === 'taste';
+      const bowl = tasting
+        ? { x: pose.view === 'side' ? 195 : 160, y: 177 }
+        : { x: palm.x + (pose.view === 'side' ? 22 : 14), y: palm.y + 7 };
+      const dx = bowl.x - palm.x, dy = bowl.y - palm.y;
+      props = `<g class="gesture-prop" data-gesture-prop="spoon" data-hand-side="${active.side}" transform="translate(${palm.x} ${palm.y})">
+        <path d="M${-dx * .37} ${-dy * .37}L${dx} ${dy}" stroke="#496987" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M${-dx * .37} ${-dy * .37}L${dx} ${dy}" stroke="#E0F3FF" stroke-width="2.9" stroke-linecap="round"/>
+        <g transform="translate(${dx} ${dy})"><ellipse rx="9.5" ry="4.2" fill="#A6CCEB" stroke="#496987" stroke-width="1.7"/>
+          <path d="M-8 -1Q0 5 8 -1" fill="none" stroke="#FFF" stroke-width="1.8"/>
+          ${tasting ? '<path d="M-7 -1Q0 -10 7 -1Q0 2 -7 -1" fill="#F6BB58"/>' : ''}
+        </g></g>`;
+      break;
+    }
     case 'hug_teddy':
       props = ctx.hugSubject
         ? `<g data-hug-pet="true" transform="translate(${cx-49} ${cy-70})">${ctx.hugSubject}</g>`
@@ -1719,20 +2137,9 @@ function gestureOverlaySVG(ctx: LimbContext, gesture: ActorGesture | undefined):
       props=propSVG(ctx,'box',active.arm.facing);
       break;
     // 48 号：司机双手握方向盘——轮圈围着两只手的掌心画，手指压在轮圈之上
-    case 'steer': {
-      const wheel = steeringWheelOf(pose);
-      if (wheel) {
-        const cx = wheel.cx.toFixed(1);
-        const cy = wheel.cy.toFixed(1);
-        props = `<g class="layer-gesture" data-gesture="steer" data-gesture-prop="steering_wheel">
-        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#1F2937" stroke-width="7.5"/>
-        <ellipse cx="${cx}" cy="${cy}" rx="${wheel.rx.toFixed(1)}" ry="${wheel.ry.toFixed(1)}" fill="none" stroke="#64748B" stroke-width="4"/>
-        <path d="M${(wheel.cx - wheel.rx).toFixed(1)} ${cy}H${(wheel.cx + wheel.rx).toFixed(1)}M${cx} ${cy}V${(wheel.cy + wheel.ry).toFixed(1)}" stroke="#475569" stroke-width="3.2" stroke-linecap="round" fill="none"/>
-        <ellipse cx="${cx}" cy="${cy}" rx="8" ry="4.4" fill="#F59E0B" stroke="#B45309" stroke-width="1.4"/>
-      </g>`;
-      }
+    case 'steer':
+      props = steerWheelPropSVG(pose);
       break;
-    }
     // 48 号：右手捏着公交卡——卡片下沿就在掌心，手指压在卡片之上
     case 'tap_card':
       props = `<g class="layer-gesture" data-gesture="tap_card" data-gesture-prop="bus_card" transform="translate(${palm.x.toFixed(1)} ${palm.y.toFixed(1)}) rotate(-10) translate(0 7)">
@@ -1919,15 +2326,16 @@ function renderBackCharacterInner(
   uniformOverlayMarkup = '',
 ): string {
   const bus = busUniformColors(uniform);
-  const safeDressColor = dress?.none || dress?.color === 'none' ? undefined : dress?.color;
-  const safeDressAccent = dress?.none || dress?.accent === 'none' ? undefined : dress?.accent;
+  const colors = dressColors(dress);
   // 公交制服在背面用自己的衣裤颜色；其它衣服绝不把 dress_none 的 'none' 当成填充色
   const busBack = bus
     ? { bodice: bus.shirt, accent: bus.shirt, shorts: bus.bottom, shirt: bus.shirt }
-    : { bodice: safeDressColor ?? '#FF8AC2', accent: safeDressAccent ?? '#FFD1E8', shorts: SHIRT_SHORTS, shirt: safeDressColor ?? '#FF8AC2' };
+    : { ...colors, shorts: SHIRT_SHORTS, shirt: colors.bodice };
   const { skin } = ctx;
   const bodice = busBack.bodice;
   const accent = busBack.accent;
+  const topInk = garmentInk({ shade: bus ? bus.shirt : dress?.shade ?? bodice });
+  const shortsInk = garmentInk({ shade: busBack.shorts });
   const isSit = ctx.charPose === 'sit';
   const armIsFront = (arm: ArmSegment): boolean => BACK_FRONT_OF_BODY_ACTIONS.has(arm.intent.action);
   const frontArms =
@@ -1953,10 +2361,10 @@ function renderBackCharacterInner(
     : `<g class="layer-back-body${isSit ? ' is-seated-back' : ''}"${isSit ? ' data-pose="sit"' : ''}${busUniformMarker(uniform)}>
           ${ctx.rig ? '' : `${feet.under}${legs}${feet.over}`}
           <!-- 短裤和上衣的背面：侧边手臂位于短裤外、袖口下，与垂手/提包无缝衔接 -->
-          <path d="${isSit ? SHIRT_SHORTS_SEAT : SHIRT_SHORTS_STAND}" fill="${busBack.shorts}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="${isSit ? SHIRT_SHORTS_SEAT : SHIRT_SHORTS_STAND}" fill="${busBack.shorts}" stroke="${shortsInk}" stroke-width="2.2" stroke-linejoin="round"/>
           ${isSit ? '<path d="M160 298V318" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>' : ''}
           ${sideArms}
-          <path d="${SHIRT_TOP}" fill="${busBack.shirt}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="${SHIRT_TOP}" fill="${busBack.shirt}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>
           <path d="M140 213H180" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity=".7"/>
           <path d="M148 195.5Q160 201 172 195.5" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
           ${marketUniformBackOverlay(uniform)}
@@ -1965,21 +2373,21 @@ function renderBackCharacterInner(
   const legacyBack = bodyType === 'boy'
       ? `<g class="layer-back-body${isSit ? ' is-seated-back' : ''}"${isSit ? ' data-pose="sit"' : ''}${busUniformMarker(uniform)}>
           ${ctx.rig ? '' : `${feet.under}${legs}${feet.over}`}
-          <path d="${isSit ? 'M122 276 L198 276 L204 320 L166 320 L160 300 L154 320 L116 320 Z' : 'M126 278 L194 278 L198 338 L166 338 L160 308 L154 338 L122 338 Z'}" fill="${bus ? bus.bottom : isMarketUniform(uniform) ? '#047857' : '#3B82F6'}" stroke="#FFFFFF" stroke-width="2"/>
+          <path d="${isSit ? 'M122 276 L198 276 L204 320 L166 320 L160 300 L154 320 L116 320 Z' : 'M126 278 L194 278 L198 338 L166 338 L160 308 L154 338 L122 338 Z'}" fill="${bus ? bus.bottom : isMarketUniform(uniform) ? '#047857' : '#3B82F6'}" stroke="${shortsInk}" stroke-width="2"/>
           ${sideArms}
-          <path d="M128 198 L192 198 L206 232 L188 238 L188 282 L132 282 L132 238 L114 232 Z" fill="${bus ? bus.shirt : isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFDF5' : bodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <path d="M128 198 L192 198 L206 232 L188 238 L188 282 L132 282 L132 238 L114 232 Z" fill="${bus ? bus.shirt : isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFDF5' : bodice}" stroke="${topInk}" stroke-width="2.2"/>
           ${isMarketUniform(uniform) ? marketUniformBackOverlay(uniform) : uniform && !bus ? '<path d="M134 252 Q160 264 186 252" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>' : ''}
         </g>`
       : shirtBack ||
         `<g class="layer-back-body${isSit ? ' is-seated-back' : ''}"${isSit ? ' data-pose="sit"' : ''}${busUniformMarker(uniform)}>
           ${ctx.rig ? '' : `${feet.under}${legs}${feet.over}`}
-          <g class="rig-skirt" data-pivot="160,236"><path d="${isSit ? 'M134 236 L186 236 C214 258, 224 290, 218 318 C192 328, 128 328, 102 318 C96 290, 106 258, 134 236 Z' : 'M134 236 L186 236 C216 266, 236 312, 232 346 C208 358, 182 356, 160 352 C138 356, 112 358, 88 346 C84 312, 104 266, 134 236 Z'}" fill="${bus ? bus.bottom : dress?.gradient === 'aurora' ? `url(#auroraDress_${uid})` : `url(#dressGrad_${uid})`}" stroke="#FFFFFF" stroke-width="2.5"/></g>
+          <g class="rig-skirt" data-pivot="160,236"><path d="${isSit ? 'M134 236 L186 236 C214 258, 224 290, 218 318 C192 328, 128 328, 102 318 C96 290, 106 258, 134 236 Z' : 'M134 236 L186 236 C216 266, 236 312, 232 346 C208 358, 182 356, 160 352 C138 356, 112 358, 88 346 C84 312, 104 266, 134 236 Z'}" fill="${bus ? bus.bottom : dress?.gradient === 'aurora' ? `url(#auroraDress_${uid})` : `url(#dressGrad_${uid})`}" stroke="${topInk}" stroke-width="2.5"/></g>
           ${sideArms}
-          <ellipse cx="122" cy="208" rx="17" ry="15" fill="${bus ? bus.shirt : accent}" stroke="#FFFFFF" stroke-width="2"/>
-          <ellipse cx="198" cy="208" rx="17" ry="15" fill="${bus ? bus.shirt : accent}" stroke="#FFFFFF" stroke-width="2"/>
-          <path d="M134 196 L186 196 L190 238 L130 238 Z" fill="${bus ? bus.shirt : bodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <ellipse cx="122" cy="208" rx="17" ry="15" fill="${bus ? bus.shirt : accent}" stroke="${topInk}" stroke-width="2"/>
+          <ellipse cx="198" cy="208" rx="17" ry="15" fill="${bus ? bus.shirt : accent}" stroke="${topInk}" stroke-width="2"/>
+          <path d="M134 196 L186 196 L190 238 L130 238 Z" fill="${bus ? bus.shirt : bodice}" stroke="${topInk}" stroke-width="2.2"/>
           ${bus ? backYokeOf(bus) : isMarketUniform(uniform) ? marketUniformBackOverlay(uniform) : `<!-- 背后蝴蝶结 -->
-          <path d="M160 237 L138 225 C132 232, 132 246, 140 250 Z M160 237 L182 225 C188 232, 188 246, 180 250 Z" fill="#FFFFFF" stroke="#EC4899" stroke-width="1.6"/>
+          <path d="M160 237 L138 225 C132 232, 132 246, 140 250 Z M160 237 L182 225 C188 232, 188 246, 180 250 Z" fill="${accent}" stroke="${topInk}" stroke-width="1.6"/>
           <circle cx="160" cy="237" r="5" fill="#FBBF24"/>`}
         </g>`;
   // 里面穿的是旧衣服时：旧衣身照旧，外套衣身叠在它外面（外套袖片在手臂节点里）
@@ -2002,6 +2410,10 @@ function renderBackCharacterInner(
   const behindBody = frontArms || frontHands
     ? `<g class="layer-behind-body" data-occlusion="front-of-body" data-actions="${[...new Set([ctx.pose.arms.a, ctx.pose.arms.b].filter(armIsFront).map((arm) => arm.intent.action))].join(' ')}">${frontHands}${frontArms}</g>`
     : '';
+  const backHairMarkup = garments?.headBack ? '' : backHair(hairStyle, hairColor, hairShade);
+  const leftMirror = !isSit && !leftFront ? backPalmMirrorOf(ctx, 'left', 'a', leftHand.palm, backHairMarkup) : '';
+  const rightMirror = !isSit && !rightFront ? backPalmMirrorOf(ctx, 'right', 'b', rightHand.palm, backHairMarkup) : '';
+  const backPalmMirrors = leftMirror || rightMirror ? `<g class="layer-back-palms">${leftMirror}${rightMirror}</g>` : '';
   return `
     ${prop && prop!=='basket'? propSVG(ctx,prop,'up',propItems):''}
     ${behindBody}
@@ -2011,14 +2423,16 @@ function renderBackCharacterInner(
     ${prop==='basket'?propSVG(ctx,prop,'up',propItems):''}
     ${sideFingers}
     <rect x="151" y="180" width="18" height="22" rx="8" fill="${skin.base}"/>
-    <circle cx="105" cy="148" r="9" fill="${skin.base}"/>
+    ${residentNeck(ctx.styling,'back')}
+    ${garments?.headBack ? '' : `<circle cx="105" cy="148" r="9" fill="${skin.base}"/>
     <circle cx="215" cy="148" r="9" fill="${skin.base}"/>
-    ${backHair(hairStyle, hairColor, hairShade)}
-    <ellipse cx="160" cy="134" rx="58" ry="58" fill="${hairColor}" stroke="${hairShade}" stroke-width="2.6"/>
-    <path d="M130 98 Q160 88 190 98" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="4.5" stroke-linecap="round"/>
+    ${backPalmMirrors}
+    ${backHairMarkup}
+    ${hairNapeArt(hairDesignOf(hairStyle), hairColor, hairShade, uid)}`}
+    ${residentHead(ctx.styling, 'back', uniformReplacesCrown(uniform) || !!crown && !crown.none)}
     ${garments?.headBack ? `<g class="layer-garment-head">${garments.headBack}</g>` : ''}
     ${uniformHatFront(uniform)}
-    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, 'back')}
+    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, hairStyle, 'back')}
 
   `;
 }
@@ -2047,10 +2461,11 @@ function renderSideCharacterInner(
   const nearHand = farHand === pose.hands.left ? pose.hands.right : pose.hands.left;
   const farFoot = pose.feet.left.slot === 'far' ? pose.feet.left : pose.feet.right;
   const nearFoot = farFoot === pose.feet.left ? pose.feet.right : pose.feet.left;
-  const bodice = dress?.none || dress?.color === 'none' ? '#FF8AC2' : dress?.color ?? '#FF8AC2';
-  const accent = dress?.none || dress?.accent === 'none' ? '#FFD1E8' : dress?.accent ?? '#FFD1E8';
+  const { bodice, accent } = dressColors(dress);
   const isSit = ctx.charPose === 'sit';
   const bus = busUniformColors(uniform);
+  const topInk = garmentInk({ shade: bus ? bus.shirt : dress?.shade ?? bodice });
+  const shortsInk = garmentInk({ shade: bus?.bottom ?? SHIRT_SHORTS });
   const sideArms = armStroke(nearHand.arm, skin.base, ctx.rig ? 'a' : undefined, ctx);
   const sideBackArm = armStroke(farHand.arm, skin.leg, ctx.rig ? 'b' : undefined, ctx);
   const farFeet = footArtAt(ctx, farFoot);
@@ -2089,9 +2504,9 @@ function renderSideCharacterInner(
       ? `<g class="layer-side-body${isSit ? ' is-seated-side' : ''}"${isSit ? ' data-pose="sit"' : ''}>
           ${sideBackArm}
           ${isSit ? sitLegs : standLegs}
-          <path d="${isSit ? 'M126 268H188L196 312Q160 324 122 312Z' : 'M130 269.4H190L194 288.6L195 314Q160 322 125 314L126 288.6Z'}" fill="${SHIRT_SHORTS}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="${isSit ? 'M126 268H188L196 312Q160 324 122 312Z' : 'M130 269.4H190L194 288.6L195 314Q160 322 125 314L126 288.6Z'}" fill="${SHIRT_SHORTS}" stroke="${shortsInk}" stroke-width="2.2" stroke-linejoin="round"/>
           <path d="${isSit ? 'M123.4 305Q160 317 194.6 305' : 'M125.6 307Q160 315 194.6 307'}" fill="none" stroke="#93C5FD" stroke-width="2.2" stroke-linecap="round"/>
-          <path d="${isSit ? 'M130 194.2H182L186 203.2L184 236V271Q156 280.6 130 271V236L128 240L118 229.4L126 203.2Z' : 'M132 194.2H184L188 203.2L186 236V271Q158 280.6 132 271V236L130 240L120 229.4L128 203.2Z'}" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="${isSit ? 'M130 194.2H182L186 203.2L184 236V271Q156 280.6 130 271V236L128 240L118 229.4L126 203.2Z' : 'M132 194.2H184L188 203.2L186 236V271Q158 280.6 132 271V236L130 240L120 229.4L128 203.2Z'}" fill="${bodice}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/>
           ${shirtCollar(isSit ? 156 : 158, 195, 2.2, 3.2)}
           ${marketUniformSideOverlay(uniform, isSit)}
           ${strap}
@@ -2113,9 +2528,9 @@ function renderSideCharacterInner(
           ${sideBackArm}
           ${sitLegs}
           <!-- 坐姿前伸短裤 -->
-          <path d="M128 272 L186 272 C202 284, 206 300, 198 312 L134 312 C126 306, 124 288, 128 272 Z" fill="${isMarketUniform(uniform) ? '#047857' : sideShorts}" stroke="#FFFFFF" stroke-width="2"/>
+          <path d="M128 272 L186 272 C202 284, 206 300, 198 312 L134 312 C126 306, 124 288, 128 272 Z" fill="${isMarketUniform(uniform) ? '#047857' : sideShorts}" stroke="${shortsInk}" stroke-width="2"/>
           <!-- 上衣 -->
-          <path d="M132 198 L184 198 L188 278 L128 278 Z" fill="${isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFBEB' : sideBodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <path d="M132 198 L184 198 L188 278 L128 278 Z" fill="${isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFBEB' : sideBodice}" stroke="${topInk}" stroke-width="2.2"/>
           ${marketUniformSideOverlay(uniform, true)}
           ${strap}
           ${near}
@@ -2124,11 +2539,11 @@ function renderSideCharacterInner(
           ${sideBackArm}
           ${sitLegs}
           <!-- 搭在膝上的侧面公主裙摆 -->
-          <path d="M130 236 L180 236 C202 260, 222 286, 214 312 C188 320, 140 318, 114 306 C108 282, 114 258, 130 236 Z" fill="${sideSkirt}" stroke="#FFFFFF" stroke-width="2.4"/>
-          <path d="M132 196 L180 196 L184 238 L128 238 Z" fill="${sideBodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <path d="M130 236 L180 236 C202 260, 222 286, 214 312 C188 320, 140 318, 114 306 C108 282, 114 258, 130 236 Z" fill="${sideSkirt}" stroke="${topInk}" stroke-width="2.4"/>
+          <path d="M132 196 L180 196 L184 238 L128 238 Z" fill="${sideBodice}" stroke="${topInk}" stroke-width="2.2"/>
           ${marketUniformSideOverlay(uniform, true)}
           ${strap}
-          <ellipse cx="156" cy="212" rx="16" ry="14" fill="${sideSleeve}" stroke="#FFFFFF" stroke-width="2"/>
+          <ellipse cx="156" cy="212" rx="16" ry="14" fill="${sideSleeve}" stroke="${topInk}" stroke-width="2"/>
           ${near}
         </g>`
     : bodyType === 'boy'
@@ -2136,9 +2551,9 @@ function renderSideCharacterInner(
           ${sideBackArm}
           ${standLegs}
           <!-- 短裤 -->
-          <path d="M132 276 L186 276 L192 336 L160 336 L154 316 L148 336 L126 336 Z" fill="${isMarketUniform(uniform) ? '#047857' : sideShorts}" stroke="#FFFFFF" stroke-width="2"/>
+          <path d="M132 276 L186 276 L192 336 L160 336 L154 316 L148 336 L126 336 Z" fill="${isMarketUniform(uniform) ? '#047857' : sideShorts}" stroke="${shortsInk}" stroke-width="2"/>
           <!-- 上衣 -->
-          <path d="M134 198 L184 198 L190 282 L130 282 Z" fill="${isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFBEB' : sideBodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <path d="M134 198 L184 198 L190 282 L130 282 Z" fill="${isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFBEB' : sideBodice}" stroke="${topInk}" stroke-width="2.2"/>
           ${marketUniformSideOverlay(uniform, false)}
           ${uniform === 'bakery' ? '<path d="M150 206 L186 206 L192 308 L144 308 Z" fill="#FFFDF5" stroke="#F59E0B" stroke-width="2"/>' : ''}
           ${strap}
@@ -2148,8 +2563,11 @@ function renderSideCharacterInner(
           ${sideBackArm}
           ${standLegs}
           <!-- 侧面公主裙摆（随步态自然轻摆） -->
-          <g class="rig-skirt" data-pivot="160,236"><path d="M134 236 L182 236 C206 270, 220 314, 214 346 C188 358, 130 358, 102 346 C96 314, 110 270, 134 236 Z" fill="${sideSkirt}" stroke="#FFFFFF" stroke-width="2.4"/></g>
-          <path d="M134 196 L182 196 L186 238 L130 238 Z" fill="${sideBodice}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <g class="rig-skirt" data-pivot="160,236"><path d="M134 236 L182 236 C206 270, 220 314, 214 346 C188 358, 130 358, 102 346 C96 314, 110 270, 134 236 Z" fill="${sideSkirt}" stroke="${topInk}" stroke-width="2.4"/>
+            <path d="M122 340 Q151 352 208 338" fill="none" stroke="#FFF9F0" stroke-width="2.2" stroke-dasharray="4 3"/>
+            <path d="M133 242 Q159 253 184 242 L188 249 Q160 258 128 249 Z M143 252 Q116 301 118 348 L110 346 Q113 299 143 252" fill="${topInk}" opacity=".17"/>
+            ${star(192, 306, 6, '#FFF2BE')}${star(134, 320, 5, '#FFF2BE')}</g>
+          <path d="M134 196 L182 196 L186 238 L130 238 Z" fill="${sideBodice}" stroke="${topInk}" stroke-width="2.2"/>
           ${uniform === 'hair_salon' ? '<path d="M150 220 L186 220 L194 310 L146 310 Z" fill="#DDD6FE" stroke="#7C3AED" stroke-width="2"/>' : ''}
           ${uniform === 'mayor' ? '<path d="M136 198 L184 198 L188 274 L132 274 Z" fill="#F472B6" stroke="#BE185D" stroke-width="2"/>' : ''}
           ${marketUniformSideOverlay(uniform, false)}
@@ -2159,12 +2577,12 @@ function renderSideCharacterInner(
   // 纯旧造型里跟手臂走的袖片（衬衫袖口、站着的男孩袖口、公主裙泡芙袖）：排在近侧手臂之后；叠了外套时由外套袖片代替
   const legacyNear = sideArms
     + (isShirtLook
-      ? (prop && prop !== 'none' ? '' : `<g class="rig-sleeve" data-limb="a" data-pivot="158,208"><path d="M150 197L173 197L176 221L152 224L149 210Z" fill="${bodice}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/></g>`)
+      ? (prop && prop !== 'none' ? '' : `<g class="rig-sleeve" data-limb="a" data-pivot="158,208"><path d="M150 197L173 197L176 221L152 224L149 210Z" fill="${bodice}" stroke="${topInk}" stroke-width="2.2" stroke-linejoin="round"/></g>`)
       : isSit
         ? ''
         : bodyType === 'boy'
-          ? `<g class="rig-sleeve" data-limb="a" data-pivot="158,208"><path d="M148 199 L170 199 L173 221 L147 221 Z" fill="${isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFBEB' : sideBodice}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/></g>`
-          : `<g class="rig-sleeve" data-limb="a" data-pivot="158,208"><ellipse cx="158" cy="209" rx="15.5" ry="13.5" fill="${sideSleeve}" stroke="#FFFFFF" stroke-width="2"/></g>`);
+          ? `<g class="rig-sleeve" data-limb="a" data-pivot="158,208"><path d="M148 199 L170 199 L173 221 L147 221 Z" fill="${isMarketUniform(uniform) ? '#ECFDF5' : uniform === 'bakery' ? '#FFFBEB' : sideBodice}" stroke="${topInk}" stroke-width="2" stroke-linejoin="round"/></g>`
+          : `<g class="rig-sleeve" data-limb="a" data-pivot="158,208"><ellipse cx="158" cy="209" rx="15.5" ry="13.5" fill="${sideSleeve}" stroke="${topInk}" stroke-width="2"/></g>`);
   // 里面穿的是旧衣服时：旧衣身照旧，外套衣身叠在它外面，双肩包侧肩带在衣身/外套与近侧手臂之间
   const sideBody = !garments
     ? (isShirtLook ? shirtSideArt(legacyNear, sideStrap) : legacySideArt(legacyNear, sideStrap))
@@ -2182,39 +2600,30 @@ function renderSideCharacterInner(
           ${sideArms}
         </g>`;
 
-  // 55 号新增的 24 款发型：侧面按款式表出图；旧发型沿用原来的两种侧面后发和一付固定发顶
+  // 帽兜收住后发，前发按同一个开口裁剪。侧视的左右由外层镜像处理。
   const sideDesign = hairDesignOf(hairStyle);
-  const sideBackHair = sideDesign
-    ? hairSideBackArt(sideDesign, hairColor, hairShade)
-    : hairStyle === 'boy_short' || hairStyle === 'boy_curly' || hairStyle === 'boy_cap'
-      ? `<ellipse cx="144" cy="130" rx="54" ry="52" fill="${hairColor}" stroke="${hairShade}" stroke-width="2.5"/>`
-      : `<path d="M148 78 C92 84, 78 168, 92 254 C112 268, 148 258, 158 228 L162 126 Z" fill="${hairColor}" stroke="${hairShade}" stroke-width="2.5"/>`;
-  const sideHairTop = sideDesign
-    ? hairSideTopArt(sideDesign, hairColor, hairShade)
-    : `<path d="M108 136 C106 78, 156 66, 184 74 C208 80, 216 108, 212 128 C196 112, 174 106, 154 124 C138 116, 122 126, 108 136 Z" fill="${hairColor}" stroke="${hairShade}" stroke-width="2.4"/>`;
-
+  const short = hairStyle === 'boy_short' || hairStyle === 'boy_curly' || hairStyle === 'boy_cap' || hairStyle === 'short_curls';
+  // 前后发在同一个头心上向外蓬松，变换只施加在发片内，保留两层各自的骨骼运动。
+  const fitHair = (art: string) => `<g transform="translate(154 134) scale(1.05 1.1) translate(-154 -134)">${art}</g>`;
+  const sideBackHair = garments?.headFront ? '' : fitHair(hairSideBackArt(
+    sideDesign ?? { back: short ? 'cap' : hairStyle === 'bob' ? 'angled_bob' : 'long' }, hairColor, hairShade,
+  ));
+  const sideHairTop = fitHair(hairSideTopArt(sideDesign, hairColor, hairShade, uid));
   return `
     <g class="rig-hair">${sideBackHair}</g>
     ${sideBody}
-    <rect x="150" y="182" width="18" height="20" rx="8" fill="${skin.base}"/>
+    <path d="M150 183 V199 Q159 204 168 199 V183" fill="${skin.base}" stroke="${skin.stroke}" stroke-width="1.5"/>
+    ${residentNeck(ctx.styling,'side')}
     <g class="rig-head">
-    <!-- 3/4 侧脸轮廓 -->
-    <path d="M114 134 C114 96, 206 96, 210 134 C212 152, 214 156, 208 164 C204 182, 184 192, 160 192 C132 192, 114 172, 114 134 Z" fill="url(#skinGrad_${uid})" stroke="${skin.stroke}" stroke-width="1.6"/>
-    <!-- 侧脸大眼睛（靠右） -->
-    <ellipse cx="186" cy="148" rx="10.5" ry="13" fill="#FFFFFF"/>
-    <ellipse cx="188" cy="149" rx="8" ry="10.5" fill="url(#eyeIris_${uid})"/>
-    <circle cx="189" cy="150" r="4.5" fill="#2E1065"/>
-    <circle cx="185" cy="144" r="3.2" fill="#FFFFFF"/>
-    <path d="M174 142 Q186 132 198 143" fill="none" stroke="#4A1D42" stroke-width="3.2" stroke-linecap="round"/>
-    <!-- 腮红与微笑 -->
-    ${blushColor ? `<ellipse cx="178" cy="164" rx="12" ry="7.5" fill="url(#blushGrad_${uid})"/>` : ''}
-    <path d="M188 172 Q196 178 202 172" fill="none" stroke="${lipsColor}" stroke-width="2.8" stroke-linecap="round"/>
-    <!-- 侧刘海与发顶 -->
-    ${sideHairTop}
-    <circle cx="134" cy="152" r="8.5" fill="${skin.base}"/>
+    <path d="M113 135 C113 71 217 75 211 138 Q210 151 213 153 C216 155 215 158 212 159 C210 183 191 195 160 190 C128 184 113 168 113 135 Z" fill="url(#skinGrad_${uid})" stroke="${mixGarmentHex(skin.stroke, '#64312B', .56)}" stroke-width="1.8"/>
+    ${blushColor ? `<ellipse cx="177" cy="164" rx="17.5" ry="10.5" fill="url(#blushGrad_${uid})"/>` : ''}
+    ${eyeArt(uid, ctx.expression, ctx.still, 'profile', bodyType)}
+    ${mouthArt(ctx.expression, lipsColor, true)}
+    ${garments?.headFront ? underHood(sideHairTop, uid, 'right') : sideHairTop + earArt(134, skin)}
+    ${residentHead(ctx.styling, 'side', uniformReplacesCrown(uniform) || !!crown && !crown.none)}
     ${garments?.headFront ?? ''}
     ${uniformHatFront(uniform)}
-    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, 'side')}
+    ${uniformReplacesCrown(uniform) ? '' : crownSVG(crown, uid, hairStyle, 'side')}
     </g>${prop && !oneHandProp(prop)?propSVG(ctx,prop,'right',propItems):''}
   `;
 }
@@ -2257,7 +2666,7 @@ function designItemOf(id: string): ItemDef | undefined {
   }
   const hair = hairDesignOf(id.replace(/^hair_/, ''));
   if (hair && hair.geometryId === id) {
-    return { id, slot: 'hairStyle', en: hair.en, zh: hair.zh, price: 0, hairStyle: hair.style as ItemDef['hairStyle'], color: '#FCD34D', accent: '#FFD166', shade: '#D97706', words: [], tags: [], assetId: id };
+    return { id, slot: 'hairStyle', en: hair.en, zh: hair.zh, price: 0, hairStyle: hair.style as ItemDef['hairStyle'], ...CLASSIC_BLONDE, accent: CLASSIC_BLONDE.color, words: [], tags: [], assetId: id };
   }
   const tint = gradientHairColorOf(id);
   if (tint) {
@@ -2305,6 +2714,7 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const hairStyle = item(effectiveOutfit.hairStyle)?.hairStyle ?? 'long';
   const hairColor = item(effectiveOutfit.hairColor);
   const dress = item(effectiveOutfit.dress);
+  const dressPaint = dressColors(dress);
   const expression = opts.expression ?? 'smile';
   const pose = opts.pose ?? 'stand';
   const floorSit = pose === 'sit' && Boolean(opts.floorSit);
@@ -2314,10 +2724,13 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const blushItem = item(outfit.blush);
   const eyeItem = item(outfit.eyeshadow);
   const blushColor = blushItem && !blushItem.none ? blushItem.color : undefined;
+  const cheekTint = mixGarmentHex(blushColor ?? '#FF7EB6', '#FF9A78', .4);
   // 55 号的 4 款双色渐变发色：从 color 渐变到 accent。头发的 fill 直接用渐变的 url，所有发型都适用
   const hairGradientId = hairColor?.gradient && hairColor.accent ? `hairGrad_${uid}` : null;
-  const hColor = hairGradientId ? `url(#${hairGradientId})` : hairColor?.color ?? '#FCD34D';
-  const hShade = hairColor?.shade ?? '#D97706';
+  const styling = look?.appearance?.styling;
+  const streak = residentHair(styling?.hair, uid);
+  const hColor = streak?.paint ?? (hairGradientId ? `url(#${hairGradientId})` : hairColor?.color ?? CLASSIC_BLONDE.color);
+  const hShade = mixGarmentHex(streak?.shade ?? hairColor?.shade ?? CLASSIC_BLONDE.shade, '#542B39', .48);
   const suppressLegacyEquip = opts.equippedBags !== undefined;
   const legacyWand = suppressLegacyEquip ? undefined : item(effectiveOutfit.wand);
   const legacyBag = suppressLegacyEquip ? undefined : item(outfit.bag);
@@ -2356,11 +2769,14 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const heldPet = opts.gesture === 'hug_teddy' && opts.heldPet;
   const heldDef = heldPet && content.petDef(heldPet.kind);
   const ctx: LimbContext = {
+    styling,
     hugSubject: heldPet && heldDef ? renderPetSVG(heldPet.kind, heldDef, {
       accessory: heldPet.accessory, happy: true, color: heldPet.color, size: 98,
     }) : undefined,
     pose: limbPose,
     charPose: pose,
+    expression,
+    still: Boolean(opts.still),
     ...(opts.cargoSkus ? { cargoSkus: opts.cargoSkus } : {}),
     floorSit,
     skin,
@@ -2396,19 +2812,22 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   const defs = `
         <defs>
           ${garments?.defs ?? ''}
+          ${streak?.defs ?? ''}
           ${hairGradientId ? `<linearGradient id="${hairGradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${hairColor!.color}"/><stop offset="100%" stop-color="${hairColor!.accent}"/></linearGradient>` : ''}
-          <radialGradient id="skinGrad_${uid}" cx="50%" cy="40%" r="60%">
+          <radialGradient id="skinGrad_${uid}" cx="50%" cy="54%" r="53%">
             <stop offset="0%" stop-color="${skin.light}"/>
-            <stop offset="100%" stop-color="${skin.dark}"/>
+            <stop offset="72%" stop-color="${skin.base}"/>
+            <stop offset="93%" stop-color="${skin.dark}"/>
+            <stop offset="100%" stop-color="${mixGarmentHex(skin.dark, skin.stroke, .14)}"/>
           </radialGradient>
           <linearGradient id="eyeIris_${uid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${iris[0]}"/>
-            <stop offset="60%" stop-color="${iris[1]}"/>
+            <stop offset="21%" stop-color="${iris[0]}"/>
+            <stop offset="64%" stop-color="${iris[1]}"/>
             <stop offset="100%" stop-color="${iris[2]}"/>
           </linearGradient>
           <linearGradient id="dressGrad_${uid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${dress && !dress.none && dress.color !== 'none' ? dress.color ?? '#FF8AC2' : '#FF8AC2'}"/>
-            <stop offset="100%" stop-color="${dress && !dress.none && dress.accent !== 'none' ? dress.accent ?? '#FFD1E8' : '#FFD1E8'}"/>
+            <stop offset="0%" stop-color="${dressPaint.bodice}"/>
+            <stop offset="100%" stop-color="${dressPaint.accent}"/>
           </linearGradient>
           <linearGradient id="auroraDress_${uid}" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stop-color="#FF7EB6"/>
@@ -2416,22 +2835,26 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
             <stop offset="100%" stop-color="#67E8F9"/>
           </linearGradient>
           <linearGradient id="goldCrown_${uid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#FEF08A"/>
-            <stop offset="100%" stop-color="#F59E0B"/>
+            <stop offset="0%" stop-color="#FFF5C8"/>
+            <stop offset="40%" stop-color="#FFDA8C"/>
+            <stop offset="74%" stop-color="#FFCF78"/>
+            <stop offset="100%" stop-color="#DF924C"/>
           </linearGradient>
           <linearGradient id="pearlCrown_${uid}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#FFFFFF"/>
             <stop offset="100%" stop-color="#E9D5FF"/>
           </linearGradient>
           <radialGradient id="blushGrad_${uid}" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="${blushColor ?? '#FF7EB6'}" stop-opacity="0.62"/>
-            <stop offset="68%" stop-color="${blushColor ?? '#FF7EB6'}" stop-opacity="0.22"/>
-            <stop offset="100%" stop-color="${blushColor ?? '#FF7EB6'}" stop-opacity="0"/>
+            <stop offset="0%" stop-color="${cheekTint}" stop-opacity=".44"/>
+            <stop offset="42%" stop-color="${cheekTint}" stop-opacity=".28"/>
+            <stop offset="100%" stop-color="${cheekTint}" stop-opacity="0"/>
           </radialGradient>
           <linearGradient id="hairSheen_${uid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.35"/>
-            <stop offset="45%" stop-color="${hColor}" stop-opacity="0"/>
-            <stop offset="100%" stop-color="${hShade}" stop-opacity="0.28"/>
+            <stop offset="0%" stop-color="${hShade}" stop-opacity=".16"/>
+            <stop offset="18%" stop-color="#FFF0CA" stop-opacity=".12"/>
+            <stop offset="37%" stop-color="#FFF2D9" stop-opacity=".22"/>
+            <stop offset="61%" stop-color="#FFD396" stop-opacity="0"/>
+            <stop offset="100%" stop-color="${hShade}" stop-opacity=".29"/>
           </linearGradient>
         </defs>`;
 
@@ -2440,12 +2863,12 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
     // 仅渲染期泳衣覆盖：保留发型、发色、肤色、五官与表情，临时隐藏礼服/鞋子/袜子/手套/翅膀/皇冠/包包/魔杖
     const hands = handLayers(ctx);
     viewContent = `
-        ${backHair(hairStyle, hColor, hShade)}
+        ${faceHairVolume(backHair(hairStyle, hColor, hShade))}
         ${ears(species)}
         ${bathSwimwearBodySVG(bodyType, ctx)}
         ${hands.palms}${hands.fingers}
-        ${faceSVG(skin, lipsColor, blushColor, eyeItem && !eyeItem.none ? eyeItem.color : undefined, expression, Boolean(opts.still), uid)}
-        ${makeupFinish(outfit, expression)}
+        ${faceSVG(skin, lipsColor, blushColor, eyeItem && !eyeItem.none ? eyeItem.color : undefined, expression, Boolean(opts.still), uid, bodyType, 'jewelry', outfit.lips)}
+        ${makeupFinish(outfit)}
         ${frontHair(hairStyle, hColor, hShade, uid)}
       `;
   } else if (facing === 'up') {
@@ -2463,6 +2886,9 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
   } else {
     const hands = handLayers(ctx);
     const gesture = gestureOverlaySVG(ctx, opts.gesture);
+    const bangs = frontHair(hairStyle, hColor, hShade, uid);
+    const jewelry = bodyType !== 'boy' && !opts.uniform && dress && !dress.none && !isShirt(dress);
+    const faceTrim = garments?.headFront ? 'hood' : jewelry ? 'jewelry' : 'plain';
     // 里面那件不是款式表里的衣服（旧连衣裙 / shirt_blue）时，里面照原来的画法画，外套衣身叠在它外面（袖片在手臂节点里）
     const legacyBody = garments && !garments.legacyInner ? '' : bodyType === 'boy' ? boyBodySVG(dress, ctx, opts.uniform) : dress ? dressSVG(dress, ctx, uid) : '';
     const feet = ctx.rig || !garments || garments.legacyInner ? null : feetArt(ctx);
@@ -2485,19 +2911,20 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
     viewContent = withRig(`
         ${wingsSVG(item(outfit.wings), uid)}
         ${bagLayers.backLayer}
-        ${backHair(hairStyle, hColor, hShade)}
-        ${ears(species)}
+        ${garments?.headFront ? '' : faceHairVolume(backHair(hairStyle, hColor, hShade)) + ears(species)}
         ${bodyMarkup}
         ${uniformPlan?.fullOutfit ? uniformOverlayMarkup : uniformOverlayFront(opts.uniform, pose, bodyType, floorSit)}
+        ${residentNeck(styling, 'front')}
         ${forearms(ctx)}
         ${hands.palms}
         ${bagLayers.frontLayer}
-        ${faceSVG(skin, lipsColor, blushColor, eyeItem && !eyeItem.none ? eyeItem.color : undefined, expression, Boolean(opts.still), uid, bodyType !== 'boy' && !opts.uniform)}
-        ${makeupFinish(outfit, expression)}
-        ${frontHair(hairStyle, hColor, hShade, uid)}
+        ${faceSVG(skin, lipsColor, blushColor, eyeItem && !eyeItem.none ? eyeItem.color : undefined, expression, Boolean(opts.still), uid, bodyType, faceTrim, outfit.lips)}
+        ${makeupFinish(outfit)}
+        ${garments?.headFront ? underHood(bangs, uid, 'front') : bangs}
+        ${residentHead(styling, 'front', uniformReplacesCrown(opts.uniform) || effectiveOutfit.crown !== 'crown_none')}
         ${garments?.headFront ? `<g class="layer-garment-head">${garments.headFront}</g>` : ''}
         ${uniformHatFront(opts.uniform)}
-        ${uniformReplacesCrown(opts.uniform) ? '' : crownSVG(item(effectiveOutfit.crown), uid, 'front')}
+        ${uniformReplacesCrown(opts.uniform) ? '' : crownSVG(item(effectiveOutfit.crown), uid, hairStyle, 'front')}
         ${handheldSVG(legacyWand, legacyBag, uid, ctx)}
         ${gesture}
         ${propSVG(ctx,opts.prop, 'down', opts.propItems)}
@@ -2505,9 +2932,10 @@ export function renderCharacterSVG(look: Partial<Look> | null | undefined, conte
       `);
   }
 
+  const pivotY = pose === 'sit' && opts.seatContact && !floorSit ? SEAT_HIP_CANVAS_Y : 382;
   const profileTransform =
     profileScale
-      ? `translate(160 382) scale(${profileScale.widthScale.toFixed(3)} ${profileScale.heightScale.toFixed(3)}) translate(-160 -382)`
+      ? `translate(160 ${pivotY}) scale(${profileScale.widthScale.toFixed(3)} ${profileScale.heightScale.toFixed(3)}) translate(-160 -${pivotY})`
       : '';
   const inner = `
         ${defs}
@@ -2541,8 +2969,18 @@ function sideViewContent(
   const { pose } = ctx;
   const far = pose.hands.left.layer === 'back' ? pose.hands.left : pose.hands.right;
   const near = far === pose.hands.left ? pose.hands.right : pose.hands.left;
-  const farArt = renderHandArt({ width:ctx.palmWidth, anchor: far, grip: ctx.gripOf(far.side), skin: {fill:ctx.skin.leg,stroke:ctx.skin.stroke}, glove: ctx.glove, scale: pose.limbScale });
-  const nearArt = renderHandArt({ width:ctx.palmWidth, anchor: near, grip: ctx.gripOf(near.side), skin: handSkin(ctx), glove: ctx.glove, scale: pose.limbScale });
+  const farArt = dressedHand(ctx, far);
+  const nearArt = dressedHand(ctx, near);
+  // 48/56 号：侧视握方向盘时，两只真实手掌与轮圈收进同一个 data-gesture="steer" 标记组（掌心在轮圈下、手指压轮圈上），
+  // 不再把 far 手手指压到躯干下或让双手落在标记组外（整图仍恰好 2 只 layer-hand，不重复画手）。
+  if (gesture === 'steer' && far.arm.intent.action === 'steer' && near.arm.intent.action === 'steer') {
+    return `
+      ${bagLayers.backLayer}
+      ${renderSideCharacterInner(ctx, bodyType, dress, hairStyle, hairColor, hairShade, lipsColor, blushColor, uniform, crown, uid, prop, propItems, garments, bagLayers.sideStrapLayer ?? '', uniformOverlayMarkup)}
+      <g class="layer-gesture" data-gesture="steer">${farArt.back}${nearArt.back}${steerWheelPropSVG(pose)}${farArt.front}${nearArt.front}</g>
+      ${bagLayers.frontLayer}
+    `;
+  }
   return `
       ${farArt.back}
       ${far.arm.intent.action===gesture&&near.arm.intent.action!==gesture?gestureOverlaySVG(ctx,gesture):''}

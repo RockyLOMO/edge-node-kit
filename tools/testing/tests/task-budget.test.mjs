@@ -9,15 +9,21 @@ import { startJob } from '../jobs.mjs';
 import { createPlan } from '../impact.mjs';
 import { buildRunSpec } from '../run-spec.mjs';
 import { estimateTaskBudget, pendingBatch, pendingRegressions } from '../task-budget.mjs';
+import { repoContext } from '../../agent/state.mjs';
 import { discard } from './support/discard.mjs';
 
 function fixture(t, seconds) {
   const parent = join(tmpdir(), 'ai', 'task-budget-fixtures');
   mkdirSync(parent, { recursive: true });
   const root = mkdtempSync(join(parent, 'case-'));
-  t.after(() => discard(root));
-  const runtime = join(root, '.git', 'agent-runtime');
-  const report = join(runtime, 'reports', 'sample');
+  const runtimeDir = mkdtempSync(join(parent, 'runtime-'));
+  const previousMachineRuntime = process.env.XIAOWANG_AGENT_RUNTIME;
+  t.after(() => {
+    if (previousMachineRuntime === undefined) delete process.env.XIAOWANG_AGENT_RUNTIME; else process.env.XIAOWANG_AGENT_RUNTIME = previousMachineRuntime;
+    discard(root);
+    discard(runtimeDir);
+  });
+  process.env.XIAOWANG_AGENT_RUNTIME = runtimeDir;
   const docs = join(root, 'docs');
   git(root, ['init', '-qb', 'main']);
   git(root, ['config', 'user.name', 'Fixture']);
@@ -27,6 +33,10 @@ function fixture(t, seconds) {
   git(root, ['add', '.']);
   git(root, ['commit', '-qm', 'initial']);
   git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const runtime = repoContext(root).runtime;
+  assert.ok(!runtime.replace(/\\/g, '/').includes('/.git/'), 'task runtime state must not live inside .git');
+  assert.ok(runtime.startsWith(runtimeDir), 'fixture runtime lives under isolated XIAOWANG_AGENT_RUNTIME outside the git worktree');
+  const report = join(runtime, 'reports', 'sample');
   writeFileSync(join(docs, 'README.md'), '# After\n');
   mkdirSync(report, { recursive: true });
   writeFileSync(join(report, 'report.json'), JSON.stringify({ status: 'passed', phases: [{ id: 'docs', status: 'passed', durationMs: seconds * 1000 }] }));

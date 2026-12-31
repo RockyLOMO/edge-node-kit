@@ -1,5 +1,5 @@
 /**
- * 55 号服饰矩阵的浏览器规格（60 号 §6）：12 套 §10.2 搭配 × 2 身形 × 走 / 跑 / 蹦 × 四向 = 288 个 case，
+ * 55 号服饰矩阵的浏览器规格（60 号 §6）：18 套搭配 × 2 身形 × 走 / 跑 / 蹦 × 四向 = 432 个 case，
  * 在动作实验室测试宿主上经真实采集桥逐帧采集。
  *
  * 每条用例跑「一套搭配 × 一个步态」的四个朝向（4 个 case × 33 帧），证据落在 Playwright 的 test-results/<用例>/dynamic-visual 下：
@@ -17,7 +17,7 @@
  *
  * 按 case 选择与分片（60 号 §8.2）：verify 经 E2E_DYNAMIC_VISUAL_PLAN 带来本 spec 选中的 caseHash 与分片；
  * spec 只跑选中分片的 case，并在加载时用 assertShardsCoverSelection 核对分片并集 = 计划。
- * 没有计划（单条 spec 诊断运行）才跑全部 288 个 case（按搭配 × 身形分组）；可选 E2E_DYNAMIC_VISUAL_SHARD 只跑其中一片。
+ * 没有计划（单条 spec 诊断运行）才跑全部 432 个 case（按搭配 × 身形分组）；可选 E2E_DYNAMIC_VISUAL_SHARD 只跑其中一片。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

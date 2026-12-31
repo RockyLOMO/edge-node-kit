@@ -11,11 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { scratch } from '../../agent/tests/support/scratch.mjs';
 import { queueStatus, runManaged, verifyManagedLeaseSync, withHeavyLease } from '../../agent/resources.mjs';
 import { ownerStatus, readJson, writeJson } from '../../agent/state.mjs';
-import requireTestQueue from '../require-queue.mjs';
+import { runCommandCli } from '../command.mjs';
 
 const isWindows = process.platform === 'win32';
 const jobScript = fileURLToPath(new URL('../../agent/job-win.ps1', import.meta.url));
-const commandEntry = fileURLToPath(new URL('../command.mjs', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const powershellExe = process.env.SystemRoot
   ? join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
@@ -102,8 +101,7 @@ test('A-02 real lease verification, forged tokens, stale leases and missing leas
   const { root, runtime } = await isolatedRuntime(t);
   const leaseFile = join(runtime, 'scheduler.json');
 
-  // 1. Without any lease: require-queue and runManaged both refuse before spawning anything.
-  assert.throws(() => requireTestQueue(), /Test CPU queue required/);
+  // 1. Without any lease: runManaged refuses before spawning anything.
   const markerPath = join(root, 'unmanaged-marker.txt');
   const markerScript = join(root, 'write-marker.cjs');
   await writeFile(markerScript, "require('node:fs').writeFileSync(process.argv[1], String(process.pid));\n");
@@ -126,7 +124,7 @@ test('A-02 real lease verification, forged tokens, stale leases and missing leas
       withHeavyLease(() => { callbackRan = true; }),
       (error) => isStaleLease(error),
     );
-    assert.throws(() => requireTestQueue(), (error) => isStaleLease(error) && /Test CPU queue lease invalid \(STALE_LEASE\)/.test(error.message));
+    assert.throws(() => verifyManagedLeaseSync(process.env.XIAOWANG_HEAVY_LEASE, { fresh: true }), (error) => isStaleLease(error));
   } finally {
     delete process.env.XIAOWANG_HEAVY_LEASE;
   }
@@ -163,23 +161,14 @@ test('A-02 real lease verification, forged tokens, stale leases and missing leas
     (error) => isStaleLease(error),
   );
 
-  // 4. A real lease verifies cleanly, require-queue accepts only that real token, and forgery next to it fails.
+  // 4. A real lease verifies cleanly via verifyManagedLeaseSync, and forgery next to it fails.
   await withHeavyLease(async ({ token }) => {
     const verified = verifyManagedLeaseSync(token);
     assert.equal(verified.ok, true);
     assert.equal(verified.lease.token, undefined, 'verification result never echoes the raw token');
 
-    const savedToken = process.env.XIAOWANG_HEAVY_LEASE;
-    try {
-      process.env.XIAOWANG_HEAVY_LEASE = token;
-      assert.doesNotThrow(() => requireTestQueue());
-
-      process.env.XIAOWANG_HEAVY_LEASE = token + '-forged';
-      assert.throws(() => requireTestQueue(), (error) => isStaleLease(error) && /Test CPU queue lease invalid \(STALE_LEASE\)/.test(error.message));
-    } finally {
-      if (savedToken === undefined) delete process.env.XIAOWANG_HEAVY_LEASE;
-      else process.env.XIAOWANG_HEAVY_LEASE = savedToken;
-    }
+    assert.doesNotThrow(() => verifyManagedLeaseSync(token, { fresh: true }));
+    assert.throws(() => verifyManagedLeaseSync(token + '-forged', { fresh: true }), (error) => isStaleLease(error));
 
     // Token from another lease/worktree is invalid in this runtime.
     assert.throws(() => verifyManagedLeaseSync('00000000-0000-4000-8000-000000000000'), (error) => isStaleLease(error));
@@ -194,18 +183,23 @@ function readJsonSync(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
 }
 
-test('command.mjs rejects externally injected CPU group or policy hash overrides with exit code 2 before queueing', async (t) => {
-  const { runtime } = await isolatedRuntime(t);
-  for (const [key, value] of [['XIAOWANG_CPU_GROUP', 'Local\\Xiaowang.Tests.injected'], ['XW_SCHEDULER_POLICY_HASH', 'deadbeef']]) {
-    const env = { ...process.env, XIAOWANG_AGENT_RUNTIME: runtime, [key]: value };
-    delete env.XIAOWANG_HEAVY_LEASE;
-    const result = spawnSync(process.execPath, [commandEntry, 'tooling', 'tools/testing/tests/worker-policy.test.mjs'], {
-      cwd: repoRoot, env, encoding: 'utf8', timeout: 30_000, windowsHide: true,
-    });
-    assert.equal(result.status, 2, `expected exit 2 for ${key}: ${result.stdout}\n${result.stderr}`);
-    assert.match(result.stderr, /Attempt to override scheduler-controlled settings/);
-    assert.equal((await queueStatus()).lease, null, 'rejected override never acquires a heavy lease');
-  }
+test('command.mjs accepts TestAgent shared CPU group env without requiring a local heavy lease', async (t) => {
+  await isolatedRuntime(t);
+  const groupEnv = { ...process.env, XW_TESTHUB_CPU_GROUP: 'Local\\Xiaowang.Tests.shared-group', XIAOWANG_HEAVY_LEASE: 'stale-outer-token' };
+  const seen = [];
+  const code = await runCommandCli(['game-typecheck'], {
+    cwd: repoRoot,
+    env: groupEnv,
+    io: { log() {}, error() {} },
+    gitFn: () => repoRoot,
+    normalizeTempEnvFn: () => null,
+    runGuardedFn: async (_exe, _args, options) => { seen.push(options); return 0; },
+  });
+  assert.equal(code, 0);
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every(o => o.groupName === 'Local\\Xiaowang.Tests.shared-group' && !('XIAOWANG_HEAVY_LEASE' in o.env)));
+  assert.equal((await queueStatus()).lease, null);
+  assert.deepEqual((await queueStatus()).queue, []);
 });
 
 test('A-02 child mode never resumes a command when the parent CPU group is missing or forged', { skip: !isWindows, timeout: 90_000 }, async (t) => {

@@ -9,9 +9,9 @@
  * - 玩具箱支持开盖/合盖与箱内小物品展示；
  * - 所有可点击小物品自带 ≥46 世界单位透明热区，移动端不误触、不裁切。
  */
-import { HOME_STYLE, homePropTransform } from '../home/homeStyle';
+import { boxShadow, cabinetFeet, groundShadow, HOME_STYLE, homePropTransform, pastelKnob, recessedCubby, topDeck } from '../home/homeStyle';
 import type { Content } from '../../core/content';
-import type { FacingDir, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
+import type { FacingDir, HumanBodyProfileId, ItemDef, Look, Outfit, PetKind, Slot } from '../../core/types';
 import {
   SCENE_ITEM_DEF_MAP,
   type AnchorSpec,
@@ -53,12 +53,13 @@ export function renderBedroomNightstandAndLampSVG(lightOn: boolean, tag: string)
       <rect width="18" height="6" rx="2" fill="${HOME_STYLE.gold.light}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.6"/>
       <path d="M13 1v8l2-2 2 2V1" fill="${HOME_STYLE.pink.trim}"/>
     </g>
-    <!-- 床头柜主体 -->
-    <rect x="-24" y="-34" width="48" height="24" rx="8" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2"/>
-    <rect x="-18" y="-28" width="36" height="12" rx="4" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.3"/>
-    <circle cx="0" cy="-22" r="2.6" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1"/>
-    <rect x="-18" y="-10" width="6" height="12" rx="3" fill="${HOME_STYLE.pink.trim}"/>
-    <rect x="12" y="-10" width="6" height="12" rx="3" fill="${HOME_STYLE.pink.trim}"/>
+    <!-- 贴地阴影 + 床头柜主体 + 3/4 顶面台板 -->
+    ${boxShadow(-24, -4, 48, 7.5, 4)}
+    ${cabinetFeet(-19, 12, -10, 7, 11, HOME_STYLE.pink.trim, HOME_STYLE.pink.stroke, 1.5)}
+    <rect x="-24" y="-33" width="48" height="24" rx="8" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2"/>
+    ${topDeck(-26, -39, 52, 8.5, { topFill: HOME_STYLE.cream, lipFill: HOME_STYLE.pink.light, stroke: HOME_STYLE.pink.stroke, castFill: HOME_STYLE.pink.cast, castH: 3.5, rx: 4, strokeWidth: 1.8, bodyInset: 3 })}
+    <rect x="-18" y="-26" width="36" height="12" rx="4" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.3"/>
+    ${pastelKnob(0, -20, 2.5)}
     <!-- 可开关床头台灯 -->
     <g class="bedroom-lamp${lightOn ? ' is-on' : ''}" data-bedroom-lamp="true" data-light-on="${lightOn ? 'true' : 'false'}" data-word-en="Lamp" data-word-zh="床头灯" tabindex="0" role="button" aria-pressed="${lightOn ? 'true' : 'false'}" aria-label="${lightOn ? 'Turn off the light 关床头灯' : 'Turn on the light 开床头灯'}">
       <path data-scene-hit="" d="M-14 -53L-10 -79H10L14 -53H5V-39L10 -37V-33H-10V-37L-5 -39V-53Z" fill="transparent"/>
@@ -81,11 +82,13 @@ export function renderBedroomWardrobeSVG(opts: {
 
   if (!open) {
     return `<g class="room-prop home-zone-prop bedroom-wardrobe is-closed" data-home-prop="wardrobe" data-wardrobe-open="false" data-word-en="Wardrobe" data-word-zh="大衣柜" data-sort-y="168" tabindex="0" role="button" aria-expanded="false" aria-label="Open the wardrobe 打开大衣柜" transform="${homePropTransform('wardrobe')}">
-      <rect x="-34" y="-114" width="68" height="114" rx="12" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.4"/>
-      <rect x="-28" y="-106" width="24" height="98" rx="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.4"/>
-      <rect x="4" y="-106" width="24" height="98" rx="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.4"/>
-      <circle cx="-8" cy="-56" r="4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
-      <circle cx="8" cy="-56" r="4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
+      ${boxShadow(-35, -3, 70, 8, 4.5)}
+      <rect x="-34" y="-108" width="68" height="108" rx="11" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.4"/>
+      ${topDeck(-37, -118, 74, 13, { topFill: HOME_STYLE.cream, lipFill: HOME_STYLE.pink.light, stroke: HOME_STYLE.pink.stroke, castFill: HOME_STYLE.pink.cast, castH: 4.5, rx: 6, strokeWidth: 2.1, bodyInset: 4 })}
+      <rect x="-28" y="-100" width="24" height="92" rx="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.4"/>
+      <rect x="4" y="-100" width="24" height="92" rx="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.4"/>
+      ${pastelKnob(-8, -54, 3.8)}
+      ${pastelKnob(8, -54, 3.8)}
     </g>`;
   }
 
@@ -120,22 +123,24 @@ export function renderBedroomWardrobeSVG(opts: {
     .join('');
 
   return `<g class="room-prop home-zone-prop bedroom-wardrobe is-open" data-home-prop="wardrobe" data-wardrobe-open="true" data-word-en="Wardrobe" data-word-zh="大衣柜" data-sort-y="168" transform="${homePropTransform('wardrobe')}">
+    ${boxShadow(-35, -3, 70, 8, 4.5)}
     <!-- 打开的左右柜门 -->
-    <polygon points="-34,-112 -49,-104 -49,-4 -34,0" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2" data-wardrobe-close="true"/>
-    <polygon points="34,-112 49,-104 49,-4 34,0" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2" data-wardrobe-close="true"/>
-    <!-- 柜体内部 -->
-    <rect x="-34" y="-114" width="68" height="114" rx="12" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.4"/>
-    <rect x="-28" y="-106" width="56" height="98" rx="7" fill="${HOME_STYLE.lavender.fill}" opacity="0.7"/>
+    <polygon points="-34,-108 -49,-100 -49,-4 -34,0" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2" data-wardrobe-close="true"/>
+    <polygon points="34,-108 49,-100 49,-4 34,0" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2" data-wardrobe-close="true"/>
+    <!-- 柜体内部 + 3/4 顶盖 -->
+    <rect x="-34" y="-108" width="68" height="108" rx="11" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.4"/>
+    ${topDeck(-37, -118, 74, 13, { topFill: HOME_STYLE.cream, lipFill: HOME_STYLE.pink.light, stroke: HOME_STYLE.pink.stroke, castFill: HOME_STYLE.pink.cast, castH: 4, rx: 6, strokeWidth: 2.1, bodyInset: 4 })}
+    ${recessedCubby(-28, -101, 56, 93, { fill: HOME_STYLE.lavender.light, stroke: HOME_STYLE.pink.trim, castFill: HOME_STYLE.lavender.cast, rx: 6, shadowH: 7 })}
     <!-- 挂衣杆 -->
     <line x1="-24" y1="-92" x2="24" y2="-92" stroke="${HOME_STYLE.pink.stroke}" stroke-width="2.6" stroke-linecap="round"/>
     ${rackMarkup}
     <!-- 下层鞋帽隔层 -->
-    <rect x="-25" y="-42" width="50" height="30" rx="6" fill="${HOME_STYLE.gold.light}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="1.5"/>
+    ${recessedCubby(-25, -42, 50, 30, { fill: HOME_STYLE.gold.light, stroke: HOME_STYLE.gold.stroke, castFill: HOME_STYLE.gold.cast, ledgeFill: HOME_STYLE.cream, rx: 5.5, shadowH: 4.5, ledgeH: 3 })}
     ${shelfMarkup}
     <!-- 顶部关门小拉手 -->
     <g class="wardrobe-close-handle" data-wardrobe-close="true" tabindex="0" role="button" aria-label="Close the wardrobe 关上衣柜">
       <circle cx="38" cy="-56" r="10" fill="transparent"/>
-      <circle cx="41" cy="-56" r="3.6" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3"/>
+      ${pastelKnob(41, -56, 3.6)}
     </g>
   </g>`;
 }
@@ -163,13 +168,15 @@ export function renderBedroomBedSVG(opts: {
     : '';
 
   return `<g class="room-prop home-zone-prop bedroom-bed" data-home-prop="bedroom_bed" data-surface-anchor="bedroom_bed:bed_top" data-word-en="Bed" data-word-zh="卧室大床" data-sort-y="284" tabindex="0" role="button" aria-label="Bed 卧室大床" transform="${homePropTransform('bedroom_bed')}">
+    ${boxShadow(-40, -5, 80, 10, 5)}
     <!-- 床头板 -->
     <rect x="-42" y="-116" width="84" height="36" rx="14" fill="${HOME_STYLE.lavender.fill}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2.4"/>
     <circle cx="-31" cy="-106" r="9" fill="${HOME_STYLE.lavender.mid}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2"/>
     <circle cx="31" cy="-106" r="9" fill="${HOME_STYLE.lavender.mid}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="2"/>
     ${sparkleStar(0, -100, 6, HOME_STYLE.gold.fill)}
-    <!-- 床垫 -->
+    <!-- 床垫 + 床头落影 -->
     <rect x="-39" y="-84" width="78" height="78" rx="12" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.lavender.mid}" stroke-width="2.4"/>
+    <rect x="-37" y="-83" width="74" height="5" rx="2" fill="${HOME_STYLE.lavender.cast}" pointer-events="none"/>
     <!-- 双枕头（点击轻调，含透明连体热区避免两枕间隙漏点） -->
     <g class="bedroom-bed-pillow" data-bed-pillow="true" data-bed-id="bedroom_bed" data-pillow-side="${pillowSide}" tabindex="0" role="button" aria-label="Fluff the pillow 拍拍枕头">
       <rect x="-35" y="-82" width="70" height="26" fill="transparent"/>
@@ -230,14 +237,15 @@ export function resolveMirrorReflection(input: MirrorReflectionInput): MirrorRef
 export const MIRROR_FACING: Readonly<Record<FacingDir, FacingDir>> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 
 /** 倒影的四向画面：带步态绑定点（.rig-legs / .rig-torso），由 ActorGaitRig 按真人那份步态快照驱动；侧面左右各一层，CSS 按 data-facing 挑 */
-const mirrorReflectionViews = (look: Look, content: Content, floorSit = false): string => {
-  const view = (facing: FacingDir): string => stripSvg(renderCharacterSVG(look, content, { facing, floorSit, pose: floorSit ? 'sit' : 'stand', still: true, shadow: false }));
+const mirrorReflectionViews = (look: Look, content: Content, floorSit = false, bodyProfile?: HumanBodyProfileId): string => {
+  const view = (facing: FacingDir): string => stripSvg(renderCharacterSVG(look, content, { facing, bodyProfile, floorSit, pose: floorSit ? 'sit' : 'stand', still: true, shadow: false }));
   return `<g class="dir-view dir-down">${view('down')}</g><g class="dir-view dir-up">${view('up')}</g><g class="dir-view dir-side dir-side-right dir-side-own">${view('right')}</g><g class="dir-view dir-side dir-side-left dir-side-own">${view('left')}</g>`;
 };
 
 /** 卧室穿衣镜（按真实邻近距离映射主角与宠物，无人靠近时只保留干净镜面高光） */
 export interface MirrorInput extends MirrorReflectionInput {
   floorSit?: boolean;
+  bodyProfile?: HumanBodyProfileId;
   look?: Look;
   content?: Content;
   twirling?: boolean;
@@ -255,10 +263,10 @@ export function mirrorImages(opts: MirrorInput) {
     vis.showPlayer && look && content
       ? twirling
         ? `<g class="mirror-player-reflection" transform="${reflectionAt}">
-            ${stripSvg(renderCharacterSVG(look, content, { pose: 'twirl', expression: 'happy', still: true, shadow: false }))}
+            ${stripSvg(renderCharacterSVG(look, content, { bodyProfile: opts.bodyProfile, pose: 'twirl', expression: 'happy', still: true, shadow: false }))}
           </g>`
         : // 49 号 M5：不照镜子的时候倒影带四向画面和步态绑定点，和真人共用同一份步态快照（roomEditor.syncMirrorGait 每帧写）
-          `<g class="mirror-player-reflection room-character" data-facing="down" transform="${reflectionAt}">${mirrorReflectionViews(look, content, opts.floorSit)}</g>`
+          `<g class="mirror-player-reflection room-character" data-facing="down" transform="${reflectionAt}">${mirrorReflectionViews(look, content, opts.floorSit, opts.bodyProfile)}</g>`
       : '';
   const petDef = pet && content ? content.petDef(pet.kind) : undefined;
   const petMarkup =
@@ -289,6 +297,7 @@ export function renderBedroomMirrorSVG(opts: MirrorInput & { tag: string }): str
         <rect x="-17" y="-93" width="34" height="86" rx="17"/>
       </clipPath>
     </defs>
+    ${groundShadow(0, -1, 18, 4, HOME_STYLE.shadowDeep)}
     <rect x="-20" y="-96" width="40" height="92" rx="20" fill="${HOME_STYLE.sky.light}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="3.2"/>
     ${reflection}
     <path d="M-10 -78 L8 -60 M-10 -56 L10 -36" stroke="${HOME_STYLE.white}" stroke-width="2.6" stroke-linecap="round" opacity="0.65" pointer-events="none"/>
@@ -302,8 +311,9 @@ export function renderBedroomToyboxSVG(opts: { open: boolean; itemCount: number;
   const lid = open
     ? `<path d="M-28 -30 L-32 -52 Q0 -58 32 -52 L28 -30 Z" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="2"/>
        <rect x="-24" y="-32" width="48" height="10" rx="4" fill="${HOME_STYLE.pink.stroke}" opacity="0.24"/>`
-    : `<rect x="-30" y="-36" width="60" height="10" rx="5" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="2"/>`;
+    : topDeck(-30, -37, 60, 11, { topFill: HOME_STYLE.gold.light, lipFill: HOME_STYLE.gold.fill, stroke: HOME_STYLE.gold.deep, castFill: HOME_STYLE.pink.cast, castH: 4, rx: 5, strokeWidth: 2, bodyInset: 3 });
   return `<g class="room-prop home-zone-prop bedroom-toybox${open ? ' is-open' : ''}" data-bedroom-toybox="true" data-home-prop="bedroom_toybox" data-toybox-open="${open ? 'true' : 'false'}" data-container-owner="builtin:bedroom_toybox" data-word-en="Toy Box" data-word-zh="玩具箱" data-sort-y="292" tabindex="0" role="button" aria-expanded="${open ? 'true' : 'false'}" aria-label="${open ? 'Close the toy box 合上玩具箱' : 'Open the toy box 打开玩具箱'}" transform="${homePropTransform('bedroom_toybox')}">
+    ${boxShadow(-29, -4, 58, 7.5, 4)}
     ${lid}
     ${open && itemCount > 0 ? `<g pointer-events="none">
       <circle cx="-13" cy="-32" r="8" fill="${HOME_STYLE.sky.fill}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.5"/>
@@ -323,6 +333,23 @@ export function renderSceneItemArtwork(defId: string, playing = false): string {
   if (!def) return '';
   switch (def.kind) {
     case 'plush':
+      if (defId === 'white_bunny') {
+        return `<g>
+          <ellipse cx="-5.5" cy="-28" rx="3.4" ry="9" transform="rotate(-10 -5.5 -28)" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="5.5" cy="-28" rx="3.4" ry="9" transform="rotate(10 5.5 -28)" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="-5.5" cy="-27.5" rx="1.6" ry="5.5" transform="rotate(-10 -5.5 -27.5)" fill="${def.accent}"/>
+          <ellipse cx="5.5" cy="-27.5" rx="1.6" ry="5.5" transform="rotate(10 5.5 -27.5)" fill="${def.accent}"/>
+          <ellipse cx="0" cy="-6" rx="8.8" ry="7.8" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="0" cy="-5" rx="4.8" ry="4.2" fill="#FFF1F2"/>
+          <circle cx="0" cy="-16" r="8.8" fill="${def.color}" stroke="#CBD5E1" stroke-width="1.5"/>
+          <ellipse cx="-5" cy="-13.6" rx="2.1" ry="1.2" fill="#FBCFE8" opacity="0.85"/>
+          <ellipse cx="5" cy="-13.6" rx="2.1" ry="1.2" fill="#FBCFE8" opacity="0.85"/>
+          <circle cx="-3" cy="-17" r="1.3" fill="#334155"/><circle cx="3" cy="-17" r="1.3" fill="#334155"/>
+          <circle cx="0" cy="-14.2" r="1.4" fill="#F472B6"/>
+          <path d="M-2.2 -12.6 Q0 -11 2.2 -12.6" fill="none" stroke="#EC4899" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M-5 -8 L0 -6.4 L5 -8 L3.6 -4.6 L0 -6.2 L-3.6 -4.6 Z" fill="#F472B6" stroke="#DB2777" stroke-width="0.9" stroke-linejoin="round"/>
+        </g>`;
+      }
       return `<g>
         <circle cx="-8" cy="-20" r="5" fill="${def.color}" stroke="#92400E" stroke-width="1.5"/>
         <circle cx="8" cy="-20" r="5" fill="${def.color}" stroke="#92400E" stroke-width="1.5"/>
@@ -375,7 +402,7 @@ export function renderSceneItemArtwork(defId: string, playing = false): string {
 export function renderSceneItemSVG(
   item: SceneItemInstance,
   pose: ResolvedItemPose,
-  opts: { picked: boolean; playing: boolean },
+  opts: { picked: boolean; playing: boolean; sortY?: number },
 ): string {
   if (!pose.visible) return '';
   const def = SCENE_ITEM_DEF_MAP.get(item.defId);
@@ -384,7 +411,8 @@ export function renderSceneItemSVG(
   const ring = opts.picked
     ? `<circle cx="0" cy="-10" r="18" fill="rgba(253,224,71,0.34)" stroke="#EC4899" stroke-width="2.2" stroke-dasharray="5 3"/>`
     : '';
-  const sortY = pose.inHand ? pose.y + 42 : pose.inContainer ? pose.y + 18 : pose.y + 2 + pose.stackIndex * 0.2;
+  const defaultSortY = pose.inHand ? pose.y + 42 : pose.inContainer ? pose.y + 18 : pose.y + 2 + pose.stackIndex * 0.2;
+  const sortY = opts.sortY ?? defaultSortY;
   return `<g class="room-scene-item${opts.picked ? ' is-picked' : ''}${pose.inHand ? ' is-in-hand' : ''}${pose.inContainer ? ' is-in-container' : ''}" data-scene-item="${item.instanceId}" data-item-def="${item.defId}" data-word-en="${def.en}" data-word-zh="${def.zh}" data-sort-y="${sortY.toFixed(1)}" tabindex="0" role="button" aria-pressed="${opts.picked ? 'true' : 'false'}" aria-label="${def.en} ${def.zh}" transform="translate(${pose.x.toFixed(1)} ${pose.y.toFixed(1)})">
     ${def.kind === 'ball' ? '<circle data-scene-hit="" cx="0" cy="-10" r="12" fill="transparent"/>'
       : def.kind === 'plush' ? '<ellipse data-scene-hit="" cx="0" cy="-12" rx="13" ry="15" fill="transparent"/>'
@@ -404,7 +432,6 @@ export function renderDropTargetHighlightsSVG(
   if (!active) return '';
   const spots: string[] = [];
   for (const a of anchors) {
-    if (a.zone !== 'bedroom' && a.owner.kind === 'builtin') continue;
     spots.push(
       `<g class="drop-target-ring" pointer-events="none" transform="translate(${a.x.toFixed(1)} ${a.y.toFixed(1)})">
         <circle r="20" fill="rgba(52,211,153,0.18)" stroke="#10B981" stroke-width="2.2" stroke-dasharray="5 4"/>

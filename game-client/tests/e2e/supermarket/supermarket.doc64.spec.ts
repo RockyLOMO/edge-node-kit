@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
-import { closeAllDialogs, createCharacter, dismissGuide, expect, goHomeZone, gotoScene, openApp, tapWhenClear, test } from '../helpers';
+import { closeAllDialogs, createCharacter, dismissGuide, expect, goHomeZone, gotoScene, openApp, tapWhenClear, test, waitAnimationFrames } from '../helpers';
 import { testWithClock } from '../clock/fixture';
 import { openScene, whenIdle, wearStarterBackpack } from '../domains/fixture';
 import { MARKET_GATE_OPENINGS, type MarketStationId } from '../../../src/core/scene/supermarket/marketLayout';
@@ -54,7 +54,7 @@ test('65 号卖场触控货格、柜台轮廓和房间遮挡 @supermarket', asyn
       await page.touchscreen.tap(x, y);
       actual = await hits.evaluate(log => log.at(-1));
       if (actual === expected) break;
-      await page.waitForTimeout(150);
+      await waitAnimationFrames(page, 4, 150);
     }
     evidence.push({ selector, x, y, expected, actual });
     expect.soft(actual, `${selector} @ ${Math.round(x)},${Math.round(y)}`).toBe(expected);

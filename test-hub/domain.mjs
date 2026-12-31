@@ -25,13 +25,25 @@ const ALL_KINDS = new Set([...Object.keys(GROUP_CAPS), ...Object.keys(FIXED_TOKE
 // 只允许仓库内的 ASCII 安全路径段：排除 . / ..、反斜杠、绝对路径、驱动器、控制字符与正则元字符。
 const SEGMENT = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*';
 export const PATH_PATTERNS = Object.freeze({
-  tooling: new RegExp(`^tools/(?:agent|testing)/tests/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.mjs$`),
+  tooling: new RegExp(`^(?:tools/(?:agent|testing)|test-hub)/tests/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.mjs$`),
   'game-unit': new RegExp(`^game-client/tests/unit/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.ts$`),
   'server-unit': new RegExp(`^game-server/tests/(?:${SEGMENT}/)*${SEGMENT}\\.test\\.ts$`),
   'game-e2e': new RegExp(`^game-client/tests/e2e/(?:${SEGMENT}/)*${SEGMENT}\\.spec\\.ts$`),
 });
 
 const MAX_PATH_CHARS = 512;
+
+/** 从 commit 文件列表中筛出全部测试文件选择器（按 PATH_PATTERNS 单源规则，去重排序；供 --suite full 使用） */
+export function fullSuiteSelectorsFromFiles(files) {
+  if (!Array.isArray(files)) return [];
+  const patterns = Object.values(PATH_PATTERNS);
+  const out = new Set();
+  for (const f of files) {
+    if (typeof f !== 'string' || !f.length || f.length > MAX_PATH_CHARS) continue;
+    if (patterns.some((re) => re.test(f))) out.add(f);
+  }
+  return [...out].sort();
+}
 const MAX_CWD_CHARS = 4096;
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);

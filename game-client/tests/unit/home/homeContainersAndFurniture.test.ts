@@ -10,6 +10,9 @@ import { applyItemDrop } from '../../../src/core/interaction/interactionRules';
 import { defaultBedroomItems, resolveItemWorldPose, TOYBOX_OWNER } from '../../../src/core/interaction/location';
 import { collectRoomAnchors, type SceneItemInstance } from '../../../src/core/interaction/object';
 import { renderRoomSVG } from '../../../src/renderers/home/roomScene';
+import { renderFurnitureSVG } from '../../../src/renderers/home/furniture';
+import { P2_FURNITURE_ART, P2_NATIVE_ART_IDS } from '../../../src/renderers/home/furnitureExpansion';
+import { boxShadow, cabinetFeet, HOME_STYLE, plushCushion, recessedCubby, topDeck } from '../../../src/renderers/home/homeStyle';
 import { makeRoom } from '../../../src/core/save/default';
 import { loadContent } from '../../helpers';
 
@@ -89,5 +92,92 @@ describe('M4 Unified Furniture Capabilities, Multi-Container Isolation & Toy Tra
     });
     expect(flyingSvg).not.toContain('data-scene-item="bi_ball_1"');
     expect(TOYBOX_OWNER.id).toBe('bedroom_toybox');
+  });
+
+  it('小屋全部家具统一糖果绘本 3/4 立体原语：零静态 id、零 NaN、P2 小屋家具全部原生画布比例且保留互动标记', () => {
+    const homeFurniture = content.raw.items.furniture.filter((def) => def.rooms.includes('home'));
+    expect(homeFurniture.length).toBeGreaterThanOrEqual(50);
+
+    const extractIds = (markup: string): string[] =>
+      [...markup.matchAll(/(?:^|\s)id=(["'])([^"']+)\1/g)].map((m) => m[2]).filter(Boolean);
+
+    for (const def of homeFurniture) {
+      const svg = renderFurnitureSVG(def);
+      const svgSecond = renderFurnitureSVG(def);
+      expect(svg, def.id).toMatch(/^<svg\b[^>]*>/);
+      expect(svg, def.id).toMatch(/<(path|rect|ellipse|circle|polygon)\b/);
+      expect(svg, `${def.id} 不得含 NaN`).not.toContain('NaN');
+      const idsFirst = extractIds(svg);
+      const idsSecond = extractIds(svgSecond);
+      expect(new Set(idsFirst).size, `${def.id} 单次渲染不得有重复 SVG id`).toBe(idsFirst.length);
+      expect(
+        idsSecond.filter((id) => idsFirst.includes(id)),
+        `${def.id} 连续两次渲染不得产生静态/冲突 SVG id`,
+      ).toEqual([]);
+      if (P2_FURNITURE_ART[def.id]) {
+        expect(P2_NATIVE_ART_IDS.has(def.id), `${def.id} 应走原生 artW×artH 渲染而非 80×80 非等比拉伸`).toBe(true);
+      }
+    }
+
+    // 关键交互标记与状态切换不可回归
+    expect(renderFurnitureSVG(content.furniture.get('tv_console')!)).toContain('data-tv-screen="true"');
+    expect(renderFurnitureSVG(content.furniture.get('sofa')!, { rotation: 3 })).toContain('data-sofa-back="true"');
+    const clockSvg = renderFurnitureSVG(content.furniture.get('clock')!);
+    expect(clockSvg).toContain('data-clock-hour="1"');
+    expect(clockSvg).toContain('data-clock-min="1"');
+    expect(clockSvg).toContain('data-clock-sec="1"');
+    const photoSvg = renderFurnitureSVG(content.furniture.get('photo_wall')!, {
+      photoFrames: [
+        { photo: null, label: 'Frame 1' },
+        { photo: null, label: 'Frame 2' },
+        { photo: null, label: 'Frame 3' },
+      ],
+    });
+    expect(photoSvg).toContain('data-photo-frame="0"');
+    expect(photoSvg).toContain('data-photo-frame="1"');
+    expect(photoSvg).toContain('data-photo-frame="2"');
+
+    const toggleCases: Array<[string, Record<string, boolean>]> = [
+      ['wardrobe', { open: true }],
+      ['toybox', { open: true }],
+      ['dresser', { open: true }],
+      ['pink_fridge', { open: true }],
+      ['star_curtain', { open: true }],
+      ['gift_box', { open: true }],
+      ['flower_stand', { bloom: true }],
+      ['star_tent', { on: true }],
+      ['pet_tub', { bubbles: true }],
+      ['shell_lamp', { on: true }],
+      ['flower_light', { on: true }],
+      ['table', { tea: true }],
+      ['vanity_stool', { sitting: true }],
+      ['moon_sofa', { sitting: true }],
+      ['cloud_chair', { sitting: true }],
+    ];
+    for (const [id, state] of toggleCases) {
+      const def = content.furniture.get(id)!;
+      expect(renderFurnitureSVG(def, { state }), `${id} 状态切换应改变画面`).not.toBe(renderFurnitureSVG(def));
+    }
+
+    // 共享 3/4 立体原语：零静态 id，阴影与装饰落影不拦截点击
+    const shadowMarkup = boxShadow(4, 50, 60, 8);
+    expect(shadowMarkup).toContain('pointer-events="none"');
+    expect(shadowMarkup).not.toMatch(/\bid=/);
+    const deckMarkup = topDeck(2, 4, 76, 12, {
+      stroke: HOME_STYLE.pink.stroke,
+      lipFill: HOME_STYLE.pink.light,
+      castFill: HOME_STYLE.pink.cast,
+    });
+    expect(deckMarkup).toContain('pointer-events="none"');
+    expect(deckMarkup).not.toMatch(/\bid=/);
+    const cubbyMarkup = recessedCubby(10, 20, 56, 26, {
+      fill: HOME_STYLE.pink.soft,
+      stroke: HOME_STYLE.wood.stroke,
+      castFill: HOME_STYLE.pink.cast,
+      ledgeFill: HOME_STYLE.wood.light,
+    });
+    expect(cubbyMarkup).toContain('pointer-events="none"');
+    expect(cabinetFeet(10, 60, 90, 8, 8, HOME_STYLE.pink.trim, HOME_STYLE.pink.stroke)).not.toMatch(/\bid=/);
+    expect(plushCushion(20, 12, 16, 8, { topFill: HOME_STYLE.pink.fill, rimFill: HOME_STYLE.pink.mid, stroke: HOME_STYLE.pink.stroke })).not.toMatch(/\bid=/);
   });
 });

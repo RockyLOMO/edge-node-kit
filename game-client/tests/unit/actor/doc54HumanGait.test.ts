@@ -3,7 +3,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BONES } from '../../../src/core/scene/movement/upperLimb';
-import { GAIT_SPECS, armDriveOf, armPoseOf, footCyclePhase, footOffset } from '../../../src/core/scene/movement/gait';
+import { GAIT_SPECS, armDriveOf, armPoseOf } from '../../../src/core/scene/movement/gait';
+import { LAB_GAIT_SCALE, solveHumanGait3D } from '../../../src/core/scene/movement/humanGait3d';
 import { ActorMotionController } from '../../../src/core/scene/movement/actorMotion';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
 import { HUMAN_BODY_PROFILES, renderCharacter4DirInner } from '../../../src/renderers/actor/character';
@@ -18,34 +19,28 @@ const DIRS = ['down', 'up', 'left', 'right'] as const;
 describe('54 号 T17：人形 walk / run / skip 与骨骼几何合同', () => {
   it('walk 稳态每相至少一脚支撑，run 具有合法双脚腾空期，skip 触地与离地交替连续', () => {
     const samples = 1000;
-    let walkFlight = 0;
-    let runFlight = 0;
-    let skipFlight = 0;
-    let skipSupport = 0;
-    for (let i = 0; i < samples; i++) {
-      const p = (i + 0.5) / samples;
-      const walkSup = ([0, 1] as const).filter((limb) => footCyclePhase(GAIT_SPECS.walk, p, limb) < GAIT_SPECS.walk.stance).length;
-      if (walkSup === 0) walkFlight += 1;
-      expect(walkSup).toBeGreaterThanOrEqual(1);
-
-      const runSup = ([0, 1] as const).filter((limb) => footCyclePhase(GAIT_SPECS.run, p, limb) < GAIT_SPECS.run.stance).length;
-      if (runSup === 0) runFlight += 1;
-
-      const skipSup = ([0, 1] as const).filter((limb) => footCyclePhase(GAIT_SPECS.skip, p, limb) < GAIT_SPECS.skip.stance).length;
-      if (skipSup === 0) skipFlight += 1;
-      else skipSupport += 1;
-
-      // 连续 footOffset 数值有限、无跳变
-      for (const gait of ['walk', 'run', 'skip'] as const) {
-        const fo = footOffset(GAIT_SPECS[gait], footCyclePhase(GAIT_SPECS[gait], p, 0));
-        expect(Number.isFinite(fo.forward)).toBe(true);
-        expect(Number.isFinite(fo.lift)).toBe(true);
+    for (const kind of ['walk', 'run', 'skip'] as const) {
+      const pose = (phase: number) => solveHumanGait3D({
+        kind, phase, facing:'right', pxPerUnit:1/LAB_GAIT_SCALE, blend:1, motionScale:1,
+      });
+      let previous = pose(1 - .5 / samples);
+      let flights = 0;
+      for (let i = 0; i < samples; i++) {
+        const frame = pose((i + .5) / samples);
+        expect(frame.airborne).toBe(!frame.legs.left.grounded && !frame.legs.right.grounded);
+        if (frame.airborne) flights++;
+        for (const { side, sole3, grounded } of Object.values(frame.legs)) {
+          const prev = previous.legs[side].sole3;
+          // 连周期接缝一起量，单个千分相位的足底移动应小于一个画布像素。
+          expect(Math.hypot(sole3.w - prev.w, sole3.v - prev.v)).toBeLessThan(1);
+          if (grounded) expect(sole3.v).toBe(0);
+        }
+        previous = frame;
       }
+      if (kind === 'walk') expect(flights).toBe(0);
+      else expect(flights).toBeGreaterThan(0);
+      expect(flights).toBeLessThan(samples);
     }
-    expect(walkFlight).toBe(0);
-    expect(runFlight).toBeGreaterThan(0);
-    expect(skipFlight).toBeGreaterThan(0);
-    expect(skipSupport).toBeGreaterThan(0);
   });
 
   it('全部身形 × 四向 × 32 相位的上臂/前臂摆动协调、未投影骨长误差 <= 1%', () => {

@@ -1,5 +1,6 @@
 /** P2 服饰的小画件。商品和穿戴共用同一轮廓，变换只负责适配原角色坐标。 */
 import type { ItemDef } from '../../core/types';
+import { garmentInk } from './clothingArt';
 
 const star = (fill: string) => `<path d="M0 -11 L3 -3 L11 -3 L5 2 L7 10 L0 5 L-7 10 L-5 2 L-11 -3 L-3 -3Z" fill="${fill}" stroke="#fff" stroke-width="1"/>`;
 const flower = (color: string, center = '#FDE047') => [0, 72, 144, 216, 288].map((a) =>
@@ -61,9 +62,9 @@ const DRESS_BADGES: Record<string, string> = {
 /** 衬衫的小画件（和裙子同一套 60 宽的坐标）：短袖上衣 + 短裤，上衣上别领子和扣子；上衣是平色，不用裙摆的渐变 */
 function newShirtSVG(item: ItemDef): string {
   if (!SHIRT_IDS.has(item.id)) return '';
-  return `<path d="M20 27H40L41.6 33L42.2 40.5H32.6L30 34.2L27.4 40.5H17.8L18.4 33Z" fill="${SHIRT_SHORTS}" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/>
+  return `<path d="M20 27H40L41.6 33L42.2 40.5H32.6L30 34.2L27.4 40.5H17.8L18.4 33Z" fill="${SHIRT_SHORTS}" stroke="${garmentInk({ shade: SHIRT_SHORTS })}" stroke-width=".68" stroke-linejoin="round"/>
     <path d="M17.9 38.6H27.3M32.7 38.6H42.1" stroke="#93C5FD" stroke-width="1.1"/>
-    <path d="M22 3.5H38L40.5 6L45.5 14.5L40.5 18.5L40 16.5V27.5Q30 30.5 20 27.5V16.5L19.5 18.5L14.5 14.5L19.5 6Z" fill="${item.color ?? '#60A5FA'}" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M22 3.5H38L40.5 6L45.5 14.5L40.5 18.5L40 16.5V27.5Q30 30.5 20 27.5V16.5L19.5 18.5L14.5 14.5L19.5 6Z" fill="${item.color ?? '#60A5FA'}" stroke="${garmentInk({ shade: item.shade ?? item.color ?? '#60A5FA' })}" stroke-width=".68" stroke-linejoin="round"/>
     <rect x="22.6" y="14.5" width="4.4" height="4.4" rx="1" fill="#fff" opacity=".55"/>
     <g transform="translate(30 3.8)">${SHIRT_COLLAR}</g>`;
 }
@@ -77,14 +78,16 @@ export function newDressSVG(item: ItemDef, fill = item.color ?? '#F472B6'): stri
   const c = item.color ?? '#F472B6';
   const a = item.accent ?? '#FDE68A';
   const style = item.variant;
-  return `<path d="${shape}" fill="${fill}" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/>
-    <path d="M20 3Q30 8 40 3L42 19Q30 23 18 19Z" fill="${c}" stroke="#fff" stroke-width="1"/>
-    ${style === 'cape' ? `<path d="M19 4Q30 -2 41 4L49 24Q38 27 30 19Q22 27 11 24Z" fill="${a}" stroke="#fff"/>` : ''}
-    ${style === 'pinafore' ? `<path d="M22 4V17M38 4V17" stroke="${a}" stroke-width="4" stroke-linecap="round"/><path d="M22 19H38L43 40Q30 47 17 40Z" fill="${a}" stroke="#fff"/><path d="M25 37Q30 42 35 37" fill="none" stroke="${c}" stroke-width="1.4"/>` : ''}
+  const ink = garmentInk({ shade: item.shade ?? c });
+  return `<path d="${shape}" fill="${fill}" stroke="${ink}" stroke-width=".74" stroke-linejoin="round"/>
+    <path d="M20 3Q30 8 40 3L42 19Q30 23 18 19Z" fill="${c}" stroke="${ink}" stroke-width=".65"/>
+    ${style === 'cape' ? `<path d="M19 4Q30 -2 41 4L49 24Q38 27 30 19Q22 27 11 24Z" fill="${a}" stroke="${ink}" stroke-width=".65"/>` : ''}
+    ${style === 'pinafore' ? `<path d="M22 4V17M38 4V17" stroke="${a}" stroke-width="4" stroke-linecap="round"/><path d="M22 19H38L43 40Q30 47 17 40Z" fill="${a}" stroke="${ink}" stroke-width=".65"/><path d="M25 37Q30 42 35 37" fill="none" stroke="${c}" stroke-width="1.4"/>` : ''}
     ${style === 'tiered' ? `<path d="M18 28Q30 33 42 28M14 38Q30 44 46 38" fill="none" stroke="${a}" stroke-width="2"/>` : ''}
     ${style === 'petal' ? `<path d="M27 21Q20 31 17 45M33 21Q40 31 43 45" fill="none" stroke="${a}" stroke-width="1.8"/>` : ''}
     ${style === 'gown' ? `<path d="M23 21Q17 36 11 48M37 21Q43 36 49 48M30 23V50" fill="none" stroke="${a}" stroke-width="2"/>` : ''}
     ${style === 'sport' ? `<path d="M19 34L15 44M41 34L45 44M20 46H40" fill="none" stroke="${a}" stroke-width="2"/>` : ''}
+    <path d="M20 20 Q30 22 40 20 L41 22 Q30 24 19 22 Z" fill="${ink}" opacity=".17"/>
     <path d="M20 19H40" stroke="${a}" stroke-width="2.2" stroke-linecap="round"/>
     <g transform="translate(30 32) scale(.8)">${badge}</g>`;
 }
@@ -128,10 +131,35 @@ export const NEW_BANGS: Record<string, string> = {
   boy_cap: 'M108 132 Q118 112 138 118 Q152 108 170 118 Q192 112 212 130 Q200 112 160 110 Q120 112 108 132 Z',
 };
 
+/** 沿 320×400 发顶弧度落座。实穿传角色渐变，衣柜通过 viewBox 直接取景。 */
+export function goldCrownArt(fill: string): string {
+  const finials = [[133, 52, 3.4], [160, 41, 3.9], [187, 52, 3.4]].map(([x, y, r]) =>
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#784127" stroke-width="1.65"/>
+      <circle cx="${x - 1}" cy="${y - 1}" r="1.25" fill="#FFFFDF"/>`,
+  ).join('');
+  return `<g stroke-linejoin="round">
+    <path d="M130 81 Q135 75 133 52 Q141 59 148 60 Q155 54 160 41 Q165 54 172 60 Q179 59 187 52 Q185 75 190 81 Q160 66 130 81Z" fill="${fill}" stroke="#784127" stroke-width="1.85"/>
+    <path d="M134 55 Q136 69 133 78 L143 74Z M186 55 Q184 69 187 78 L179 74Z" fill="#B55B2D" opacity=".45"/>
+    <path d="M136 57 Q141 61 148 62 Q154 58 159 47 L152 67 L151 64 L148 72Z M173 63 Q178 62 183 58 L176 68Z" fill="#FFF9CA" opacity=".76"/>
+    <path d="M139 75 Q160 67 181 75" fill="none" stroke="#FFF5AF" stroke-width="1.4"/>
+    <path d="M160 55 Q169 60 160 68 Q151 60 160 55Z" fill="#E16A89" stroke="#8F432F" stroke-width="1.3"/>
+    <path d="M160 66 L160 61 L164 60 Q164 63 160 66Z" fill="#BF4664"/>
+    <ellipse cx="159" cy="59" rx="1.4" ry="1.8" fill="#FFE5CF"/>
+    ${finials}
+  </g>`;
+}
+
 export function newCrownSVG(item: ItemDef): string {
   switch (item.id) {
     case 'crown_strawberry_clip':
-      return `<path d="M20 35L45 24" stroke="#FBBF24" stroke-width="6" stroke-linecap="round"/><g transform="translate(32 26) scale(1.5)">${berry}</g>`;
+      return `<g transform="translate(32 26) rotate(18) scale(1.14)" stroke-linejoin="round">
+        <path d="M-10 7 L9 -6" stroke="#844027" stroke-width="4" stroke-linecap="round"/>
+        <path d="M-10 7 L9 -6" stroke="#FFD597" stroke-width="2" stroke-linecap="round"/>
+        <path d="M0 -5 C-7 -9 -12 -2 -7 5 C-4 10 0 13 4 9 C12 3 11 -8 0 -5Z" fill="#F17977" stroke="#793635" stroke-width="1.35"/>
+        <path d="M-7 3 Q2 10 8 -2 Q8 5 1 10 Q-3 10 -7 3Z" fill="#CE4E61" opacity=".76"/>
+        <path d="M-7 -6 Q-5 -9 -2 -8 Q-3 -12 0 -11 Q3 -11 2 -8 Q6 -10 7 -6 Q5 -4 2 -5 Q1 -1 -1 -3 L-3 -5 Q-5 -4 -7 -6Z" fill="#A5B45D" stroke="#654627" stroke-width="1.1"/>
+        <path d="M-5 -6 L-3 -7 M0 -9 L0 -7 M-5 -1 L-5 1 M0 0 L0 1 M5 -1 L5 0 M-2 4 L-2 5 M3 4 L3 5" fill="none" stroke="#FFF1B3" stroke-width="1.35" stroke-linecap="round"/>
+      </g>`;
     case 'crown_rainbow_band':
       return `<path d="M9 41Q30 4 51 41" fill="none" stroke="#A78BFA" stroke-width="4" stroke-linecap="round"/><g transform="translate(30 34)">${rainbow(18)}</g><path d="M9 37Q8 29 14 30Q15 25 19 31Q25 31 23 37Z M37 37Q35 30 41 31Q45 24 48 30Q54 31 51 37Z" fill="#fff" stroke="#93C5FD"/>`;
     case 'crown_moon_clip':
@@ -149,24 +177,6 @@ export function newCrownSVG(item: ItemDef): string {
     case 'hat_green':
       // 绿色帽子（43 号 H12 的 green hat）：圆圆的帽顶、一圈深绿帽带（别一朵小雏菊）和帽檐；戴在头顶上，比发箍高
       return `<path d="M12 37.5C12 3 48 3 48 37.5Z" fill="#4ADE80" stroke="#15803D" stroke-width="2" stroke-linejoin="round"/><path d="M13.6 27.4Q30 33 46.4 27.4" fill="none" stroke="#16A34A" stroke-width="4"/><ellipse cx="30" cy="38" rx="25" ry="6.2" fill="#34D399" stroke="#15803D" stroke-width="2"/><g transform="translate(21.5 29.3) scale(.42)">${flower('#fff', '#FDE047')}</g>`;
-    default: return '';
-  }
-}
-
-/** 单只鞋以脚底中心为原点，鞋口朝上。 */
-export function newShoeSVG(item: ItemDef): string {
-  const c = item.color;
-  const a = item.accent;
-  const sole = `<path d="M-12 -4Q-13 -12 -5 -14L4 -15Q10 -12 13 -7L12 -2H-10Z" fill="${c}" stroke="#831843" stroke-width="1.4"/>`;
-  switch (item.id) {
-    case 'shoes_rainboots': return `<path d="M-9 -23H6L5 -11Q15 -10 13 -2H-9Z" fill="${c}" stroke="#B45309" stroke-width="1.4"/><path d="M-8 -19H5M-8 -5H12" stroke="#fff" stroke-width="2"/>`;
-    case 'shoes_sneakers': return sole + `<path d="M-11 -4H12M-3 -12L2 -9M1 -14L6 -11" stroke="${a}" stroke-width="2" stroke-linecap="round"/>`;
-    case 'shoes_star': return sole + `<g transform="translate(3 -9) scale(.48)">${star('#FDE047')}</g>`;
-    case 'shoes_petal': return sole + `<g transform="translate(3 -9) scale(.53)">${flower('#FCE7F3')}</g>`;
-    case 'shoes_pearl': return sole + '<path d="M-5 -12Q0 -2 7 -10" fill="none" stroke="#A78BFA" stroke-width="1.5"/><circle cx="-4" cy="-11" r="2" fill="#fff"/><circle cy="-8" r="2" fill="#fff"/><circle cx="5" cy="-9" r="2" fill="#fff"/>';
-    case 'shoes_sandals': return `<path d="M-13 -3Q-14 -9 -7 -10H9Q15 -8 13 -3Z" fill="${c}" stroke="#0F766E"/><path d="M-7 -5L-4 -14L3 -5L9 -13" fill="none" stroke="${a}" stroke-width="3" stroke-linecap="round"/>`;
-    case 'shoes_lavender': return sole + `<g transform="translate(2 -9) scale(.42)">${bow('#F3E8FF')}</g>`;
-    case 'shoes_golden': return sole + `<g transform="translate(3 -9) scale(.45)">${star('#FFFBEB')}</g>`;
     default: return '';
   }
 }

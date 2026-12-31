@@ -14,7 +14,7 @@ import * as tasks from '../tasks.mjs';
 const tempBase = join(tmpdir(), 'ai', '20261221', 'worktree-root');
 const { canonicalPath, exists, git } = state;
 
-/** 重任务租约换成临时目录；任务注册表在各临时仓库自己的 .git 里，天然隔离。XIAOWANG_WORKTREE_ROOT 不参与，钉的是默认值 */
+/** 重任务租约与任务注册表在隔离的 XIAOWANG_AGENT_RUNTIME 下；XIAOWANG_WORKTREE_ROOT 不参与，钉的是默认值 */
 async function scratch(t) {
   await mkdir(tempBase, { recursive: true });
   const root = await mkdtemp(join(tempBase, 'run-'));
@@ -153,4 +153,29 @@ test('linked main and preview are standing worktrees; unrelated worktrees remain
   await assert.rejects(tasks.newTask(repo, { kind: 'bug', title: '路径冲突', worktreePath: join(repo, '.worktrees', 'other', 'child') }), /independent of linked worktrees/);
   git(repo, ['branch', 'fix/existing-bug', base]);
   await assert.rejects(tasks.newTask(repo, { kind: 'bug', title: '分支冲突', taskId: 'existing-bug', apply: false }), /Task branch already exists/);
+});
+
+test('repoContext runtime lives in machine runtime dir, never in .git, and is shared by worktrees of the same repo', async t => {
+  const { root } = await scratch(t);
+  const repo = join(root, 'repo');
+  await mkdir(repo, { recursive: true });
+  git(repo, ['init', '-qb', 'main']);
+  git(repo, ['config', 'user.name', 'Fixture']);
+  git(repo, ['config', 'user.email', 'fixture@example.invalid']);
+  await writeFile(join(repo, 'README.md'), 'hi\n');
+  git(repo, ['add', '.']);
+  git(repo, ['commit', '-qm', 'init']);
+  git(repo, ['update-ref', 'refs/remotes/origin/main', git(repo, ['rev-parse', 'HEAD']).trim()]);
+  const ctx = state.repoContext(repo);
+  assert.ok(typeof state.repoRuntimeForGitDir === 'function');
+  assert.equal(canonicalPath(ctx.runtime), canonicalPath(state.repoRuntimeForGitDir(ctx.gitRoot)));
+  assert.ok(!canonicalPath(ctx.runtime).includes('/.git'), `runtime must not be inside .git: ${ctx.runtime}`);
+  assert.ok(canonicalPath(ctx.runtime).startsWith(canonicalPath(process.env.XIAOWANG_AGENT_RUNTIME)), 'runtime isolated under XIAOWANG_AGENT_RUNTIME');
+  const wt = join(root, 'wt');
+  git(repo, ['worktree', 'add', '-q', '-b', 'feat/rt-test', wt, 'main']);
+  assert.equal(canonicalPath(state.repoContext(wt).runtime), canonicalPath(ctx.runtime), 'all worktrees of same repo share one runtime root');
+  const otherRepo = join(root, 'other-repo');
+  await mkdir(otherRepo, { recursive: true });
+  git(otherRepo, ['init', '-qb', 'main']);
+  assert.notEqual(canonicalPath(state.repoContext(otherRepo).runtime), canonicalPath(ctx.runtime), 'different repos get different runtime dirs');
 });

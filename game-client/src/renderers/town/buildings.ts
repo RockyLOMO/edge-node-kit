@@ -188,7 +188,7 @@ export function renderTownSVG(content: Content, opts: TownRenderOptions): string
     return s ? (s.unlocked ? '这里正在装修中，敬请期待！' : s.hint) : '还没有开放哦';
   };
   const undiscovered = content.raw.scenes.discoveries.filter((d) => d.scene === 'town' && !opts.found.includes(d.id));
-  return scopeIds(`<svg viewBox="0 0 ${TOWN_W} ${TOWN_H}" class="town-svg" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="梦幻小镇地图">
+  return scopeIds(`<svg viewBox="0 0 ${TOWN_W} ${TOWN_H}" class="town-svg" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="星语小镇地图">
     <defs>
       <linearGradient id="townSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#D8EEFF"/><stop offset="70%" stop-color="#FDF2F8"/><stop offset="100%" stop-color="#FFF7ED"/></linearGradient>
       <radialGradient id="townSun" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#FEF08A"/><stop offset="100%" stop-color="#FDE047" stop-opacity="0"/></radialGradient>

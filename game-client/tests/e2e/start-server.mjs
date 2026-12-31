@@ -1,6 +1,5 @@
 // 端到端服务运行正式入口。每次运行的测试数据库和本地控制通道均独立。
 // 运行目录（归属、登记、清理）走 tools/playwright/run-resources.mjs，和持久化 profile、声音包共用同一份。
-import requireTestQueue from '../../../tools/testing/require-queue.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -347,7 +346,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const rawPort = process.argv[2] ?? process.env.E2E_PORT;
     const port = rawPort === undefined ? 0 : validatePort(Number(rawPort));
     const byPlaywright = process.env.E2E_BY_PLAYWRIGHT === '1';
-    if (byPlaywright) requireTestQueue();
     claimRun(runIdentity());
     let started = false;
     let child;

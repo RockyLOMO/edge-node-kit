@@ -295,7 +295,7 @@ function format(listed) {
       lines.push(`  ${file}  [${domains.join(', ')}]${dynamic ? '  动态视觉（按 case 选择）' : ''}`);
     }
   }
-  lines.push('以上是点名的域各自的全部测试文件；这一次实际跑哪些，由 npm run verify:plan -- --only <域> 按改动决定。');
+  lines.push('以上是点名的域各自的全部测试文件；AI Agent 执行统一走 TestHub（把文件路径写入列表文件后跑 node test-hub/cli.mjs run --branch <已推送分支> --tests-file <列表文件>），窄范围结果只作诊断。');
   return lines.join('\n');
 }
 

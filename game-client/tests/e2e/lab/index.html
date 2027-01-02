@@ -7,7 +7,7 @@
     <meta name="robots" content="noindex" />
     <!-- 内联图标：不向服务端要 /favicon.ico（端到端的零错误断言不接受 404） -->
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23f472b6'/%3E%3C/svg%3E" />
-    <title>Motion Lab · 动作实验室（测试宿主）</title>
+    <title>验收实验室 · 星语小镇</title>
     <style>
       /* 只放宿主自己的状态行；角色 / 宠物四向视图的显示规则来自游戏的 base.css / scenes.css（entry.ts 引入） */
       html, body { margin: 0; background: #fff8ed; }
@@ -16,7 +16,7 @@
     </style>
   </head>
   <body>
-    <!-- mountMotionLab 会把它整个换成实验室面板（和 main.ts 里一样挂在 #app 上） -->
+    <!-- 导航、图鉴与原有动作实验室共用挂载点 -->
     <div id="app"></div>
     <pre id="lab-status" role="alert"></pre>
     <script type="module" src="./entry.ts"></script>

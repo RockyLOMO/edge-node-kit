@@ -18,6 +18,8 @@ import { buildCheckoutPackingPlan } from '../../../../shared/inventory/inventory
 import { computeSupermarketQuote, resolveSupermarketOffer } from '../../../src/core/scene/supermarket/marketCommerce';
 import { physicalOfSave } from '../../../src/core/inventory/inventory';
 import { freshSave, loadContent, NOW } from '../../helpers';
+import { parseFakeSvg } from '../../fakeSvg';
+import { parseSvgTransform } from '../../dynamic-visual/probes/anchors';
 
 const content = loadContent();
 
@@ -64,6 +66,59 @@ describe('现代分体服装坐姿公共底层（图3 座椅抽象复用与裤�
       expect(standInner).not.toContain('data-pose="sit"');
     });
   }
+
+  it('椅坐长裤按鞋口收边，侧面远腿和鞋完整排在近腿之前', () => {
+    const { profile } = freshSave(content);
+    const pairs = [
+      { bottom: 'bottom_wide_leg', shoes: 'shoes_ankle_boot', fit: 'wide' },
+      { bottom: 'bottom_turnup_p14', shoes: 'shoes_low_runner_p04', fit: 'rolled' },
+      { bottom: 'bottom_turnup_p14', shoes: 'shoes_ankle_boot_p06', fit: 'tucked' },
+      { bottom: 'bottom_jeans_straight', shoes: 'shoes_rainbow_boot', fit: 'tucked' },
+    ];
+    for (const { bottom, shoes, fit } of pairs) {
+      const tucked = fit === 'tucked';
+      const outfit = { ...profile.outfit, dress: 'dress_none', top: 'top_bow_shirt', bottom, shoes };
+      for (const bodyType of ['boy', 'girl'] as const) for (const facing of ['right', 'left', 'down', 'up'] as const) {
+        const look = { appearance: { ...profile.appearance, bodyType }, outfit };
+        const art = parseFakeSvg(renderCharacterSVG(look, content, { pose: 'sit', facing }));
+        const layers = art.querySelectorAll('[data-seated-pants],.layer-shoe');
+        const side = facing === 'right' || facing === 'left';
+        const order = layers.map(n => n.matches('.layer-shoe') ? 'shoe' : 'pant');
+        const steps = side ? ['pant', 'shoe', 'pant', 'shoe'] : ['pant', 'pant', 'shoe', 'shoe'];
+        expect(order, `${bottom} ${shoes} ${bodyType} ${facing}`).toEqual(tucked ? steps : steps.reverse());
+        const pants = art.querySelectorAll('[data-seated-pants]');
+        const feet = art.querySelectorAll('.layer-shoe');
+        if (side) expect(pants.map(p => p.dataset.seatedPants)).toEqual(['b', 'a']);
+        for (const [i, leg] of pants.entries()) {
+          const edge = leg.querySelector('[data-part="sit"]')!;
+          // 外轮廓正中两点是平口，末尾的侧视臀弧不计入裤缝。
+          const xy = edge.getAttribute('d')!.split('A')[0].match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+          const mid = xy.length / 2;
+          const hem = (xy[mid - 1] + xy[mid + 1]) / 2;
+          const sole = parseSvgTransform(feet[i].getAttribute('transform'))!.f;
+          const opening = sole + Number(feet[i].dataset.top);
+          const hemWidth = Math.hypot(xy[mid] - xy[mid - 2], xy[mid + 1] - xy[mid - 1]);
+          const thighWidth = Math.hypot(xy.at(-2)! - xy[0], xy.at(-1)! - xy[1]);
+          expect(hem).toBeGreaterThan(opening);
+          expect(Math.max(...xy.filter((_, j) => j % 2))).toBeLessThan(sole - 8);
+          if (tucked) {
+            expect(hem - opening).toBeCloseTo(4, 1);
+            expect(hemWidth).toBeLessThan(thighWidth * .6);
+            expect(hemWidth).toBeGreaterThan(thighWidth * .35);
+          } else {
+            expect(hemWidth).toBeCloseTo(thighWidth, 1);
+            expect(sole - hem).toBeCloseTo(fit === 'wide' ? 9 : 10, 1);
+          }
+          const cuffs = leg.querySelectorAll('[data-pant-layer="cuff"]');
+          expect(cuffs).toHaveLength(fit === 'rolled' ? 1 : 0);
+          if (fit === 'rolled') {
+            const band = cuffs[0].getAttribute('d')!.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+            expect(band.slice(2, 6)).toEqual(xy.slice(mid - 2, mid + 2));
+          }
+        }
+      }
+    }
+  });
 
   it('character.ts 现代正身坐姿把 bodyArms 放在 garments.torso 之后（手搭膝上不藏衣后）', () => {
     const src = readFileSync(new URL('../../../src/renderers/actor/character.ts', import.meta.url), 'utf8');

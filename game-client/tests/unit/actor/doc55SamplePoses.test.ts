@@ -1,8 +1,8 @@
 /**
  * 55 号 §10.2 固定 12 组搭配的静态多姿态矩阵（H-11 收口）：
- * 12 套搭配 × 2 身形（女 / 男）× 4 朝向 × 5 个真实静态姿态（站 / 坐 / 躺床 / 持伞 / 推车）= 480 个组合检查项。
- * 加上动态服饰矩阵（doc55.garments：12 × 2 × 3 步态 × 4 朝向 = 288 个走 / 跑 / 蹦组合，每组合 32 相位 + 接缝），
- * 合计 768 个组合检查项（§10.2 的 ≥768 口径）。
+ * 18 套搭配 × 2 身形（女 / 男）× 4 朝向 × 5 个真实静态姿态（站 / 坐 / 躺床 / 持伞 / 推车）= 720 个组合检查项。
+ * 加上动态服饰矩阵（doc55.garments：18 × 2 × 3 步态 × 4 朝向 = 432 个走 / 跑 / 蹦组合，每组合 32 相位 + 接缝），
+ * 合计 1152 个组合检查项（§10.2 的 ≥768 口径）。
  *
  * 静态姿态全部用真实生产渲染 `renderCharacterSVG`（不是拼数据）：
  * - 站 / 躺床 / 持伞 / 推车：`pose: 'stand'`，其中躺床带 `sleeping: true, expression: 'sleepy'`（roomScene.ts 床铺的真实调用），
@@ -41,7 +41,7 @@ type StaticPoseSpec = {
   readonly rig: boolean;
 };
 
-/** 5 个 §10.2 静态姿态（走 / 跑 / 蹦 3 个动态步态在 doc55.garments / doc55.garments.lab 各 288 案覆盖） */
+/** 5 个 §10.2 静态姿态（走 / 跑 / 蹦 3 个动态步态在 doc55.garments / doc55.garments.lab 各 432 案覆盖） */
 export const GARMENT_STATIC_POSES: readonly StaticPoseSpec[] = [
   { id: 'stand', label: '站', options: { pose: 'stand', still: true, shadow: false }, rig: true },
   { id: 'sit', label: '坐', options: { pose: 'sit', still: true, shadow: false }, rig: false },
@@ -68,13 +68,13 @@ export const GARMENT_STATIC_MATRIX_COUNTS = {
   cases: GARMENT_OUTFITS.length * GARMENT_BODY_TYPES.length * GARMENT_FACINGS.length * GARMENT_STATIC_POSES.length,
 } as const;
 
-describe('16 组搭配 × 2 身形 × 4 朝向 × 静态姿态矩阵', () => {
+describe('18 组搭配 × 2 身形 × 4 朝向 × 静态姿态矩阵', () => {
   const content = loadContent();
 
-  it('组合口径：静态 640 + 动态 384 = 1024 个组合检查项（≥ 768 的固定口径）', () => {
-    expect(GARMENT_STATIC_MATRIX_COUNTS).toMatchObject({ outfits: 16, bodyTypes: 2, facings: 4, poses: 5, cases: 640 });
-    expect(GARMENT_MATRIX_COUNTS.cases).toBe(384);
-    expect(GARMENT_STATIC_MATRIX_COUNTS.cases + GARMENT_MATRIX_COUNTS.cases).toBe(1024);
+  it('组合口径：静态 720 + 动态 432 = 1152 个组合检查项（≥ 768 的固定口径）', () => {
+    expect(GARMENT_STATIC_MATRIX_COUNTS).toMatchObject({ outfits: 18, bodyTypes: 2, facings: 4, poses: 5, cases: 720 });
+    expect(GARMENT_MATRIX_COUNTS.cases).toBe(432);
+    expect(GARMENT_STATIC_MATRIX_COUNTS.cases + GARMENT_MATRIX_COUNTS.cases).toBe(1152);
     // 各套搭配：每套都必须真有袖子层，才进得了动态 + 静态服饰组合矩阵
     for (const entry of GARMENT_OUTFITS) {
       const expectation = expectedGarmentContract(entry.look.outfit);
@@ -82,7 +82,7 @@ describe('16 组搭配 × 2 身形 × 4 朝向 × 静态姿态矩阵', () => {
     }
   });
 
-  it('16 套搭配 × 2 身形 × 4 向 × 5 静态姿态（640 项）全部走真实生产渲染并通过层级 / 姿态约束', () => {
+  it('18 套搭配 × 2 身形 × 4 向 × 5 静态姿态（720 项）全部走真实生产渲染并通过层级 / 姿态约束', () => {
     const failures: string[] = [];
     let checked = 0;
     for (const entry of GARMENT_OUTFITS) {
@@ -176,7 +176,7 @@ describe('16 组搭配 × 2 身形 × 4 朝向 × 静态姿态矩阵', () => {
         }
       }
     }
-    expect(checked).toBe(640);
+    expect(checked).toBe(720);
     expect(failures, [`静态姿态矩阵失败 ${failures.length} 项`, ...failures.slice(0, 40)].join('\n')).toEqual([]);
   });
 });

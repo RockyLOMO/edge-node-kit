@@ -17,6 +17,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import labConfig from '../../../vite.lab.config.ts';
+import { motionLabViewOf } from '../../../src/ui/scene/movement/motionLab';
 import { CaptureSinkError } from '../../dynamic-visual/capture/frames.js';
 import {
   FrameShotLedger,
@@ -311,7 +312,8 @@ describe('实验室宿主（game-client/tests/e2e/lab + vite.lab.config.ts）', 
   it('宿主挂的是真实的 mountMotionLab，内容按 main.ts 的方式加载；页面用相对路径引入口，带 #app', () => {
     const entry = readFileSync(join(gameDir, 'tests', 'e2e', 'lab', 'entry.ts'), 'utf8');
     expect(entry).toContain("from '../../../src/ui/scene/movement/motionLab'");
-    expect(entry).toContain('mountMotionLab(app, content)');
+    expect(entry).toContain("const initialView = preset ? 'capture' : motionLabViewOf(window.location.search, 'sandbox')");
+    expect(entry).toContain('mountMotionLab(app, content, { initialView })');
     expect(entry).toContain("from '../../../src/core/content'");
     expect(entry).toContain('loadContentFromNetwork(');
     expect(entry).toContain("import '../../../src/styles/base.css'");
@@ -320,6 +322,14 @@ describe('实验室宿主（game-client/tests/e2e/lab + vite.lab.config.ts）', 
     expect(html).toContain('<div id="app"></div>');
     expect(html).toContain('src="./entry.ts"');
     expect(html).not.toMatch(/src="\//);
+  });
+
+  it('动作视图允许指定沙盒作为默认值，主入口按 motionLab=1 开启，显式采集优先', () => {
+    expect(motionLabViewOf('')).toBe('capture');
+    expect(motionLabViewOf('', 'sandbox')).toBe('sandbox');
+    expect(motionLabViewOf('?mode=capture', 'sandbox')).toBe('capture');
+    expect(motionLabViewOf('?motionLab=1')).toBe('sandbox');
+    expect(motionLabViewOf('?motionLab=1&mode=capture')).toBe('capture');
   });
 
   it('.gitignore 覆盖 dist-lab/（和 dist/ 一样），宿主源码不被忽略', () => {

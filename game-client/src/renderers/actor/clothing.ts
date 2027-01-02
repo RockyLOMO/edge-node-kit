@@ -37,7 +37,10 @@ import {
   fabricPaint,
   fashionOrnament,
   garmentDesignOf,
+  garmentInk,
   headwearArt,
+  mixGarmentHex,
+  raisedHood,
   skirtArt,
   strapsBibArt,
   torsoArt,
@@ -268,6 +271,10 @@ export interface SleeveStrokeSpec {
   readonly width: number;
   readonly upper: readonly [number, number];
   readonly fore: readonly [number, number] | null;
+  /** 前臂底描边收在肘点，避免圆头在上臂袖身上多画一道弧线。 */
+  readonly flatFore?: boolean;
+  /** 短袖上的收口沿上臂法线平切，不让圆头盖住罗纹。 */
+  readonly flatUpper?: boolean;
 }
 
 /** 一层袖子（内层上衣一层、外套一层），由若干段描边组成（泡泡袖 = 粗段 + 收口段；罗纹袖口 = 末端一段换色） */
@@ -295,7 +302,7 @@ export interface LegTubeSpec {
    */
   readonly topAboveKnee?: number;
   /** 裤口翻边 / 束口 / 膝盖环：盖到 cover 之前的这一小段换色 */
-  readonly cuff?: { readonly fill: string; readonly height: number };
+  readonly cuff?: { readonly fill: string; readonly height: number; readonly ribbed?: boolean };
   /** 外穿裤的裤脚内侧阴影，只有可见的开口才绘制 */
   readonly opening?: string;
   /** 大腿侧袋（工装裤 / 工装短裤） */
@@ -314,6 +321,8 @@ export interface LegTubeSpec {
   readonly gather?: boolean;
   /** 拼布：这一节的下半段换色（拼布短裤） */
   readonly colorblock?: string;
+  /** 裤片面料的阴影色，供侧向远腿压暗。可见轮廓统一用 stroke。 */
+  readonly edge?: string;
 }
 
 /** 腰臀片：盖住两条裤筒的顶端（骨盆不随腿转） */
@@ -389,7 +398,8 @@ function hintOf(item: ItemDef | null | undefined): GarmentItemHint | undefined {
 }
 
 function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string, layer: 'inner' | 'outer'): SleeveLayerSpec | null {
-  const fill = d.sleeveColor === 'accent' ? c.accent : d.sleeveColor === 'shade' ? c.shade : c.primary;
+  const fill = d.sleeveColor === 'accent' ? c.accent : d.sleeveColor === 'shade' ? c.shade
+    : d.family === 'hoodie' && d.neck === 'hood' ? mixGarmentHex(c.shade, c.accent, .19) : c.primary;
   const S = (color: string, width: number, upper: readonly [number, number], fore: readonly [number, number] | null = null): SleeveStrokeSpec => ({ garmentId, fill: color, width, upper, fore });
   let strokes: readonly SleeveStrokeSpec[];
   switch (d.sleeve) {
@@ -405,7 +415,11 @@ function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: strin
       strokes = [S(fill, 14.5, [0, 0.34])];
       break;
     case 'puff':
-      strokes = [S(fill, 19, [0, 0.44]), S(c.accent === fill ? c.shade : c.accent, 14.5, [0.44, 0.58])];
+      strokes = [
+        S(fill, 22, [0, .37]),
+        { ...S(garmentInk(c), 20, [.37, .73]), flatUpper: true },
+        { ...S(mixGarmentHex(fill, WHITE, .54), 17.6, [.405, .695]), flatUpper: true },
+      ];
       break;
     case 'puff_long': {
       const band = c.accent === fill ? c.shade : c.accent;
@@ -416,7 +430,8 @@ function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: strin
       strokes = [S(fill, 17.5, [0, 0.36]), S(c.accent, 13.5, [0.36, 0.54])];
       break;
     case 'raglan_short':
-      strokes = [S(fill, 15.5, [0, 1])];
+      // 将圆头本身的半径计入袖长，末端落在肘点上方。
+      strokes = [S(fill, 15.5, [0, .7])];
       break;
     case 'raglan_long':
       strokes = [S(fill, 15.5, [0, 1], [0, 1]), S(c.shade, 16.1, [0, 0], [0.84, 1])];
@@ -428,7 +443,7 @@ function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: strin
       strokes = [S(fill, 16.2, [0, 1], [0, 1]), S(c.accent, 16.8, [0, 0], [0.8, 1])];
       break;
     case 'long_ribbed':
-      strokes = [S(fill, 16.2, [0, 1], [0, 1]), S(c.shade, 16.6, [0, 0], [0.78, 1])];
+      strokes = [S(fill, 16.2, [0, 1], [0, 1]), S(c.shade, 16.6, [0, 0], [.72, 1])];
       break;
     case 'outer':
       strokes = [S(fill, 17.6, [0, 1], [0, 1]), S(c.trim, 18.2, [0, 0], [0.84, 1])];
@@ -437,7 +452,7 @@ function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: strin
       strokes = [S(fill, 17.6, [0, 1], [0, 1]), S(c.accent, 18.2, [0, 0], [0.8, 1])];
       break;
     case 'outer_ribbed':
-      strokes = [S(fill, 17.6, [0, 1], [0, 1]), S(c.trim, 18.2, [0, 0], [0.78, 1])];
+      strokes = [S(fill, 17.6, [0, 1], [0, 1]), S(mixGarmentHex(c.primary, WHITE, .42), 17.8, [0, 0], [.72, 1])];
       break;
     case 'outer_puff':
       strokes = [
@@ -448,33 +463,77 @@ function sleeveLayerOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: strin
       ];
       break;
   }
-  // 袖子底下垫一条白色描边（比袖身宽 1.4）：侧面看手臂贴着躯干时，同色的袖子和衣身才分得开，袖口也有一道干净的边
+  // 软质连体帽衫的收口使用同一组袖段，缩小末端宽度，露出外层蓬松的袖身。
+  if (raisedHood(d)) {
+    const long = Boolean(strokes[0]!.fore);
+    const band = (color: string, width: number, a: number, b: number): SleeveStrokeSpec => {
+      const span = [a, b] as const;
+      return long ? { ...S(color, width, [0, 0], span), flatFore: true }
+        : { ...S(color, width, span), flatUpper: true };
+    };
+    const end = long ? 1 : .83;
+    const rib = c.trim;
+    strokes = [
+      long ? S(fill, 20, [0, 1], [0, .65]) : S(fill, 20, [0, .48]),
+      band(garmentInk(c), 17.6, end - .26, end),
+      band(rib, 15.2, end - .225, end - .035),
+      band(mixGarmentHex(rib, c.shade, .48), 15.2, end - .145, end - .115),
+    ];
+  } else if (!d.fashion && strokes.length === 2 && strokes[1]!.fore && strokes[0]!.fore) {
+    // 长袖末端平切，袖口和压线一起绕肘转，手腕露出的部分不再呈半圆缺口。
+    const [sleeve, cuff] = strokes;
+    const start = cuff.fore![0];
+    strokes = [
+      { ...sleeve, fore: [0, start - .1] },
+      { ...S(garmentInk(c), cuff.width + 2.4, [0, 0], [start - .035, 1]), flatFore: true },
+      { ...cuff, fore: [start, .964], flatFore: true },
+    ];
+  }
+  // 底层墨线与袖身共用同一段骨骼，活动时肘部与袖口保持贴合。
   const body = strokes[0]!;
   if (d.fashion?.edge && d.sleeveLength !== 'none') {
     const edge = d.fashion.edge === 1 ? c.shade : c.trim;
     const cuff = (end: number) => [Math.max(0, end - .105), end] as const;
     strokes = [...strokes, S(edge, body.width+.6, body.fore ? [0,0] : cuff(body.upper[1]), body.fore ? cuff(body.fore[1]) : null)];
   }
-  return { garmentId, layer, strokes: [S(WHITE, body.width + 1.4, body.upper, body.fore), ...strokes] };
+  const ink = garmentInk(c);
+  const outline = S(ink, body.width + (body.fore ? 3.8 : 2.2), body.upper, body.fore && !raisedHood(d) ? [0, 1] : body.fore);
+  // 泡泡长袖另有从收口接到手腕的窄袖身，不能只描肩头的蓬松部分。
+  const extension = !body.fore && strokes.find(stroke => stroke.fore && stroke.upper[1] === 1);
+  const contours = extension
+    ? [outline, { ...S(ink, extension.width + 3.8, extension.upper, [0, 1]), flatFore: true }]
+    : [{ ...outline, flatFore: Boolean(body.fore) }];
+  return { garmentId, layer, strokes: [...contours, ...strokes] };
 }
+
+/** 单侧放量沿裤筒全长生效，腰臀片、实穿与缩略图从同一处取宽度。 */
+const PANT_EASE: Record<GarmentDesignEntry['fit'], number> = {
+  slim: 5, straight: 6.5, cuffed: 6.75, jogger: 7, wide: 7.5, bubble: 7.75, relaxed: 8,
+};
 
 function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): LegwearSpec | null {
   if (d.legs === 'none' || d.legs === 'skirt') return null;
   const shorts = d.legs === 'shorts' || d.legs === 'long_shorts' || d.legs === 'briefs';
   const relaxed = d.fit === 'relaxed';
-  const padX = relaxed ? 6.5 : d.fit === 'wide' ? 5 : d.fit === 'slim' ? 1 : d.fit === 'bubble' ? 4.5 : 2;
-  const outline = d.fit === 'slim' ? c.shade : WHITE;
-  const strokeWidth = d.fit === 'slim' ? 1.2 : 2;
+  // 露出的大腿比脚踝饱满，短裤两侧各留一单位，给翻边下的腿部留空。
+  const padX = PANT_EASE[d.fit] + (shorts ? 1 : 0);
+  const turnUp = (shorts && d.legPattern === 'cargo') || (d.family === 'overalls' && d.legPattern === 'denim');
+  const softHem = raisedHood(d)
+    ? { cuff: { fill: c.trim, height: 7, ribbed: true } }
+    : turnUp ? { cuff: { fill: mixGarmentHex(c.primary, c.accent, shorts ? .32 : .48), height: shorts ? 6 : 12 } } : {};
+  const outline = garmentInk(c);
+  const strokeWidth = d.fit === 'slim' ? 1.2 : 1.4;
   const cover = shortsCoverOf(d);
   const opening = relaxed ? { opening: c.shade } : {};
-  const edge = d.fashion?.edge;
-  const customHem = edge ? { cuff:{ fill:edge === 5 ? c.shade : c.accent, height:edge === 1 ? 2 : 4 },
-    ...(edge === 3 ? {gather:true} : {}) } : {};
+  const edgeW = { edge: c.shade };
+  const fashionEdge = d.fashion?.edge;
+  const customHem = fashionEdge ? { cuff:{ fill:fashionEdge === 5 ? c.shade : c.accent, height:fashionEdge === 1 ? 2 : 4 },
+    ...(fashionEdge === 3 ? {gather:true} : {}) } : {};
 
   /** 腰头：口袋、抽绳、搭襻按款式来；打底裤（hip = none）没有腰头和纽扣 */
   const hipOf = (): HipSpec => ({
     ...(d.fashion?.ornament ? { ornament: fashionOrnament(d.fashion, d.fashion.ornament === 2 ? 160 : 145, 288) } : {}),
-    fill: c.primary, stroke: WHITE, strokeWidth: 2,
+    fill: c.primary, stroke: outline, strokeWidth: 2,
     ...(d.hip === 'none' ? {} : { waistband: c.shade, button: GOLD }),
     ...(d.hip === 'drawstring' ? { drawstring: true } : {}),
     ...(d.hip === 'tab' ? { tab: c.accent } : {}),
@@ -485,7 +544,7 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   const deco = (part: 'thigh' | 'shin'): Pick<LegTubeSpec, 'stripe' | 'seam' | 'crease' | 'check' | 'print' | 'pocket' | 'colorblock' | 'gather'> => {
     switch (d.legPattern) {
       case 'denim':
-        return part === 'thigh' ? { seam: c.accent } : { seam: c.accent };
+        return { seam: c.accent };
       case 'cargo':
         return part === 'thigh' ? { pocket: { fill: c.shade } } : {};
       case 'stripe':
@@ -510,10 +569,12 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
       overBoot: false,
       thigh: {
         fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 0, cover,
-        ...(d.fit === 'cuffed' ? { cuff: { fill: c.accent, height: 6 } } : {}),
+        ...edgeW,
+        ...(d.fit === 'cuffed' ? { cuff: { fill: mixGarmentHex(c.primary, c.shade, 0.38), height: 4.5 } } : {}),
         ...(d.fit === 'bubble' ? { gather: true } : {}),
         ...opening,
         ...deco('thigh'),
+        ...softHem,
         ...customHem,
       },
       shin: null,
@@ -524,26 +585,28 @@ function legwearOf(d: GarmentDesignEntry, c: GarmentColors, garmentId: string): 
   return {
     garmentId,
     overBoot: !tuck,
-    thigh: { fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 2, cover: 1, ...deco('thigh') },
+    thigh: { fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 6, padBottom: 2, cover: 1, ...edgeW, ...deco('thigh') },
     shin: {
-      fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 2, padBottom: 8, topAboveKnee: 2,
+      fill: c.primary, stroke: outline, strokeWidth, padX, padTop: 2, padBottom: 5.5, topAboveKnee: 2,
       cover: tuck ? 0.78 : 1,
+      ...edgeW,
       ...(d.fit === 'cuffed' ? { cuff: { fill: c.accent, height: 9 } } : {}),
       ...(d.fit === 'jogger' ? { cuff: { fill: c.shade, height: 6 } } : {}),
       ...opening,
       ...deco('shin'),
+      ...softHem,
       ...customHem,
     },
     hip: hipOf(),
   };
 }
 
-/** 短裤盖到大腿的多少：长裤款的短裤长一些，运动短裤最短 */
+/** 短裤盖到大腿的多少：4 分 / 中长短裤到膝上留出一截大腿，普通短裤盖大腿中上段（不短成三角内裤） */
 function shortsCoverOf(d: GarmentDesignEntry): number {
-  if (d.legs === 'briefs') return 0.3;
-  if (d.legs === 'long_shorts') return d.fit === 'wide' ? 0.74 : 0.66;
-  if (d.fit === 'bubble') return 0.5;
-  return d.length === 'short' ? 0.46 : d.length === 'long' ? 0.62 : 0.52;
+  if (d.legs === 'briefs') return 0.38;
+  if (d.legs === 'long_shorts') return d.fit === 'wide' ? 0.61 : 0.65;
+  if (d.fit === 'bubble') return 0.52;
+  return d.length === 'short' ? 0.53 : d.length === 'long' ? 0.64 : 0.63;
 }
 
 /**
@@ -586,6 +649,13 @@ export function renderGarmentLayers(
   const defsParts: string[] = [];
   const garmentColors = (spec: GarmentSpec): GarmentColors => {
     const c = colorsOf(spec);
+    // 棉绒用同色浅绒面，学院衫让领结、袖口与浅衣身形成反差，连帽卫衣用海军蓝拼袖。
+    const d = spec.design;
+    if (d && !d.fashion) {
+      if (raisedHood(d)) return { ...c, primary: mixGarmentHex(c.primary, c.accent, .43), trim: c.primary };
+      if (d.family === 'shirt' && d.neck === 'bow') return { ...c, primary: c.accent, accent: c.primary };
+      if (d.family === 'hoodie' && d.neck === 'hood') return { ...c, shade: CLOTHING_PALETTES.P14.primary };
+    }
     if (!spec.design?.fashion) return c;
     const paint = fabricPaint(spec.design.fashion, c.primary, uid + '_' + spec.slot + '_' + view);
     defsParts.push(paint.defs);

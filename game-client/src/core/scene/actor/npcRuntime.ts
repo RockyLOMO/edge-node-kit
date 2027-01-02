@@ -17,7 +17,7 @@
  * 被玩家叫住 / 聊天 / 让路 / 借调都不在这里：它们只冻结或改写「实际位置」（见 npcActual.ts / worldNpcs.ts），
  * 时间线本身永远按真实时间推进。
  */
-import { SHARED_DOOR_UNITS, doorUnitIndex } from '../town/townHomes';
+import { doorUnitIndex, sharedDoorWaitId, homeUnitOf } from '../town/townHomes';
 import type { FacingDir } from '../../types';
 import { findPathDetailed, isPixelPassable, type NavGrid, type NavMask, type PathFindOptions, type Vec2 } from '../../home/roomNav';
 import { NPC_FOOTPRINT } from '../movement/actorFootprints';
@@ -40,7 +40,7 @@ import {
   type DirectedGateDef,
 } from '../mapRegistry';
 import { RouteGraph, pointOnRoute, routeLength, type PlannedRoute } from '../navigation/routeGraph';
-import { npcProfileFor, type NpcSchedule, type NpcActivityId, type ScheduleStop, type VisitorTemplate } from './npcSchedules';
+import { RESIDENT_SCHEDULES, npcProfileFor, type NpcSchedule, type NpcActivityId, type ScheduleStop, type VisitorTemplate } from './npcSchedules';
 import { TOWN_PROFILE_PEDESTRIAN, buildTownNavGrid } from '../town/townSceneDef';
 import { HOME_MAP_ID, homeBuiltInRegistry } from '../home/homeEntities';
 import { buildHomeNavGrid } from '../../home/homeStarterLayout';
@@ -69,19 +69,32 @@ export function setRouteCacheLimit(limit: number): void {
   }
 }
 
-/**
- * 同门按单元顺序错开三秒，新增住户不再维护另一张表。
- */
-export const APARTMENT_STAGGER_SEC: Readonly<Record<string, number>> = Object.fromEntries(
-  SHARED_DOOR_UNITS.map(unit => [unit.unitNo!, doorUnitIndex(unit) * 3]),
-);
+/** Only simultaneous departures are staggered. A new household cannot shift unrelated work hours. */
+function staggerByDoor(schedules: readonly NpcSchedule[]): Readonly<Record<string, number>> {
+  const groups = new Map<string, string[]>();
+  for (const s of schedules) {
+    if (!s.homeUnitNo || !s.entries.length) continue;
+    const key = `${s.homeExit}:${s.entries[0].start}`;
+    const group = groups.get(key) ?? [];
+    group.push(s.homeUnitNo);
+    groups.set(key, group);
+  }
+  const result: Record<string, number> = {};
+  for (const units of groups.values()) {
+    units.sort();
+    units.forEach((unit, i) => { result[unit] = (i - Math.floor(units.length / 2)) * 60; });
+  }
+  return result;
+}
+export const APARTMENT_STAGGER_SEC = staggerByDoor(RESIDENT_SCHEDULES);
 /** 共用一扇门的各户进屋：每进一人后门冷却的秒数（43 号 §14.2，按到达先后排队） */
 export const APARTMENT_ENTER_COOLDOWN_SEC = 2;
 /** 出入住宅：在自家门口淡入 / 淡出各占的时间（秒）；进屋后「在家」是逻辑位置 home_<npcId> */
 export const HOME_FADE_SEC = PORTAL_FADE_SEC;
 /** 某位居民在共用门外等候位的锚点 ID（townProps 的 sharedDoorWaitAnchors 按同一规则生成） */
 export function doorWaitAnchorIdOf(schedule: Pick<NpcSchedule, 'homeExit' | 'homeUnitNo' | 'npcId'>): string {
-  return `${schedule.homeExit}_wait_${schedule.homeUnitNo ?? schedule.npcId}`;
+  const unit = homeUnitOf(schedule.npcId);
+  return sharedDoorWaitId(schedule.homeExit, unit ? Math.max(0, doorUnitIndex(unit)) : 0);
 }
 
 export interface AnchorRef {
@@ -747,6 +760,7 @@ export interface CompileOptions {
   readonly planner?: RoutePlanner;
   /** 回家时在门旁等一下再进屋（共用一扇门的各户按到达先后排队，43 号 §14.2） */
   readonly doorWaits?: readonly DoorWait[];
+  readonly staggerByUnit?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -815,7 +829,8 @@ export function compileSchedule(schedule: NpcSchedule, opts: CompileOptions = {}
       const inTravel = travelOf(hopIn, speed);
       const enterAt = Math.max(fromT + travelOf(out, speed) + inTravel - directTravel, wait.notBefore);
       let t = walkLegs(out, entryId, fromT);
-      const waitUntil = Math.max(t, enterAt - inTravel);
+      // Reaching a side anchor is an actual stop, even if the detour already used the cooldown.
+      const waitUntil = Math.max(t + APARTMENT_ENTER_COOLDOWN_SEC / 2, enterAt - inTravel);
       if (waitUntil > t + 1e-6) {
         legs.push({ kind: 'act', mapId: TOWN_MAP, at: spot, activity: 'wait', facing: 'up', start: t, end: waitUntil, entryId });
         t = waitUntil;
@@ -849,12 +864,12 @@ export function compileSchedule(schedule: NpcSchedule, opts: CompileOptions = {}
     // 从家里出门：先在门口淡入；公寓各户按单元号错峰（43 号 §14.2）。写了 from 的条目从指定起点出发，不算出门
     const openLeg = openIndex >= 0 ? legs[openIndex] : null;
     const leavingHome = !visitor && home !== null && !entry.from && openLeg?.kind === 'offstage' && openLeg.at.anchorId === schedule.homeExit;
-    const stagger = leavingHome ? (APARTMENT_STAGGER_SEC[schedule.homeUnitNo ?? ''] ?? 0) : 0;
+    const stagger = leavingHome ? ((opts.staggerByUnit ?? APARTMENT_STAGGER_SEC)[schedule.homeUnitNo ?? ''] ?? 0) : 0;
     const walkIn = leavingHome ? HOME_FADE_SEC : 0;
     // departAt 的条目（回家 / 午休）：start 是动身时刻；其余条目 start 是到达第一站的时刻，按路程提前出发
     const depart = appearsHere ? target - PORTAL_FADE_SEC : entry.departAt ? target : target - travelOf(segments, speed) - walkIn;
     if (depart < now - 0.5) warn('LATE', `cannot arrive on time (short by ${Math.round(now - depart)}s)`, entry.id);
-    const leaveAt = Math.max(now, depart) + stagger;
+    const leaveAt = Math.max(now, depart + stagger);
     closeOpen(leaveAt);
     let t = leaveAt;
     if (leavingHome) {
@@ -993,7 +1008,8 @@ export function isAtHomeLeg(leg: TimelineLeg | undefined): leg is OffstageLeg {
  */
 export function compileResidentTimelines(schedules: readonly NpcSchedule[], opts: CompileOptions = {}): Map<string, NpcTimeline> {
   const out = new Map<string, NpcTimeline>();
-  for (const s of schedules) out.set(s.npcId, compileSchedule(s, opts));
+  const adjusted = { ...opts, staggerByUnit: staggerByDoor(schedules) };
+  for (const s of schedules) out.set(s.npcId, compileSchedule(s, adjusted));
   const byDoor = new Map<string, NpcSchedule[]>();
   for (const s of schedules) {
     if (!s.homeExit || !s.homeUnitId) continue;
@@ -1019,7 +1035,7 @@ export function compileResidentTimelines(schedules: readonly NpcSchedule[], opts
       const s = group.find((it) => it.npcId === ev.npcId)!;
       const mine = [...(waits.get(ev.npcId) ?? []), { entryId: ev.entryId, waitAnchorId: doorWaitAnchorIdOf(s), notBefore }];
       waits.set(ev.npcId, mine);
-      const timeline = compileSchedule(s, { ...opts, doorWaits: mine });
+      const timeline = compileSchedule(s, { ...adjusted, doorWaits: mine });
       out.set(ev.npcId, timeline);
       const done = homeEntriesOf(timeline).find((e) => e.entryId === ev.entryId);
       lastEnterAt = done ? done.enterAt : notBefore;
@@ -1029,12 +1045,12 @@ export function compileResidentTimelines(schedules: readonly NpcSchedule[], opts
 }
 
 /** 匿名来客的时间线：在 startMinute 到达第一站，走完固定站点后消失 */
-export function compileVisitor(template: VisitorTemplate, startMinute: number, instanceId: string, stops = template.stops): NpcTimeline {
+export function compileVisitor(template: VisitorTemplate, startMinute: number, instanceId: string): NpcTimeline {
   return compileSchedule({
     npcId: instanceId,
     homeExit: '',
     walkSpeed: 96,
-    entries: [{ id: 'visit', start: startMinute, stops, noteEn: 'Visiting', noteZh: '来访中' }],
+    entries: [{ id: 'visit', start: startMinute, stops: template.stops, noteEn: 'Visiting', noteZh: '来访中' }],
   });
 }
 

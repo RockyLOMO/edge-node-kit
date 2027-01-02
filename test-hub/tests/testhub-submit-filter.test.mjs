@@ -355,6 +355,58 @@ test('HTTP submit/result support domains, retry-failed-from (visual failed shard
   assert.equal((await adminPost('/v1/jobs/' + passingId + '/result', { foo: 1 })).status, 400);
 });
 
+test('HTTP POST /v1/jobs accepts visualShards keys for spec paths longer than 64 chars and caps keys at 512', async (t) => {
+  const root = initRepo(t);
+  const longSpec = 'game-client/tests/e2e/kitchen/home.dynamic-visual-kitchen.spec.ts';
+  assert.ok(longSpec.length > 64, `fixture spec path must exceed 64 chars (got ${longSpec.length})`);
+  const scenario = { id: 'fixture.longpath', domain: 'home', dependencies: ['game-client/tests/dynamic-visual/fixtureScenario.ts'] };
+  const entries = Array.from({ length: 4 }, (_, index) => ({
+    scenario,
+    case: { id: `case-${index}`, dependencies: [longSpec], timeline: { kind: 'fixed-phase', minFrames: 1 } },
+    caseKey: `case-${index}`,
+  }));
+  const runners = [{ file: longSpec, kind: 'e2e', runner: 'lab', scenarios: [scenario.id], shardCount: 2 }];
+  const { manifest } = buildCaseManifest({
+    runners, entries, sources: [scenario.dependencies[0]],
+    read: () => 'source-v1', generator: 'longpath-fixture',
+  });
+  writeFiles(root, {
+    [MANIFEST_PATH]: serializeCaseManifest(manifest),
+    [scenario.dependencies[0]]: 'source-v1',
+    [longSpec]: '// dynamic spec fixture\n',
+  });
+  commitAll(root, 'long visual spec fixture');
+
+  const adminToken = 'admin-' + randomUUID().replace(/-/g, '') + '-secret';
+  const agentToken = 'agent-' + randomUUID().replace(/-/g, '') + '-secret';
+  const svc = await start({
+    dir: join(tempDir(t, 'th-long-vis-svc-'), 'service'),
+    port: 0,
+    adminToken,
+    agents: { client: agentToken },
+    repos: { xw: { path: root, profile: 'xiaowang' } },
+  });
+  t.after(async () => { await svc.close(); });
+  const baseUrl = 'http://127.0.0.1:' + svc.server.address().port;
+  const post = async (body) => {
+    const r = await fetch(baseUrl + '/v1/jobs', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + adminToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ repo: 'xw', branches: ['main'], warmServer: false, ...body }),
+    });
+    return { status: r.status, json: await r.json() };
+  };
+  const ok = await post({ tests: [longSpec], visualShards: { [longSpec]: [1] }, prefer: 'physical', retainVisualEvidence: true });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal(ok.json.units.length, 1);
+  assert.equal(ok.json.units[0].visual?.index, 1);
+
+  const tooLongKey = 'game-client/tests/e2e/' + 'a'.repeat(500) + '.spec.ts';
+  assert.ok(tooLongKey.length > 512);
+  const bad = await post({ tests: [longSpec], visualShards: { [tooLongKey]: [1] } });
+  assert.equal(bad.status, 400);
+});
+
 test('runCli result --dry-run keeps increments in non-full output', async (t) => {
   const fakeSummary = { id: randomUUID(), status: 'failed', counts: { failed: 1 }, increments: [{ branch: 'b', base: 'a', head: 'c', changed: 1, jobId: null, review: null }] };
   let seenBody = null;

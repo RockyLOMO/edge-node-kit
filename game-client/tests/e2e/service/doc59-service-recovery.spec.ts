@@ -20,11 +20,13 @@ import type { EconomyProjectionDto } from '../../../../shared/protocol';
 import {
   closeAllDialogs,
   expect,
+  expectInvariant,
   gotoScene,
   readEconomy,
   reloadAndContinue,
   tapWhenClear,
   test,
+  waitAnimationFrames,
   waitForSceneCameraSettled,
 } from '../helpers';
 import { openScene, whenSettled } from '../domains/fixture';
@@ -185,7 +187,7 @@ async function performBeautyServiceStep(page: Page, taskId: string): Promise<str
   expect(step, '工单应该还有未完成的服务步骤').toBeTruthy();
   // 等顾客真的坐稳、内核确认到位后再点（未到位点顾客只会提示稍等）；坐稳判定在某帧结束后才写进 DOM，留一拍给到位确认
   await expect(beautyCustomer(page)).toHaveClass(/is-seated/, { timeout: scaledTimeout('ACTOR_ARRIVED', 35_000) });
-  await page.waitForTimeout(400);
+  await waitAnimationFrames(page, 6, 400);
   await goBeautyZone(page, step!.zone);
   let pickerOpen = false;
   for (let attempt = 0; attempt < 5 && !pickerOpen; attempt += 1) {
@@ -399,8 +401,13 @@ test.describe('59 号服务会话刷新恢复与终态（1180×820）', () => {
     expect(afterReload.coins).toBe(coinsAfter);
     await expect(beautyCustomer(page)).toHaveCount(0);
     await expect(salonStatus(page)).not.toContainText(/Wash Assistant|洗护助理/);
-    await page.waitForTimeout(800);
-    expect((await readEconomy(page)).coins, '刷新后不应重复发工资').toBe(coinsAfter);
+    await expectInvariant(
+      page,
+      async () => {
+        expect((await readEconomy(page)).coins, '刷新后不应重复发工资').toBe(coinsAfter);
+      },
+      { durationMs: 800 },
+    );
 
     // 租约与工位释放后能重新应聘接下一张工单（同一班可继续接单）
     const nextTaskId = await hireBeautyRole(page);
@@ -518,7 +525,7 @@ test.describe('59 号服务会话刷新恢复与终态（1180×820）', () => {
     // 终态 / 已结算任务刷新不复活、不重复发工资（下一单可能已由自动派单接上，但绝不会是已结算的 task2）
     await reloadAndContinue(page, BUS_SCENE);
     await expect(page.locator(BUS_SCENE)).toBeVisible({ timeout: scaledTimeout('UI_READY', 20_000) });
-    await page.waitForTimeout(400);
+    await waitAnimationFrames(page, 6, 400);
     const afterReload = await readEconomy(page);
     expect(afterReload.coins).toBe(coins2);
     expect(afterReload.busWork?.taskId ?? null).not.toBe(task2.taskId);
@@ -532,8 +539,13 @@ test.describe('59 号服务会话刷新恢复与终态（1180×820）', () => {
     } else {
       await expect(busStatus(page)).not.toContainText(/Ticket Clerk|售票员/);
     }
-    await page.waitForTimeout(1000);
-    expect((await readEconomy(page)).coins, '刷新后不应重复发工资').toBe(coins2);
+    await expectInvariant(
+      page,
+      async () => {
+        expect((await readEconomy(page)).coins, '刷新后不应重复发工资').toBe(coins2);
+      },
+      { durationMs: 1000 },
+    );
   });
 
   test('公交公司：在办任务下班放回后刷新不复活，访客离场且名额释放可再次入职 @bus_company', async ({ page }, testInfo) => {

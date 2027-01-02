@@ -17,8 +17,7 @@
  *   - 或直接 plan 对象：{ "coverage", "level", "blocked": [], "tests": [{ "id", "files"? }] }
  */
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMainModuleEntry } from './entry-point.mjs';
 import { EXIT_CLI_ERROR, EXIT_OK, buildRequest, runCli } from './cli.mjs';
 import { FIXED_TOKENS, PATH_PATTERNS } from './domain.mjs';
 
@@ -310,7 +309,7 @@ export async function runSubmitPlan(argv = process.argv.slice(2), io = {}) {
   return runCliImpl(selection.cliArgv, cliIo);
 }
 
-const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+const invokedDirectly = isMainModuleEntry(import.meta.url);
 if (invokedDirectly) {
   runSubmitPlan(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },

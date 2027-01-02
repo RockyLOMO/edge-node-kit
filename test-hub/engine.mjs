@@ -1,15 +1,25 @@
-import { SchedulerLedger, TERMINAL_UNIT_STATES, normalizeProgress } from '../tools/testing/scheduler-ledger.mjs';
+import { SchedulerLedger, TERMINAL_UNIT_STATES, normalizeProgress, caseSummaryOf, detailMetaOf } from '../tools/testing/scheduler-ledger.mjs';
 import { managedPhaseTimeoutMs } from '../tools/testing/estimate.mjs';
 import { sha256Hex } from '../tools/testing/scheduler-policy.mjs';
 import { medianOf } from './shard-balance.mjs';
 import { recordCaseDurations } from './case-durations.mjs';
 import { computeMachineSlots, normalizeCpuBudget } from './cpu-budget.mjs';
 import { isFpsGpuUnit } from './gpu-perf.mjs';
+import { isCameraUnit, normalizeCameraInfo } from './camera.mjs';
+import { sanitizeSeedState, sanitizeSeedSyncResult } from './seed-sync.mjs';
+import { sanitizeCliConfigState } from './cli-config-sync.mjs';
 const end = new Set(TERMINAL_UNIT_STATES);
 const stale = {ok:false,code:'STALE_LEASE'};
 const isGameE2e = (unit) => (unit?.spec?.kind ?? unit?.kind) === 'game-e2e';
 const normalizedRepoPath = (value) => String(value ?? '').replace(/\\/g,'/');
 const isVisualUnit = (unit) => Boolean(unit?.spec?.visual ?? unit?.visual);
+// 动态视觉逐帧采样 / MediaRecorder 录像（visual 分片）与 FPS 帧率性能测量对同机 CPU 争用敏感：
+// 多实例机器若把 2–3 个此类分片压进同一 Job Object 共享 CPU 组，会互相抢占导致假超时、排班错过和帧率失真。
+// 摄像头测试独占物理机，避免两台浏览器同时抢同一颗物理摄像头导致 NotReadableError/绿屏。
+// 复用 scheduler-ledger / machineEligibility 既有 exclusive 契约（NO_CAPACITY 排队而非永久 blocked）：
+// 独占单元只在完全空闲（running+reserved 均为 0）的物理机启动，且独占期间其它单元不得并入。
+// 只写 ledger 单元顶层 exclusive 字段，不改 spec，TestAgent 收到的执行参数完全不变（无需升级 TestAgent）。
+export const isExclusiveMeasurementUnit = (unit) => isVisualUnit(unit) || isFpsGpuUnit(unit) || isCameraUnit(unit);
 // Multi-case visual shards can occupy all workers for tens of minutes. Preserve
 // inter-batch fairness and the default critical-path order within each class.
 const dispatchClass = unit => !isGameE2e(unit) ? 0 : isVisualUnit(unit) ? 2 : 1;
@@ -67,6 +77,7 @@ export class HubEngine {
     this.cpuBudgetOf=typeof cpuBudgetOf==='function'?cpuBudgetOf:()=>normalizeCpuBudget(null);
     this.extraLabelsOf=typeof extraLabelsOf==='function'?extraLabelsOf:()=>[];
     this.agentLabels=new Map();
+    this.latencySamples=new Map();
     this.lastExpandAt=new Map();
     this.idleSince=new Map();
     this.liveProgress=new Map();
@@ -91,12 +102,34 @@ export class HubEngine {
         const gk=snapshot?.gpu?.kind;
         if(gk!=='discrete')return weightedEstimate*(gk==='integrated'?2.5:3);
       }
+      // 摄像头 E2E：优先有物理摄像头且非 Session 0 隔离会话的机器，其次其它摄像头机器，无摄像头机器加惩罚但可兜底（绝不硬卡死）
+      if(isCameraUnit(unit)){
+        const tagged=this.labelsFor(view.machineId).includes('camera');
+        if(snapshot?.camera?.kind==='physical'||tagged){
+          if(snapshot?.camera?.kind!=='physical'||snapshot?.camera?.interactive!==false)return weightedEstimate;
+          return weightedEstimate*2.5;
+        }
+        return weightedEstimate*4;
+      }
       return weightedEstimate;
     }}).load({resumeGrants:true});
     for(const m of Object.values(this.ledger.state.machines)){
       if(m && Array.isArray(m.snapshot?.labels))this.agentLabels.set(m.machineId,[...m.snapshot.labels]);
     }
     this.refreshMedians();
+  }
+  // 物理机到 Hub 的心跳往返延迟：只保留最近 10 次采样求简单平均，供看板作粗略参考（不参与调度）
+  recordLatency(machineId, rawSample, reset=false){
+    if(reset)this.latencySamples.delete(machineId);
+    const sample=rawSample;
+    if(typeof rawSample==='number'&&Number.isFinite(rawSample)&&rawSample>=0&&rawSample<=30_000){
+      const samples=this.latencySamples.get(machineId)??[];
+      samples.push(Math.round(sample));
+      if(samples.length>10)samples.shift();
+      this.latencySamples.set(machineId,samples);
+      return Math.round(samples.reduce((a,b)=>a+b,0)/samples.length);
+    }
+    return null;
   }
   labelsFor(machineId){
     const agent=this.agentLabels.get(machineId)??[];
@@ -156,15 +189,16 @@ export class HubEngine {
       const policy=this.policyOf(m.machineId);
       return {...m,...policy,weight:policy.weight??5,...(this.coolingDown(m.machineId)?{available:false,freeSlots:0,reason:'prepare-backoff'}:{}),...(!policy.enabled?{available:false,freeSlots:0,reason:'disabled'}:{}),elevated:s?.elevated===true,visualShards:s?.visualShards===true,labels:s?.labels??[],cpuPercent:s?.machineCpuPercent,
         freeMemMb:s?.freeMemMb??null,totalMemMb:s?.totalMemMb??null,diskFreeBytes:s?.diskFreeBytes??null,diskTotalBytes:s?.diskTotalBytes??null,diskDrive:s?.diskDrive??null,
-        cpus:s?.cpus??null,cpuModel:s?.cpuModel??null,workDir:s?.workDir??null,gpu:s?.gpu??null,
-        targetSlots:s?.targetSlots??null,multiInstance:s?.multiInstance===true,online:m.snapshotAgeMs!==null && m.snapshotAgeMs<=this.ledger.policy.lease.dispatchStaleMs};
+        cpus:s?.cpus??null,cpuModel:s?.cpuModel??null,workDir:s?.workDir??null,gpu:s?.gpu??null,camera:s?.camera??null,agentVersion:s?.agentVersion??null,agentCleanup:s?.agentCleanup??null,seedState:s?.seedState??null,seedSyncResult:s?.seedSyncResult??null,cliConfigState:s?.cliConfigState??null,
+        targetSlots:s?.targetSlots??null,multiInstance:s?.multiInstance===true,latencyMs:s?.latencyMs??null,online:m.snapshotAgeMs!==null && m.snapshotAgeMs<=this.ledger.policy.lease.dispatchStaleMs};
     });
   }
   list(){return Object.keys(this.ledger.state.requests).map(id=>this.summary(id))}
   submit({id,repo,items,afterJob}){
     if(afterJob && (afterJob===id||!this.ledger.state.requests[afterJob])) throw Error('Unknown predecessor');
     const units=items.map((spec,i)=>({unitId:sha256Hex(id+'-'+i),requestId:id,standardSeconds:spec.seconds,
-      phaseId:spec.kind,kind:spec.kind,files:spec.files??[spec.file],spec}));
+      phaseId:spec.kind,kind:spec.kind,files:spec.files??[spec.file],spec,
+      ...(isExclusiveMeasurementUnit({spec})?{exclusive:true}:{})}));
     this.ledger.submitRequest({request:{requestId:id,repo,runId:id,afterJob},units});
     return this.summary(id);
   }
@@ -225,7 +259,7 @@ export class HubEngine {
       units.push({...spec,...(visual?{visual:{index:visual.index,count:visual.count}}:{}),prepareMs,executionMs,unitId:u.unitId,state:u.state,machineId,attempt:u.attempt,started:started||prepareMs!=null,
         ...(progress?{progress:{...progress}}:{}),
         error:result?.error??u.blockedReason??null,failureKind:u.spec.kind==='game-e2e'&&result?.code===130?'interrupted':result?.failureKind,durationMs:result?.durationMs,
-        startedAt:timeBounds.startedAt,finishedAt:timeBounds.finishedAt});
+        startedAt:timeBounds.startedAt,finishedAt:timeBounds.finishedAt,...(result?.caseSummary?{caseSummary:result.caseSummary}:{}),...(result?.detail?{detail:result.detail}:{})});
     }
     const online=nodes.filter(n=>n.online&&n.enabled);
     if(!paused&&!done&&!online.length&&now-request.submittedAt>10000)alerts.push({code:'NO_CLIENTS'});
@@ -249,12 +283,16 @@ export class HubEngine {
     if(op==='health'){
       const {cpuPercent,busy}=body;
       if(!Number.isFinite(cpuPercent)||cpuPercent<0||cpuPercent>100||typeof busy!=='boolean')return {ok:false};
-      if(!m?.ready||m.sessionId!==sessionId)m=l.machineReady({machineId,sessionId,hostInfo:{selfStop:true,retainGrantOnRestart:true}});
+      const newSession=!m?.ready||m.sessionId!==sessionId;
+      if(newSession)m=l.machineReady({machineId,sessionId,hostInfo:{selfStop:true,retainGrantOnRestart:true}});
+      const latencyAvg=this.recordLatency(machineId,body.latencyMs,newSession)
+        ??(!newSession&&Number.isFinite(m?.snapshot?.latencyMs)?m.snapshot.latencyMs:null);
       if(Array.isArray(body.labels)){
         const filtered=body.labels.filter(l=>typeof l==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/.test(l)).slice(0,32);
         this.agentLabels.set(machineId,filtered);
       }
       const labels=this.labelsFor(machineId);
+      const camInfo=normalizeCameraInfo(body.camera);
       const slots=computeMachineSlots({
         labels,budget:this.cpuBudgetOf(machineId),cpuPercent,
         freeMemMb:Number.isFinite(body.freeMemMb)?body.freeMemMb:null,
@@ -264,8 +302,12 @@ export class HubEngine {
       });
       if(slots.shouldRecordExpand===true)this.lastExpandAt.set(machineId,this.now());
       const freeSlots=slots.multiInstance?slots.freeSlots:(!busy&&!this.coolingDown(machineId)&&cpuPercent<l.policy.cpu.targetPercent&&!m.running.length&&!m.reserved.length?1:0);
+      const seedStateClean=sanitizeSeedState(body.seedState);
+      const seedResultClean=sanitizeSeedSyncResult(body.seedSyncResult);
+      const cliConfigClean=sanitizeCliConfigState(body.cliConfig);
       return l.machineSnapshot({machineId,sessionId,snapshot:{seq:(m.snapshotSeq??0)+1,machineCpuPercent:cpuPercent,elevated:body.elevated===true,visualShards:body.visualShards===true,
         labels,freeSlots,targetSlots:slots.multiInstance?slots.targetSlots:1,multiInstance:slots.multiInstance===true,
+        ...(Number.isFinite(latencyAvg)?{latencyMs:latencyAvg}:{}),
         ...(Number.isFinite(body.freeMemMb)&&body.freeMemMb>=0?{freeMemMb:body.freeMemMb}:{}) ,
         ...(Number.isFinite(body.totalMemMb)&&body.totalMemMb>=0?{totalMemMb:body.totalMemMb}:{}) ,
         ...(Number.isFinite(body.diskFreeBytes)&&body.diskFreeBytes>=0?{diskFreeBytes:body.diskFreeBytes}:{}) ,
@@ -277,6 +319,12 @@ export class HubEngine {
         ...(body.gpu&&typeof body.gpu==='object'&&!Array.isArray(body.gpu)&&typeof body.gpu.model==='string'&&body.gpu.model.trim().length>0
           ?{gpu:{model:body.gpu.model.replace(/[\x00-\x1f\x7f]/g,'').replace(/\s+/g,' ').trim().slice(0,160),kind:['discrete','integrated','virtual','unknown'].includes(body.gpu.kind)?body.gpu.kind:'unknown'}}
           :{}),
+        ...(camInfo?{camera:camInfo}:{}),
+        ...(typeof body.agentVersion==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body.agentVersion)?{agentVersion:body.agentVersion}:{}),
+        ...(body.dataCleanup&&typeof body.dataCleanup==='object'&&!Array.isArray(body.dataCleanup)&&typeof body.dataCleanup.at==='string'?{agentCleanup:{at:body.dataCleanup.at.slice(0,40),removedCount:Number.isInteger(body.dataCleanup.removedCount)?Math.max(0,Math.min(1000000,body.dataCleanup.removedCount)):0,errors:Number.isInteger(body.dataCleanup.errors)?Math.max(0,Math.min(1000000,body.dataCleanup.errors)):0}}:m?.snapshot?.agentCleanup?{agentCleanup:m.snapshot.agentCleanup}:{}),
+        ...(seedStateClean?{seedState:seedStateClean}:(m?.snapshot?.seedState?{seedState:m.snapshot.seedState}:{})),
+        ...(seedResultClean?{seedSyncResult:seedResultClean}:(m?.snapshot?.seedSyncResult?{seedSyncResult:m.snapshot.seedSyncResult}:{})),
+        ...(cliConfigClean?{cliConfigState:cliConfigClean}:(m?.snapshot?.cliConfigState?{cliConfigState:m.snapshot.cliConfigState}:{})),
       }});
     }
     if(!m?.ready||m.sessionId!==sessionId)return stale;
@@ -338,8 +386,10 @@ export class HubEngine {
     const failureKind=infra?'infra':product?'product':code===0?null:code===2?'infra':'product';
     const progress=r.progress===undefined?null:normalizeProgress(r.progress);
     const startedAt=u.grant.startedAtMs??u.grant.startedAt??u.grant.grantedAtMs;
+    const csMeta=caseSummaryOf(r.caseSummary),dtMeta=detailMetaOf(r.detail),unexp=Number.isSafeInteger(r.unexpectedSkips)&&r.unexpectedSkips>=0&&r.unexpectedSkips<=1000000?r.unexpectedSkips:null;
     const result={code,durationMs:r.durationMs,prepareMs:u.grant.pid?Math.min(r.durationMs,Math.max(0,startedAt-u.grant.grantedAtMs)):null,startedAt:Number.isFinite(startedAt)?startedAt:null,finishedAt:this.now(),error:typeof r.error==='string'?r.error.slice(0,4000):null,
       failureKind,...(progress?{progress}:{}) ,
+      ...(csMeta?{caseSummary:csMeta}:{}) , ...(dtMeta?{detail:dtMeta}:{}) , ...(unexp!==null?{unexpectedSkips:unexp}:{}) ,
       ...(typeof r.outputTail==='string'&&r.outputTail?{outputTail:r.outputTail.slice(-12000)}:{})};
     const prepareFailed=infra&&!u.grant.pid;
     const out=await l.completeUnit({...args,result});

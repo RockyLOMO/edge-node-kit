@@ -6,18 +6,24 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { discard } from '../../testing/tests/support/discard.mjs';
 
-// 46 号 T33：灰度只由 preview 触发，正式只由 main 触发，旧的 bugfix 不再能触发部署。
+// 部署触发契约：正式只由 main 推送（忽略纯文档路径）或手动触发并只部署 main；
+// dev 自 2026-12-30 起废弃专属分支，只允许 workflow_dispatch 指定非 main 的 target_branch。
+// 公网核对域名自 2027-01-01 起统一为 https://star.example.invalid/ 与 https://star-dev.example.invalid/（旧 star*.example.invalid:666 已停用）。
 // 两份工作流文件只用了最基础的写法，这里配一个只认缩进的小读取器，不引入 YAML 依赖。
 
 const workflows = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url));
 const ignored = ['docs/**', 'AGENTS.md', 'tools/testing/regressions/**'];
 const grey = {
-  file: 'deploy-game-dev.yml', branch: 'preview', group: 'xiaowang-anzhi-development',
-  base: 'https://ci-dev.example.invalid:666/', env: { ANZHI_ROOT: 'D:/xiaowang-dev', ANZHI_PORT: '4181', ANZHI_TASK: 'xiaowang-dev' },
+  file: 'deploy-game-dev.yml', kind: 'dev', group: 'xiaowang-anzhi-development',
+  base: 'https://star-dev.example.invalid/', origin: 'https://star-dev.example.invalid',
+  healthVerifyName: 'Verify public health and deployed version',
+  env: { ANZHI_ROOT: 'D:/xiaowang-dev', ANZHI_PORT: '4181', ANZHI_TASK: 'xiaowang-dev' },
 };
 const production = {
-  file: 'deploy-game.yml', branch: 'main', group: 'xiaowang-anzhi-production',
-  base: 'https://ci.example.invalid:666/', env: {},
+  file: 'deploy-game.yml', kind: 'production', branch: 'main', group: 'xiaowang-anzhi-production',
+  base: 'https://star.example.invalid/', origin: 'https://star.example.invalid',
+  healthVerifyName: 'Verify the public HTTPS release',
+  env: {},
 };
 
 const isItem = body => /^-(\s|$)/.test(body);
@@ -113,34 +119,49 @@ function readWorkflow(text) {
 const list = items => (items == null || items === '' ? [] : Array.isArray(items) ? items : [items]);
 const loadWorkflow = async path => readWorkflow(await readFile(path, 'utf8'));
 
-/** 对照 T33 核对一份部署工作流，返回问题清单；空数组表示符合。 */
+/** 核对一份部署工作流，返回问题清单；空数组表示符合。 */
 function deploymentProblems(workflow, expected) {
   const problems = [];
-  const push = workflow.on?.push ?? {};
   const deploy = workflow.jobs?.deploy ?? {};
-  const branches = list(push.branches);
-  if (branches.length !== 1 || branches[0] !== expected.branch) {
-    problems.push(`push 的触发分支应只有 ${expected.branch}，现在是 ${branches.join('、') || '没有'}`);
-  }
+  const steps = list(deploy.steps);
   const guard = String(deploy.if ?? '');
-  const named = [...guard.matchAll(/refs\/heads[^\s'")]+/g)].map(match => match[0]);
-  if (named.length !== 1 || named[0] !== `refs/heads/${expected.branch}`) {
-    problems.push(`deploy 的 if 应只判断 refs/heads/${expected.branch}，现在是 ${guard || '没有'}`);
-  }
-  for (const path of ignored) {
-    if (!list(push['paths-ignore']).includes(path)) problems.push(`paths-ignore 缺 ${path}`);
+  if (expected.kind === 'production') {
+    const push = workflow.on?.push ?? {};
+    const branches = list(push.branches);
+    if (branches.length !== 1 || branches[0] !== expected.branch) {
+      problems.push(`push 的触发分支应只有 ${expected.branch}，现在是 ${branches.join('、') || '没有'}`);
+    }
+    const named = [...guard.matchAll(/refs\/heads[^\s'")]+/g)].map(match => match[0]);
+    if (named.length !== 1 || named[0] !== `refs/heads/${expected.branch}`) {
+      problems.push(`deploy 的 if 应只判断 refs/heads/${expected.branch}，现在是 ${guard || '没有'}`);
+    }
+    for (const path of ignored) {
+      if (!list(push['paths-ignore']).includes(path)) problems.push(`paths-ignore 缺 ${path}`);
+    }
+  } else {
+    if (workflow.on?.push !== undefined) problems.push('dev 工作流不应配置 push 触发（只允许 workflow_dispatch）');
+    if (!guard.includes("inputs.target_branch != 'main'")) {
+      problems.push(`dev 的 if 应禁止 target_branch 为 main，现在是 ${guard || '没有'}`);
+    }
   }
   if (workflow.concurrency?.group !== expected.group) {
     problems.push(`并发组应是 ${expected.group}，现在是 ${workflow.concurrency?.group ?? '没有'}`);
   }
-  const steps = list(deploy.steps);
-  const upload = steps.find(step => step?.env);
-  if (upload?.env.ANZHI_DEPLOY !== '${{ secrets.ANZHI_DEPLOY }}') problems.push('上传那一步应读取 secrets.ANZHI_DEPLOY');
+  // 首个带 env 的步骤在 dev 里是 Validate target branch，必须按步骤名找上传步骤
+  const upload = steps.find(step => /activate on AnZhi/.test(String(step?.name)));
+  if (upload?.env?.ANZHI_DEPLOY !== '${{ secrets.ANZHI_DEPLOY }}') problems.push('上传那一步应读取 secrets.ANZHI_DEPLOY');
   for (const [key, wanted] of Object.entries(expected.env)) {
-    if (upload?.env[key] !== wanted) problems.push(`灰度上传的 ${key} 应是 ${wanted}，现在是 ${upload?.env[key] ?? '没有'}`);
+    if (upload?.env?.[key] !== wanted) problems.push(`dev 上传的 ${key} 应是 ${wanted}，现在是 ${upload?.env?.[key] ?? '没有'}`);
   }
-  const verify = steps.find(step => /Verify the public HTTPS release/.test(String(step?.name)));
-  if (!verify?.run?.includes(`base=${expected.base}`)) problems.push(`线上核对应请求 ${expected.base}`);
+  const healthVerify = steps.find(step => step?.name === expected.healthVerifyName);
+  if (!healthVerify?.run?.includes(`base=${expected.base}`)) {
+    problems.push(`线上核对 ${expected.healthVerifyName} 应请求 base=${expected.base}`);
+  }
+  const verifyText = steps
+    .filter(step => String(step?.name ?? '').startsWith('Verify '))
+    .map(step => String(step?.run ?? ''))
+    .join('\n');
+  if (!verifyText.includes(`Origin: ${expected.origin}`)) problems.push(`公网冒烟 Origin 头应使用 ${expected.origin}`);
   return problems;
 }
 
@@ -148,6 +169,20 @@ function deploymentProblems(workflow, expected) {
 function replaceOnce(text, from, to) {
   assert.equal(text.split(from).length, 2, `副本里应恰好出现一次：${from}`);
   return text.replace(from, () => to);
+}
+
+/** 只替换指定 `- name: <stepName>` 步骤体内的 from（步骤体内 from 恰好出现一次） */
+function replaceInStep(text, stepName, from, to) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const marker = `${eol}      - name: ${stepName}${eol}`;
+  const start = text.indexOf(marker);
+  assert.notEqual(start, -1, `找不到步骤：${stepName}`);
+  const bodyStart = start + marker.length;
+  const nextIdx = text.indexOf(`${eol}      - `, bodyStart);
+  const end = nextIdx === -1 ? text.length : nextIdx;
+  const segment = text.slice(bodyStart, end);
+  assert.equal(segment.split(from).length, 2, `步骤 ${stepName} 内应恰好出现一次：${from}`);
+  return text.slice(0, bodyStart) + segment.replace(from, () => to) + text.slice(end);
 }
 
 /** 临时目录：系统临时目录下的 ai/20261211/plan46-workflow-triggers/run-*，用完删掉 */
@@ -170,33 +205,36 @@ async function rejects(t, name, text, expected, mutations) {
   }
 }
 
-test('T33 灰度工作流只由 preview 触发、正式工作流只由 main 触发，换分支不动各自的部署环境', async () => {
+test('正式工作流只部署 main，dev 工作流只手动部署非 main 分支，两套公网核对都用新 example.invalid 域名', async () => {
+  const dev = await readFile(join(workflows, grey.file), 'utf8');
+  const main = await readFile(join(workflows, production.file), 'utf8');
   assert.deepEqual(deploymentProblems(await loadWorkflow(join(workflows, grey.file)), grey), []);
   assert.deepEqual(deploymentProblems(await loadWorkflow(join(workflows, production.file)), production), []);
+  assert.ok(!main.includes('ci.example.invalid'), '正式工作流不应再引用旧 ci.example.invalid 域名');
+  assert.ok(!dev.includes('ci-dev.example.invalid'), 'dev 工作流不应再引用旧 ci-dev.example.invalid 域名');
 });
 
-test('T33 检查能发现被重新引入的 bugfix 触发（改的是副本，不是真实文件）', async t => {
+test('检查能发现被改回的自动触发或放行 main 的守卫（改的是副本，不是真实文件）', async t => {
   const dev = await readFile(join(workflows, grey.file), 'utf8');
   const eol = dev.includes('\r\n') ? '\r\n' : '\n';
   const main = await readFile(join(workflows, production.file), 'utf8');
   const guard = branch => `github.ref == 'refs/heads/${branch}'`;
   await rejects(t, grey.file, dev, grey, [
-    ['触发分支改回 bugfix', text => replaceOnce(text, 'branches: [preview]', 'branches: [bugfix]'), /bugfix/],
-    ['触发分支加上 bugfix', text => replaceOnce(text, 'branches: [preview]', 'branches: [preview, bugfix]'), /触发分支.*bugfix/],
-    ['触发分支改成列表写法并夹带 bugfix', text => replaceOnce(text, 'branches: [preview]', `branches:${eol}      - preview${eol}      - 'bugfix'`), /触发分支.*bugfix/],
-    ['守卫改回 bugfix', text => replaceOnce(text, guard('preview'), guard('bugfix')), /if .*bugfix/],
-    ['守卫放行 bugfix', text => replaceOnce(text, guard('preview'), `${guard('preview')} || ${guard('bugfix')}`), /if .*bugfix/],
-    ['去掉守卫', text => replaceOnce(text, `    if: ${guard('preview')}${eol}`, ''), /if .*没有/],
+    ['dev 增加 push main 自动触发', text => replaceOnce(text, `on:${eol}  workflow_dispatch:`, `on:${eol}  push:${eol}    branches: [main]${eol}  workflow_dispatch:`), /不应配置 push 触发/],
+    ['dev 增加 push 任意分支触发', text => replaceOnce(text, `on:${eol}  workflow_dispatch:`, `on:${eol}  push:${eol}    branches: ['**']${eol}  workflow_dispatch:`), /不应配置 push 触发/],
+    ['dev 守卫去掉禁止 main', text => replaceOnce(text, "inputs.target_branch != 'main'", "inputs.target_branch != 'never'"), /禁止 target_branch 为 main/],
+    ['dev 守卫整行删掉', text => replaceOnce(text, `    if: github.event_name == 'workflow_dispatch' && inputs.target_branch != 'main'${eol}`, ''), /禁止 target_branch 为 main.*没有/],
   ]);
   await rejects(t, production.file, main, production, [
-    ['触发分支加上 bugfix', text => replaceOnce(text, 'branches: [main]', 'branches: [main, bugfix]'), /触发分支.*bugfix/],
-    ['守卫放行 bugfix', text => replaceOnce(text, guard('main'), `${guard('main')} || ${guard('bugfix')}`), /if .*bugfix/],
-    ['触发分支改成 preview', text => replaceOnce(text, 'branches: [main]', 'branches: [preview]'), /触发分支应只有 main.*preview/],
-    ['守卫改成 preview', text => replaceOnce(text, guard('main'), guard('preview')), /if 应只判断 refs\/heads\/main.*preview/],
+    ['正式触发分支加上 preview', text => replaceOnce(text, 'branches: [main]', 'branches: [main, preview]'), /触发分支.*preview/],
+    ['正式触发分支改成 preview', text => replaceOnce(text, 'branches: [main]', 'branches: [preview]'), /触发分支应只有 main.*preview/],
+    ['正式守卫放行 preview', text => replaceOnce(text, guard('main'), `${guard('main')} || ${guard('preview')}`), /if 应只判断/],
+    ['正式守卫改成 preview', text => replaceOnce(text, guard('main'), guard('preview')), /if 应只判断/],
+    ['正式去掉守卫', text => replaceOnce(text, `    if: ${guard('main')}${eol}`, ''), /if .*没有/],
   ]);
 });
 
-test('T33 检查能发现被改掉的忽略清单、并发组和灰度环境的目录、端口、任务名、Secret 与线上核对', async t => {
+test('检查能发现被改掉的忽略清单、并发组、dev 目录端口任务名、Secret 与线上核对域名和 Origin', async t => {
   const dev = await readFile(join(workflows, grey.file), 'utf8');
   const main = await readFile(join(workflows, production.file), 'utf8');
   // `AGENTS.md` 在工作流里不带引号，另外两项带引号，两种写法都认；恰好一条才删
@@ -207,20 +245,21 @@ test('T33 检查能发现被改掉的忽略清单、并发组和灰度环境的�
   };
   for (const [expected, text, other] of [[grey, dev, production], [production, main, grey]]) {
     const mutations = [
-      ...ignored.map(entry => [
-        `paths-ignore 去掉 ${entry}`,
-        without(entry),
-        new RegExp(`paths-ignore 缺 ${entry.replaceAll('*', '\\*')}`),
-      ]),
       ['并发组换成另一套的', source => replaceOnce(source, expected.group, other.group), /并发组/],
-      ['线上核对换成另一套入口', source => replaceOnce(source, `base=${expected.base}`, `base=${other.base}`), /线上核对/],
+      ['Secret 换成别的名字', source => replaceOnce(source, '${{ secrets.ANZHI_DEPLOY }}', '${{ secrets.OTHER_SECRET }}'), /secrets\.ANZHI_DEPLOY/],
+      ['线上核对 base 换成另一套入口', source => replaceInStep(source, expected.healthVerifyName, `base=${expected.base}`, `base=${other.base}`), /线上核对/],
+      ['线上核对 base 换回旧 example.invalid 域名', source => replaceInStep(source, expected.healthVerifyName, `base=${expected.base}`, 'base=https://ci.example.invalid:666/'), /线上核对/],
+      ['冒烟 Origin 换成另一套入口', source => replaceOnce(source, `Origin: ${expected.origin}`, `Origin: ${other.origin}`), /Origin 头/],
     ];
-    if (expected === grey) {
+    if (expected.kind === 'production') {
+      for (const entry of ignored) {
+        mutations.push([`paths-ignore 去掉 ${entry}`, without(entry), new RegExp(`paths-ignore 缺 ${entry.replaceAll('*', '\\*')}`)]);
+      }
+    } else {
       mutations.push(
-        ['灰度目录换成正式的', source => replaceOnce(source, 'ANZHI_ROOT: D:/xiaowang-dev', 'ANZHI_ROOT: D:/xiaowang'), /ANZHI_ROOT/],
-        ['灰度端口换成正式的', source => replaceOnce(source, 'ANZHI_PORT: "4181"', 'ANZHI_PORT: "4180"'), /ANZHI_PORT/],
-        ['灰度任务名换成正式的', source => replaceOnce(source, 'ANZHI_TASK: xiaowang-dev', 'ANZHI_TASK: xiaowang-game'), /ANZHI_TASK/],
-        ['Secret 换成别的名字', source => replaceOnce(source, '${{ secrets.ANZHI_DEPLOY }}', '${{ secrets.OTHER }}'), /secrets\.ANZHI_DEPLOY/],
+        ['dev 目录换成正式的', source => replaceOnce(source, 'ANZHI_ROOT: D:/xiaowang-dev', 'ANZHI_ROOT: D:/xiaowang'), /ANZHI_ROOT/],
+        ['dev 端口换成正式的', source => replaceOnce(source, 'ANZHI_PORT: "4181"', 'ANZHI_PORT: "4180"'), /ANZHI_PORT/],
+        ['dev 任务名换成正式的', source => replaceOnce(source, 'ANZHI_TASK: xiaowang-dev', 'ANZHI_TASK: xiaowang-game'), /ANZHI_TASK/],
       );
     }
     await rejects(t, expected.file, text, expected, mutations);

@@ -2,7 +2,9 @@ import { expect, goHomeZone, outfitOf, readSave, saveUntil, test } from '../help
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import { openScene, whenSettled } from '../domains/fixture';
 import { openLab } from '../domains/dynamicVisual';
-import { GAIT_SPECS } from '../../../src/core/scene/movement/gait';
+import { resolvedHumanSpec } from '../../../src/core/scene/movement/actorMotion';
+import { DEFAULT_HUMAN_RUN_SCALE } from '../../../src/core/scene/movement/biomechanics';
+import { WORLD_HUMAN_FRAME } from '../../../src/core/scene/actor/indoorActorProfile';
 import { ACTOR_JOG_SPEED } from '../../../src/core/scene/navigation/spatialAnchors';
 import { EMPTY_SLOT_IDS } from '../../../../shared/actor/clothing';
 
@@ -14,13 +16,17 @@ test('Motion Lab 小跑四向使用真实步长、速度与腾空相位 @motion-
   await bridge.setPlaying(false);
   for (const facing of ['right', 'down', 'left', 'up'] as const) {
     await bridge.setView({ facing, zoom: 3, focus: '全身', overlay: '关闭' });
-    for (const phase of [0, GAIT_SPECS.run.bobPeak]) {
+    const horizontal = facing === 'left' || facing === 'right';
+    const factor = horizontal ? DEFAULT_HUMAN_RUN_SCALE.x : DEFAULT_HUMAN_RUN_SCALE.y;
+    const spec = resolvedHumanSpec('run', WORLD_HUMAN_FRAME.scale, factor);
+    const expectedSpeed = ACTOR_JOG_SPEED * factor;
+    for (const phase of [0, .42]) {
       await bridge.seek(phase);
       const tel = await page.evaluate(() => (window as unknown as {
         motionLab: { telemetry(): { speedU: number; cadenceHz: number; airborne: boolean } };
       }).motionLab.telemetry());
-      expect(tel.speedU).toBe(ACTOR_JOG_SPEED);
-      expect(tel.cadenceHz).toBeCloseTo(ACTOR_JOG_SPEED / GAIT_SPECS.run.stride, 3);
+      expect(tel.speedU).toBeCloseTo(expectedSpeed, 2);
+      expect(tel.cadenceHz).toBeCloseTo(expectedSpeed / spec.stride, 3);
       expect(tel.airborne).toBe(phase !== 0);
       await page.locator('.room-character').screenshot({ scale: 'css', path: info.outputPath(`run-${facing}-${phase}.png`) });
     }

@@ -1,13 +1,12 @@
 // Local dashboard. Credentials stay in the host process; settings writes forward only caller-supplied Bearer admin tokens.
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {isMainModuleEntry} from './entry-point.mjs';
 import {loadConfig} from './cli.mjs';
 import {withLoopbackNoProxy} from '../tools/playwright/no-proxy.mjs';
 
 export const assets=new Map([['/', ['dashboard.html','text/html']],['/dashboard.css',['dashboard.css','text/css']],['/dashboard.js',['dashboard.js','text/javascript']],['/client-error-core.mjs',['../shared/gm/client-error-core.mjs','text/javascript']]]);
-const WRITE_PATH_RE=/^\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels)|ga-config)$/;
+const WRITE_PATH_RE=/^\/v1\/(?:nodes\/[A-Za-z0-9._:-]{1,128}\/(?:remark|policy|labels|cli-config)|ga-config)$/;
 
 async function readBodyLimited(req,maxBytes=32768){
   const chunks=[];let size=0;
@@ -87,6 +86,11 @@ export function viewer({base,token}) {
         const payload=await pending;
         return res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(payload);
       }
+      if(path==='/healthz'){
+        const res2=await fetch(base+'/healthz',{redirect:'error',signal:AbortSignal.timeout(5000)});
+        const text=await res2.text();
+        return res.writeHead(res2.status,{'Content-Type':'application/json; charset=utf-8'}).end(text);
+      }
       if(!assets.has(path))return res.writeHead(404).end();
       const [file,mime]=assets.get(path);
       const bytes=readFileSync(new URL(file,import.meta.url));
@@ -95,7 +99,7 @@ export function viewer({base,token}) {
   });
   return app;
 }
-if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+if(isMainModuleEntry(import.meta.url)){
   withLoopbackNoProxy(process.env);
   const cfg=await loadConfig({env:{...process.env,TESTHUB_CONFIG:process.argv[2]}});
   viewer(cfg).listen(17472,'127.0.0.1');

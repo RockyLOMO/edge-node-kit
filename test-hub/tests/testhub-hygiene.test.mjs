@@ -26,7 +26,7 @@ test('cancel API and CLI revoke running grant so agent renew gets rejected and s
 
   const adminToken = key(), tokenA = key();
   const svc = await start({ dir: join(baseDir, 'server'), port: 0, adminToken, agents: { mA: tokenA }, repos: { repo: { path: srcDir, profile: 'node' } } });
-  t.after(async () => { await svc.close(); rmSync(baseDir, { recursive: true, force: true, maxRetries: 3 }); });
+  t.after(async () => { await svc.close(); rmSync(baseDir, { recursive: true, force: true, maxRetries: 25, retryDelay: 250 }); });
   const url = 'http://127.0.0.1:' + svc.server.address().port;
   const req = (path, auth, method = 'GET', body) => fetch(url + path, { method, headers: { ...(auth ? { authorization: auth } : {}), 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 

@@ -14,6 +14,7 @@ import { renderCurrencySVG } from '../../renderers/economy/currency';
 import { renderClockFaceSVG } from '../../renderers/clock/clockFace';
 import { renderFlowerSVG } from '../../renderers/home/flowers';
 import { h, mount, svgNode, type Child } from '../../ui/dom';
+import { SceneScope } from '../../ui/scope';
 
 const DENOMS = [...CURRENCY_DENOMS];
 
@@ -233,6 +234,7 @@ export class Cashier {
   private hintOpen = false;
   private usedHint = false;
   private finished = false;
+  private readonly scope = new SceneScope();
   private feedback: { kind: 'gentle' | 'success'; node: Child } | null = null;
   private readonly task: MathTask;
 
@@ -250,6 +252,11 @@ export class Cashier {
     // 钟面题按逻辑语音 id 点播（和茶会时间同一句、同一段音频）；其余题干按文本查片段
     if (task.hint.kind === 'time') this.game.speakActionSpeech(teaClockSpeechId('question', task.answer));
     else this.game.speakPrompt(this.instruction());
+  }
+
+  /** 销毁收银面板内部的受管定时器，防止 SceneScope 泄漏。 */
+  dispose(): void {
+    this.scope.dispose();
   }
 
   /** 43 号 H07：界面上的中英文标签统一走 bilingual（英文主、中文辅），顺序跟着家长的语言设置 */
@@ -401,7 +408,7 @@ export class Cashier {
       else if (this.mode === 'plates' && hint.kind === 'sub') this.game.speakAction(`${val} left.`);
       else if (this.mode === 'plates' || this.mode === 'flowers') this.game.speakAction('That is right!');
       else this.game.speakPrompt(`Well done! The answer is ${val}.`);
-      window.setTimeout(() => this.game.audio.fanfare(), 160);
+      this.scope.after(160, () => { if (this.el.isConnected) this.game.audio.fanfare(); });
       this.feedback = {
         kind: 'success',
         node:
@@ -410,7 +417,7 @@ export class Cashier {
               : this.label(`🎉 Correct! It is exactly ${this.task.answer} ${this.unitEn}!`, `🎉 答对啦！正好是 ${this.task.answer} ${this.unit}！`),
       };
       this.render();
-      window.setTimeout(() => this.cb.onDone(submission.outcome, submission.answer), 1100);
+      this.scope.after(1100, () => { if (this.el.isConnected) this.cb.onDone(submission.outcome, submission.answer); });
       return;
     }
     this.miss(val);

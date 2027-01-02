@@ -3,7 +3,7 @@
  *
  * - 相位只由走过的位移推进：脚印（步距 21 / 30 / 25）和腿脚画面读同一个相位，落脚与印一一对应；
  * - 支撑脚在世界里不动（不滑步）：从 rig 输出的 transform 反算脚底位置来核对，膝只向前弯；
- * - 正 / 背面在矢状面里解算后投影：左右位置不变，只有高度和伸缩；
+ * - 正 / 背面有界矢状面关节迈步：小横向交替偏移、膝踝随关节转动、投影骨长比有界；
  * - 手臂由对侧脚的轨迹驱动，跑步屈肘；减少动态效果只降画面幅度；
  * - 人物美术在站立姿态里输出稳定的 rig 节点（腿 / 脚 / 躯干 / 手臂），坐姿、洗澡没有。
  */
@@ -11,28 +11,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GAIT_BLEND_MS,
   GAIT_SPECS,
-  HUMAN_DIRECTIONAL_STRIDE,
   PROFILE_RUN_ARM_DAMPING,
   REDUCED_MOTION_GAIT_SCALE,
   armDriveOf,
   armPoseOf,
   armSpecForView,
   footCyclePhase,
-  footGrounded,
-  footOffset,
   footPitchOf,
   gaitViewOf,
-  hipDropOf,
   hipLiftOf,
-  legTransforms,
-  solveGaitFrame,
   torsoTransform,
   type ArmRigRest,
   type GaitKind,
-  type GaitView,
-  type LegRigRest,
 } from '../../../src/core/scene/movement/gait';
-import { advanceFootstepSampler, createFootstepSampler, footprintStride, gaitCyclePhase } from '../../../src/core/scene/movement/footsteps';
+import { HUMAN_GAIT3D_SPECS, LAB_GAIT_SCALE, humanGait3DToGaitFrame, reachableHumanStride, solveHumanGait3D, strideAnkleHeight, strideFootPhase } from '../../../src/core/scene/movement/humanGait3d';
+import { geometry, length3, mount, range } from './gaitGeometry';
+import { advanceFootstepSampler, createFootstepSampler, gaitCyclePhase } from '../../../src/core/scene/movement/footsteps';
+import { ActorMotionController, type MotionInput } from '../../../src/core/scene/movement/actorMotion';
+import { PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
 import { FootprintLayer } from '../../../src/ui/scene/movement/footprintLayer';
 import { HUMAN_BODY_PROFILES, renderCharacter4DirInner, renderCharacterSVG } from '../../../src/renderers/actor/character';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
@@ -49,47 +45,8 @@ const PX = 1 / 0.265;
 const close = (a: number, b: number, eps = 0.25) => expect(Math.abs(a - b)).toBeLessThan(eps);
 const f1 = (v: number): string => (Math.round(v * 20) / 20).toString();
 
-type Pt = { x: number; y: number };
-
-/** 解析 rig 输出的 transform 串（translate / rotate / scale），把静止坐标里的点变换到画布坐标 */
-function applyTransform(tf: string, p: Pt): Pt {
-  let x = p.x;
-  let y = p.y;
-  const ops = [...tf.matchAll(/(translate|rotate|scale)\(([^)]*)\)/g)].map((m) => ({ op: m[1], n: m[2].split(/\s+/).map(Number) }));
-  for (let i = ops.length - 1; i >= 0; i--) {
-    const { op, n } = ops[i];
-    if (op === 'translate') {
-      x += n[0];
-      y += n[1];
-    } else if (op === 'scale') {
-      x *= n[0];
-      y *= n[1];
-    } else {
-      const a = (n[0] * Math.PI) / 180;
-      const dx = x - n[1];
-      const dy = y - n[2];
-      x = n[1] + dx * Math.cos(a) - dy * Math.sin(a);
-      y = n[2] + dx * Math.sin(a) + dy * Math.cos(a);
-    }
-  }
-  return { x, y };
-}
-
-type LegOut = { thigh: string; shin: string; foot: string };
-
-/** 脚底（dx = 沿脚掌前后偏移：+12 脚尖、−10 脚跟）经过「脚掌 → 小腿」两层 transform 后的画布位置 */
-const soleAfter = (t: LegOut, rest: LegRigRest, dx = 0): Pt => applyTransform(t.shin, applyTransform(t.foot, { x: rest.soleX + dx, y: rest.soleY }));
-
-/** 侧面 b 脚（远侧）的静止几何：髋和正面一样在 (160, 300)，膝是 renderers/limbs.ts 侧面站立表里的旋转中心 */
-const SIDE_B: LegRigRest = { hipX: 160, hipY: 300, kneeX: 142, kneeY: 344, soleX: 136, soleY: 378 };
-/** 正面 a 脚（画布左）的静止几何 */
-const FRONT_A: LegRigRest = { hipX: 141, hipY: 300, kneeX: 141, kneeY: 339, soleX: 141, soleY: 378 };
-/** 侧面近侧手臂、正面画布左（a）手臂的静止值（肩、肘、腕） */
 const SIDE_ARM: ArmRigRest = { sx: 164, sy: 216, ex: 162.23, ey: 249.70, wx: 165.54, wy: 281.35, inward: 1 };
 const FRONT_ARM: ArmRigRest = { sx: 126, sy: 208, ex: 104.3, ey: 233.3, wx: 96, wy: 266, inward: 1 };
-
-const leg = (rest: LegRigRest, kind: GaitKind, phase: number, limb: 0 | 1, view: GaitView, w = 1, motionScale = 1): LegOut =>
-  legTransforms(rest, GAIT_SPECS[kind], footCyclePhase(GAIT_SPECS[kind], phase, limb), hipLiftOf(GAIT_SPECS[kind], phase), PX, view, w, motionScale);
 
 /** 效果层用到的最小假节点 */
 class StubNode {
@@ -119,47 +76,67 @@ afterEach(() => {
 });
 
 describe('49 M1 — 步态表与相位', () => {
-  it('走 25、跑 44、蹦跳 27：脚印步距跟着步态走，动物用各自物种的步距', () => {
-    expect(GAIT_SPECS.walk.stride).toBe(25);
-    expect(GAIT_SPECS.run.stride).toBe(44);
-    expect(GAIT_SPECS.skip.stride).toBe(27);
+  it('标准比例下纵向走 25、跑 46、蹦跳 24，宠物按物种和步态落印', () => {
+    const cycle = (kind: MotionInput['kind'], distance: number, gait?: GaitKind) => {
+      const c = new ActorMotionController();
+      const input: MotionInput = { key:kind, kind, gait, moving:true, visible:true, surface:'grass', x:0, y:0, humanScale:LAB_GAIT_SCALE };
+      const contacts: number[] = [];
+      c.advance(input, 0);
+      c.advance({ ...input, y:distance }, 400, { onContact: e => contacts.push(e.y) });
+      expect(c.state.cumulativePhase).toBeCloseTo(1, 9);
+      return contacts;
+    };
     for (const kind of ['human_bare', 'human_sock', 'human_shoe'] as const) {
-      expect(footprintStride(kind)).toBe(25);
-      expect(footprintStride(kind, 'walk')).toBe(25);
-      expect(footprintStride(kind, 'run')).toBe(44);
-      expect(footprintStride(kind, 'skip')).toBe(27);
+      for (const [gait, stride] of [[undefined, 25], ['walk', 25], ['run', 46], ['skip', 24]] as const) {
+        const contacts = cycle(kind, 2 * stride, gait);
+        expect(contacts).toHaveLength(2);
+        expect(contacts[1] - contacts[0]).toBeCloseTo(stride, 9);
+      }
     }
-    for (const kind of ['cat', 'dog', 'rabbit', 'duck'] as const) expect(footprintStride(kind, 'run')).toBe(footprintStride(kind));
+    for (const kind of ['cat', 'dog', 'rabbit', 'duck'] as const) {
+      for (const gait of ['walk', 'run'] as const) {
+        const profile = PET_FAMILIES_V2_PROFILES[kind][+(gait === 'run')];
+        expect(cycle(kind, profile.distance, gait)).toHaveLength(profile.feet.length);
+      }
+    }
   });
 
-  it('走 / 跑：b 脚在周期起点落地、a 脚在半个周期后落地；蹦跳落在周期的 0.375 / 0.875', () => {
-    expect(footCyclePhase(GAIT_SPECS.walk, 0, 1)).toBeCloseTo(0, 6);
-    expect(footCyclePhase(GAIT_SPECS.walk, 0.5, 0)).toBeCloseTo(0, 6);
-    expect(footCyclePhase(GAIT_SPECS.walk, 0.25, 1)).toBeCloseTo(0.25, 6);
-    expect(footCyclePhase(GAIT_SPECS.walk, 1.75, 0)).toBeCloseTo(0.25, 6);
-    expect(footCyclePhase(GAIT_SPECS.walk, 0.25, 0)).toBeCloseTo(0.75, 6);
+  it('走跑由解剖右脚在周期起点落地，转身只改变画布槽位；蹦跳落在周期的 0.375 / 0.875', () => {
+    for (const kind of ['walk', 'run'] as const) for (const facing of ['down', 'up', 'left', 'right'] as const) {
+      const spec = HUMAN_GAIT3D_SPECS[kind];
+      const right = facing === 'right' || facing === 'down' ? 0 : 1;
+      const left = right === 0 ? 1 : 0;
+      expect(strideFootPhase(spec, 0, facing, right)).toBeCloseTo(0, 6);
+      expect(strideFootPhase(spec, .5, facing, left)).toBeCloseTo(0, 6);
+      expect(strideFootPhase(spec, .25, facing, right)).toBeCloseTo(.25, 6);
+      expect(strideFootPhase(spec, 1.75, facing, left)).toBeCloseTo(.25, 6);
+      expect(strideFootPhase(spec, .25, facing, left)).toBeCloseTo(.75, 6);
+    }
     expect(footCyclePhase(GAIT_SPECS.skip, 0.375, 1)).toBeCloseTo(0, 6);
     expect(footCyclePhase(GAIT_SPECS.skip, 0.875, 0)).toBeCloseTo(0, 6);
   });
 
-  it('支撑脚相对髋匀速后移，摆动脚从髋后回到髋前并抬起', () => {
-    const spec = GAIT_SPECS.walk;
-    const dist = spec.stride * 2 * spec.stance;
-    close(footOffset(spec, 0).forward, dist / 2, 1e-9);
-    close(footOffset(spec, spec.stance - 1e-9).forward, -dist / 2, 1e-6);
-    // 支撑相线性：四等分点的间距相同
-    const q0 = footOffset(spec, 0.075).forward;
-    const q1 = footOffset(spec, 0.15).forward;
-    const q2 = footOffset(spec, 0.225).forward;
-    close(q0 - q1, q1 - q2, 1e-9);
-    expect(footOffset(spec, 0.1).lift).toBe(0);
-    // 摆动：中点最高、前后居中，两端接上支撑相
-    const mid = spec.stance + (1 - spec.stance) / 2;
-    expect(footOffset(spec, mid).lift).toBeCloseTo(spec.lift, 9);
-    close(footOffset(spec, mid).forward, 0, 1e-9);
-    close(footOffset(spec, spec.stance).forward, -dist / 2, 1e-6);
-    expect(footGrounded(spec, 0.1)).toBe(true);
-    expect(footGrounded(spec, 0.9)).toBe(false);
+  it('侧走支撑脚相对根匀速后移，抬脚后从髋后摆回髋前，两端连续', () => {
+    const spec = HUMAN_GAIT3D_SPECS.walk;
+    const foot = (phase: number) => solveHumanGait3D({
+      kind:'walk', facing:'right', phase, blend:1, pxPerUnit:1 / LAB_GAIT_SCALE, motionScale:1,
+    }).legs.right;
+    const strike = foot(0).sole3.w;
+    expect(strike).toBeGreaterThan(0);
+    for (const phase of [0, .075, .15, .225, spec.stance - 1e-6]) {
+      const leg = foot(phase);
+      expect(leg.grounded).toBe(true);
+      expect(leg.sole3.v).toBe(0);
+      expect((strike - leg.sole3.w) * LAB_GAIT_SCALE).toBeCloseTo(2 * phase * spec.stride, 8);
+    }
+    const back = foot(spec.stance);
+    expect(back.sole3.w).toBeLessThan(0);
+    expect(back.sole3.w).toBeCloseTo(foot(spec.stance - 1e-6).sole3.w, 3);
+    expect(foot(.72).sole3.v).toBeCloseTo(6, 6);
+    expect(foot(.9).sole3.w).toBeGreaterThan(0);
+    expect(foot(.9).grounded).toBe(false);
+    expect(foot(1 - 1e-6).sole3.w).toBeCloseTo(strike, 3);
+    expect(foot(1 - 1e-6).sole3.v).toBeCloseTo(0, 3);
   });
 
   it('髋部起伏：走 / 跑在落脚时最低、支撑中段最高；蹦跳先下蹲再腾空', () => {
@@ -197,15 +174,18 @@ describe('49 M1 — 步态表与相位', () => {
     }
   });
 
-  it('髋要沉多少：正面静止站姿腿是直的，迈步得先沉；侧面两脚分开、膝本来就弯，下沉较少', () => {
-    const front = hipDropOf(GAIT_SPECS.walk, 78, 78, PX);
-    const side = hipDropOf(GAIT_SPECS.walk, 82.05, 78, PX);
-    const span = GAIT_SPECS.walk.stride * GAIT_SPECS.walk.stance * PX;
-    close(Math.hypot(span,78-front),78-.35,.001);
-    close(Math.hypot(span,78-side),82.05-.35,.001);
-    expect(side).toBeLessThan(front);
-    // 步距越大沉得越多
-    expect(hipDropOf(GAIT_SPECS.run, 78, 78, PX)).toBeLessThan(front);
+  it('角色缩小时按支撑行程限制步幅，髋踝距离始终在两段骨骼可达范围内', () => {
+    for (const kind of ['walk', 'run'] as const) {
+      const spec = HUMAN_GAIT3D_SPECS[kind];
+      expect(reachableHumanStride(kind, spec, 1 / PX)).toBeLessThan(spec.stride);
+      expect(reachableHumanStride(kind, spec, LAB_GAIT_SCALE)).toBe(spec.stride);
+      for (const facing of ['down', 'right'] as const) for (let i = 0; i < 64; i++) {
+        const pose = solveHumanGait3D({ kind, facing, phase:i/64, blend:1, motionScale:1, pxPerUnit:PX });
+        for (const leg of Object.values(pose.legs)) {
+          expect(length3(leg.hip3, leg.ankle3!)).toBeLessThan(77);
+        }
+      }
+    }
   });
 
   it('朝向 → 视角', () => {
@@ -217,119 +197,134 @@ describe('49 M1 — 步态表与相位', () => {
 });
 
 describe('49 M1 — 两段式腿：支撑脚不滑步、膝向前弯', () => {
-  it('权重为 0 时不输出任何 transform（静止画面与原来一致）', () => {
-    expect(legTransforms(SIDE_B, GAIT_SPECS.walk, 0.2, 0, PX, 'side', 0)).toEqual({ thigh: '', shin: '', foot: '', pantHipX: SIDE_B.hipX, pantHipY: SIDE_B.hipY });
+  function sample(kind: GaitKind, phase: number, facing: 'right' | 'up' | 'down' = 'right', motionScale = 1, blend = 1, pxPerUnit = PX) {
+    const rest = facing === 'right' ? side : facing === 'up' ? back : front;
+    const pose = solveHumanGait3D({ kind, facing, phase, blend, pxPerUnit, motionScale }, rest);
+    const frame = humanGait3DToGaitFrame(pose, rest, facing);
+    return { ...pose, frame, rest };
+  }
+  const side = mount('right').rest, front = mount('down').rest, back = mount('up').rest;
+
+  it('权重归零后 SVG 关节回到各自静止骨点，躯干无位移', () => {
+    const { frame } = sample('walk', .2, 'right', 1, 0);
+    const { hip, knee, ankle } = geometry(side.a, frame.legs[0]);
+    expect(hip.x).toBeCloseTo(side.a.hipX, 3);
+    expect(knee.x).toBeCloseTo(side.a.kneeX, 3);
+    expect(ankle.x).toBeCloseTo(side.a.soleX, 3);
+    expect(frame.torso).toBe('');
     expect(torsoTransform(1.2, 10, 'side', 0)).toBe('');
   });
 
-  it('侧面走路：整个支撑相脚底都在地面上并相对髋匀速后移，腿够得着（不伸缩）', () => {
-    const spec = GAIT_SPECS.walk;
-    const xs: number[] = [];
-    for (const g of [0.3, 0.4, 0.5]) {
-      const t = leg(SIDE_B, 'walk', g * spec.stance, 1, 'side');
-      const sole = soleAfter(t, SIDE_B);
-      close(sole.y, SIDE_B.soleY, 0.12);
-      close(sole.x, SIDE_B.hipX + footOffset(spec, g * spec.stance).forward * PX, 0.12);
-      expect(t.shin).not.toContain('scale(');
-      expect(t.thigh).not.toContain('scale(');
-      xs.push(sole.x);
+  it('侧走支撑期足底贴地，踝相对根匀速后移，两段腿骨不伸缩', () => {
+    const spec = HUMAN_GAIT3D_SPECS.walk;
+    const stride = reachableHumanStride('walk', spec, 1 / PX);
+    for (let i = 0; i < 60; i++) {
+      const q = i / 100;
+      const { legs, frame } = sample('walk', q);
+      const leg = legs.right;
+      const { ankle } = geometry(side.a, frame.legs[0]);
+      expect(leg.grounded).toBe(true);
+      expect(leg.sole3.v).toBe(0);
+      const worldFoot = (ankle.x - side.a.hipX) / PX + 2 * stride * q;
+      expect(worldFoot).toBeCloseTo(2 * stride * spec.stance * spec.brake, 3);
+      expect(ankle.y + strideAnkleHeight(leg.footPitchDeg, true)).toBeCloseTo(side.a.soleY, 3);
+      close(length3(leg.hip3, leg.knee3), 39, .05);
+      close(length3(leg.knee3, leg.ankle3!), 38, .05);
     }
-    close(xs[0] - xs[1], xs[1] - xs[2], 0.15);
-    // 落地与蹬地的两个极端也够得着
-    for (const q of [0.02, 0.28]) expect(leg(SIDE_B, 'walk', q, 1, 'side').shin).not.toContain('scale(');
-    // 脚掌在支撑中段放平：脚尖和脚跟都和脚底一样高
-    const flat = leg(SIDE_B, 'walk', 0.4 * spec.stance, 1, 'side');
-    close(soleAfter(flat, SIDE_B, 12).y, SIDE_B.soleY, 0.1);
-    close(soleAfter(flat, SIDE_B, -10).y, SIDE_B.soleY, 0.1);
   });
 
-  it('侧面走路：蹬地时脚尖触地、脚跟抬起；摆动脚离地、摆动中点最高并回到髋下方', () => {
-    const spec = GAIT_SPECS.walk;
-    const mid = spec.stance + (1 - spec.stance) / 2;
-    const swing = leg(SIDE_B, 'walk', mid, 1, 'side');
-    const sole = soleAfter(swing, SIDE_B);
-    expect(SIDE_B.soleY - sole.y).toBeGreaterThan(spec.lift * PX * 0.8);
-    close(sole.x, SIDE_B.hipX, 0.3);
-    const toeOff = leg(SIDE_B, 'walk', spec.stance - 0.005, 1, 'side');
-    const toe = soleAfter(toeOff, SIDE_B, 12);
-    const heel = soleAfter(toeOff, SIDE_B, -10);
-    expect(heel.y).toBeLessThan(toe.y - 8);
-    expect(toe.y).toBeGreaterThan(SIDE_B.soleY - 3);
-    // 大腿绕髋转动，髋本身只随起伏上下移动
-    expect(swing.thigh.startsWith('translate(0 ')).toBe(true);
-    expect(swing.thigh).toContain('rotate(');
+  it('走路先脚跟落地、支撑中放平、蹬离时脚跟抬起，摆腿离地后回到髋下', () => {
+    const foot = (q: number) => sample('walk', q).legs.right;
+    expect(foot(0).footPitchDeg).toBeLessThan(0);
+    expect(foot(.25).footPitchDeg).toBeCloseTo(0, 6);
+    expect(foot(.59).footPitchDeg).toBeGreaterThan(30);
+    expect(foot(.59).sole3.v).toBe(0);
+    expect(foot(.75).sole3.v).toBeGreaterThan(foot(.9).sole3.v);
+    expect(foot(.75).sole3.v).toBeGreaterThan(5);
+    expect(Math.abs(foot(.8).ankle3!.w)).toBeLessThan(5);
   });
 
-  it('跑步有腾空：两次短腾空里两只脚都离地；支撑相仍贴地', () => {
-    for (const phase of [0.45, 0.95]) {
-      const a = soleAfter(leg(SIDE_B, 'run', phase, 0, 'side'), SIDE_B);
-      const b = soleAfter(leg(SIDE_B, 'run', phase, 1, 'side'), SIDE_B);
-      expect(SIDE_B.soleY - a.y).toBeGreaterThan(4);
-      expect(SIDE_B.soleY - b.y).toBeGreaterThan(4);
+  it('跑步每周期有两次双脚腾空，承重脚始终贴地', () => {
+    for (const phase of [.42, .92]) {
+      const pose = sample('run', phase);
+      expect(pose.airborne).toBe(true);
+      for (const leg of Object.values(pose.legs)) expect(leg.sole3.v).toBeGreaterThan(15);
     }
-    close(soleAfter(leg(SIDE_B, 'run', 0.08, 1, 'side'), SIDE_B).y, SIDE_B.soleY, 0.05);
+    expect(sample('run', .08).legs.right.sole3.v).toBe(0);
   });
 
-  it('蹦跳：蓄力时髋下沉、腾空时整个人离地、落地支撑时有一只脚在地上', () => {
-    const frame = (phase: number) => solveGaitFrame({ kind: 'skip', phase, blend: 1, facing: 'right', pxPerUnit: PX, motionScale: 1 }, { a: SIDE_B, b: SIDE_B });
-    const air = frame(0.22);
-    for (const t of air.legs) expect(SIDE_B.soleY - soleAfter(t, SIDE_B).y).toBeGreaterThan(GAIT_SPECS.skip.bob * PX * 0.8);
-    expect(air.hipRise).toBeGreaterThan(GAIT_SPECS.skip.bob * PX - 5);
-    expect(air.torso).toContain(`translate(0 ${f1(-air.hipRise)})`);
-    close(soleAfter(frame(0.4).legs[1], SIDE_B).y, SIDE_B.soleY, 0.05);
-    close(soleAfter(frame(0.9).legs[0], SIDE_B).y, SIDE_B.soleY, 0.05);
-    // 蓄力下蹲：髋比落地支撑时更低
-    expect(frame(0.0).hipRise).toBeLessThan(frame(0.4).hipRise - 1);
+  it('蹦跳蓄力时髋下沉、腾空时双脚离地、支撑时单足着地', () => {
+    const support = sample('skip', .485), air = sample('skip', .735);
+    expect(support.airborne).toBe(false);
+    expect(support.frame.hipRise).toBeLessThan(0);
+    expect(Object.values(support.legs).filter(leg => leg.grounded && leg.sole3.v === 0)).toHaveLength(1);
+    expect(air.airborne).toBe(true);
+    expect(air.frame.hipRise).toBeGreaterThan(10);
+    for (const leg of Object.values(air.legs)) expect(leg.sole3.v).toBeGreaterThan(5);
   });
 
-  it('正面 / 背面：脚的左右位置不变，支撑时贴地，摆动时抬起，前后摆动只表现为伸缩', () => {
-    const spec = GAIT_SPECS.walk;
-    const stance = leg(FRONT_A, 'walk', 0.4 * spec.stance, 1, 'front');
-    const sole = soleAfter(stance, FRONT_A);
-    close(sole.x, FRONT_A.soleX, 0.05);
-    close(sole.y, FRONT_A.soleY, 0.05);
-    const mid = spec.stance + (1 - spec.stance) / 2;
-    const swing = leg(FRONT_A, 'walk', 0.5 + mid, 0, 'front');
-    const swingSole = soleAfter(swing, FRONT_A);
-    close(swingSole.x, FRONT_A.soleX, 0.05);
-    expect(FRONT_A.soleY - swingSole.y).toBeGreaterThan(spec.lift * PX * 0.6);
-    // 抬起的脚：膝抬高、小腿缩短，而不是在画面里左右转
-    expect(swing.shin).toContain('scale(1 ');
-    expect(swing.shin).not.toContain('rotate(');
-    // 朝上走用背面几何，结论相同
-    close(soleAfter(leg(FRONT_A, 'walk', 0.5 + mid, 0, 'back'), FRONT_A).x, FRONT_A.soleX, 0.05);
+  it('正面与背面保持两条直行轨道，膝盖沿行进方向弯曲，踝和裤筒均跟随关节', () => {
+    for (const facing of ['up', 'down'] as const) {
+      const heights: number[] = [];
+      for (let i = 0; i < 64; i++) {
+        const { legs, frame, rest } = sample('walk', i / 64, facing);
+        for (const leg of Object.values(legs)) {
+          const { hip, knee, ankle, seamError } = geometry(leg.index ? rest.b : rest.a, frame.legs[leg.index]);
+          expect(range([hip.x, knee.x, ankle.x])).toBeLessThan(.1);
+          expect(seamError).toBeLessThan(.1);
+          expect(knee.y).toBeGreaterThan(hip.y);
+          expect(ankle.y).toBeGreaterThan(knee.y);
+          expect(leg.knee3.w).toBeGreaterThan((leg.hip3.w + leg.ankle3!.w) / 2);
+          if (leg.grounded) expect(leg.sole3.v).toBe(0);
+          else heights.push(leg.sole3.v);
+        }
+      }
+      expect(Math.max(...heights)).toBeGreaterThan(5);
+    }
   });
 
-  it('减少动态效果：摆幅变小，支撑脚照样贴地', () => {
-    const spec = GAIT_SPECS.walk;
-    const mid = spec.stance + (1 - spec.stance) / 2;
-    const full = SIDE_B.soleY - soleAfter(leg(SIDE_B, 'walk', mid, 1, 'side'), SIDE_B).y;
-    const reduced = SIDE_B.soleY - soleAfter(leg(SIDE_B, 'walk', mid, 1, 'side', 1, REDUCED_MOTION_GAIT_SCALE), SIDE_B).y;
-    expect(reduced).toBeLessThan(full);
-    expect(reduced).toBeGreaterThan(0);
-    close(soleAfter(leg(SIDE_B, 'walk', 0.4 * spec.stance, 1, 'side', 1, REDUCED_MOTION_GAIT_SCALE), SIDE_B).y, SIDE_B.soleY, 0.05);
+  it('减少动态效果只缩小抬脚幅度，支撑脚仍贴地', () => {
+    const reduced = sample('walk', .75, 'right', REDUCED_MOTION_GAIT_SCALE);
+    expect(reduced.legs.right.sole3.v).toBeCloseTo(sample('walk', .75).legs.right.sole3.v * REDUCED_MOTION_GAIT_SCALE, 6);
+    expect(sample('walk', .25, 'right', REDUCED_MOTION_GAIT_SCALE).legs.right.sole3.v).toBe(0);
   });
 
-  it('躯干：跑时前倾、走时几乎不倾；正面只起伏不旋转', () => {
-    expect(torsoTransform(2.6, GAIT_SPECS.run.lean, 'side', 1)).toContain(`rotate(${GAIT_SPECS.run.lean} 160 300)`);
-    expect(torsoTransform(2.6, GAIT_SPECS.run.lean, 'front', 1)).not.toContain('rotate');
-    expect(torsoTransform(0, GAIT_SPECS.run.lean, 'front', 1)).toBe('');
+  it('躯干侧跑前倾大于步行，正面不旋转，体型只改变单位换算', () => {
+    const run = sample('run', .12);
+    expect(run.torsoLeanDeg).toBeGreaterThan(sample('walk', .12).torsoLeanDeg);
+    expect(run.frame.torso).toContain('rotate(');
+    expect(sample('run', .12, 'down').frame.torso).not.toContain('rotate');
+    const scaled = sample('run', .12, 'right', 1, 1, PX / HUMAN_BODY_PROFILES.adult_man.heightScale);
+    expect(scaled.frame.view).toBe('side');
+    expect(scaled.torsoLeanDeg).toBe(run.torsoLeanDeg);
+    expect(sample('run', .12, 'down').frame.view).toBe('front');
   });
 
-  it('solveGaitFrame 一帧给出两条腿与躯干：跑步腾空时髋升高、支撑时下沉；体型预设只改变单位换算', () => {
-    const input = { kind: 'walk' as const, phase: 0.2, blend: 1, facing: 'right' as const, pxPerUnit: PX, motionScale: 1 };
-    const frame = solveGaitFrame(input, { a: SIDE_B, b: SIDE_B });
-    expect(frame.view).toBe('side');
-    expect(frame.legs).toHaveLength(2);
-    const scaled = solveGaitFrame({ ...input, pxPerUnit: PX / HUMAN_BODY_PROFILES.adult_man.heightScale }, { a: SIDE_B, b: SIDE_B });
-    expect(scaled.legs[1].shin).not.toBe(frame.legs[1].shin);
-    expect(solveGaitFrame({ ...input, facing: 'down' }, { a: SIDE_B, b: SIDE_B }).view).toBe('front');
-    const run = (phase: number) => solveGaitFrame({ ...input, kind: 'run', phase }, { a: FRONT_A, b: FRONT_A });
-    expect(run(0.44).hipRise).toBeGreaterThan(0);
-    expect(run(0.44).torso).toContain(`translate(0 ${f1(-run(0.44).hipRise)})`);
-    expect(run(0.1).hipRise).toBeLessThan(0);
-    // 支撑相：正面的腿不会绷直到把脚拽离地面
-    close(soleAfter(run(0.1).legs[1], FRONT_A).y, FRONT_A.soleY, 0.05);
+  it('投影跑步髋部随腾空抬高，双脚离地，膝前屈且不横撇', () => {
+    let flightPhases = 0, supportPhases = 0;
+    const hipRises: number[] = [];
+    for (let i = 0; i < 64; i++) {
+      const { frame, legs, airborne } = sample('run', i / 64, 'down');
+      hipRises.push(frame.hipRise);
+      if (Math.abs(frame.hipRise) >= .05) expect(frame.torso).toContain('translate(0 ' + f1(-frame.hipRise) + ')');
+      if (airborne) flightPhases++;
+      for (const leg of Object.values(legs)) {
+        close(length3(leg.hip3, leg.knee3), 39, .05);
+        close(length3(leg.knee3, leg.ankle3!), 38, .05);
+        expect(leg.hip.x).toBeCloseTo(leg.knee.x, 6);
+        expect(leg.ankle!.x).toBeCloseTo(leg.knee.x, 6);
+        expect(leg.knee3.w).toBeGreaterThan((leg.hip3.w + leg.ankle3!.w) / 2);
+        if (airborne) expect(leg.sole3.v).toBeGreaterThan(0);
+        if (leg.grounded) {
+          expect(leg.sole3.v).toBe(0);
+          supportPhases++;
+        }
+      }
+    }
+    expect(range(hipRises)).toBeGreaterThan(10);
+    expect(range(hipRises)).toBeLessThanOrEqual(13);
+    expect(flightPhases).toBeGreaterThan(12);
+    expect(supportPhases).toBeGreaterThan(30);
   });
 });
 
@@ -418,14 +413,14 @@ describe('49 M1 — 脚印与步态共用一个相位', () => {
     close(prints[1].rotDeg, 180, 1e-6);
   });
 
-  it('效果层给出每个 actor 的步态快照：起步 120 毫秒渐入、停步渐出、换步态相位不跳', () => {
+  it('效果层给出每个 actor 的步态快照：起步 128 毫秒渐入、停步渐出、换步态相位不跳', () => {
     vi.stubGlobal('document', { createElementNS: () => new StubNode() });
     const layer = new FootprintLayer(new StubNode() as unknown as Element);
     const input = { key: 'player', kind: 'human_shoe' as const, moving: true, visible: true, surface: 'paving' as const };
     expect(layer.gaitOf('player')).toBeNull();
     layer.track({ ...input, x: 0, y: 0 }, 0);
     expect(layer.gaitOf('player')!.blend).toBe(0);
-    // 16 毫秒一帧、每帧 2 个单位：从重新起步那一帧算起 120 毫秒（第 8 帧）权重到 1
+    // 16 毫秒一帧、每帧 2 个单位：从重新起步那一帧算起 GAIT_BLEND_MS（128ms，第 8 帧）权重到 1
     const gait = layer.gaitOf('player')!;
     let x = 0;
     let t = 0;
@@ -444,22 +439,19 @@ describe('49 M1 — 脚印与步态共用一个相位', () => {
     expect(t).toBe(128);
     expect(t).toBeGreaterThanOrEqual(GAIT_BLEND_MS);
     expect(layer.gaitOf('player')).toBe(gait);
-    // 66 号起人物水平移动用方向有效步距：走 26（周期 52）、跑 48（周期 96），相位从最近一次落脚起算（见 doc66Motion）。
-    // 走到 26：b 脚刚落地，相位 0，同时出现第一枚印
-    const walkCycle = 2 * HUMAN_DIRECTIONAL_STRIDE.walk.horizontal;
-    const runCycle = 2 * HUMAN_DIRECTIONAL_STRIDE.run.horizontal;
+    const walkCycle = 2 * reachableHumanStride('walk', HUMAN_GAIT3D_SPECS.walk, .265);
+    const runCycle = 2 * reachableHumanStride('run', HUMAN_GAIT3D_SPECS.run, .265) * 1.1;
     expect(layer.activeCount).toBe(0);
     while (x < walkCycle / 2) step();
-    expect(gait.phase).toBeCloseTo(0, 6);
+    expect(gait.phase).toBeCloseTo(x / walkCycle, 6);
     expect(layer.activeCount).toBe(1);
-    // 再走 8：相位 8/52
     while (x < 34) step();
-    expect(gait.phase).toBeCloseTo(8 / walkCycle, 9);
+    expect(gait.phase).toBeCloseTo(x / walkCycle, 9);
     // 换成跑：步距变了，已走的距离按比例换算，相位连续
     layer.track({ ...input, x: 36, y: 0, gait: 'run' }, t + 16);
     expect(gait.kind).toBe('run');
-    expect(gait.phase).toBeCloseTo(8 / walkCycle + 2 / runCycle, 9);
-    // 停下：权重在 120 毫秒内回到 0
+    expect(gait.phase).toBeCloseTo((x / walkCycle + 2 / runCycle) % 1, 9);
+    // 停下：权重在 GAIT_BLEND_MS（128ms）内回到 0
     for (let i = 1; i <= 8; i++) layer.track({ ...input, x: 36, y: 0, moving: false }, t + 16 + i * 16);
     expect(gait.blend).toBe(0);
     // 再起步：权重重新上升，脚印从当前位置重新累计
@@ -510,8 +502,11 @@ describe('49 M1 — 人物美术的 rig 节点契约', () => {
 
   it('裙装：大腿段补在裙摆下面（静止时被盖住），裸腿连接到踝心；脚在 rig-foot 里', () => {
     const down = inner.slice(inner.indexOf('dir-down'), inner.indexOf('dir-up'));
-    expect(down).toContain('<g class="rig-thigh" data-limb="a"><rect x="135" y="300" width="12" height="47" rx="6" fill="#FFE6D5"/></g>');
-    expect(down).toContain('<path class="rig-calf" data-offset="12.5" d="M141 339L141 365.5" stroke="#FFE6D5" stroke-width="12" stroke-linecap="round"/><g class="rig-foot" data-limb="a" data-foot="right">');
+    const thigh = down.slice(down.indexOf('<g class="rig-thigh" data-limb="a">'), down.indexOf('<g class="rig-shin" data-limb="a"'));
+    expect(thigh).toContain('<g class="rig-thigh" data-limb="a"><rect x="135" y="300" width="12" height="47" rx="6" fill="#FFE6D5"/><g data-leg-surface="thigh" transform="translate(141 339) rotate(0)">');
+    const shin = down.slice(down.indexOf('<g class="rig-shin" data-limb="a"'), down.indexOf('<g class="rig-thigh" data-limb="b">'));
+    expect(shin).toContain('<g class="rig-calf" data-offset="12.5"><path d="M141 339L141 365.5" stroke="#FFE6D5" stroke-width="12" stroke-linecap="round"/><g data-leg-surface="calf" transform="rotate(0 141 339)">');
+    expect(shin).toContain('</g></g><g class="rig-foot" data-limb="a" data-foot="right">');
   });
 
   it('衬衫露出大腿：原矩形在膝盖处分成上下两段并交叠', () => {

@@ -305,6 +305,31 @@ test('health display-only fields and diskDrive validation on nodes()', async (t)
   assert.equal(hub.nodes().find((n) => n.machineId === 'disp2').diskDrive, '/');
 });
 
+test('health latencyMs averages last 10 samples, ignores invalid values and resets per session', async (t) => {
+  const { make } = harness(t);
+  const hub = make();
+  const s1 = randomUUID();
+  const send = (body = {}) => hub.handle('lat', 'health', { sessionId: s1, cpuPercent: 10, busy: false, ...body });
+  const latencyOf = () => hub.nodes().find((n) => n.machineId === 'lat').latencyMs;
+
+  await send();
+  assert.equal(latencyOf(), null, 'no sample reported yet');
+  await send({ latencyMs: 20 });
+  assert.equal(latencyOf(), 20);
+  await send({ latencyMs: 40 });
+  assert.equal(latencyOf(), 30, 'simple average of reported samples');
+  await send({ latencyMs: -5 });
+  assert.equal(latencyOf(), 30, 'invalid sample keeps previous average');
+  await send({ latencyMs: 30001 });
+  assert.equal(latencyOf(), 30, 'out-of-range sample ignored');
+  for (let i = 0; i < 12; i += 1) await send({ latencyMs: 100 });
+  assert.equal(latencyOf(), 100, 'sliding window of last 10 samples');
+
+  const s2 = randomUUID();
+  await hub.handle('lat', 'health', { sessionId: s2, cpuPercent: 10, busy: false });
+  assert.equal(latencyOf(), null, 'new session clears previous latency average');
+});
+
 test('estimateOf skips CPU discount on multi-instance machines', async (t) => {
   const { make } = harness(t, { cpuBudgetOf: () => budget() });
   const hub = make();
@@ -385,4 +410,119 @@ test('summary DISPATCH_DELAY accounts for freeSlots even when machine has runnin
   assert.ok(hub.nodes().find((n) => n.machineId === mid).running >= 1);
   assert.ok(hub.nodes().find((n) => n.machineId === mid).freeSlots > 0);
   assert.ok(s.alerts.some((a) => a.code === 'DISPATCH_DELAY'), 'free capacity with pending work must surface DISPATCH_DELAY');
+});
+
+test('exclusive visual / FPS measurement units never share a physical machine in either direction', async (t) => {
+  const { isExclusiveMeasurementUnit } = await import('../engine.mjs');
+  assert.equal(isExclusiveMeasurementUnit({ spec: { visual: { index: 0 } } }), true);
+  assert.equal(isExclusiveMeasurementUnit({ spec: { kind: 'game-e2e', file: 'game-client/tests/e2e/town/45-plan43-town-performance.spec.ts' } }), true);
+  assert.equal(isExclusiveMeasurementUnit({ spec: { kind: 'game-unit', file: 'game-client/tests/unit/core/doc43Performance.test.ts' } }), false);
+
+  const { make } = harness(t, { cpuBudgetOf: () => budget() });
+  const hub = make();
+  const visualFile = 'game-client/tests/e2e/town/town.dynamic-visual-actions.spec.ts';
+  const visualItems = [0, 1, 2].map((i) => ({
+    branch: 'main', sha: SHA, file: visualFile, kind: 'game-e2e', seconds: 600,
+    visual: { file: visualFile, index: i, count: 3 },
+  }));
+  hub.submit({ id: randomUUID(), repo: 'repo', items: visualItems });
+
+  const machines = ['excl-m1', 'excl-m2', 'excl-m3'].map((mid) => {
+    const sessionId = randomUUID();
+    const call = (op, body = {}) => hub.handle(mid, op, { sessionId, ...body });
+    const health = (over = {}) => call('health', {
+      cpuPercent: 10, busy: false, labels: ['multi-instance'], visualShards: true,
+      gpu: { model: 'TestGPU', kind: 'discrete' }, ...over,
+    });
+    return { mid, sessionId, call, health };
+  });
+  for (const m of machines) await m.health();
+
+  // 3 台多实例机各领走 1 个独占视觉分片；m2 先停留在 reserved 窗口（尚未 accept）。
+  const grants = [];
+  for (let i = 0; i < 3; i++) {
+    const m = machines[i];
+    const p = await m.call('pull');
+    assert.equal(p.offers.length, 1, `${m.mid} first pull gets exactly one visual shard`);
+    assert.ok(p.offer.visual);
+    assert.equal(hub.ledger.getUnit(p.offer.ledgerUnitId).exclusive, true);
+    const g = grantOf(m.sessionId, p.offer);
+    if (i !== 1) {
+      assert.equal((await m.call('accept', g)).ok, true);
+      assert.equal((await m.call('started', { ...g, pid: 4000 + i })).ok, true);
+    }
+    grants.push({ m, g });
+  }
+
+  // 3 台机器均扩出第 2 个空槽（targetSlots=2、active=1、free=1），提交普通单测后都不能并入独占测量机。
+  hub.submit({
+    id: randomUUID(), repo: 'repo',
+    items: Array.from({ length: 4 }, (_, i) => ({
+      branch: 'main', sha: SHA, file: `game-client/tests/unit/town/u${i}.test.ts`, kind: 'game-unit', seconds: 10,
+    })),
+  });
+  for (let i = 0; i < 3; i++) {
+    const m = machines[i];
+    await m.health({ cpuPercent: 10, busy: true });
+    assert.equal(hub.ledger.getMachine(m.mid).snapshot.targetSlots, 2, `${m.mid} multi-instance has an expanded free slot`);
+    const p = await m.call('pull');
+    assert.equal(p.offers.length, 0, `${m.mid} must not pack ordinary work beside an exclusive unit (reserved or running)`);
+    assert.equal(p.offer, null);
+  }
+
+  // m2 的 reserved 独占单元正式开跑；m1 完成视觉分片后空闲，领到 1 个普通单测（此时只剩普通单测可领）。
+  {
+    const m2 = machines[1], g2 = grants[1].g;
+    assert.equal((await m2.call('accept', g2)).ok, true);
+    assert.equal((await m2.call('started', { ...g2, pid: 4001 })).ok, true);
+  }
+  const m1 = machines[0];
+  assert.equal((await m1.call('done', { ...grants[0].g, result: { code: 0, durationMs: 1000 } })).ok, true);
+  await m1.health();
+  const onM1 = (await m1.call('pull')).offers;
+  assert.equal(onM1.length, 1);
+  assert.notEqual(hub.ledger.getUnit(onM1[0].ledgerUnitId).exclusive, true, 'ordinary unit must not be exclusive');
+  const ug = grantOf(m1.sessionId, onM1[0]);
+  assert.equal((await m1.call('accept', ug)).ok, true);
+  assert.equal((await m1.call('started', { ...ug, pid: 4020 })).ok, true);
+  await m1.health({ cpuPercent: 10, busy: true });
+  assert.equal(hub.ledger.getMachine(m1.mid).snapshot.targetSlots, 2, 'm1 has expanded free slot while running ordinary unit');
+
+  // 反向对称：机器已在跑普通单元且有空余多实例槽时，独占视觉 / FPS 单元也不能并进来。
+  hub.submit({
+    id: randomUUID(), repo: 'repo',
+    items: [
+      { branch: 'main', sha: SHA, file: visualFile, kind: 'game-e2e', seconds: 600, visual: { file: visualFile, index: 0, count: 1 } },
+      { branch: 'main', sha: SHA, file: 'game-client/tests/e2e/town/45-plan43-town-performance.spec.ts', kind: 'game-e2e', seconds: 200 },
+    ],
+  });
+  const m1PullWhileOrdinary = (await m1.call('pull')).offers;
+  assert.ok(m1PullWhileOrdinary.every((o) => hub.ledger.getUnit(o.ledgerUnitId).exclusive !== true),
+    'no exclusive visual/FPS unit may join m1 while ordinary work is running (ordinary work itself may pack)');
+  assert.equal((await m1.call('done', { ...ug, result: { code: 0, durationMs: 1000 } })).ok, true);
+  await m1.health();
+  const exclOffers = (await m1.call('pull')).offers;
+  assert.equal(exclOffers.length, 1, 'once idle, machine runs one exclusive unit solo');
+  assert.notEqual(hub.ledger.getUnit(exclOffers[0].ledgerUnitId).exclusive, false);
+});
+
+test('ordinary units still pack multi-instance slots when no exclusive measurement is present', async (t) => {
+  const { make } = harness(t, { cpuBudgetOf: () => budget() });
+  const hub = make();
+  hub.submit({ id: randomUUID(), repo: 'repo', items: makeItems(4) });
+  const mid = 'plain-multi';
+  const sessionId = randomUUID();
+  const call = (op, body = {}) => hub.handle(mid, op, { sessionId, ...body });
+  await call('health', { cpuPercent: 10, busy: false, labels: ['multi-instance'] });
+  const p1 = (await call('pull')).offers;
+  assert.equal(p1.length, 1);
+  assert.notEqual(hub.ledger.getUnit(p1[0].ledgerUnitId).exclusive, true);
+  const g1 = grantOf(sessionId, p1[0]);
+  assert.equal((await call('accept', g1)).ok, true);
+  assert.equal((await call('started', { ...g1, pid: 4100 })).ok, true);
+  await call('health', { cpuPercent: 10, busy: true });
+  const p2 = (await call('pull')).offers;
+  assert.equal(p2.length, 1, 'ordinary units still expand multi-instance slots');
+  assert.notEqual(p2[0].ledgerUnitId, p1[0].ledgerUnitId);
+  assert.equal(hub.ledger.getMachine(mid).reserved.length + hub.ledger.getMachine(mid).running.length, 2);
 });

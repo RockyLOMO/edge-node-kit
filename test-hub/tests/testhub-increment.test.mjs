@@ -10,7 +10,7 @@ const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding:
 
 function fixture(t, files) {
   const dir = mkdtempSync(join(tmpdir(), 'testhub-increment-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 250 }));
   const put = (name, data = 'fixture') => {
     const target = join(dir, name);
     mkdirSync(dirname(target), { recursive: true });

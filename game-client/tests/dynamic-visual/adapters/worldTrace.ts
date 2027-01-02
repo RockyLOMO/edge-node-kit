@@ -57,7 +57,7 @@ import {
   type WalkDispatchStatus,
 } from '../../../src/core/scene/movement/actorMovement';
 import { MoveSession } from '../../../src/core/scene/movement/movementIntent';
-import { ActorMotionController, animals, human, type ContactProfile } from '../../../src/core/scene/movement/actorMotion';
+import { ActorMotionController, human, type ContactProfile } from '../../../src/core/scene/movement/actorMotion';
 import { petLegReach, type PetLegRest } from '../../../src/core/scene/movement/animalSolver';
 import { readPetRigTable } from './pet.js';
 import {
@@ -170,7 +170,7 @@ const REACHABLE_PROFILES = new Map<string, ContactProfile>();
 /**
  * 游戏里宠物没有自己的 profile：animalRig.useReachableProfile 在第一帧 apply 时把 petLegReach 够得着的行程装进 state.profile
  * （03b8cb54），advance 从下一步起按它推进相位、落印——够不着的档位周期缩短、步频提高、地面速度不变。这里没有 rig，
- * 不装的话控制器按 animals 表的原始行程跑（猫走一圈 405ms，游戏里是 374ms），小伙伴路线的脚步就和生产对不上。
+ * 不装的话控制器按 物种表的原始行程跑，小伙伴路线的脚步就和生产对不上。
  */
 function reachablePetProfile(kind: PetKind, run: boolean): ContactProfile {
   const key = `${kind}:${+run}`;
@@ -185,6 +185,10 @@ function reachablePetProfile(kind: PetKind, run: boolean): ContactProfile {
   REACHABLE_PROFILES.set(key, profile);
   return profile;
 }
+
+// 57 号固定碰撞轨迹夹具的独立合同是走路 0.78 透视、跑步 192u/s。
+// 位移和触地输入同时显式采用此参数。正式角色的默认倍率由四向实景门禁另测。
+const TRACE_PROJECTION = { perspective25d: true, runScale: { x:1, y:1 } } as const;
 
 /** 2.5D 透视速度系数（biomechanics.ts 公布的椭圆度量，这里按文档公式独立算，不调生产函数）：横 1、竖 yScale、斜向插值 */
 export function screenFactor(dx: number, dy: number, yScale: number): number {
@@ -502,7 +506,7 @@ export class WorldTraceAdapter extends SceneAdapterBase {
     }
 
     // 3) 推进主角
-    w.tick(hold ? 0 : dtMs);
+    w.tick(hold ? 0 : dtMs, TRACE_PROJECTION);
     if (this.door && this.doorState) {
       // 房间在主角之后推门（roomSimulation.tick：player.tick → stepDoor）
       this.doorState = stepAutoDoor(this.doorState, this.door, this.doorActors(), dtMs);
@@ -564,7 +568,7 @@ export class WorldTraceAdapter extends SceneAdapterBase {
     const pet = this.pet!;
     const f = this.route.follow!;
     const prev = { x: pet.motion.x, y: pet.motion.y };
-    owner.tick(dtMs);
+    owner.tick(dtMs, TRACE_PROJECTION);
     pet.tick(dtMs, owner.pos, owner.facing);
     const goal = { x: owner.pos.x - owner.facing * f.distance, y: owner.pos.y + 10 };
     // 这一帧实际在走的路线 = 帧首位置 → 走到的路径点 → 剩余路径；它的终点就是当前计划的跟随点（走完的那一帧 path 已空，终点在 trace 里）
@@ -592,9 +596,9 @@ export class WorldTraceAdapter extends SceneAdapterBase {
     const now = this.nowMs;
     const prints: Array<{ x: number; y: number; side: 1 | -1; footId?: string }> = [];
     const st = this.gait.state;
-    if (kind !== 'human_shoe' && st.profile === undefined) st.profile = reachablePetProfile(kind, gait === 'run');
+    if (kind !== 'human_shoe') st.profile = reachablePetProfile(kind, gait === 'run');
     this.gait.advance(
-      { key: this.route.actor, x, y, kind, moving, surface, visible: true, gait, trace, perspective25d: true },
+      { key: this.route.actor, x, y, kind, moving, surface, visible: true, gait, trace, ...TRACE_PROJECTION },
       now,
       moving ? (sample) => {
         prints.push({ x: sample.x, y: sample.y, side: sample.side, ...(kind === 'human_shoe' ? { footId: sample.side === 1 ? 'foot_a' : 'foot_b' } : {}) });
@@ -602,7 +606,6 @@ export class WorldTraceAdapter extends SceneAdapterBase {
     );
     if (this.prevPhase !== null && st.phase < this.prevPhase) this.cycle += 1;
     this.prevPhase = st.phase;
-    const profile = st.profile ?? (st.species ? animals[st.species][+(st.kind === 'run')] : human(st.kind));
     for (const p of prints) {
       if (p.footId) this.plants.set(p.footId, { x: p.x, y: p.y, cycle: this.cycle });
     }
@@ -611,6 +614,7 @@ export class WorldTraceAdapter extends SceneAdapterBase {
       this.feet = [];
       return;
     }
+    const profile = st.profile ?? human(st.kind, st.spec);
     const feet: FootObservation[] = [];
     for (const foot of profile.feet) {
       const footId = foot.side === 1 ? 'foot_a' : 'foot_b';

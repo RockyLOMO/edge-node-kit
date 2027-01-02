@@ -1,9 +1,10 @@
-import { BONES } from '../../../src/core/scene/movement/upperLimb';
+import { PET_FAMILIES_V2_PROFILES } from '../../../src/core/scene/movement/petGaitFamilies';
+import { BONES, REST } from '../../../src/core/scene/movement/upperLimb';
 import type { Pose } from '../../../src/core/types';
 import type { ActorPosture } from '../../../src/core/scene/contracts';
 import { WEARABLE_HANDHELD_MAP } from '../../../../shared/inventory/inventory';
 import { it, expect } from 'vitest';
-import { ActorMotionController, animals, validateProfile } from '../../../src/core/scene/movement/actorMotion';
+import { ActorMotionController, validateProfile } from '../../../src/core/scene/movement/actorMotion';
 import { animalPose } from '../../../src/core/scene/movement/animalSolver';
 import { GAIT_SPECS, armPoseOf, armDriveOf } from '../../../src/core/scene/movement/gait';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
@@ -13,38 +14,51 @@ import { loadContent } from '../../helpers';
 
 const content=loadContent();
 const dirs=['up','down','left','right'] as const;
-it('下垂手正面以拇指侧朝外，背面以小指侧朝外，左右镜像且不影响提包手',()=>{
+// 鞋履也用 data-edge 记录描边色，只统计手掌的拇指侧和小指侧。
+const palmEdges=(svg:string)=>Array.from(svg.matchAll(/\bdata-edge="(thumb|little)"/g),m=>m[1]);
+it('两种站姿的掌缘随朝向镜像，正面虎口高于背面，提包手不受影响',()=>{
   const bag={instanceId:'test',defId:'carry.handbag.small' as const,skinId:'bag_heart',ownerId:'demo',
     location:{kind:'equipped' as const,slot:'left_hand' as const}};
-  for(const facing of ['down','up'] as const) for(const gloves of ['gloves_none','gloves_magic']){
-    const look={outfit:{...DEFAULT_OUTFIT,gloves}};
+  for(const bodyType of ['girl','boy'] as const) for(const facing of ['down','up'] as const) for(const gloves of ['gloves_none','gloves_magic']){
+    const look={appearance:{bodyType,skin:'peach',eyes:'brown'},outfit:{...DEFAULT_OUTFIT,gloves}};
+    const spread=bodyType==='girl';
     const svg=renderCharacterSVG(look,content,{facing});
     const edge=facing==='down'?'thumb':'little';
+    expect(palmEdges(svg)).toEqual([edge,edge]);
     for(const side of ['left','right']){
       const hand=svg.split('class="layer-hand" data-hand="'+side+'"')[1].split('</g>')[0];
       const outside=(side==='left')===(facing==='down')?1:-1;
-      const edgeLine=hand.match(/data-edge="(thumb|little)" d="M([\d.]+) ([\d.]+)/);
+      const edgeLine=hand.match(/data-edge="(thumb|little)" d="M([-\d.]+) ([\d.]+)/);
       expect(edgeLine?.[1]).toBe(edge);
-      expect(Number(edgeLine?.[2])).toBeGreaterThan(0);
-      expect(Number(edgeLine?.[3])).toBe(facing==='down'?14:19);
+      // 拇指并入主轮廓。用掌根线相对指尖的位置检验旋掌，不固定贝塞尔控制点。
+      const outline=hand.match(/data-joint="wrist"[^>]*\/><path d="([^"]+)"/)?.[1] ?? '';
+      const coordinates=outline.match(/[-\d.]+/g)?.map(Number) ?? [];
+      const fingertip=Math.max(...coordinates.filter((_,i)=>i%2===1));
+      const padX=Number(edgeLine?.[2]);
+      const padRatio=Number(edgeLine?.[3])/fingertip;
+      expect(fingertip).toBeGreaterThan(18);
+      expect(padX).toBeGreaterThan(spread ? -7 : .5);
+      expect(padX).toBeLessThan(spread ? -3 : 4);
+      expect(padRatio).toBeGreaterThan(facing==='down' ? .4 : .55);
+      expect(padRatio).toBeLessThan(facing==='down' ? .53 : .75);
       expect(hand).toContain('scale('+outside+' 1)');
       expect(hand).not.toMatch(/<path d="M[-\d.]+ [-\d.]+L/);
     }
     const held=renderCharacterSVG(look,content,{facing,equippedBags:{leftHandBag:bag}});
     expect(held).toContain('data-hand="left" data-grip="handle"');
-    expect(held.match(/data-edge=/g)).toHaveLength(1);
+    expect(palmEdges(held)).toEqual([edge]);
     expect(held).toContain('data-hand="right" data-grip="relaxed"');
   }
 });
 it('挥手时空闲手保留掌缘，坐姿、侧面和主动握持按视角投影',()=>{
-  expect(renderCharacterSVG({outfit:DEFAULT_OUTFIT},content,{pose:'wave'}).match(/data-edge/g)).toHaveLength(1);
+  expect(palmEdges(renderCharacterSVG({outfit:DEFAULT_OUTFIT},content,{pose:'wave'}))).toEqual(['thumb']);
   for(const opts of [{pose:'sit'},{facing:'left'},{facing:'right'},{gesture:'steer'}] as const){
-    expect(renderCharacterSVG({outfit:DEFAULT_OUTFIT},content,opts)).not.toContain('data-edge=');
+    expect(palmEdges(renderCharacterSVG({outfit:DEFAULT_OUTFIT},content,opts))).toEqual([]);
   }
 });
 it('U56-01/06 rejects invalid contacts and exercises every paw in both phases',()=>{
   for (const pet of ['cat','dog','rabbit','duck'] as const) for(const run of [0,1]) {
-    const p=animals[pet][run];
+    const p=PET_FAMILIES_V2_PROFILES[pet][run];
     expect(()=>validateProfile({...p,feet:p.feet.map(f=>({...f,stance:2}))},p.feet.length)).toThrow(RangeError);
     validateProfile(p,pet==='duck'?2:4);
     for(const f of p.feet){
@@ -120,10 +134,31 @@ it('a brush curls the fingers of the raised arm and leaves the other hand at res
   expect(svg).toContain('class="layer-hand" data-hand="right" data-grip="relaxed"');
 });
 
-it('U56-A01 natural rest',()=>{
+it('U56-A01 女孩双臂自然展开，男孩放松垂臂，侧面手腕在肩下',()=>{
   for(const facing of dirs) for(const bodyType of ['girl','boy'] as const){
-    for(const {shoulder:s,wrist:w} of Object.values(resolveLimbPose({facing,bodyType,pose:'stand'}).arms))
-      expect(Math.atan2(Math.abs(w.x-s.x),w.y-s.y)*180/Math.PI).toBeLessThanOrEqual(12);
+    const profile=facing==='left'||facing==='right';
+    for(const {shoulder:s,wrist:w} of Object.values(resolveLimbPose({facing,bodyType,pose:'stand'}).arms)){
+      const angle=Math.atan2(Math.abs(w.x-s.x),w.y-s.y)*180/Math.PI;
+      if(profile) expect(angle).toBeLessThan(3);
+      else {
+        expect(angle).toBeGreaterThan(bodyType==='girl'?24:9);
+        expect(angle).toBeLessThan(bodyType==='girl'?28:11);
+      }
+    }
+  }
+});
+it('站姿不覆盖手型预览、坐姿和挥手时的动作基准',()=>{
+  for(const bodyType of ['girl','boy'] as const) for(const facing of dirs){
+    const base={bodyType,facing,pose:'stand'} as const;
+    const preview=resolveLimbPose({...base,preview:{left:{curl:.75}}});
+    expect(preview.hands.left.arm.solution.angles).toEqual({...REST,curl:.75});
+    expect(preview.hands.right.arm.solution.angles).toEqual(REST);
+    const wave=resolveLimbPose({...base,pose:'wave'});
+    expect(wave.hands.right.arm.solution.angles).toEqual(REST);
+    const sit=resolveLimbPose({...base,pose:'sit'});
+    for(const hand of Object.values(sit.hands)){
+      expect(hand.arm.solution.angles).toMatchObject({twist:-54,wrist:0,deviation:0});
+    }
   }
 });
 it('U56-A03 running changes the projected palm',()=>{
@@ -154,15 +189,29 @@ it('U56-A01/A02 all profiles project fixed bones and the correct resting surface
     for(const side of sides){
       const {arm,restingEdge}=pose.hands[side];
       const {angles,projection}=arm.solution;
-      expect(angles.abduction).toBeGreaterThanOrEqual(3);
-      expect(angles.abduction).toBeLessThanOrEqual(17);
+      const spread=body.bodyType==='girl';
+      expect(angles.abduction).toBeGreaterThanOrEqual(spread?25:15);
+      expect(angles.abduction).toBeLessThanOrEqual(spread?27:17);
       const {wx,wy}=arm.solution;
-      expect(Math.atan2(Math.abs(wx)*(profile?.widthScale??1),wy*(profile?.heightScale??1))*180/Math.PI).toBeLessThan(12);
+      const angle=Math.atan2(Math.abs(wx)*(profile?.widthScale??1),wy*(profile?.heightScale??1))*180/Math.PI;
       if(facing==='up'||facing==='down'){
-        expect(Math.abs(arm.wrist.x-160)).toBeGreaterThan(36.5);
+        expect(angle).toBeGreaterThan(spread?24:9);
+        expect(angle).toBeLessThan(spread?29:12);
+        expect(Math.abs(arm.wrist.x-160)).toBeGreaterThan(spread?61:47);
+        expect(Math.abs(arm.wrist.x-160)).toBeLessThan(spread?65:48);
         expect(restingEdge).toBe(facing==='up'?'little':'thumb');
-        expect(Math.abs(projection.face)).toBeLessThan(.08);
-      }else expect(side===facing?projection.back:projection.palm).toBeGreaterThan(.95);
+        if(spread){
+          const visible=facing==='down'?projection.back:projection.palm;
+          expect(visible).toBeGreaterThan(.63);
+          expect(visible).toBeLessThan(.74);
+          expect(projection.width).toBeGreaterThan(.8);
+        }else expect(Math.abs(projection.face)).toBeLessThan(.08);
+      }else{
+        expect(angle).toBeLessThan(3);
+        const visible=side===facing?projection.back:projection.palm;
+        expect(visible).toBeGreaterThan(spread ? .46 : .95);
+        if(spread) expect(visible).toBeLessThan(.56);
+      }
     }
     for(const skin of ['cream','peach','cocoa','honey'])for(const dress of ['shirt_blue',DEFAULT_OUTFIT.dress,'dress_aurora']){
       const svg=renderCharacterSVG({appearance:{bodyType:body.bodyType,skin,eyes:'violet'},outfit:{...DEFAULT_OUTFIT,dress}},content,
@@ -179,9 +228,14 @@ it('U56-A03/A07 continuous three-dimensional cycle and open wrist across every p
       const {arm}=hands[side],{shoulder,elbow,wrist}=arm;
       const index=hands[side].slot==='near'||hands[side].slot==='canvasLeft'?0:1;
       const r={body:body.bodyType,facing,sx:shoulder.x,sy:shoulder.y,ex:elbow.x,ey:elbow.y,wx:wrist.x,wy:wrist.y,inward:index===0?1 as const:-1 as const};
+      const view=facing==='up'?'back':facing==='down'?'front':'side';
+      const start=armPoseOf(r,spec,1,view,1e-5,1,1,1,.84,undefined,hands[side].angle);
+      expect(Math.hypot(start.wx-wrist.x,start.wy-wrist.y)).toBeLessThan(.003);
+      expect(Math.abs(start.turn)).toBeLessThan(.01);
+      expect(start.projection.face).toBeCloseTo(arm.solution.projection.face, 4);
       const cycle=Array.from({length:33},(_,i)=>{
         const d=(lag:number)=>armDriveOf(spec,i/32+.54+spec.contactAt/2+index*.5-lag,index);
-        return armPoseOf(r,spec,d(0),arm.facing==='up'?'back':facing==='down'?'front':'side',1,1,1,d(.06),d(.09)).solution;
+        return armPoseOf(r,spec,d(0),view,1,1,1,d(.06),d(.09)).solution;
       });
       for(const [i,s] of cycle.entries()){
         const {elbow:e,wrist:w,palmNormal:n,fingerAxis:f,thumbAxis:t}=s;
@@ -244,6 +298,7 @@ it('U56-A05 real inventory and every prop use the anatomical hand',()=>{
 it('U56-A06 exhaustive gesture, posture and pose mapping, including view-dependent visibility',()=>{
   const gestures:Record<ActorGesture,[GripId,GripId]>={
     none:['relaxed','relaxed'],cover_eyes:['open','open'],hug_teddy:['support','support'],give_toy:['support','support'],
+    wave:['open','relaxed'],scoop:['relaxed','grip'],taste:['relaxed','grip'],water:['relaxed','grip'],
     hold_box:['support','support'],pat:['open','relaxed'],brush:['grip','relaxed'],laser_point:['grip','relaxed'],point:['point','relaxed'],
     scan:['relaxed','grip'],bath_scrub:['open','open'],offer_cash:['relaxed','pinch'],tap_card:['relaxed','pinch'],steer:['steering','steering']
   };

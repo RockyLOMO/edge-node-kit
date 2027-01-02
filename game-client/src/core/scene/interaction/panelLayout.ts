@@ -41,6 +41,8 @@ export interface PanelLayoutInput {
   readonly actorRect?: LogicalRect;
   /** 可选：其他需要尽量避开的区域（工具按钮等） */
   readonly avoidRects?: readonly LogicalRect[];
+  /** Optional speech cannot cover the listener or nearby faces. Other menus keep soft scoring. */
+  readonly strictAvoidance?: boolean;
   /** 面板期望内容尺寸 */
   readonly preferredWidth: number;
   readonly preferredHeight: number;
@@ -105,21 +107,19 @@ export function computeSafeRect(
   };
 }
 
-/** 根据面板最终矩形推断可能被遮挡的边缘/四角导航区域，供 S10 临时隐藏恢复 */
-export function detectOccludedEdgeSides(
-  panelRect: LogicalRect,
+function navigationZones(
   stageW: number,
   stageH: number,
   safeInsets?: SafeInsets,
   hudBottom?: number,
-): OccludedSide[] {
+): ReadonlyArray<{ side: OccludedSide; rect: LogicalRect }> {
   const safe = safeInsets ?? { top: 0, right: 0, bottom: 0, left: 0 };
   const topBase = Math.max(safe.top + 8, (hudBottom ?? 46) + 8);
   const edgeW = Math.min(116, Math.max(76, stageW * 0.16));
   const cornerH = Math.min(82, Math.max(58, (stageH - topBase - safe.bottom) * 0.34));
   const midY = topBase + (stageH - topBase - safe.bottom) * 0.5;
 
-  const zones: ReadonlyArray<{ side: OccludedSide; rect: LogicalRect }> = [
+  return [
     { side: 'left', rect: { x: safe.left, y: midY - 46, width: edgeW, height: 92 } },
     { side: 'right', rect: { x: stageW - safe.right - edgeW, y: midY - 46, width: edgeW, height: 92 } },
     { side: 'topLeft', rect: { x: safe.left, y: topBase, width: edgeW, height: cornerH } },
@@ -131,13 +131,22 @@ export function detectOccludedEdgeSides(
     },
   ];
 
-  const expandedPanel: LogicalRect = {
-    x: panelRect.x - 6,
-    y: panelRect.y - 6,
-    width: panelRect.width + 12,
-    height: panelRect.height + 12,
-  };
+}
 
+function navigationGap(rect: LogicalRect): LogicalRect {
+  return { x: rect.x - 6, y: rect.y - 6, width: rect.width + 12, height: rect.height + 12 };
+}
+
+/** 根据面板最终矩形推断可能被遮挡的边缘/四角导航区域，供 S10 临时隐藏恢复 */
+export function detectOccludedEdgeSides(
+  panelRect: LogicalRect,
+  stageW: number,
+  stageH: number,
+  safeInsets?: SafeInsets,
+  hudBottom?: number,
+): OccludedSide[] {
+  const zones = navigationZones(stageW, stageH, safeInsets, hudBottom);
+  const expandedPanel = navigationGap(panelRect);
   const out: OccludedSide[] = [];
   for (const z of zones) {
     if (rectIntersectionArea(expandedPanel, z.rect) > 0) {
@@ -145,6 +154,21 @@ export function detectOccludedEdgeSides(
     }
   }
   return out;
+}
+
+/** A reply can switch speakers while a pet walks past. A row may slide along the
+ * speaker but must still span their centre. Each obstacle on that row trims one
+ * end of the feasible interval. If it covers the centre, this row is unavailable. */
+function fitAsideRow(rect: LogicalRect, centre: number, safe: LogicalRect, avoid: readonly LogicalRect[]): LogicalRect | null {
+  let left = Math.ceil(Math.max(safe.x, centre - rect.width));
+  let right = Math.floor(Math.min(safe.x + safe.width - rect.width, centre));
+  for (const other of avoid) {
+    if (other.y + other.height <= rect.y || other.y >= rect.y + rect.height) continue;
+    if (other.x + other.width <= centre) left = Math.max(left, Math.ceil(other.x + other.width));
+    else if (other.x >= centre) right = Math.min(right, Math.floor(other.x - rect.width));
+    else return null;
+  }
+  return left > right ? null : { ...rect, x: Math.max(left, Math.min(right, rect.x)) };
 }
 
 interface CandidateEval {
@@ -182,6 +206,11 @@ function evaluateCandidates(
   // 横向铺满安全区的目标（近看小镇整栋临街立面）：左右两侧本就无处安放，
   // 上 / 下方向的行式面板按完整内容高度排、贴住安全区，宁可压到目标边缘也不裁掉动作按钮
   const targetSpansStageW = target.width >= safeRect.width;
+  const protectedAreas = input.strictAvoidance ? [
+    ...(input.actorRect ? [input.actorRect] : []),
+    ...(input.avoidRects ?? []),
+    ...navigationZones(input.stageW, input.stageH, input.safeInsets, input.hudBottom).map(z => navigationGap(z.rect)),
+  ] : undefined;
 
   const specs: Array<{ placement: Exclude<PanelPlacement, 'full'>; availW: number; availH: number }> = [
     { placement: 'right', availW: safeRight - (target.x + target.width + gap), availH: safeRect.height },
@@ -220,10 +249,16 @@ function evaluateCandidates(
       y = target.y - gap - h;
     }
 
-    const rect = clampRectToBounds({ x, y, width: w, height: h }, safeRect);
+    let rect = clampRectToBounds({ x, y, width: w, height: h }, safeRect);
 
     // 严格约束：绝不覆盖目标实体本体（铺满舞台宽度的目标按完整高度排时允许压到边缘，见 fullRow）
     if (!fullRow && rectIntersectionArea(rect, target) > 0) continue;
+    if (protectedAreas?.some(area => rectIntersectionArea(rect, area) > 0)) {
+      if (isSide) continue;
+      const adjusted = fitAsideRow(rect, targetCx, safeRect, protectedAreas);
+      if (!adjusted || rectIntersectionArea(adjusted, target) > 0) continue;
+      rect = adjusted;
+    }
 
     // 评分：左右反侧 > 同侧 > 上下，面积充足度，避让执行者与保护区，外加滞回防抖
     let score = 0;

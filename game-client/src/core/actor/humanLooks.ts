@@ -2,7 +2,7 @@
  * 人类外观的唯一来源（纯数据，零 DOM）。
  *
  * - 实名居民的外观来自内容文件 npcs.json（content.npcs），这里不重复抄一份；
- * - 匿名来客（超市 / 银行的临时 visitor）没有内容定义，用下面的 CITIZEN_PRESETS：
+ * - 匿名来客（如银行的临时 visitor）没有内容定义，用下面的 CITIZEN_PRESETS：
  *   六种人体体型各有两款，覆盖全部体型的同时彼此可区分；
  * - 这里登记的物品 ID 必须是目录里免费且真实存在的：内容校验要求 NPC 只能用免费物品，
  *   写了不存在的 ID 时角色渲染会悄悄退回默认裙子，全镇的路人就会长得一模一样。
@@ -218,6 +218,11 @@ export function resolveEffectiveNpcLook(
     ...(tempOverlay?.blush && content.item(tempOverlay.blush) ? { blush: tempOverlay.blush } : {}),
     ...(tempOverlay?.eyeshadow && content.item(tempOverlay.eyeshadow) ? { eyeshadow: tempOverlay.eyeshadow } : {}),
   };
+  // 染发或顾客换色时只覆盖挑染，眼镜、雀斑等定妆仍属于原居民。
+  const { styling } = appearance;
+  if (styling?.hair && outfit.hairColor !== base.look.outfit.hairColor) {
+    appearance.styling = { ...styling, hair: undefined };
+  }
 
   return {
     ...base,

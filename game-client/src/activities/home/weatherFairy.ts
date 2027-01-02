@@ -16,6 +16,7 @@ import { FAIRY_WORDS, weatherPhraseFor } from '../../core/scene/weather/weatherW
 import type { WishOutcome } from '../../weatherEnvironment';
 import { h, mount } from '../../ui/dom';
 import { candyBtn, openModal, type ModalHandle } from '../../ui/feedback';
+import { SceneScope } from '../../ui/scope';
 
 /** 天气仙女的话（speechGroups.mjs 里的句组） */
 export type WeatherFairyLine = 'wf_greet' | 'wf_start' | 'wf_end' | 'wf_same' | 'wf_limit' | 'wf_offline';
@@ -324,17 +325,18 @@ export function openWeatherFairy(host: WeatherFairyHost): ModalHandle {
     render();
   };
 
+  const scope = new SceneScope();
   render();
   const unwatch = host.watch(() => {
     if (!busy) render();
   });
-  const ticker = window.setInterval(() => {
+  scope.every(1000, () => {
     const el = magic.querySelector<HTMLElement>('[data-wf-seconds]');
     if (!el) return;
     const left = Math.max(0, (host.view().wishExpiresAt ?? 0) - host.view().now);
     el.dataset.wfSeconds = String(Math.ceil(left / 1000));
     el.textContent = formatLeft(left);
-  }, 1000);
+  });
 
   return openModal({
     title: 'Weather Fairy 天气仙女',
@@ -344,7 +346,7 @@ export function openWeatherFairy(host: WeatherFairyHost): ModalHandle {
     kind: 'dialogue',
     onClose: () => {
       unwatch();
-      window.clearInterval(ticker);
+      scope.dispose();
     },
   });
 }

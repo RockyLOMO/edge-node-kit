@@ -75,6 +75,10 @@
           <span class="conn-dot" aria-hidden="true"></span>
           <span id="conn-text">正在连接</span>
         </div>
+        <div id="viewer-latency" class="latency-pill" title="浏览者浏览器到 TestHub server 的平均往返延迟（每次刷新采样一次，取最近 10 次平均）">
+          <span class="latency-pill-label">延迟</span>
+          <span id="viewer-latency-val" class="latency-pill-val mono">—</span>
+        </div>
         <div class="time-meta">
           <div class="time-main">
             <span class="muted">更新于</span>
@@ -84,6 +88,9 @@
           <div id="fetch-meta" class="time-sub">每 5 秒自动刷新，页签隐藏时暂停</div>
         </div>
         <div class="topbar-actions">
+          <button type="button" id="btn-hub-settings" class="btn btn-outline" title="TestHub 全局设置（测试数据保留天数等）">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg><span>设置</span>
+          </button>
           <button type="button" id="btn-toggle-auto" class="btn btn-outline" aria-pressed="false" title="暂停或恢复每 5 秒自动刷新">
             <svg class="icon" aria-hidden="true"><use id="icon-toggle-use" href="#i-pause"></use></svg>
             <span id="btn-toggle-auto-label">暂停自动</span>
@@ -120,12 +127,13 @@
       <div class="deploy-cards">
         <article class="deploy-card" id="deploy-card-game-server">
           <div class="deploy-card-head">
-            <span class="deploy-label">Game Server（含前端）</span>
+            <span class="deploy-label">Game Server（正式服）</span>
             <span id="deploy-game-badge" class="status-badge b-muted">—</span>
           </div>
           <div class="deploy-main-row">
             <span id="deploy-game-time" class="deploy-time mono">—</span>
             <span id="deploy-game-ago" class="deploy-ago">—</span>
+            <span id="deploy-game-branch" class="deploy-branch mono">分支 —</span>
           </div>
           <div class="deploy-foot-row">
             <span id="deploy-game-wf" class="deploy-wf mono">deploy-game.yml</span>
@@ -143,6 +151,32 @@
           </div>
         </article>
 
+        <article class="deploy-card" id="deploy-card-game-server-dev">
+          <div class="deploy-card-head">
+            <span class="deploy-label">Game Server Dev（dev 服）</span>
+            <span id="deploy-game-dev-badge" class="status-badge b-muted">—</span>
+          </div>
+          <div class="deploy-main-row">
+            <span id="deploy-game-dev-time" class="deploy-time mono">—</span>
+            <span id="deploy-game-dev-ago" class="deploy-ago">—</span>
+            <span id="deploy-game-dev-branch" class="deploy-branch mono">分支 —</span>
+          </div>
+          <div class="deploy-foot-row">
+            <span id="deploy-game-dev-wf" class="deploy-wf mono">deploy-game-dev.yml</span>
+            <a id="deploy-game-dev-link" class="ga-link" target="_blank" rel="noopener noreferrer" hidden>查看工作流 ↗</a>
+          </div>
+          <div class="deploy-live-bar">
+            <div class="deploy-live-cell">
+              <span class="deploy-live-label">当前版本</span>
+              <span id="deploy-game-dev-live-version" class="deploy-live-value mono">—</span>
+            </div>
+            <div class="deploy-live-cell deploy-live-time">
+              <span class="deploy-live-label">时间</span>
+              <span id="deploy-game-dev-live-time" class="deploy-live-value mono">—</span>
+            </div>
+          </div>
+        </article>
+
         <article class="deploy-card" id="deploy-card-test-hub">
           <div class="deploy-card-head">
             <span class="deploy-label">Test Hub</span>
@@ -151,6 +185,7 @@
           <div class="deploy-main-row">
             <span id="deploy-hub-time" class="deploy-time mono">—</span>
             <span id="deploy-hub-ago" class="deploy-ago">—</span>
+            <span id="deploy-hub-branch" class="deploy-branch mono">分支 —</span>
           </div>
           <div class="deploy-foot-row">
             <span id="deploy-hub-wf" class="deploy-wf mono">deploy-test-hub.yml</span>
@@ -500,7 +535,7 @@
               <span class="h-file">分组文件（点击详情查看完整清单）</span>
               <span class="h-machine">执行机器</span>
               <span class="h-attempt">尝试</span>
-              <span class="h-dur">执行耗时</span>
+              <span class="h-dur">耗时</span>
               <span class="h-action">详情</span>
             </div>
             <div id="units-list" class="units-list"></div>

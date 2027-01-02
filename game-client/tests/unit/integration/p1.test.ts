@@ -22,6 +22,7 @@ import { renderFurnitureSVG } from '../../../src/renderers/home/furniture';
 import { renderItemIconSVG } from '../../../src/renderers/inventory/items';
 import { renderRoomSVG } from '../../../src/renderers/home/roomScene';
 import { renderBouquetSVG, renderFlowerSVG, renderPaintSVG, renderPlotSVG } from '../../../src/renderers/home/flowers';
+import { fakePathBBox, parseFakeSvg } from '../../fakeSvg';
 import { apply, freshSave, loadContent, NOW, photoFixture, reload, snapshot } from '../../helpers';
 
 const content = loadContent();
@@ -619,7 +620,31 @@ describe('P1 的画面', () => {
     expect(svg).toContain('fill="url(#blushGrad_');
     expect(svg).toContain('id="hairSheen_');
     expect(svg).toContain('fill="url(#hairSheen_');
-    expect(svg).toContain('stroke="rgba(255,255,255,0.68)"');
+    // 每只眼睛都要在自己的眼眶裁片内绘制虹膜、下缘暖色反光和一大一小两点高光。
+    const root = parseFakeSvg(svg);
+    const irisId = root.querySelectorAll('linearGradient').map(g => g.getAttribute('id')).find(id => id?.startsWith('eyeIris_'));
+    expect(irisId).toBeTruthy();
+    const uid = irisId!.slice('eyeIris_'.length);
+    for (const side of ['left', 'right']) {
+      const clipId = `eyeClip_${uid}_${side}`;
+      expect(root.querySelector(`clipPath#${clipId}`)?.querySelector('path')?.getAttribute('d')).toBeTruthy();
+      const eyes = root.querySelectorAll(`g[clip-path="url(#${clipId})"]`);
+      expect(eyes, side).toHaveLength(1);
+      const eye = eyes[0];
+      expect(eye.querySelectorAll(`ellipse[fill="url(#${irisId})"]`), side).toHaveLength(1);
+      const arc = eye.querySelector('path[fill="#FFDFAC"]');
+      const d = arc?.getAttribute('d');
+      expect(d, side).toMatch(/Q.*C/);
+      expect(fakePathBBox(d)?.[1], side).toBeGreaterThan(0);
+      expect(Number(arc?.getAttribute('opacity')), side).toBeGreaterThan(0);
+      expect(Number(arc?.getAttribute('opacity')), side).toBeLessThan(1);
+      const glints = eye.querySelectorAll('circle[fill="#FFF"]').sort((a, b) => Number(a.getAttribute('cy')) - Number(b.getAttribute('cy')));
+      expect(glints, side).toHaveLength(2);
+      expect(Number(glints[0].getAttribute('cy')), side).toBeLessThan(0);
+      expect(Number(glints[1].getAttribute('cy')), side).toBeGreaterThan(0);
+      expect(Number(glints[0].getAttribute('r')), side).toBeGreaterThan(Number(glints[1].getAttribute('r')));
+      expect(Number(glints[1].getAttribute('r')), side).toBeGreaterThan(0);
+    }
     // 卸了腮红就没有腮红渐变，别的高光还在
     const noBlush = renderCharacterSVG({ ...look, outfit: { ...DEFAULT_OUTFIT, blush: 'blush_none' } }, content, { still: true });
     expect(noBlush).not.toContain('fill="url(#blushGrad_');

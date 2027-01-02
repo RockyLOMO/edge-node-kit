@@ -22,12 +22,20 @@ export interface SpokenOutcome {
   readonly clips?: readonly string[];
 }
 
+interface LinePlayback {
+  started(): void;
+  ended(): void;
+}
+
 export class SceneVoiceQueue {
   readonly rotator: SpeechVariantRotator;
   private readonly inspectCursors = new Map<string, number>();
   private lastSpoken: SpokenOutcome | null = null;
   private queuedTimer: (() => void) | null = null;
   private activeToken = 0;
+  private idleOwner: (() => void) | null = null;
+  private playingLine?: LinePlayback;
+  private stopLine?: () => void;
 
   constructor(
     private readonly game: Game,
@@ -44,11 +52,54 @@ export class SceneVoiceQueue {
 
   /** 清除尚未播出的待播队列（切换目标、取消、离场时调用） */
   clearPending(): void {
+    this.cancelIdle();
+    const playing = this.playingLine, stop = this.stopLine;
+    this.stopLine = undefined;
+    this.playingLine = undefined;
     this.activeToken += 1;
     if (this.queuedTimer) {
       this.queuedTimer();
       this.queuedTimer = null;
     }
+    stop?.();
+    playing?.ended();
+  }
+
+  /** Ambient lines may never replace an explicit action, queued prompt or its replay record. */
+  speakWhenIdle(line: SpeechVariant, ended: () => void, started?: () => void): boolean {
+    if (this.queuedTimer || this.idleOwner || this.game.voice.isSpeaking()) return false;
+    const settings = this.game.resolveVoiceSettings();
+    if (!settings.actionVoice || !settings.voice ||
+        (typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive === false)) {
+      ended();
+      return true;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      this.idleOwner = null;
+      ended();
+    };
+    const stop = this.game.voice.speakWhenIdle(line.en, {
+      content: this.game.content,
+      playback: { started: () => { if (!done) started?.(); }, ended: finish, failed: finish },
+    });
+    if (!stop) return false;
+    if (!done) this.idleOwner = () => { done = true; stop(); };
+    return true;
+  }
+
+  cancelIdle(): void {
+    this.idleOwner?.();
+    this.idleOwner = null;
+  }
+
+  speakAlternating(key: string, lines: readonly (readonly [string, string])[]): SpokenOutcome {
+    const variants = lines.map(([en, zh], i) => ({ id: `${key}-${i}`, en, zh }));
+    const line = this.rotator.nextVariant(`object:${key}`, variants);
+    if (!line) throw new Error('An action needs a spoken variant.');
+    return this.speakVariant(line);
   }
 
   /**
@@ -146,9 +197,9 @@ export class SceneVoiceQueue {
    * 按上一句真实播放完成回调（playback.ended）自动衔接下一句，不再使用盲目固定延时；
    * 仅保留小间隙 pauseMs 保持自然呼吸，快速取消或离场立即中止剩余片段。
    */
-  speakSequence(lines: readonly string[], pauseMs = 120): void {
+  speakSequence(lines: readonly string[], pauseMs = 120, onLine?: (index: number) => LinePlayback | false | undefined): () => void {
     this.clearPending();
-    if (!lines.length) return;
+    if (!lines.length) return () => {};
     const myToken = this.activeToken;
     this.lastSpoken = { en: lines.join(' '), zh: '' };
     const interGap = Math.max(40, Math.min(350, pauseMs > 500 ? 140 : pauseMs));
@@ -163,20 +214,30 @@ export class SceneVoiceQueue {
 
     const playCurrent = () => {
       if (myToken !== this.activeToken || idx >= lines.length) return;
+      this.queuedTimer = null;
+      // The next speaker may have left the scene or started work during the preceding line.
+      const playing = onLine?.(idx);
+      if (playing === false || myToken !== this.activeToken) return;
+      this.playingLine = playing;
       let settled = false;
       const done = () => {
-        if (settled) return;
+        if (settled || myToken !== this.activeToken) return;
         settled = true;
+        this.stopLine = undefined;
+        this.playingLine = undefined;
+        playing?.ended();
         advance();
       };
-      this.game.speakPrompt(lines[idx], {
-        started: () => {},
+      const stop = this.game.voice.speakOwned(lines[idx], { content: this.game.content, playback: {
+        started: () => { if (!settled && myToken === this.activeToken) playing?.started(); },
         failed: done,
         ended: done,
-      });
+      } });
+      if (!settled && myToken === this.activeToken) this.stopLine = stop;
     };
 
     playCurrent();
+    return () => { if (myToken === this.activeToken) this.clearPending(); };
   }
 
   /** 重听当前实际播出的那一句或同一动态计划（绝不换句、绝不推进轮换游标） */

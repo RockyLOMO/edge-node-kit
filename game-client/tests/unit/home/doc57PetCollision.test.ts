@@ -28,6 +28,7 @@ import { WORLD_ENTITY_DEFS } from '../../../src/core/scene/worldEntityDefs';
 import { PET_FOOTPRINT, PLAYER_FOOTPRINT } from '../../../src/core/scene/movement/actorFootprints';
 import { buildEntityNavGrid } from '../../../src/core/scene/navigation/entityNav';
 import { buildHomeEntityRegistry, homeOwnerInstanceIds } from '../../../src/core/scene/home/homeEntities';
+import { buildHomeStarterLayout } from '../../../src/core/home/homeStarterLayout';
 import { PET_SPECIES_ACTIONS, PET_SPECIES_GAIT } from '../../../src/core/scene/actor/petSpecies';
 import {
   PET_ACTOR,
@@ -39,6 +40,7 @@ import {
   petNestSleepPoint,
   stepPetAi,
   stepPetFastRun,
+  type PetActionState,
   type PetAiState,
   type PetCollisionContext,
   type PetStepInput,
@@ -712,23 +714,27 @@ describe('57 号 M2（C04）：宠物走路对实体几何做扫掠碰撞', () =
         expect(playerCtx.footprint).toBe(PLAYER_FOOTPRINT);
         expect(playerCtx.footprint.radius).toBe(11);
         expect(playerCtx.actorId).toBe('player');
-        // 用房间给的上下文：从桌子下面往上走，停在离桌腿下沿正好一个身位（半径 8 → 290），每一帧脚下都合法
+        // 用房间给的上下文：从桌子下面往上走，停在离桌腿下沿正好一个身位（半径 8 → 290），每一帧脚下都合法。
+        // 这条只测纯接触壳停距，关掉 ctx.replan 防止 100 ms 后自动绕行走开（绕行由专门的重规划用例覆盖）；
+        // 每帧合法性直接核对房间真实碰撞几何 ctx.registry（而不是本文件上方只含旧 880 单桌的合成 registry）。
+        const stopCtx: PetCollisionContext = { ...ctx, replan: undefined };
+        const roomColliders = ctx.registry.queryMapColliders(ctx.mapId);
         let s: PetAiState = pet({ x: 996, y: 318 });
         let path: { x: number; y: number }[] = [{ x: 996, y: 234 }];
         for (let i = 0; i < 12; i++) {
-          const a = stepPetFastRun(s, path, 178, DT, (sim as unknown as { nav: ReturnType<typeof homeNav> }).nav, ctx, 0);
+          const a = stepPetFastRun(s, path, 178, DT, (sim as unknown as { nav: ReturnType<typeof homeNav> }).nav, stopCtx, 0);
           s = { ...s, x: a.pos.x, y: a.pos.y, facing: a.facing, path: a.path };
           path = a.path;
           if (a.note.stuckMs !== undefined) {
             s.stuckMs = a.note.stuckMs;
             s.stuckBest = a.note.stuckBest!;
           }
-          expect(canOccupy(s, FOOTPRINT, registry.queryMapColliders(MAP)), `第 ${i} 帧 (${s.x}, ${s.y})`).toBe(true);
+          expect(canOccupy(s, FOOTPRINT, roomColliders), `第 ${i} 帧 (${s.x}, ${s.y})`).toBe(true);
         }
         expect(s.stuckMs).toBeDefined();
         expect(s.y).toBeGreaterThanOrEqual(TABLE_BOTTOM + PET_FOOTPRINT.radius - 0.05);
         expect(s.y).toBeLessThan(TABLE_BOTTOM + PET_FOOTPRINT.radius + 0.5);
-        // 布局格从注册表派生：餐桌左腿下那一格（第 24 列第 3 行）现在也挡小伙伴的粗规划——粗规划和细规划对餐桌的说法一致
+        // 布局格从注册表派生：餐桌桌腿下的格子现在也挡小伙伴的粗规划——粗规划和细规划对餐桌的说法一致
         const nav = (sim as unknown as { nav: ReturnType<typeof homeNav> }).nav;
         expect(isPixelWalkable(nav, 996, 267.2), '餐桌左腿下的那一格').toBe(false);
         expect(isPixelWalkable(nav, 996, 316), '餐桌下面的空地').toBe(true);
@@ -750,6 +756,121 @@ describe('57 号 M2（C04）：宠物走路对实体几何做扫掠碰撞', () =
       expect(registry.queryMapColliders(MAP).some((c) => c.instanceId === 'rug-1' || c.instanceId === 'clock-1')).toBe(false);
       const rugDef = defs.get('rug')!;
       expect(canOccupy({ x: (8 + rugDef.w / 2) * 40, y: (5 + rugDef.h / 2) * 40 }, FOOTPRINT, registry.queryMapColliders(MAP)), '地毯正中间随便站').toBe(true);
+    });
+
+    describe('74 窄通道回归：宠物家具旁停留 / 地面原地动作给主角让路（57 号 §4.5 同一规则）', () => {
+      const starterItems = buildHomeStarterLayout(content, 'rabbit', START).placed;
+      const starterRegistry = buildHomeEntityRegistry({ defs, placed: starterItems, extendedHome: true });
+      const starterColliders = starterRegistry.queryMapColliders(MAP);
+      const PET_NARROW = { x: 552, y: 182 };
+      const PLAYER_FROM = { x: 470, y: 172 };
+      const PLAYER_GOAL = { x: 696, y: 186 };
+
+      const freeAction = (timerMs: number): PetActionState => ({
+        id: 'rabbit_watch',
+        anim: 'stand',
+        phase: 'free',
+        surfaceId: null,
+        timerMs,
+        totalMs: timerMs,
+        holdMs: timerMs,
+        from: null,
+        to: null,
+        exits: [],
+        after: null,
+        faceX: null,
+        token: 4242,
+        via: [],
+        legMs: 0,
+        climb: [],
+      });
+
+      const runDoorPassage = (petState: PetAiState): { arrivals: number; unreachable: number; maxShift: number } => {
+        stubDomGlobals();
+        const scope = new SceneScope();
+        const sim = new RoomSimulation(
+          scope,
+          defs,
+          starterItems,
+          false,
+          { onBubble: () => undefined, onBubblePop: () => undefined, onBallKick: () => undefined },
+          true,
+          { point: PLAYER_FROM, petPoint: PET_NARROW, facing: 'down', zoneId: 'living' },
+        );
+        try {
+          (sim as unknown as { pet: PetAiState }).pet = petState;
+          let arrivals = 0;
+          let unreachable = 0;
+          const status = sim.walkPlayerToPoint(PLAYER_GOAL, PLAYER_GOAL.x, () => { arrivals += 1; }, { onUnreachable: () => { unreachable += 1; } });
+          expect(status, '去玄关门的移动真实派出').not.toBe('unreachable');
+          let maxShift = 0;
+          for (let i = 0; i < 240 && arrivals === 0 && unreachable === 0; i += 1) {
+            (sim as unknown as { tick(dtMs: number): void }).tick(50);
+            const p = sim.getPetPose();
+            maxShift = Math.max(maxShift, Math.hypot(p.x - PET_NARROW.x, p.y - PET_NARROW.y));
+            expect(canOccupy({ x: p.x, y: p.y }, PET_FOOTPRINT, starterColliders), `第 ${i} 帧宠物脚点 (${p.x.toFixed(1)}, ${p.y.toFixed(1)}) 不插进静态家具`).toBe(true);
+          }
+          return { arrivals, unreachable, maxShift };
+        } finally {
+          sim.dispose();
+          scope.dispose();
+        }
+      };
+
+      it('74 窄通道: 兔子在饮水台旁原地 rabbit_watch（autonomy free 相）把路过玄关的玩家让过去，全程不穿家具', () => {
+        expect(canOccupy(PLAYER_GOAL, PLAYER_FOOTPRINT, starterColliders)).toBe(true);
+        const r = runDoorPassage(pet(PET_NARROW, { species: 'rabbit', mode: 'autonomy', action: freeAction(60_000) }));
+        expect(r.unreachable, '玩家不再被宠物卡死在饮水台与走廊之间').toBe(0);
+        expect(r.arrivals, '玩家真实走到玄关目标点').toBe(1);
+        expect(r.maxShift, '兔子主动侧移让开窄通道').toBeGreaterThan(8);
+      });
+
+      it('74 窄通道: 宠物 visit_furn 已到家具旁停留互动（含喝水台）也给路过主角让路', () => {
+        const r = runDoorPassage(pet(PET_NARROW, {
+          mode: 'visit_furn',
+          visitArrived: true,
+          targetFurnDefId: 'pet_fountain',
+          targetFurnInstanceId: 'starter_pet_fountain',
+          timerMs: 60_000,
+          action: null,
+        }));
+        expect(r.unreachable).toBe(0);
+        expect(r.arrivals).toBe(1);
+        expect(r.maxShift).toBeGreaterThan(8);
+      });
+
+      it('74 窄通道让路边界: 授权锁定（dockLocked）/ 起跳离地（lift>0）/ 睡觉中的宠物不被原地让路挪动，普通对照组照让', () => {
+        const actorRegistry = buildHomeEntityRegistry({ defs, placed: starterItems, extendedHome: true });
+        actorRegistry.upsertActor({ id: 'pet:home', mapId: MAP, footprint: PET_FOOTPRINT, pos: PET_NARROW });
+        const collisionWithActor: PetCollisionContext = { registry: actorRegistry, mapId: MAP, footprint: PET_FOOTPRINT, actorId: 'pet:home' };
+        const L = lab(true, starterItems, collisionWithActor);
+        const PRESS_POS = { x: 562, y: 176 };
+        const placePressingPlayer = () => {
+          actorRegistry.upsertActor({ id: 'player', mapId: MAP, footprint: PLAYER_FOOTPRINT, pos: PRESS_POS });
+        };
+        const press: Partial<PetStepInput> = { playerPos: PRESS_POS, playerStill: false, sleeping: false };
+
+        placePressingPlayer();
+        const visiting = pet(PET_NARROW, { mode: 'visit_furn', visitArrived: true, targetFurnDefId: 'pet_fountain', targetFurnInstanceId: 'starter_pet_fountain', timerMs: 60_000, action: null });
+        const vFree = L.run(visiting, 10, press);
+        expect(Math.hypot(vFree.state.x - PET_NARROW.x, vFree.state.y - PET_NARROW.y), '未锁定的 visit_furn 对照组会侧移').toBeGreaterThan(0.5);
+        placePressingPlayer();
+        const vLocked = L.run({ ...visiting, dockLocked: true }, 10, press);
+        expect({ x: vLocked.state.x, y: vLocked.state.y }, 'dockLocked=true 时保持原位不让路').toEqual(PET_NARROW);
+
+        placePressingPlayer();
+        const groundFree = pet(PET_NARROW, { species: 'rabbit', mode: 'autonomy', action: freeAction(60_000), lift: 0 });
+        const gFree = L.run(groundFree, 10, press);
+        expect(Math.hypot(gFree.state.x - PET_NARROW.x, gFree.state.y - PET_NARROW.y), '地面 free 相未离地对照组会侧移').toBeGreaterThan(0.5);
+        placePressingPlayer();
+        const gAir = L.run({ ...groundFree, lift: 0.4 }, 10, press);
+        expect({ x: gAir.state.x, y: gAir.state.y }, 'lift>0 离地中不做地面侧移').toEqual(PET_NARROW);
+
+        placePressingPlayer();
+        const sleeping = pet(PET_NARROW, { mode: 'sleep', timerMs: 10_000 });
+        const slept = L.run(sleeping, 10, { ...press, sleeping: true });
+        expect({ x: slept.state.x, y: slept.state.y }, '睡觉中不被让路推醒挪位').toEqual(PET_NARROW);
+      });
     });
   });
 });

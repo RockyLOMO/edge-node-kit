@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { audioBlobBuffer, audioBlobPackFrames, audioBlobPackItems, audioManifestFor, cleanupSlotCheckout, prepare } from '../checkout.mjs';
 import { ensureSharedAudio } from '../testagent/shared-audio.mjs';
+import { createSocket } from '../socket.mjs';
 
 const key = () => randomBytes(24).toString('hex');
 
@@ -170,9 +171,10 @@ test('共享音频接口在真实 Hub 上要求 agent 鉴权', async (t) => {
   const { start } = await import('../server.mjs');
   const adminToken = key();
   const agentToken = key();
+  const otherToken = key();
   const svc = await start({
     dir: join(dir, 'hub'), port: 0, adminToken,
-    agents: { 'pc-audio': agentToken },
+    agents: { 'pc-audio': agentToken, 'pc-other': otherToken },
     repos: { xiaowang: { path: repoDir, profile: 'xiaowang' } },
   }, { fetchImpl: async () => new Response('{}', { status: 200 }) });
   t.after(() => svc.close());
@@ -205,6 +207,65 @@ test('共享音频接口在真实 Hub 上要求 agent 鉴权', async (t) => {
     method: 'POST', headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' }, body: packBody,
   });
   assert.equal(packUnassigned.status, 403, '未分配该 commit 的 agent 不能批量拉音频');
+
+  // agentHasAssignment 正向与边界：本机有该 (repo, sha) 的 running 单元才放行；其它机器、其它 sha、非 running 一律 403。
+  const unitRel = 'game-client/tests/unit/demo.test.ts';
+  mkdirSync(join(repoDir, 'game-client', 'tests', 'unit'), { recursive: true });
+  writeFileSync(join(repoDir, unitRel), 'export const ok = true;\n');
+  git('add', '.');
+  git('-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-m', 'add unit test');
+  const assignedSha = git('rev-parse', 'HEAD').toString().trim();
+  const otherSha = 'b'.repeat(40);
+
+  const submitRes = await fetch(`${base}/v1/jobs`, {
+    method: 'POST', headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'xiaowang', branches: ['main'], tests: [unitRel] }),
+  });
+  assert.equal(submitRes.status, 200, await submitRes.text());
+
+  const sock = createSocket({ baseUrl: base, token: agentToken });
+  t.after(() => sock.close());
+  const sessionId = randomUUID();
+  assert.equal((await sock.call('health', { sessionId, cpuPercent: 20, busy: false, cpus: 8, freeMemMb: 4096 })).ok, true);
+  let offer = null;
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const r = await sock.call('pull', { sessionId });
+    if (r.offer) { offer = r.offer; break; }
+    await new Promise((r2) => setTimeout(r2, 50));
+  }
+  assert.ok(offer?.ledgerUnitId, 'pc-audio 应能领到分配的单元');
+  assert.equal(offer.sha, assignedSha, 'offer 的 sha 与当前 main HEAD 一致');
+  const grant = { sessionId, ledgerUnitId: offer.ledgerUnitId, epoch: offer.epoch, attempt: offer.attempt, token: offer.token };
+  assert.equal((await sock.call('accept', grant)).ok, true);
+
+  const manifestUrl = (s) => `${base}/v1/assets/audio-manifest?repo=xiaowang&sha=${s}`;
+  const manifestAssigned = await fetch(manifestUrl(assignedSha), { headers: { authorization: `Bearer ${agentToken}` } });
+  assert.equal(manifestAssigned.status, 200, '本机有该 sha 的 running 授权：audio-manifest 放行');
+  const manifestOtherMachine = await fetch(manifestUrl(assignedSha), { headers: { authorization: `Bearer ${otherToken}` } });
+  assert.equal(manifestOtherMachine.status, 403, '其它机器不能蹭本机的授权');
+  const manifestOtherSha = await fetch(manifestUrl(otherSha), { headers: { authorization: `Bearer ${agentToken}` } });
+  assert.equal(manifestOtherSha.status, 403, '同机其它未分配的 sha 不放行');
+
+  const packAssigned = await fetch(`${base}/v1/assets/audio-pack`, {
+    method: 'POST', headers: { authorization: `Bearer ${agentToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'xiaowang', sha: assignedSha, oids: ['0'.repeat(40)] }),
+  });
+  assert.notEqual(packAssigned.status, 403, '已分配机器的 audio-pack 不被鉴权拦截');
+  const packOtherMachine = await fetch(`${base}/v1/assets/audio-pack`, {
+    method: 'POST', headers: { authorization: `Bearer ${otherToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'xiaowang', sha: assignedSha, oids: ['0'.repeat(40)] }),
+  });
+  assert.equal(packOtherMachine.status, 403);
+
+  const blobOtherMachine = await fetch(`${base}/v1/assets/audio-blob?repo=xiaowang&sha=${assignedSha}&oid=${'0'.repeat(40)}`, {
+    headers: { authorization: `Bearer ${otherToken}` },
+  });
+  assert.equal(blobOtherMachine.status, 403);
+  const bundleOtherMachine = await fetch(`${base}/v1/bundle/xiaowang/${assignedSha}`, {
+    headers: { authorization: `Bearer ${otherToken}` },
+  });
+  assert.equal(bundleOtherMachine.status, 403);
 });
 
 test('批量音频包：白名单校验、>256 多批切分、sha1 去重与零逐 blob 请求', async (t) => {

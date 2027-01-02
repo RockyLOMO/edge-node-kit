@@ -5,7 +5,7 @@ import { mirrorGlass } from '../mirrorGlass';
  */
 import type { BeautyActionKind } from '../../../../shared/actor/appearance';
 import { BEAUTY_PROPS, BEAUTY_WORLD_H, BEAUTY_WORLD_W, BEAUTY_ZONES, type BeautyPropDef } from '../../core/scene/hair_salon/beautyMap';
-import { scopeIds } from '../uid';
+import { scopeIds, svgUid } from '../uid';
 
 export interface BeautyWindowWeather {
   readonly skyTop: string;
@@ -91,7 +91,7 @@ export function renderBeautySalonBackgroundSvg(windowWeather?: BeautyWindowWeath
 
     <!-- 家具、座椅、镜子、宠物等候垫与工具 -->
     <g class="beauty-props-layer">${propsMarkup}</g>
-  </svg>`, 'beauty');
+  </svg>`, `beauty_${svgUid()}`);
 }
 
 function renderPropSvg(p: BeautyPropDef): string {

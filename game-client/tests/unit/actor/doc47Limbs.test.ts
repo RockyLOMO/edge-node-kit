@@ -13,6 +13,7 @@ import {
   HAND_BASE,
   PALM_OFFSET,
   FOOT_BASE,
+  bootShaftTubeHeight,
   HANDBAG_GRIP,
   HANDHELD_GRIP,
   renderFootArt,
@@ -125,8 +126,14 @@ describe('47 M2 — resolveLimbPose：唯一的肢体解析', () => {
     const boy = resolveLimbPose({ facing: 'down', pose: 'stand', bodyType: 'boy' });
     for(const {arms,hands} of [girl,boy]){
       expect(arms.a.d.endsWith(`L${hands.right.wrist.x} ${hands.right.wrist.y}`)).toBe(true);
-      expect(arms.a.shoulder.x-hands.right.wrist.x).toBeGreaterThan(6);
-      expect(arms.a.shoulder.x-hands.right.wrist.x).toBeLessThan(12);
+      const spread = arms.a.bodyType === 'girl';
+      const reach = arms.a.shoulder.x - hands.right.wrist.x;
+      expect(reach).toBeGreaterThan(spread ? 28 : 11);
+      expect(reach).toBeLessThan(spread ? 30 : 12);
+      expect(hands.left.wrist.x + hands.right.wrist.x).toBeCloseTo(320, 6);
+      expect(hands.right.angle).toBeGreaterThan(spread ? 40 : 2);
+      expect(hands.right.angle).toBeLessThan(spread ? 46 : 5);
+      expect(hands.left.angle).toBeCloseTo(-hands.right.angle, 6);
     }
     expect(boy.hands.right.wrist.y).toBeGreaterThan(girl.hands.right.wrist.y);
   });
@@ -224,8 +231,12 @@ describe('47 M2 — 五指手与十种握持', () => {
   it('手套接管颜色与袖口，五指形态随握持变化；花纹跟手套款式走', () => {
     const bare = renderHandArt({ anchor, grip: 'relaxed', skin: { fill: '#FFE2CE', stroke: '#F5C2A8' }, glove: null, scale: 1 });
     const gloved = renderHandArt({ anchor, grip: 'relaxed', skin: { fill: '#FFE2CE', stroke: '#F5C2A8' }, glove: { fill: '#F9A8D4', stroke: '#BE185D', cuff: '#FCE7F3' }, scale: 1 });
-    expect(bare.back).toMatch(/data-edge="thumb"[^>]*fill="#FFE2CE" stroke="#F5C2A8"/);
-    expect(gloved.back).toMatch(/data-edge="thumb"[^>]*fill="#F9A8D4" stroke="#BE185D"/);
+    for (const [hand, fill, stroke] of [[bare, '#FFE2CE', '#F5C2A8'], [gloved, '#F9A8D4', '#BE185D']] as const) {
+      const palm = hand.back.match(/<path d="[^"]+"[^>]*>/)?.[0];
+      const edge = hand.back.match(/<path data-edge="thumb"[^>]*>/)?.[0];
+      expect(palm).toContain(`fill="${fill}" stroke="${stroke}"`);
+      expect(edge).toContain(`fill="none" stroke="${stroke}"`);
+    }
     expect(gloved.back).toContain('fill="#FCE7F3"');
     expect(bare.back).not.toContain('fill="#FCE7F3"');
     const open = renderHandArt({ anchor, grip: 'open', skin: { fill: '#F9A8D4', stroke: '#BE185D' }, glove: { fill: '#F9A8D4', stroke: '#BE185D', cuff: '#FCE7F3' }, scale: 1 });
@@ -393,6 +404,39 @@ describe('47 M2 — 足部：裸足五趾、袜、鞋与鞋袜叠穿', () => {
     // 水晶鞋是透明的：状态仍是「鞋」，透出来的是裸足（肤色脚掌）
     expect(glass).toContain('data-footwear="shoe"');
     expect(glass).toMatch(/class="layer-foot"[^>]*data-footwear="shoe"[^>]*><circle data-joint="ankle"[^>]*fill="#FFE6D5"/);
+  });
+
+  it('六类鞋身按视向分楦，鞋帮与鞋面共用封闭轮廓', () => {
+    expect(bootShaftTubeHeight('low', 30)).toBe(0);
+    expect(bootShaftTubeHeight('mid', 30)).toBe(13);
+    expect(bootShaftTubeHeight('high', 30)).toBe(17);
+    expect(bootShaftTubeHeight('boot', 30)).toBeGreaterThan(17);
+    const shoes = ['shoes_high_canvas', 'shoes_high_basket', 'shoes_low_runner', 'shoes_mary_jane', 'shoes_ankle_boot', 'shoes_rainbow_boot'];
+    const shapes = new Set<string>();
+    for (const facing of ['down', 'up', 'right'] as const) {
+      const anchor = resolveLimbPose({ facing, pose: 'stand', bodyType: 'girl' }).feet.right;
+      for (const id of shoes) {
+        const shoe = content.item(id)!;
+        const { over } = renderFootArt({ anchor, state: 'shoe', skin: { fill: '#FFE2CE', stroke: '#B87866' }, shoe, scale: 1 });
+        const d = over.match(new RegExp(`<path d="([^"]+Z)" fill="${shoe.color}"`))?.[1];
+        expect(d, `${id} · ${facing}`).toBeTruthy();
+        shapes.add(d!);
+      }
+    }
+    expect(shapes.size).toBe(3 * shoes.length);
+  });
+
+  it('浅口鞋的鞋面位于真实脚背之上，换袜替换开口下的肤色', () => {
+    for (const shoes of ['shoes_mary_jane', 'shoes_bow_flat', 'shoes_pink']) {
+      const anchor = resolveLimbPose({ facing: 'down', pose: 'stand', bodyType: 'girl' }).feet.right;
+      const art = (sock?: string) => renderFootArt({
+        anchor, state: sock ? 'sock_shoe' : 'shoe', scale: 1, skin: { fill: '#AC714E', stroke: '#774433' },
+        shoe: content.item(shoes), sock: sock ? content.item(sock) : undefined,
+      }).over;
+      expect(art()).toMatch(/data-joint="ankle"[^>]+fill="#AC714E"/);
+      expect(art('socks_pink')).toMatch(/data-joint="ankle"[^>]+fill="#F9A8D4"/);
+      expect(art('socks_pink')).not.toContain('#AC714E');
+    }
   });
 
   it('脱鞋不脱袜、脱袜不脱鞋互不影响；睡觉时视觉上脱掉鞋子但不写存档', () => {

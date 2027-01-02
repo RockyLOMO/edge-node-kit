@@ -16,6 +16,8 @@ export interface PetRenderOptions {
   sleeping?: boolean;
   /** 在由外层统一渲染浮动 Zzz（如房间 liveSim 的 .pet-prop-zzz）时隐藏内部静态 z z，避免双重 Zzz */
   hideZzz?: boolean;
+  /** 在由外层统一渲染交互道具（如房间 liveSim 的 .pet-prop-bowl）时隐藏内置静态动作道具，避免双重食盆 */
+  hideActionFx?: boolean;
   size?: number;
   /** 刚被照顾后的开心表情 */
   happy?: boolean;
@@ -272,10 +274,16 @@ export function renderPetSVG(kind: PetKind, def: PetDef, opts: PetRenderOptions 
   const spots = kind === 'cat' ? `<path d="M38 28 C42 22, 50 24, 50 30 C46 34, 40 33, 38 28 Z" fill="#FDE68A"/>` : kind === 'dog' ? `<ellipse cx="50" cy="38" rx="9" ry="6" fill="#FDE68A" opacity="0.8"/>` : '';
 
   let fx = '';
-  switch (opts.action) {
+  if (!opts.hideActionFx) switch (opts.action) {
     case 'feed':
-      fx = `<g><path d="M28 92 L72 92 L66 80 L34 80 Z" fill="#FF8AC2" stroke="#DB2777" stroke-width="2"/>${
-        kind === 'cat' ? `<path d="M42 80 C46 74, 54 74, 58 80 Z" fill="#FDBA74"/>` : kind === 'rabbit' ? `<path d="M46 80 L50 70 L54 80 Z" fill="#FB7185"/><path d="M48 70 L52 66 M50 70 L50 65" stroke="#34D399" stroke-width="2"/>` : `<path d="M44 78 L56 78 M42 76 a3 3 0 1 0 0.1 0 Z M58 76 a3 3 0 1 0 0.1 0 Z" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`
+      fx = `<g data-pet-inline-bowl="${kind}"><path d="M28 92 L72 92 L66 80 L34 80 Z" fill="#FF8AC2" stroke="#DB2777" stroke-width="2"/>${
+        kind === 'cat'
+          ? `<path d="M42 80 C46 74, 54 74, 58 80 Z" fill="#FDBA74"/>`
+          : kind === 'rabbit'
+            ? `<path d="M46 80 L50 70 L54 80 Z" fill="#FB7185"/><path d="M48 70 L52 66 M50 70 L50 65" stroke="#34D399" stroke-width="2"/>`
+            : kind === 'duck'
+              ? `<g data-pet-food-corn="true"><ellipse cx="50" cy="77" rx="8" ry="4.4" fill="#FDE047" stroke="#CA8A04" stroke-width="1.3"/><path d="M46 73.2V80.8M50 72.8V81.2M54 73.2V80.8M42.5 77H57.5" stroke="#EAB308" stroke-width="1"/><path d="M42 77Q38 82 44 82M43 74.5Q39 72 44 72.5" stroke="#22C55E" stroke-width="1.6" fill="none" stroke-linecap="round"/></g>`
+              : `<path d="M44 78 L56 78 M42 76 a3 3 0 1 0 0.1 0 Z M58 76 a3 3 0 1 0 0.1 0 Z" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`
       }</g>`;
       break;
     case 'play':

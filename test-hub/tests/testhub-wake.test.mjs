@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os';
 test('only a new failure or batch completion wakes the owner',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'hub-wake-'));
   let svc;
-  t.after(async()=>{await svc?.close();rmSync(dir,{recursive:true,force:true,maxRetries:3});});
+  t.after(async()=>{await svc?.close();rmSync(dir,{recursive:true,force:true,maxRetries:30,retryDelay:150});});
   const git=(...args)=>execFileSync('git',args,{cwd:dir,stdio:'ignore'});
   git('init','-b','main');
   const tests=['a.test.mjs','b.test.mjs'];

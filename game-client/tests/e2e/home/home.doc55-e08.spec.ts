@@ -8,6 +8,7 @@ import type { Locator, Page } from '@playwright/test';
 import { scaledTimeout } from '../../../../tools/playwright/shared-config';
 import {
   closeAllDialogs,
+  content,
   createCharacter,
   dismissGuide,
   expect,
@@ -24,6 +25,7 @@ import {
   tapHomeProp,
   test,
   until,
+  waitAnimationFrames,
 } from '../helpers';
 
 const HOME_PLAYER = '.room-editor [data-entity="player"]';
@@ -53,7 +55,7 @@ async function dismissUpperModals(page: Page): Promise<void> {
     } else {
       await page.keyboard.press('Escape');
     }
-    await page.waitForTimeout(100);
+    await expect(topBackdrop).toBeHidden({ timeout: scaledTimeout('UI_READY', 3_000) }).catch(() => waitAnimationFrames(page, 3));
   }
 }
 
@@ -62,11 +64,16 @@ async function pickWardrobeItem(shell: Locator, cat: string, itemId: string): Pr
   await shell.locator(`[data-wb-cat="${cat}"]`).click();
   const direct = shell.locator(`[data-wb-item="${itemId}"]`);
   const swatch = shell.locator(`[data-wb-swatch="${itemId}"]`);
+  const geometry = content.item(itemId)?.geometryId;
   const sub = shell.locator(`[data-wb-submenu="${itemId}"]`).first();
   const tryOpenOnCurrentPage = async (): Promise<boolean> => {
     if ((await direct.count()) > 0 && (await direct.first().isVisible())) {
       await direct.first().click();
       return true;
+    }
+    if (geometry && !(await swatch.count())) {
+      const style = shell.locator(`[data-wb-geo="${geometry}"] [data-wb-item]`);
+      if (await style.isVisible()) await style.tap();
     }
     if ((await swatch.count()) > 0 && (await swatch.first().isVisible())) {
       await swatch.first().click();

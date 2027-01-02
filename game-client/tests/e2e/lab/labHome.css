@@ -1,0 +1,116 @@
+.lab-home {
+  width: min(1140px, 100%);
+  margin: auto;
+  padding: 30px 22px 24px;
+  color: #4f3643;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.lab-home header, .lab-home h2 { display: flex; align-items: center; }
+.lab-home header { justify-content: space-between; }
+.lab-brand {
+  color: #a04762;
+  letter-spacing: .32em;
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+.lab-brand::before { content: "✦"; margin-right: 6px; color: #c17b30; }
+.lab-home h1 { font-size: 34px; line-height: 1.25; letter-spacing: .05em; }
+.lab-note { color: #735755; font-size: 15px; }
+.lab-note::before {
+  display: inline-block;
+  content: "";
+  width: 10px;
+  height: 10px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #609686;
+  box-shadow: 0 0 0 5px #dff0e7;
+}
+.lab-home h2 { margin: 24px 0 13px; font-size: 21px; gap: 15px; }
+.lab-home h2::after { content: ""; height: 1px; background: #e4cfc1; flex: 1; }
+.lab-home nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.lab-home a {
+  padding: 8px 8px 17px;
+  border-radius: 23px;
+  background: #fffdf9;
+  color: inherit;
+  text-decoration: none;
+  border: 1.5px solid #e8d6c6;
+  box-shadow: 0 4px #f1e1d2;
+  touch-action: manipulation;
+}
+.lab-home a:hover, .lab-home a:focus-visible { border-color: #be7287; box-shadow: 0 4px #eec4cf; }
+.lab-home a:active { transform: translateY(2px); box-shadow: 0 2px #eec4cf; }
+.lab-home strong, .lab-home small { display: block; margin: 0 7px; }
+.lab-home strong { margin-top: 12px; font-size: 18px; }
+.lab-home strong::after { content: "›"; float: right; font: bold 24px/1 system-ui; color: #a04762; }
+.lab-home small { margin-top: 4px; font-size: 14px; color: #7e6061; }
+.lab-home [data-color=mint] { --wash: #def2e8; }
+.lab-home [data-color=sky] { --wash: #e1eff9; }
+.lab-home [data-color=honey] { --wash: #fff0ca; }
+.lab-home [data-color=rose] { --wash: #fce2e6; }
+.lab-home [data-color=lilac] { --wash: #eee6fa; }
+.lab-thumbnail {
+  height: clamp(122px, 20vh, 170px);
+  position: relative;
+  background: linear-gradient(145deg,#ffffff42,transparent), var(--wash);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.lab-thumbnail svg { width: auto; height: 96%; max-width: none; flex: none; }
+[data-lab-link=sandbox] svg { margin: 0 -10px; }
+[data-lab-link=sandbox] svg + svg { height: 40%; margin: 64px 0 0 -23px; }
+[data-lab-link=motion] svg { height: 67%; margin: 0 -15px; }
+[data-lab-link=motion] svg:nth-child(2) { height: 77%; z-index: 1; }
+[data-lab-link=compare] svg { height: 84%; margin: 0 -13px; }
+[data-lab-link=compare] svg + svg { margin-top: 24px; }
+[data-lab-link=pets] svg { height: 72%; margin: 0 -7px; }
+[data-lab-link=pets] svg + svg { height: 57%; margin-top: 26px; }
+[data-lab-link=capture] .lab-thumbnail::before {
+  content: "";
+  position: absolute;
+  inset: 14px 22px;
+  border: 3px solid #92649f;
+  border-radius: 12px;
+  mask: linear-gradient(black,black) top left/22px 22px no-repeat,
+    linear-gradient(black,black) top right/22px 22px no-repeat,
+    linear-gradient(black,black) bottom left/22px 22px no-repeat,
+    linear-gradient(black,black) bottom right/22px 22px no-repeat;
+}
+[data-lab-link=capture] .lab-thumbnail::after {
+  content: "";
+  position: absolute;
+  top: 26px;
+  left: 35px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d35163;
+}
+[data-lab-link=faces] svg { height: 114%; margin-top: -5px; overflow: hidden; }
+[data-lab-link=shoes] svg { width: 47%; height: auto; margin: 22px 1px 0; }
+[data-lab-link=shoes] svg + svg { margin-top: -26px; }
+[data-lab-link=icons] .lab-thumbnail { display: grid; grid-template-columns: repeat(2, 58px); gap: 5px; align-content: center; }
+[data-lab-link=icons] svg { height: 58px; width: 58px; padding: 4px; background: #fffc; border-radius: 13px; }
+.lab-tabs.with-directory .lab-return {
+  display: flex;
+  height: 46px;
+  width: 88px;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #bfcfcb;
+  border-radius: 14px;
+  color: #336f72;
+  background: #f1fff9;
+  box-shadow: 0 2px #cee7d9;
+  font-weight: 700;
+  text-decoration: none;
+}
+.with-directory + div .gait-lab .lab-row:first-child { padding-left: 292px; }
+@media (max-width: 980px) {
+  .lab-home nav { grid-template-columns: repeat(auto-fit, minmax(185px,1fr)); }
+}

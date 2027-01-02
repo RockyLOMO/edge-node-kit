@@ -6,8 +6,8 @@
  * 所以扩展只在 `buildDoc57PetsScenario({ extendedDetectors: true })` 里打开，本文件单独跑这一份。
  *
  * 声明不是从渲染结果反推的：
- * - D14 的反相对来自步态档案 `actorMotion.animals[物种][走/跑].feet[].at`（落地相位）——同一带两只脚落地相位差 ≈ 半个周期
- *   才是合同上的反相；猫跑（.48/.60）、兔跳（.58/.66、0/.03）合同上就不反相，不声明，理由写进 notApplicable；
+ * - D14 的反相对来自步态档案 `PET_FAMILIES_V2_PROFILES[物种][走/跑].feet[].at`（落地相位）——同一带两只脚落地相位差 ≈ 半个周期
+ *   才是合同上的反相；猫狗奔跑、兔跳同带爪相继落地，不声明，理由写进 notApplicable；
  * - D15 的适用面与 D05 相同（侧视 + 陆地步态 + 按名义行程重建世界坐标），参数就是每只爪的世界锚点，阈值用检测器默认。
  *
  * 自动层 PASS 只代表几何层：本通道没有画面，D12 视觉审阅一律 BLOCKED（设计如此），finalVerdict 不会变成 PASS。
@@ -85,21 +85,21 @@ describe('doc57.pets 扩展检测器：声明面（合同，不是从渲染结�
     }
   });
 
-  it('D14 只声明在「侧视 + 档案里真有同带反相对」的 case：猫走 / 狗走 / 狗跑 / 鸭走 / 鸭跑 / 鸭泳', () => {
+  it('D14 只声明在「侧视 + 档案里真有同带反相对」的 case：猫走 / 狗走 / 鸭走 / 鸭跑 / 鸭泳', () => {
     const declared = scenario.cases.filter((c) => c.assertionIds.includes(D14_ID)).map((c) => c.id);
     const expected = [
-      ...(['walk', 'run'] as const).flatMap((gait) => (['left', 'right'] as const).map((f) => petExtendedCaseId('cat', gait, f))),
-      ...(['walk', 'run'] as const).flatMap((gait) => (['left', 'right'] as const).map((f) => petExtendedCaseId('dog', gait, f))),
+      ...(['cat', 'dog'] as const).flatMap((species) => (['left', 'right'] as const).map((f) => petExtendedCaseId(species, 'walk', f))),
       ...(['walk', 'run'] as const).flatMap((gait) => (['left', 'right'] as const).map((f) => petExtendedCaseId('duck', gait, f))),
       ...(['left', 'right'] as const).map((f) => petExtendedCaseId('duck', 'swim', f)),
-    ].filter((id) => !id.startsWith('doc57.pet.cat.run'));
+    ];
     expect(declared.sort()).toEqual([...expected].sort());
-    // 猫跑（at = .48/.60 与 0/.10）与兔跳（.58/.66 与 0/.03）合同上不反相：侧视也不声明，理由指向 actorMotion.animals
-    for (const species of ['cat', 'rabbit'] as const) {
+    // 奔跑的猫、狗与兔子同带爪均相继落地，仍须通过 D15 独立验证每个支撑窗。
+    for (const species of ['cat', 'dog', 'rabbit'] as const) {
       for (const facing of ['left', 'right'] as const) {
         const runCase = scenario.cases.find((c) => c.id === petExtendedCaseId(species, 'run', facing))!;
         expect(runCase.assertionIds, runCase.id).not.toContain(D14_ID);
-        expect(naOf(runCase)[D14_ID], runCase.id).toMatch(/actorMotion\.animals/);
+        expect(naOf(runCase)[D14_ID], runCase.id).toContain(`PET_FAMILIES_V2_PROFILES.${species}[1]`);
+        expect(runCase.assertionIds, runCase.id).toContain(D15_ID);
       }
     }
     // 正 / 背面一律不声明：animalRig 非侧视分支不用步幅前向

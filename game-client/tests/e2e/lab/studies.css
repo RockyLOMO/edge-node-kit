@@ -1,0 +1,86 @@
+.study-view {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  padding: 14px 14px 3px;
+  background: #fff9ef;
+  color: #4f3643;
+  font: 600 16px/1.25 var(--font-cute);
+}
+.study-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(100%, 1128px);
+  gap: 12px;
+}
+.study-toolbar nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #efdbd0;
+  border-radius: 30px;
+  background: #fffefb;
+}
+.study-toolbar a,
+.study-save,
+.study-close {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 22px;
+  background: none;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  border: 0;
+  border-radius: 24px;
+  transition: background-color 120ms;
+}
+.study-toolbar a:hover { background-color: #faebe5; }
+.study-toolbar a[aria-current] {
+  background: #a04762;
+  color: #fff;
+  box-shadow: 0 2px 4px #92496124;
+}
+.study-toolbar .study-home {
+  gap: 8px;
+  color: #87435a;
+  padding-inline: 13px;
+}
+.study-home span { font: 32px/1 Arial, sans-serif; margin-top: -4px; }
+.study-save, .study-close { color: #fff; background: #336f72; font-weight: 700; }
+.study-save:disabled { opacity: .7; }
+.study-board {
+  display: block;
+  width: min(100%, 1152px);
+  height: 100%;
+  min-height: 0;
+}
+.study-board [data-study-card] { cursor: zoom-in; touch-action: manipulation; }
+.study-board .study-zoom { display: inline; }
+.study-board [data-study-card]:is(:hover, :focus-visible) > rect {
+  stroke: #ba6c81;
+  stroke-width: 2.4;
+}
+.study-detail {
+  border: none;
+  border-radius: 26px;
+  padding: 0;
+  width: min(90vw, 1000px);
+  margin: auto;
+  background: transparent;
+  overflow: visible;
+}
+.study-detail::backdrop { background: #3d2838a6; }
+.study-detail svg { display: block; width: 100%; max-height: 82dvh; }
+.study-close { display: flex; min-width: 112px; margin: 8px auto 0; }
+@media (max-width: 1024px) {
+  .study-toolbar a, .study-save { padding-inline: 11px; }
+}

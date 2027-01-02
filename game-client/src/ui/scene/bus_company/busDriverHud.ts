@@ -14,7 +14,7 @@ import { candyBtn } from '../../feedback';
 import type { LanguageMode } from '../interaction/objectActionMenu';
 import type { SceneScope } from '../../scope';
 import { busLineBadgeSvg } from './busPanels';
-import { BusFollowToggle, BusText, busCabinMarkup, type BusCabinArt, type BusChipArgs } from './busRideHud';
+import { BusFollowToggle, BusText, type BusChipArgs } from './busRideHud';
 
 export type BusDriverHudState = 'none' | 'awaiting' | 'ready' | 'driving';
 
@@ -37,14 +37,14 @@ export function busDriverStatusText(v: Pick<BusVehicleState, 'phase' | 'doorOpen
       return { en: 'In the depot. Press Start to begin your loop.', zh: '车在车库里：点「启动」开始跑这一圈。' };
     case 'boarding':
       return v.doorOpen
-        ? { en: 'Doors are open. Close the doors, then depart.', zh: '车门开着：先关门，再出发。' }
-        : { en: 'At the station. Open the doors, or depart.', zh: '靠站了：可以开门，或者直接出发。' };
+        ? { en: 'The door is open. Close the door, then depart.', zh: '车门开着，先关门，再出发。' }
+        : { en: 'At the station. Open the door, or depart.', zh: '靠站了，可以开门，或者直接出发。' };
     case 'approach':
       return { en: 'Slowing down for the station.', zh: '正在进站减速。' };
     case 'depart':
       // 司机模式下到站停稳后车门不会自己开：车停在这站等司机开门或出发（不在站上的 depart 是等路空）
       return v.atStop
-        ? { en: 'At the station. Open the doors, or depart.', zh: '靠站了：可以开门，或者直接出发。' }
+        ? { en: 'At the station. Open the door, or depart.', zh: '靠站了，可以开门，或者直接出发。' }
         : { en: 'Leaving the station.', zh: '正在离站。' };
     case 'returning':
       return { en: 'Heading back to the depot.', zh: '正在回车库。' };
@@ -56,12 +56,17 @@ export function busDriverStatusText(v: Pick<BusVehicleState, 'phase' | 'doorOpen
   }
 }
 
+export interface BusDriverArt {
+  readonly key: string;
+  readonly playerSvg: string;
+  readonly petSvg: string | null;
+}
+
 export class BusDriverHud {
   readonly el: HTMLElement;
   readonly follow: BusFollowToggle;
   private readonly card: HTMLElement;
   private readonly cabin: HTMLElement = h('div', { class: 'bus-cabin', 'data-driving': 'driver' });
-  private readonly cabinArt: HTMLElement = h('div', { class: 'bus-cabin-art' });
   private readonly cabinPlayer: HTMLElement = h('div', { class: 'bus-cabin-actor bus-cabin-player' });
   private readonly cabinPet: HTMLElement = h('div', { class: 'bus-cabin-actor bus-cabin-pet' });
   private readonly badge: HTMLElement = h('span', { class: 'bus-hud-badge', 'aria-hidden': 'true' });
@@ -98,7 +103,7 @@ export class BusDriverHud {
         });
       }),
     );
-    this.cabin.append(this.cabinArt, this.cabinPet, this.cabinPlayer);
+    this.cabin.append(this.cabinPet, this.cabinPlayer);
     this.card = h(
       'div',
       { class: 'bus-hud-card bus-driver-card', hidden: true },
@@ -162,7 +167,7 @@ export class BusDriverHud {
   }
 
   /** 坐在驾驶座上：驾驶卡（文字与车内小视图都是变了才写） */
-  showDriving(a: { readonly routeId: BusRouteId; readonly statusEn: string; readonly statusZh: string; readonly cabin: BusCabinArt }): void {
+  showDriving(a: { readonly routeId: BusRouteId; readonly statusEn: string; readonly statusZh: string; readonly cabin: BusDriverArt }): void {
     this.setState('driving');
     this.hideChip();
     this.card.hidden = false;
@@ -178,8 +183,6 @@ export class BusDriverHud {
     this.status.set(a.statusEn, a.statusZh);
     if (this.cabinKey !== a.cabin.key) {
       this.cabinKey = a.cabin.key;
-      this.cabin.dataset.doorOpen = a.cabin.doorOpen ? 'true' : 'false';
-      this.cabinArt.innerHTML = busCabinMarkup(a.cabin);
       this.cabinPlayer.innerHTML = a.cabin.playerSvg;
       this.cabinPet.innerHTML = a.cabin.petSvg ?? '';
       this.cabinPet.hidden = !a.cabin.petSvg;

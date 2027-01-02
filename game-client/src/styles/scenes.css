@@ -1340,6 +1340,96 @@ svg.english-picture, .english-picture.paint-svg { display: block; width: 104px; 
   font-variant-numeric: tabular-nums;
   color: #9d174d;
 }
+/* ───────── 游戏内可滚动大设置弹框（声音即点即用 + 家长中心验证后展开） ───────── */
+.modal-settings {
+  width: min(860px, 94vw);
+  max-width: 94vw;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-settings .modal-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 8px;
+}
+.settings-modal-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.settings-primary-tabs {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  padding-bottom: 4px;
+}
+.settings-mode-tab {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 2px solid #f5d0e6;
+  background: #fffafd;
+  color: #6b21a8;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.settings-mode-tab.is-active {
+  background: linear-gradient(135deg, #f472b6, #a855f7);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(168, 85, 247, 0.22);
+}
+.settings-modal-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  padding-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings-section-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+@media (min-width: 780px) {
+  .settings-section-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-sound-hero { grid-column: 1 / -1; }
+}
+.settings-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 17px;
+  color: #4a1d42;
+}
+.settings-sound-btn { min-height: 48px; min-width: 148px; font-size: 15px; }
+.settings-parent-wrap { padding-bottom: 8px; }
+.settings-parent-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.settings-parent-pane { display: flex; flex-direction: column; gap: 14px; }
 .parent-profile-list { display: flex; flex-direction: column; gap: 10px; }
 .profile-row {
   display: flex;
@@ -2212,7 +2302,7 @@ svg.english-picture, .english-picture.paint-svg { display: block; width: 104px; 
    V3 我的秘密小屋：全幅沉浸式舞台、自动逻辑横屏、浮层 HUD 与卧室交互
    ========================================================= */
 
-/* 所有视口下小屋、星光超市、星光银行、二维梦幻小镇与星光公交公司（48 号）强制全屏零滚动、去卡片边框留白（不影响其它场景） */
+/* 所有视口下小屋、星光超市、星光银行、二维星语小镇与星光公交公司（48 号）强制全屏零滚动、去卡片边框留白（不影响其它场景） */
 #app.app-shell[data-game-scene="home"],
 #app.app-shell[data-game-scene="supermarket"],
 #app.app-shell[data-game-scene="bank"],
@@ -4461,10 +4551,167 @@ html[data-home-compact="true"] .oam-nav-btn,
 .hud-bags-badge[hidden] { display: none; }
 .hud-fs-btn { font-size: 16px; min-width: 40px; }
 
+.modal-my-bags {
+  width: min(760px, 94vw);
+  max-width: 94vw;
+}
 .my-bags-panel, .transfer-view, .map-overview-shell {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.mb-wow-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 176px;
+  gap: 14px;
+  align-items: start;
+}
+.mb-vault-pane {
+  background: #fff9fc;
+  border: 2px solid #fbcfe8;
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.mb-vault-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mb-vault-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  color: #831843;
+}
+.mb-vault-title-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mb-vault-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mb-cap-pill {
+  background: #ecfdf5;
+  color: #047857;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.mb-cap-bar {
+  height: 8px;
+  background: #f1f5f9;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.mb-cap-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #34d399, #ec4899);
+  transition: width 0.2s ease;
+}
+.mb-wow-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.mb-wow-slot {
+  position: relative;
+  min-height: 68px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  gap: 2px;
+  box-sizing: border-box;
+}
+.mb-wow-slot.is-empty {
+  background: #f8fafc;
+  border: 2px dashed #e2e8f0;
+}
+.mb-wow-slot.is-filled {
+  background: #ffffff;
+  border: 2px solid #e9d5ff;
+  cursor: pointer;
+  color: #4c1d95;
+  font-weight: 700;
+}
+.mb-wow-slot.is-filled:hover {
+  border-color: #f472b6;
+  background: #fff5fa;
+}
+.mb-wow-slot.is-selected {
+  border-color: #ec4899;
+  background: #fdf2f8;
+  box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.22);
+}
+.mb-wow-ico { font-size: 24px; line-height: 1.1; }
+.mb-wow-name {
+  font-size: 11px;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mb-wow-qty {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  background: #fce7f3;
+  color: #9d174d;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.mb-inspector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 2px solid #f5d0e6;
+}
+.mb-inspector.is-empty {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.mb-inspector-meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mb-inspector-ico { font-size: 28px; line-height: 1; flex: none; }
+.mb-inspector-text { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mb-inspector-name { font-weight: 800; color: #831843; }
+.mb-inspector-qty { font-size: 12.5px; font-weight: 900; color: #be185d; }
+.mb-inspector-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.mb-equip-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mb-sidebar-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: #9d174d;
+  text-align: center;
+  padding: 2px 0;
+}
+.mb-slot-card.mb-equip-card { min-height: 92px; padding: 8px; }
+@media (max-width: 600px) {
+  .mb-wow-layout { grid-template-columns: 1fr; }
+  .mb-equip-sidebar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mb-sidebar-head { grid-column: 1 / -1; }
 }
 .mb-guide-banner {
   background: linear-gradient(135deg, #ecfdf5, #fef9c3);
@@ -5575,7 +5822,7 @@ html[data-home-compact="true"] .szn-zh,
 }
 
 
-/* ───────────────────── Doc 37 M7 / 41 号 V3：二维可行走梦幻小镇（Dream Town 2D） ───────────────────── */
+/* ───────────────────── Doc 37 M7 / 41 号 V3：二维可行走星语小镇（Starry Town 2D） ───────────────────── */
 .town-2d-root {
   position: relative;
   width: 100%;
@@ -5789,10 +6036,11 @@ html[data-home-compact="true"] .szn-zh,
 }
 .sp-contact-row {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
-  min-height: 58px;
+  padding: 10px 12px;
+  min-height: 64px;
   border-radius: 14px;
   border: 2px solid #fbcfe8;
   background: #fff;
@@ -6523,16 +6771,24 @@ html[data-home-compact="true"] .szn-zh,
 .sp-photo-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 .sp-photo-cell {
   border: 2px solid #fbcfe8;
   border-radius: 14px;
   overflow: hidden;
-  padding: 0;
-  background: #fff;
+  padding: 6px 6px 14px;
+  background: #fffdf9;
+  box-shadow: 0 4px 10px rgba(157, 23, 77, 0.08);
   cursor: pointer;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 4 / 5;
+  display: block;
+  width: 100%;
+}
+.sp-photo-snap {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .sp-photo-cell img,
 .sp-photo-preview img,
@@ -6540,14 +6796,227 @@ html[data-home-compact="true"] .szn-zh,
   width: 100%;
   height: 100%;
   object-fit: cover;
+  border-radius: 8px;
   display: block;
 }
 .sp-photo-preview {
   width: 100%;
+  max-height: 290px;
   border-radius: 14px;
   overflow: hidden;
   border: 2px solid #fbcfe8;
   background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sp-photo-preview img {
+  max-height: 286px;
+  object-fit: contain;
+}
+.sp-contact-quick-actions {
+  justify-content: center;
+  margin-top: 2px;
+}
+/* ───────── 星光相机自拍亭（取景主体最大化 + 紧凑工具坞） ───────── */
+.sp-cam-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  padding: 2px;
+}
+.sp-cam-viewport {
+  flex: 1 1 auto;
+  min-height: 200px;
+  min-width: 0;
+  width: 100%;
+  position: relative;
+}
+.sp-cam-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 3px solid #f9a8d4;
+  background: #fff7fb;
+  box-shadow: 0 8px 20px rgba(139, 92, 246, 0.14);
+  touch-action: none;
+}
+.sp-cam-video {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.sp-cam-canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+.sp-cam-privacy {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  z-index: 2;
+  margin: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(240, 253, 244, 0.9);
+  border: 1.5px solid rgba(187, 247, 208, 0.95);
+  color: #166534;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 800;
+  pointer-events: none;
+}
+.sp-cam-status {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 247, 251, 0.95);
+  border: 1.5px solid #fbcfe8;
+  color: #9d174d;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+.sp-cam-status[hidden],
+.sp-cam-countdown[hidden] { display: none !important; }
+.sp-cam-countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 4px 16px rgba(157, 23, 77, 0.65);
+  background: rgba(15, 23, 42, 0.18);
+  pointer-events: none;
+}
+.sp-cam-body .bilingual-label {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.sp-cam-body .bilingual-label > :nth-child(2) { font-size: 0.86em; font-weight: 700; opacity: 0.92; }
+.sp-cam-row {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+}
+.sp-cam-row .sp-cam-btn {
+  min-height: 38px;
+  padding: 3px 9px;
+  font-size: 12px;
+  line-height: 1.2;
+  gap: 4px;
+}
+.sp-cam-row .sp-cam-btn.sp-cam-shutter-btn {
+  min-height: 44px;
+  padding: 4px 20px;
+  font-size: 13.5px;
+  flex: 0 1 210px;
+}
+.sp-cam-tabs {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.sp-cam-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 2px 6px;
+  border-radius: 11px;
+  border: 1.5px solid #f5d0e6;
+  background: #fffafd;
+  color: #6b21a8;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sp-cam-tab.is-active {
+  background: linear-gradient(135deg, #fce7f3, #f3e8ff);
+  border-color: #ec4899;
+  color: #9d174d;
+}
+.sp-cam-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.sp-cam-chip {
+  flex: none;
+  min-height: 34px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid #f5d0e6;
+  background: #fffafd;
+  color: #6b21a8;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.sp-cam-chip.is-active {
+  background: linear-gradient(135deg, #f472b6, #a855f7);
+  border-color: transparent;
+  color: #fff;
+}
+.sp-cam-emoji-btn {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 10px;
+  border: 2px solid #fde68a;
+  background: #fffbeb;
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sp-cam-caption {
+  flex: none;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 2px solid #fbcfe8;
+  font-size: 13px;
+  font-weight: 700;
+}
+@media (max-height: 680px) {
+  .sp-cam-body { overflow-y: auto; }
 }
 .sp-recipe-big-ico {
   font-size: 46px;
@@ -6937,43 +7406,6 @@ html[data-home-compact="true"] .szn-zh,
   from { transform: rotate(-4deg); }
   to { transform: rotate(4deg); }
 }
-.garden-bf-drift {
-  animation: gardenButterflyDrift var(--fly-dur, 6.2s) ease-in-out infinite alternate;
-  animation-delay: var(--fly-delay, 0s);
-}
-.garden-bf-wing {
-  animation: gardenWingFlutter 0.34s ease-in-out infinite alternate;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-@keyframes gardenButterflyDrift {
-  0% { transform: translate(-12px, 6px) rotate(-8deg); }
-  50% { transform: translate(6px, -14px) rotate(6deg); }
-  100% { transform: translate(18px, -2px) rotate(-4deg); }
-}
-@keyframes gardenWingFlutter {
-  from { transform: scaleX(0.55); }
-  to { transform: scaleX(1.04); }
-}
-.garden-bee-drift {
-  animation: gardenBeeHover var(--fly-dur, 5s) ease-in-out infinite alternate;
-  animation-delay: var(--fly-delay, 0s);
-}
-.garden-bee-wing {
-  animation: gardenBeeBuzz 0.14s ease-in-out infinite alternate;
-  transform-box: fill-box;
-  transform-origin: center bottom;
-}
-@keyframes gardenBeeHover {
-  0% { transform: translate(-9px, 3px); }
-  35% { transform: translate(0px, -8px); }
-  70% { transform: translate(10px, 2px); }
-  100% { transform: translate(3px, -5px); }
-}
-@keyframes gardenBeeBuzz {
-  from { transform: scaleY(0.45); }
-  to { transform: scaleY(1.05); }
-}
 /* 在自动门前等门开：脚下目的地圈改成一个小小的等待标记（不闪，不催） */
 .room-character.is-waiting-door .char-anim { animation: charDoorWait 1.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
 @keyframes charDoorWait {
@@ -7067,13 +7499,12 @@ html[data-home-compact="true"] .szn-zh,
 }
 @media (prefers-reduced-motion: reduce) {
   .wf-fairy, .wf-wing-l, .wf-wing-r, .wf-star, .wf-spark, .window-fog .fog-band, .env-outside[data-env-magic="true"] .env-outside-icon,
-  .garden-wildflower, .garden-bf-drift, .garden-bf-wing, .garden-bee-drift, .garden-bee-wing,
+  .garden-wildflower,
   .room-pet.is-swimming .pet-body-anim, .room-pet.is-swimming .pet-swim-ring, .water-splash-ring, .water-splash-drop { animation: none; }
 }
 :root[data-motion="off"] .wf-fairy, :root[data-motion="off"] .wf-wing-l, :root[data-motion="off"] .wf-wing-r,
 :root[data-motion="off"] .wf-star, :root[data-motion="off"] .wf-spark, :root[data-motion="off"] .window-fog .fog-band,
-:root[data-motion="off"] .garden-wildflower, :root[data-motion="off"] .garden-bf-drift, :root[data-motion="off"] .garden-bf-wing,
-:root[data-motion="off"] .garden-bee-drift, :root[data-motion="off"] .garden-bee-wing,
+:root[data-motion="off"] .garden-wildflower,
 :root[data-motion="off"] .room-pet.is-swimming .pet-body-anim, :root[data-motion="off"] .room-pet.is-swimming .pet-swim-ring,
 :root[data-motion="off"] .water-splash-ring, :root[data-motion="off"] .water-splash-drop { animation: none; }
 

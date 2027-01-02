@@ -1,5 +1,5 @@
 /**
- * 55 号服饰矩阵的**浏览器通道**（60 号 §6）：同一批 12 套搭配 × 2 身形 × 走 / 跑 / 蹦 × 四向，在动作实验室测试宿主上
+ * 55 号服饰矩阵的**浏览器通道**（60 号 §6）：同一批 18 套搭配 × 2 身形 × 走 / 跑 / 蹦 × 四向，在动作实验室测试宿主上
  * 经真实采集桥（window.motionLab）逐帧采集——真实截图、真实渲染、同一套断言 / 证据 / 报告。
  *
  * 和 Node 通道（doc55Garments.ts）的关系：
@@ -150,7 +150,7 @@ export function buildGarmentLabCase(
 }
 
 /**
- * 整份浏览器矩阵：12 套搭配 × 2 身形 × 3 步态 × 4 朝向 = 288 个 case。
+ * 整份浏览器矩阵：18 套搭配 × 2 身形 × 3 步态 × 4 朝向 = 432 个 case。
  * seed 与 Node 通道同一套算法（garmentCaseSeed），但 case id 前缀不同（lab.garment.*），两边互不覆盖证据。
  */
 export function buildGarmentLabCases(): CaseDef[] {

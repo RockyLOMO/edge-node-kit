@@ -176,6 +176,12 @@ export function defaultBedroomItems(): Array<Record<string, unknown>> {
       state: {},
     },
     {
+      instanceId: 'bi_bunny_1',
+      defId: 'white_bunny',
+      location: { kind: 'anchor', owner: { kind: 'builtin', id: 'bedroom_bed' }, anchorId: 'bed_top' },
+      state: {},
+    },
+    {
       instanceId: 'bi_ball_1',
       defId: 'bouncy_ball',
       location: { kind: 'floor', zoneId: 'bedroom', x: -288, y: 318 },

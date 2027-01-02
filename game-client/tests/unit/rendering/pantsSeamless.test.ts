@@ -5,110 +5,12 @@ import type { FacingDir, Look } from '../../../src/core/types';
 import { renderCharacter4DirInner } from '../../../src/renderers/actor/character';
 import { GARMENT_DESIGNS, garmentDesignOf } from '../../../src/renderers/actor/clothingArt';
 import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { parseFakeSvg, type FakeSvgEl } from '../../fakeSvg';
 import { freshSave, loadContent } from '../../helpers';
 
 const content = loadContent();
 
 interface Pt { readonly x: number; readonly y: number }
-
-/** 轻量 SVG DOM：支持 ActorGaitRig 需要的 dataset / classList / querySelector(All)（单段简单选择器） */
-class SvgNode {
-  readonly tag: string;
-  readonly attrs = new Map<string, string>();
-  readonly children: SvgNode[] = [];
-  parent: SvgNode | null = null;
-
-  constructor(tag: string) {
-    this.tag = tag;
-  }
-
-  get tagName(): string { return this.tag; }
-
-  get dataset(): Record<string, string | undefined> {
-    return new Proxy({}, {
-      get: (_t, prop: string) => this.attrs.get(`data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`),
-      has: (_t, prop: string) => this.attrs.has(`data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`),
-    }) as Record<string, string | undefined>;
-  }
-
-  get classList() {
-    return {
-      contains: (c: string) => (this.attrs.get('class') ?? '').split(/\s+/).includes(c),
-      add: (...cs: string[]) => {
-        const set = new Set((this.attrs.get('class') ?? '').split(/\s+/).filter(Boolean));
-        for (const c of cs) set.add(c);
-        this.attrs.set('class', [...set].join(' '));
-      },
-      remove: (...cs: string[]) => {
-        const drop = new Set(cs);
-        this.attrs.set('class', (this.attrs.get('class') ?? '').split(/\s+/).filter((c) => c && !drop.has(c)).join(' '));
-      },
-    };
-  }
-
-  getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
-  setAttribute(name: string, value: string): void { this.attrs.set(name, String(value)); }
-  removeAttribute(name: string): void { this.attrs.delete(name); }
-
-  matches(sel: string): boolean {
-    return sel.split(',').some((raw) => {
-      const part = raw.trim();
-      const m = part.match(/^([a-zA-Z0-9-]*)?(?:\.([a-zA-Z0-9_-]+))?((?:\[[^\]]+\])*)$/);
-      if (!m) return false;
-      if (m[1] && this.tag !== m[1]) return false;
-      if (m[2] && !this.classList.contains(m[2])) return false;
-      for (const cond of (m[3] ?? '').match(/\[[^\]]+\]/g) ?? []) {
-        const inner = cond.slice(1, -1);
-        const eq = inner.indexOf('=');
-        if (eq < 0) {
-          if (!this.attrs.has(inner)) return false;
-        } else {
-          const key = inner.slice(0, eq);
-          const val = inner.slice(eq + 1).replace(/^["']|["']$/g, '');
-          if (this.attrs.get(key) !== val) return false;
-        }
-      }
-      return true;
-    });
-  }
-
-  querySelectorAll(sel: string): SvgNode[] {
-    const out: SvgNode[] = [];
-    const visit = (node: SvgNode) => {
-      for (const child of node.children) {
-        if (child.matches(sel)) out.push(child);
-        visit(child);
-      }
-    };
-    visit(this);
-    return out;
-  }
-
-  querySelector(sel: string): SvgNode | null { return this.querySelectorAll(sel)[0] ?? null; }
-}
-
-function parseFragment(markup: string): { root: SvgNode } {
-  const root = new SvgNode('#root');
-  const stack: SvgNode[] = [root];
-  const tokenRe = /<(\/?)([a-zA-Z][\w:-]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:="[^"]*"|='[^']*'|=[^\s>]+)?)*)\s*(\/?)>/g;
-  const attrRe = /([a-zA-Z_:][\w:.-]*)(?:="([^"]*)"|='([^']*)'|=([^\s>]+))?/g;
-  for (const match of markup.matchAll(tokenRe)) {
-    const [, closing, tag, attrText, selfClose] = match;
-    if (closing) {
-      if (stack.length > 1) stack.pop();
-      continue;
-    }
-    const node = new SvgNode(tag!);
-    for (const a of attrText.matchAll(attrRe)) {
-      node.attrs.set(a[1]!, a[2] ?? a[3] ?? a[4] ?? '');
-    }
-    const parent = stack[stack.length - 1]!;
-    node.parent = parent;
-    parent.children.push(node);
-    if (!selfClose) stack.push(node);
-  }
-  return { root };
-}
 
 function applyTransformList(tf: string | null, p: Pt): Pt {
   if (!tf) return p;
@@ -140,16 +42,16 @@ function applyTransformList(tf: string | null, p: Pt): Pt {
   return { x, y };
 }
 
-function worldPoint(el: SvgNode, viewRoot: SvgNode, p: Pt): Pt {
+function worldPoint(el: FakeSvgEl, viewRoot: FakeSvgEl, p: Pt): Pt {
   let out = p;
-  for (let cur: SvgNode | null = el; cur && cur !== viewRoot; cur = cur.parent) {
+  for (let cur: FakeSvgEl | null = el; cur && cur !== viewRoot; cur = cur.parentNode) {
     out = applyTransformList(cur.getAttribute('transform'), out);
   }
   return out;
 }
 
 /** 解析由直线段组成的 d（M x y L x y ...）为画布坐标点列 */
-function polylineInCanvas(el: SvgNode, viewRoot: SvgNode): Pt[] {
+function polylineInCanvas(el: FakeSvgEl, viewRoot: FakeSvgEl): Pt[] {
   const d = el.getAttribute('d') ?? '';
   const nums = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
   const pts: Pt[] = [];
@@ -161,9 +63,9 @@ function makeGait(kind: GaitKind, phase: number): Parameters<ActorGaitRig['apply
   return { kind, phase, blend: 1, elapsedMs: phase * 900, spec: GAIT_SPECS[kind] };
 }
 
-function viewRootOf(root: SvgNode, facing: FacingDir): SvgNode {
+function viewRootOf(root: FakeSvgEl, facing: FacingDir): FakeSvgEl {
   const dirs = root.querySelectorAll('.dir-view');
-  const has = (el: SvgNode, c: string) => (el.getAttribute('class') ?? '').split(/\s+/).includes(c);
+  const has = (el: FakeSvgEl, c: string) => (el.getAttribute('class') ?? '').split(/\s+/).includes(c);
   if (facing === 'down') return dirs.find((el) => has(el, 'dir-down')) ?? root;
   if (facing === 'up') return dirs.find((el) => has(el, 'dir-up')) ?? root;
   if (facing === 'left') return dirs.find((el) => has(el, 'dir-side-left')) ?? dirs.find((el) => has(el, 'dir-side')) ?? root;
@@ -226,18 +128,18 @@ describe('公共底层：所有长裤裤腿是一条连续整体（膝盖无拼�
     for (const bottom of LONG_PANTS) {
       for (const bodyType of ['girl', 'boy'] as const) {
         const markup = renderCharacter4DirInner(buildLook(bodyType, bottom), content, { still: true });
-        const { root } = parseFragment(markup);
+        const root = parseFakeSvg(markup);
         for (const facing of FACINGS) {
           const view = viewRootOf(root, facing);
           const legsRoot = view.querySelector('.rig-legs');
           if (!legsRoot) { issues.push(`${bottom}:${bodyType}:${facing} missing .rig-legs`); continue; }
-          const legacySplitRects = legsRoot.querySelectorAll('.rig-tube').filter((n) => n.tag === 'g' || n.querySelector('rect'));
+          const legacySplitRects = legsRoot.querySelectorAll('.rig-tube').filter((n) => n.tagName === 'g' || n.querySelector('rect'));
           if (legacySplitRects.length > 0) issues.push(`${bottom}:${bodyType}:${facing} still draws ${legacySplitRects.length} split rig-tube rects in legs`);
           const pantGroups = legsRoot.querySelectorAll('.rig-pants');
           if (pantGroups.length !== 2) { issues.push(`${bottom}:${bodyType}:${facing} expected 2 .rig-pants groups, got ${pantGroups.length}`); continue; }
           for (const group of pantGroups) {
             const fills = group.querySelectorAll('[data-pant-layer="fill"]');
-            if (fills.length !== 1 || fills[0]!.tag !== 'path') issues.push(`${bottom}:${bodyType}:${facing} expected one continuous fill path per leg`);
+            if (fills.length !== 1 || fills[0]!.tagName !== 'path') issues.push(`${bottom}:${bodyType}:${facing} expected one continuous fill path per leg`);
           }
         }
       }
@@ -251,7 +153,7 @@ describe('公共底层：所有长裤裤腿是一条连续整体（膝盖无拼�
     for (const bodyType of ['girl', 'boy'] as const) {
       for (const bottom of SAMPLE_PANTS) {
         const markup = renderCharacter4DirInner(buildLook(bodyType, bottom), content, { still: true });
-        const { root } = parseFragment(markup);
+        const root = parseFakeSvg(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
 
         // 静止期检查短裤/长裤结构
@@ -329,12 +231,15 @@ describe('公共底层：所有长裤裤腿是一条连续整体（膝盖无拼�
                 for (const layer of ['stripe', 'seam']) {
                   const deco = group.querySelector(`[data-pant-layer="${layer}"]`);
                   if (!deco) continue;
+                  const dText = deco.getAttribute('d') ?? '';
                   const dPts = polylineInCanvas(deco, view);
-                  if (dPts.length < 2) { issues.push(`${tag} ${layer} path malformed`); continue; }
+                  // 一条跨膝脊柱折线（3 顶点 start/knee/hem、单 M 子路径）；不除以极端透视缩短下接近 0 的 shinLen 投影，改卡两端贴裤腰/裤脚
+                  if ((dText.match(/M/g) ?? []).length !== 1 || dPts.length !== 3) { issues.push(`${tag} ${layer} path is not one continuous hip->knee->hem polyline`); continue; }
                   const first = dPts[0]!;
                   const last = dPts[dPts.length - 1]!;
                   const firstRel = (first.x - knee.x) * ((hip.x - knee.x) / (Math.hypot(hip.x - knee.x, hip.y - knee.y) || 1)) + (first.y - knee.y) * ((hip.y - knee.y) / (Math.hypot(hip.x - knee.x, hip.y - knee.y) || 1));
-                  if (!(firstRel > 6 && alongShin(last) > shinLen * 0.5)) issues.push(`${tag} ${layer} decoration does not run continuously across the knee`);
+                  const endGap = Math.hypot(last.x - hem.x, last.y - hem.y);
+                  if (!(firstRel > 6 && endGap <= strokeW * 0.55)) issues.push(`${tag} ${layer} decoration does not run continuously from hip to hem (endGap=${endGap.toFixed(2)}, w=${strokeW.toFixed(1)})`);
                 }
               }
             }

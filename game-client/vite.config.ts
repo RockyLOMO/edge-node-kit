@@ -70,7 +70,27 @@ function ciSharedAudioPlugin() {
 // 纯静态部署：相对路径 base + Hash 路由，站点根目录与子路径（如 /xiaowang/）均可直接托管 dist。
 export default defineConfig({
   base: './',
-  plugins: process.env.XW_CI_SHARED_AUDIO === '1' ? [ciSharedAudioPlugin()] : [],
+  plugins: [
+    // 开发服与独立构建共用实验室入口，不把实验室加入正式构建的 HTML 输入。
+    {
+      name: 'xw-dev-lab',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          const url = new URL(req.url ?? '/', 'http://localhost');
+          if (url.pathname === '/lab') {
+            res.writeHead(302, { Location: '/lab/' + url.search }).end();
+            return;
+          }
+          if (url.pathname === '/lab/' || url.pathname === '/lab/entry.ts') {
+            req.url = '/tests/e2e' + url.pathname + (url.pathname === '/lab/' ? 'index.html' : '') + url.search;
+          }
+          next();
+        });
+      },
+    },
+    ...(process.env.XW_CI_SHARED_AUDIO === '1' ? [ciSharedAudioPlugin()] : []),
+  ],
   define: {
     __MOTION_COMMIT_SHA__: JSON.stringify(readCommitSha()),
     __MOTION_SOURCE_DIGEST__: JSON.stringify(readMotionSourceDigest()),
@@ -92,7 +112,6 @@ export default defineConfig({
     },
   },
   test: {
-    globalSetup: ['../tools/testing/require-queue.mjs'],
     maxWorkers: 2,
     environment: 'node',
     include: ['tests/unit/**/*.test.ts'],

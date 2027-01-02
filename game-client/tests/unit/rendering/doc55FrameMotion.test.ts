@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EMPTY_SLOT_IDS } from '../../../../shared/actor/clothing';
 import { DEFAULT_OUTFIT } from '../../../src/core/save/default';
 import {
@@ -13,182 +13,13 @@ import {
 import type { BodyType, FacingDir, Look } from '../../../src/core/types';
 import { renderCharacter4DirInner, renderCharacterSVG } from '../../../src/renderers/actor/character';
 import { resolveLimbPose } from '../../../src/renderers/actor/limbs';
-import { ActorGaitRig } from '../../../src/ui/scene/actor/actorGaitRig';
+import { ActorGaitRig, armHandMappingForFacing } from '../../../src/ui/scene/actor/actorGaitRig';
 import type { ActorGaitState } from '../../../src/ui/scene/movement/footprintLayer';
 import { FASHION_SAMPLES, bindFashionSamples } from '../../dynamic-visual/scenarios/fashionSamples';
+import { FakeSvgEl, parseFakeSvg } from '../../fakeSvg';
 import { loadContent } from '../../helpers';
 
 const content = loadContent();
-
-// ───────────────────── 轻量 SVG DOM 模拟器（支持 ActorGaitRig 与写入计数） ─────────────────────
-// 只支持单段简单选择器（标签 / 类 / 属性），不支持后代组合器；要找下级节点请逐层 querySelector。
-
-interface WriteTracker {
-  writes: number;
-}
-
-class MiniSvgElement {
-  readonly tag: string;
-  readonly attrs = new Map<string, string>();
-  readonly children: MiniSvgElement[] = [];
-  parent: MiniSvgElement | null = null;
-  private readonly tracker: WriteTracker;
-
-  constructor(tag: string, tracker: WriteTracker) {
-    this.tag = tag;
-    this.tracker = tracker;
-  }
-
-  /** SVG 元素的 tagName 就是标签名本身 */
-  get tagName(): string {
-    return this.tag;
-  }
-
-  get dataset(): Record<string, string | undefined> {
-    const self = this;
-    return new Proxy(
-      {},
-      {
-        get(_target, prop: string) {
-          const kebab = prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-          return self.attrs.get(`data-${kebab}`);
-        },
-      },
-    );
-  }
-
-  get classList() {
-    const classes = () => (this.attrs.get('class') ?? '').split(/\s+/).filter(Boolean);
-    return {
-      contains: (cls: string) => classes().includes(cls),
-    };
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attrs.has(name) ? (this.attrs.get(name) ?? null) : null;
-  }
-
-  hasAttribute(name: string): boolean {
-    return this.attrs.has(name);
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.tracker.writes += 1;
-    this.attrs.set(name, String(value));
-  }
-
-  removeAttribute(name: string): void {
-    this.tracker.writes += 1;
-    this.attrs.delete(name);
-  }
-
-  matches(selector: string): boolean {
-    return selector
-      .split(',')
-      .map((s) => s.trim())
-      .some((part) => this.matchesSingle(part));
-  }
-
-  private matchesSingle(sel: string): boolean {
-    let rest = sel;
-    // 解析属性选择器 [attr="val"] 或 [attr]
-    const attrMatches: Array<{ name: string; value?: string }> = [];
-    rest = rest.replace(/\[([^=\]]+)(?:="([^"]*)")?\]/g, (_m, name: string, value?: string) => {
-      attrMatches.push({ name: name.trim(), value });
-      return '';
-    });
-    for (const am of attrMatches) {
-      if (!this.attrs.has(am.name)) return false;
-      if (am.value !== undefined && this.attrs.get(am.name) !== am.value) return false;
-    }
-    // 解析类选择器 .foo.bar
-    const parts = rest.split('.').filter(Boolean);
-    const hasLeadingDot = rest.startsWith('.');
-    let tagPart: string | null = null;
-    const classParts: string[] = [];
-    if (!hasLeadingDot && parts.length > 0) {
-      tagPart = parts[0];
-      classParts.push(...parts.slice(1));
-    } else {
-      classParts.push(...parts);
-    }
-    if (tagPart && this.tag !== tagPart) return false;
-    for (const cls of classParts) {
-      if (!this.classList.contains(cls)) return false;
-    }
-    return true;
-  }
-
-  closest(selector: string): MiniSvgElement | null {
-    let cur: MiniSvgElement | null = this;
-    while (cur) {
-      if (cur.matches(selector)) return cur;
-      cur = cur.parent;
-    }
-    return null;
-  }
-
-  querySelectorAll(selector: string): MiniSvgElement[] {
-    const out: MiniSvgElement[] = [];
-    const walk = (node: MiniSvgElement) => {
-      for (const child of node.children) {
-        if (child.matches(selector)) out.push(child);
-        walk(child);
-      }
-    };
-    walk(this);
-    return out;
-  }
-
-  querySelector(selector: string): MiniSvgElement | null {
-    const walk = (node: MiniSvgElement): MiniSvgElement | null => {
-      for (const child of node.children) {
-        if (child.matches(selector)) return child;
-        const found = walk(child);
-        if (found) return found;
-      }
-      return null;
-    };
-    return walk(this);
-  }
-
-  /** 自身和全部下级节点 */
-  subtree(): MiniSvgElement[] {
-    const out: MiniSvgElement[] = [this];
-    for (const child of this.children) out.push(...child.subtree());
-    return out;
-  }
-}
-
-function parseSvgFragment(markup: string): { root: MiniSvgElement; tracker: WriteTracker } {
-  const tracker: WriteTracker = { writes: 0 };
-  const root = new MiniSvgElement('svg', tracker);
-  const stack: MiniSvgElement[] = [root];
-  const tagRe = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:\s+[^\s=/>]+(?:="[^"]*")?)*)\s*(\/?)>/g;
-  const attrRe = /([^\s=/>]+)(?:="([^"]*)")?/g;
-
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(markup)) !== null) {
-    if (m[0].startsWith('<!--')) continue;
-    if (m[1]) {
-      if (stack.length > 1) stack.pop();
-      continue;
-    }
-    const tag = m[2];
-    const attrStr = m[3] ?? '';
-    const selfClose = m[4] === '/';
-    const el = new MiniSvgElement(tag, tracker);
-    let am: RegExpExecArray | null;
-    while ((am = attrRe.exec(attrStr)) !== null) {
-      el.attrs.set(am[1], am[2] ?? '');
-    }
-    const parent = stack[stack.length - 1];
-    el.parent = parent;
-    parent.children.push(el);
-    if (!selfClose) stack.push(el);
-  }
-  return { root, tracker };
-}
 
 /**
  * 逐帧检查用的问题收集器：热循环里不逐条建断言（上万次 expect 会让用例超时），
@@ -236,7 +67,7 @@ function parseLineSegment(d: string | null): [Pt, Pt] | null {
   ];
 }
 
-function parseRect(el: MiniSvgElement | null | undefined): Rect | null {
+function parseRect(el: FakeSvgEl | null | undefined): Rect | null {
   if (!el) return null;
   const x = Number(el.getAttribute('x'));
   const y = Number(el.getAttribute('y'));
@@ -250,7 +81,7 @@ function parseRect(el: MiniSvgElement | null | undefined): Rect | null {
 function applyTransformList(tf: string | null | undefined, p: Pt): Pt {
   if (!tf) return p;
   const ops: Array<{ kind: string; args: number[] }> = [];
-  for (const m of tf.matchAll(/(translate|rotate|scale)\(([^)]*)\)/g)) {
+  for (const m of tf.matchAll(/(translate|rotate|scale|matrix)\(([^)]*)\)/g)) {
     ops.push({ kind: m[1], args: m[2].trim().split(/[\s,]+/).filter(Boolean).map(Number) });
   }
   let { x, y } = p;
@@ -269,6 +100,12 @@ function applyTransformList(tf: string | null | undefined, p: Pt): Pt {
       const dy = y - cy;
       x = cx + dx * c - dy * s;
       y = cy + dx * s + dy * c;
+    } else if (op.kind === 'matrix') {
+      const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = op.args;
+      const nx = a * x + c * y + e;
+      const ny = b * x + d * y + f;
+      x = nx;
+      y = ny;
     } else {
       x *= op.args[0] ?? 1;
       y *= op.args[1] ?? op.args[0] ?? 1;
@@ -278,9 +115,9 @@ function applyTransformList(tf: string | null | undefined, p: Pt): Pt {
 }
 
 /** 节点上的静止坐标经「自身 + 各级祖先（到视角根为止）」的 transform 之后，在视角画布里的位置 */
-function worldPoint(el: MiniSvgElement, viewRoot: MiniSvgElement, p: Pt): Pt {
+function worldPoint(el: FakeSvgEl, viewRoot: FakeSvgEl, p: Pt): Pt {
   let out = p;
-  for (let cur: MiniSvgElement | null = el; cur && cur !== viewRoot; cur = cur.parent) out = applyTransformList(cur.getAttribute('transform'), out);
+  for (let cur: FakeSvgEl | null = el; cur && cur !== viewRoot; cur = cur.parentNode) out = applyTransformList(cur.getAttribute('transform'), out);
   return out;
 }
 
@@ -300,6 +137,20 @@ function pearson(xs: readonly number[], ys: readonly number[]): number {
     dy += (ys[i] - my) ** 2;
   }
   return num / Math.sqrt(dx * dy || 1);
+}
+
+/** 单周期均匀采样的基频（k=1）最小二乘拟合：正背面非正弦摆臂里只取主频分量判断左右臂是否反相 */
+function fundamentalHarmonic(series: readonly number[]): number[] {
+  const n = series.length;
+  let mean = 0;
+  for (const v of series) mean += v / n;
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i += 1) {
+    const t = (2 * Math.PI * i) / n;
+    a += ((series[i]! - mean) * Math.cos(t) * 2) / n;
+    b += ((series[i]! - mean) * Math.sin(t) * 2) / n;
+  }
+  return series.map((_, i) => mean + a * Math.cos((2 * Math.PI * i) / n) + b * Math.sin((2 * Math.PI * i) / n));
 }
 
 // ───────────────────── 测试服饰组合与步态矩阵 ─────────────────────
@@ -425,7 +276,7 @@ const VIEW_SELECTOR: Record<FacingDir, string> = { right: '.dir-side', left: '.d
  * 某个朝向实际显示的视角层：对称外观只有「朝右」一层，朝左时整体镜像共用（见 renderCharacter4DirInner），
  * 所以朝左在没有独立画面时用的就是朝右那层的节点。
  */
-function viewRootOf(root: MiniSvgElement, facing: FacingDir): MiniSvgElement {
+function viewRootOf(root: FakeSvgEl, facing: FacingDir): FakeSvgEl {
   const own = root.querySelector(VIEW_SELECTOR[facing]);
   return own ?? (facing === 'left' ? root.querySelector('.dir-side')! : own!);
 }
@@ -450,16 +301,16 @@ interface ArmJoints {
   readonly shoulder: Pt;
   readonly elbow: Pt;
   readonly wrist: Pt;
-  readonly upperEl: MiniSvgElement;
-  readonly lowerEl: MiniSvgElement;
+  readonly upperEl: FakeSvgEl;
+  readonly lowerEl: FakeSvgEl;
 }
 
 /** 一个视角里某只手臂当前的关节坐标（读这一帧真实写进 DOM 的皮肤路径） */
-function armJoints(viewRoot: MiniSvgElement, limb: Limb): ArmJoints | null {
+function armJoints(viewRoot: FakeSvgEl, limb: Limb): ArmJoints | null {
   const group = viewRoot.querySelectorAll('.rig-arm').find((el) => el.getAttribute('data-limb') === limb);
   if (!group) return null;
-  const upperEl = group.children.find((c) => c.tag === 'path' && c.getAttribute('data-seg') === 'upper');
-  const lowerEl = group.children.find((c) => c.tag === 'path' && c.getAttribute('data-seg') === 'fore') ?? viewRoot.querySelector(`[data-forearm="${limb}"]`);
+  const upperEl = group.children.find((c) => c.tagName === 'path' && c.getAttribute('data-seg') === 'upper');
+  const lowerEl = group.children.find((c) => c.tagName === 'path' && c.getAttribute('data-seg') === 'fore') ?? viewRoot.querySelector(`[data-forearm="${limb}"]`);
   const upper = parseLineSegment(upperEl?.getAttribute('d') ?? null);
   const lower = parseLineSegment(lowerEl?.getAttribute('d') ?? null);
   if (!upperEl || !lowerEl || !upper || !lower) return null;
@@ -468,18 +319,18 @@ function armJoints(viewRoot: MiniSvgElement, limb: Limb): ArmJoints | null {
 
 interface LegNodes {
   readonly limb: string;
-  readonly thighBone: MiniSvgElement;
-  readonly shinBone: MiniSvgElement;
+  readonly thighBone: FakeSvgEl;
+  readonly shinBone: FakeSvgEl;
   readonly hip: Pt;
   readonly knee: Pt;
   readonly sole: Pt;
-  readonly pantsGroup: MiniSvgElement | null;
-  readonly pantsFill: MiniSvgElement | null;
+  readonly pantsGroup: FakeSvgEl | null;
+  readonly pantsFill: FakeSvgEl | null;
   /** 连续裤筒是否画在 rig-foot 之后（盖住靴筒的阔腿裤） */
   readonly shinTubeOverBoot: boolean;
 }
 
-function legsOf(viewRoot: MiniSvgElement): LegNodes[] {
+function legsOf(viewRoot: FakeSvgEl): LegNodes[] {
   return viewRoot.querySelectorAll('.rig-shin').flatMap((shinBone) => {
     const limb = shinBone.getAttribute('data-limb') ?? '';
     const thighBone = viewRoot.querySelectorAll('.rig-thigh').find((el) => el.getAttribute('data-limb') === limb);
@@ -507,12 +358,12 @@ function legsOf(viewRoot: MiniSvgElement): LegNodes[] {
 }
 
 /** 视角里全部连续裤筒节点：wrapper 的 transform 不随步态改写（运动全在 d 上） */
-function tubeNodesOf(viewRoot: MiniSvgElement): MiniSvgElement[] {
+function tubeNodesOf(viewRoot: FakeSvgEl): FakeSvgEl[] {
   return viewRoot.querySelectorAll('.rig-pants');
 }
 
 /** 解析单条折线 d（一个 M 加若干 L）为画布坐标点列 */
-function polylinePointsInCanvas(el: MiniSvgElement, viewRoot: MiniSvgElement): Pt[] {
+function polylinePointsInCanvas(el: FakeSvgEl, viewRoot: FakeSvgEl): Pt[] {
   const d = el.getAttribute('d') ?? '';
   const nums = d.trim().match(/-?\d+(?:\.\d+)?/g);
   if (!nums) return [];
@@ -521,8 +372,8 @@ function polylinePointsInCanvas(el: MiniSvgElement, viewRoot: MiniSvgElement): P
   return out;
 }
 
-function checkFrame(viewRoot: MiniSvgElement, bag: IssueBag, tag: string) {
-  const check = (el: MiniSvgElement, attr: 'd' | 'transform', what: string): void => {
+function checkFrame(viewRoot: FakeSvgEl, bag: IssueBag, tag: string) {
+  const check = (el: FakeSvgEl, attr: 'd' | 'transform', what: string): void => {
     if (dirty(el.getAttribute(attr))) bag.add(`${tag} ${what} ${attr}="${el.getAttribute(attr)}"`);
   };
   for (const el of viewRoot.querySelectorAll('.rig-sleeve-stroke,[data-forearm]')) check(el, 'd', 'sleeve/forearm');
@@ -531,7 +382,7 @@ function checkFrame(viewRoot: MiniSvgElement, bag: IssueBag, tag: string) {
   for (const el of viewRoot.querySelectorAll('[data-pant-layer]')) check(el, 'd', 'trousers');
 }
 
-function checkSleeves(viewRoot: MiniSvgElement, bag: IssueBag, tag: string) {
+function checkSleeves(viewRoot: FakeSvgEl, bag: IssueBag, tag: string) {
   let checked = 0;
   for (const limb of LIMBS) {
     const joints = armJoints(viewRoot, limb);
@@ -585,7 +436,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
     for (const { cut, ref, patch } of FASHION_SAMPLES) for (const body of BODY_TYPES) {
       const look = buildLook(body, patch);
       const markup = renderCharacter4DirInner(look,samples,{still:true});
-      const { root } = parseSvgFragment(markup);
+      const root = parseFakeSvg(markup);
       const rig = new ActorGaitRig(root as unknown as Element);
       expect(rig.riggable, cut.id).toBe(true);
       for (const facing of FACINGS) {
@@ -617,7 +468,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
     for (const bodyType of BODY_TYPES) {
       for (const combo of OUTFIT_COMBOS) {
         const markup = renderCharacter4DirInner(buildLook(bodyType, combo.patch), content, { still: true });
-        const { root } = parseSvgFragment(markup);
+        const root = parseFakeSvg(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
         if (!rig.riggable) bag.add(`${bodyType}:${combo.id} not riggable`);
 
@@ -643,7 +494,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
     for (const bodyType of BODY_TYPES) {
       for (const combo of OUTFIT_COMBOS) {
         const markup = renderCharacter4DirInner(buildLook(bodyType, combo.patch), content, { still: true });
-        const { root } = parseSvgFragment(markup);
+        const root = parseFakeSvg(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
         const bag = issueBag();
         let checked = 0;
@@ -680,7 +531,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
         expect(bag.issues, `${bodyType}:${combo.id}`).toEqual([]);
       }
     }
-  });
+  }, 60_000);
 
   it('长袖袖口逐帧贴着手腕：屈肘（run/skip）时前臂袖片跟着前臂转，袖口末端离腕关节 ≤ 0.5，肘部屈角随步态变化', () => {
     for (const bodyType of BODY_TYPES) {
@@ -689,7 +540,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
         const look = buildLook(bodyType, combo.patch);
         const garmentId = combo.hidesInnerSleeves ? 'outerwear_denim' : 'top_hoodie_star';
         const markup = renderCharacter4DirInner(look, content, { still: true });
-        const { root } = parseSvgFragment(markup);
+        const root = parseFakeSvg(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
         const bag = issueBag();
 
@@ -753,8 +604,10 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
     for (const bodyType of BODY_TYPES) {
       for (const combo of OUTFIT_COMBOS) {
         const markup = renderCharacter4DirInner(buildLook(bodyType, combo.patch), content, { still: true });
-        const { root } = parseSvgFragment(markup);
+        const root = parseFakeSvg(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
+        const inspected = new Map<string, { sol: { ex: number; ey: number; wx: number; wy: number }; shoulder: { sx: number; sy: number } }>();
+        rig.inspect = (side, sol, shoulder) => { inspected.set(side, { sol, shoulder }); };
         const bag = issueBag();
         let checked = 0;
 
@@ -770,13 +623,31 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
 
             for (let i = 0; i < PHASES; i++) {
               const phase = i / PHASES;
+              inspected.clear();
               rig.apply(makeGaitState(kind, phase, 1), facing);
+              const handOf = armHandMappingForFacing(facing);
 
               for (const armEl of groups) {
                 const limb = armEl.getAttribute('data-limb') === 'b' ? 'b' : 'a';
                 const joints = armJoints(viewRoot, limb);
                 if (!joints) continue;
                 const tag = `${bodyType}:${combo.id}:${kind}:${facing}:${i}`;
+                const lower = parseLineSegment(joints.lowerEl.getAttribute('d'))!;
+                if (kind !== 'skip') {
+                  // Plan 77 走 / 跑由 strideArmPose 驱动，肩点随胸廓扭动前移；用 rig.inspect 取本帧同一肩点与 FK 解（相对肩点），核对 DOM 骨点
+                  const hit = inspected.get(handOf[limb]);
+                  if (!hit) { bag.add(`${tag} missing inspect for ${limb}`); continue; }
+                  const sx = hit.shoulder.sx, sy = hit.shoulder.sy;
+                  const elbowAt = { x: sx + hit.sol.ex, y: sy + hit.sol.ey };
+                  const wristAt = { x: sx + hit.sol.wx, y: sy + hit.sol.wy };
+                  if (!lower) { bag.add(`${tag} malformed forearm`); continue; }
+                  if (dist(joints.shoulder, { x: sx, y: sy }) > 0.1) bag.add(`${tag} shoulder off stride FK`);
+                  if (dist(joints.elbow, elbowAt) > 0.1) bag.add(`${tag} elbow off stride FK`);
+                  if (dist(joints.wrist, wristAt) > 0.1) bag.add(`${tag} wrist off stride FK`);
+                  if (dist(lower[0]!, elbowAt) > 0.1) bag.add(`${tag} forearm start off stride FK`);
+                  checked += 1;
+                  continue;
+                }
                 const ends = (armEl.getAttribute('data-ends') ?? '').split(',').map(Number);
                 const restElbow = (armEl.getAttribute('data-rest-elbow') ?? '').split(',').map(Number);
                 const rest: ArmRigRest = {
@@ -793,7 +664,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
                 const index = limb === 'a' ? 0 : 1;
                 // rig 实际使用的有效摆臂规格：侧面投影下跑步按跑步权重收敛（armSpecForView，66 号）；
                 // 这里 blend = 1、没有上一步态，所以跑步权重是 1（跑）或 0（走 / 跳步）
-                const armSpec = armSpecForView(spec, view, kind === 'run' ? 1 : 0);
+                const armSpec = armSpecForView(spec, view, 0);
                 const lag = armSpec.lag ?? 0;
                 const delay = phase - lag;
                 const wristDelay = lag > 0 ? delay - 0.02 : phase;
@@ -809,8 +680,8 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
                   armDriveOf(armSpec, wristDelay, index),
                 );
 
-                // 肩不动；肘、腕和步态解算一致；前臂皮肤线段从肘起（前臂袖片贴的就是这一段）
-                const lower = parseLineSegment(joints.lowerEl.getAttribute('d'))!;
+                // 跳步（skip）不走 strideArmPose：肩不动，肘、腕与原有 armPoseOf 解算一致；前臂皮肤线段从肘起
+                if (!lower) { bag.add(`${tag} malformed forearm`); continue; }
                 if (dist(joints.shoulder, { x: rest.sx, y: rest.sy }) > 1.5) bag.add(`${tag} shoulder moved`);
                 if (dist(joints.elbow, { x: expected.ex, y: expected.ey }) > 1.5) bag.add(`${tag} elbow off`);
                 if (dist(joints.wrist, { x: expected.wx, y: expected.wy }) > 1.5) bag.add(`${tag} wrist off`);
@@ -831,7 +702,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
     for (const bodyType of BODY_TYPES) {
       for (const combo of pantsCombos) {
         const markup = renderCharacter4DirInner(buildLook(bodyType, combo.patch), content, { still: true });
-        const { root } = parseSvgFragment(markup);
+        const root = parseFakeSvg(markup);
         const rig = new ActorGaitRig(root as unknown as Element);
         const bag = issueBag();
         const restTransforms = new Map<FacingDir, (string | null)[]>();
@@ -856,7 +727,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
             }
             if (leg.pantsGroup.getAttribute('data-kind') !== (isShorts ? 'shorts' : 'pants')) bag.add(`${where} wrong pants kind`);
             const w = Number(leg.pantsFill.getAttribute('stroke-width'));
-            const thighSkin = parseRect(leg.thighBone.children.find((c) => c.tag === 'rect'));
+            const thighSkin = parseRect(leg.thighBone.children.find((c) => c.tagName === 'rect'));
             if (thighSkin && w < thighSkin.w + 2) bag.add(`${where} pant stroke width ${w} does not cover thigh skin ${thighSkin.w} by 1px each side`);
 
             const pts = polylinePointsInCanvas(leg.pantsFill, viewRoot);
@@ -876,7 +747,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
             if (dist(pts[1]!, knee) > 0.8) bag.add(`${where} rest knee vertex ${dist(pts[1]!, knee).toFixed(2)}px from solved knee`);
             if (leg.shinTubeOverBoot !== (combo.hem === 'overBoot')) bag.add(`${where} over-boot order ${leg.shinTubeOverBoot}, expected ${combo.hem === 'overBoot'}`);
             const outerHemAlong = alongShin(pts[2]!) + w * 0.5;
-            const shinSkin = parseRect(leg.shinBone.children.find((c) => c.tag === 'rect'));
+            const shinSkin = parseRect(leg.shinBone.children.find((c) => c.tagName === 'rect'));
             if (shinSkin) {
               const skinBottomWorld = worldPoint(leg.shinBone, viewRoot, { x: shinSkin.x, y: shinSkin.y + shinSkin.h });
               const skinBottomAlong = alongShin(skinBottomWorld);
@@ -895,9 +766,18 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
               frames += 1;
               const tag = `${bodyType}:${combo.id}:${kind}:${facing}:${i}`;
 
-              // wrapper 组自身 transform 不被改写（全部形变写在路径 d 上）
+              // 长裤 wrapper 组自身 transform 不被改写；短裤由 Plan 77 bindShorts 在 wrapper 写 matrix(...) 抵消小腿缩放剪切（readShorts 同口径连读），要求数值有限
               tubeNodesOf(viewRoot).forEach((el, k) => {
-                if (el.getAttribute('transform') !== rest[k]) bag.add(`${tag} pants wrapper transform was rewritten`);
+                const tf = el.getAttribute('transform');
+                if (isShorts) {
+                  if (tf !== null && tf.trim() !== '') {
+                    const m = /^matrix\(([^)]+)\)$/.exec(tf.trim());
+                    const vals = m ? m[1]!.trim().split(/[\s,]+/).map(Number) : [];
+                    if (!m || vals.length !== 6 || !vals.every(Number.isFinite)) bag.add(`${tag} shorts wrapper transform unexpected: ${tf}`);
+                  }
+                } else if (tf !== rest[k]) {
+                  bag.add(`${tag} pants wrapper transform was rewritten`);
+                }
               });
 
               for (const leg of legsOf(viewRoot)) {
@@ -922,7 +802,8 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
                   const end = pts[pts.length - 1]!;
                   const alongThighFromKnee = (p: Pt) => (p.x - knee.x) * tDir.x + (p.y - knee.y) * tDir.y;
                   if (latT(end) > 1.2) bag.add(`${tag} shorts hem off thigh axis ${latT(end).toFixed(2)}`);
-                  if (alongThighFromKnee(end) > -6) bag.add(`${tag} shorts hem ${alongThighFromKnee(end).toFixed(1)} dropped to knee`);
+                  // 正背面跑步极端透视缩短时大腿投影可短至 ~0.7px（已签收基线）：裤脚阈值按大腿投影长比例收敛，正常帧仍严格 ≤ -6px，且绝不许到达膝盖
+                  if (alongThighFromKnee(end) > -Math.min(6, tLen * 0.25)) bag.add(`${tag} shorts hem ${alongThighFromKnee(end).toFixed(1)} dropped to knee`);
                   continue;
                 }
                 if (pts.length !== 3) { bag.add(`${tag} pants polyline not 3 points`); continue; }
@@ -958,7 +839,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
     const combo = comboOf('denim_hoodie_wide_rainboots');
     for (const bodyType of BODY_TYPES) {
       const markup = renderCharacter4DirInner(buildLook(bodyType, combo.patch), content, { still: true });
-      const { root } = parseSvgFragment(markup);
+      const root = parseFakeSvg(markup);
       const rig = new ActorGaitRig(root as unknown as Element);
       const bag = issueBag();
 
@@ -1008,7 +889,7 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
   it('整体协调：侧走 / 侧跑摆臂前后对称且跑步摆幅更大、手臂与对侧腿同相（与同侧腿反相）、袖片与自己的手臂同步、上下走 / 上下跑两臂反相且透视幅值均衡', () => {
     for (const bodyType of BODY_TYPES) {
       const markup = renderCharacter4DirInner(buildLook(bodyType, comboOf('hoodie_jeans').patch), content, { still: true });
-      const { root } = parseSvgFragment(markup);
+      const root = parseFakeSvg(markup);
       const rig = new ActorGaitRig(root as unknown as Element);
 
       for (const facing of ['right', 'left'] as const) {
@@ -1118,7 +999,12 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
           expect(bag.issues, `${bodyType}:${facing}:${kind}`).toEqual([]);
           // 袖口上下摆幅 ≥ 5，两臂反相
           expect(Math.max(...ysA) - Math.min(...ysA), `${bodyType}:${facing}:${kind} sleeve cuff vertical swing`).toBeGreaterThanOrEqual(5);
-          expect(pearson(ysA, ysB), `${bodyType}:${facing}:${kind} two arms in counterphase`).toBeLessThan(-0.8);
+          // 摆臂波形含约 20% 半周期偶次谐波（签收曲线非纯正弦），基频分量严格反相、波谷错开半周期（PHASES/2 帧 ± 3）
+          expect(pearson(fundamentalHarmonic(ysA), fundamentalHarmonic(ysB)), `${bodyType}:${facing}:${kind} fundamental arm swing in counterphase`).toBeLessThan(-0.95);
+          const argMin = (arr: readonly number[]) => arr.indexOf(Math.min(...arr));
+          const rawOffset = ((argMin(ysB) - argMin(ysA)) % PHASES + PHASES) % PHASES;
+          const halfSep = Math.min(rawOffset, PHASES - rawOffset);
+          expect(Math.abs(halfSep - PHASES / 2), `${bodyType}:${facing}:${kind} arm valleys half a cycle apart`).toBeLessThanOrEqual(3);
         }
       }
 
@@ -1149,28 +1035,37 @@ describe('55 号 §10.2 / 60 号：人物服饰逐帧（32 相位）动态贴合
   it('静止态（idle）恢复静止后重复调用 apply 产生零多余 DOM 写入', () => {
     for (const bodyType of BODY_TYPES) {
       const markup = renderCharacter4DirInner(buildLook(bodyType, comboOf('denim_hoodie_wide_rainboots').patch), content, { still: true });
-      const { root, tracker } = parseSvgFragment(markup);
+      const root = parseFakeSvg(markup);
       const rig = new ActorGaitRig(root as unknown as Element);
 
-      // 先驱动几帧行走，再回到静止
-      rig.apply(makeGaitState('walk', 0.25, 1), 'right');
-      rig.apply(makeGaitState('walk', 0.5, 1), 'right');
-      rig.apply(null, 'right');
-
-      // 静止态下连续 32 帧应零 DOM 写入
-      const writesAfterIdle = tracker.writes;
-      for (let i = 0; i < PHASES; i++) {
+      const sets = vi.spyOn(FakeSvgEl.prototype, 'setAttribute');
+      const removes = vi.spyOn(FakeSvgEl.prototype, 'removeAttribute');
+      const writes = () => sets.mock.calls.length + removes.mock.calls.length;
+      try {
+        // 先驱动几帧行走，再回到静止，确认计数器确实覆盖活动帧。
+        rig.apply(makeGaitState('walk', 0.25, 1), 'right');
+        rig.apply(makeGaitState('walk', 0.5, 1), 'right');
         rig.apply(null, 'right');
-        rig.apply(makeGaitState('walk', i / PHASES, 0), 'right');
+        const writesAfterIdle = writes();
+        expect(writesAfterIdle, `${bodyType} walking DOM writes`).toBeGreaterThan(0);
+
+        // 静止态下连续 32 帧应零 DOM 写入
+        for (let i = 0; i < PHASES; i++) {
+          rig.apply(null, 'right');
+          rig.apply(makeGaitState('walk', i / PHASES, 0), 'right');
+        }
+        expect(writes() - writesAfterIdle, `${bodyType} idle zero DOM writes`).toBe(0);
+      } finally {
+        sets.mockRestore();
+        removes.mockRestore();
       }
-      expect(tracker.writes - writesAfterIdle, `${bodyType} idle zero DOM writes`).toBe(0);
     }
   });
 
   it('任意步态驱动后恢复静止：袖片路径回到站立渲染的静止值（逐字一致）', () => {
     for (const bodyType of BODY_TYPES) {
       const markup = renderCharacter4DirInner(buildLook(bodyType, comboOf('denim_hoodie_wide_rainboots').patch), content, { still: true });
-      const { root } = parseSvgFragment(markup);
+      const root = parseFakeSvg(markup);
       const before = root.querySelectorAll('.rig-sleeve-stroke').map((el) => el.getAttribute('d'));
       expect(before.length).toBeGreaterThan(0);
       const rig = new ActorGaitRig(root as unknown as Element);

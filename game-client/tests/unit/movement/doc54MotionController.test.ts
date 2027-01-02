@@ -17,7 +17,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ActorMotionController,
-  animals,
   type MotionInput,
 } from '../../../src/core/scene/movement/actorMotion';
 import {
@@ -107,10 +106,25 @@ describe('54 号 T15 / T17：统一接触事件流与脚印 / 水花', () => {
       expect(limbs).toEqual(new Set(['FL', 'FR', 'HL', 'HR']));
       expect(events.some((e) => e.limbId === 'L' || e.limbId === 'R')).toBe(false);
     }
-    const hindDiff = Math.abs(animals.rabbit[0].feet[0]!.at - animals.rabbit[0].feet[1]!.at);
-    const frontDiff = Math.abs(animals.rabbit[0].feet[2]!.at - animals.rabbit[0].feet[3]!.at);
-    expect(hindDiff).toBeLessThanOrEqual(0.03);
-    expect(frontDiff).toBeLessThanOrEqual(0.1);
+  });
+
+  it.each([
+    ['walk', 28, .03, .56, .62],
+    ['run', 44, .02, .54, .59],
+  ] as const)('兔子 %s：后爪先成对着地，前爪依次接续，下一周期由左后爪先落地', (gait, cycle, hr, fl, fr) => {
+    // profile.feet 按落脚时间排序，数组下标不等于解剖槽位。直接核对控制器发出的两轮足别和触地相位。
+    const c = new ActorMotionController();
+    const events: MotionContactEvent[] = [];
+    for (let i = 0; i <= 32; i++) {
+      c.advance({
+        key: 'pet:rabbit', kind: 'rabbit', gait, x: cycle * i / 16, y: 240,
+        moving: true, visible: true, surface: 'grass',
+      }, i * 30, { onContact: e => events.push(e) });
+    }
+    // 初始相位 0 已落地，不补发 HL。相位走满一圈后，下一次 HL 是最后一个事件。
+    const round = [['HR', hr], ['FL', fl], ['FR', fr], ['HL', 0]];
+    expect(events.map(e => [e.limbId, e.phase])).toEqual([...round, ...round]);
+    expect(c.state.cumulativePhase).toBeCloseTo(2, 10);
   });
 
   it('无位移不推进地面步态；传送 / discontinuity=portal 递增 epoch 且不补发历史脚印', () => {

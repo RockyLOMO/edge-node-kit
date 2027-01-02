@@ -3,7 +3,20 @@ import { TOILET } from '../../core/interaction/toilet';
 import { renderToiletSVG, renderToiletUse } from '../fixtures/toilet';
 import { mirrorGlass } from '../mirrorGlass';
 import { renderItemIconSVG } from '../inventory/items';
-import { glassSheen, groundShadow, heartMotif, homePropTransform, HOME_STYLE, pastelKnob, petalBlossom, sparkle4 } from './homeStyle';
+import {
+  boxShadow,
+  cabinetFeet,
+  glassSheen,
+  groundShadow,
+  heartMotif,
+  homePropTransform,
+  HOME_STYLE,
+  pastelKnob,
+  petalBlossom,
+  recessedCubby,
+  sparkle4,
+  topDeck,
+} from './homeStyle';
 /**
  * 房间场景渲染：5 层结构（背景与窗 / 墙面家具与地毯 / 动态 Y-Sorting 实体层 / 特效层 / 夜晚光晕层）。
  * - 秘密小屋采用 5 区域横向卷轴大宅（卫生间 / 卧室 / 客厅 / 玄关 / 厨房，总宽 32 列 = 1280px），旧档客厅 [0..9] 零迁移兼容；
@@ -96,6 +109,7 @@ export interface SeatTarget {
   y: number;
   facing: FacingDir;
   kind: 'chair' | 'toilet' | 'bathtub' | 'sink' | 'pool';
+  sortY?: number;
   fx?: 'wash' | 'wash_face' | 'pee' | 'pupu' | 'flush' | 'bath' | 'swim';
 }
 
@@ -635,13 +649,15 @@ function renderKitchenArchitecture(kitX: number, kitW: number, floorStart: numbe
       ${pastelKnob(990.5, 45.5, 2)}
     </g>
 
-    <!-- 右侧两层暖蜜木开放置物架 + 铜色厨具挂杆 -->
+    <!-- 右侧两层暖蜜木开放置物架 + 厨具挂杆（柔化木边 + 搁板落影） -->
     <g>
-      <rect x="1000" y="26" width="44" height="4.2" rx="2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.3"/>
-      <rect x="1000" y="45" width="44" height="4.2" rx="2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.3"/>
+      <rect x="1001" y="30" width="42" height="3.2" fill="${HOME_STYLE.wood.cast}"/>
+      <rect x="1000" y="26" width="44" height="4.5" rx="2.2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.3"/>
+      <rect x="1001" y="49" width="42" height="3.2" fill="${HOME_STYLE.wood.cast}"/>
+      <rect x="1000" y="45" width="44" height="4.5" rx="2.2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.3"/>
       <!-- 上层：蜂蜜罐 + 薄荷茶罐 -->
       <rect x="1006" y="16" width="10" height="10" rx="3" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
-      <rect x="1005" y="14" width="12" height="3" rx="1.2" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1"/>
+      <rect x="1005" y="14" width="12" height="3" rx="1.2" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1"/>
       <rect x="1022" y="14.5" width="10" height="11.5" rx="2.5" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.2"/>
       <circle cx="1027" cy="20.5" r="2" fill="${HOME_STYLE.cream}"/>
       <!-- 下层：粉彩小茶壶 + 迷你香草盆 -->
@@ -649,27 +665,28 @@ function renderKitchenArchitecture(kitX: number, kitW: number, floorStart: numbe
       <path d="M1005 39 L1002 36.5 M1017 38 Q1020 38.5 1017 42" fill="none" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.2" stroke-linecap="round"/>
       <circle cx="1011" cy="34.2" r="1.4" fill="${HOME_STYLE.gold.fill}"/>
       <path d="M1032 39 V33 M1032 36 L1028 33 M1032 35 L1036 32" fill="none" stroke="${HOME_STYLE.leaf.deep}" stroke-width="1.3" stroke-linecap="round"/>
-      <path d="M1027.5 39 H1036.5 L1035.2 45 H1028.8 Z" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.1"/>
+      <path d="M1027.5 39 H1036.5 L1035.2 45 H1028.8 Z" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.1"/>
       <!-- 挂杆与三件和谐粉彩厨具 -->
-      <line x1="998" y1="56.5" x2="1044" y2="56.5" stroke="${HOME_STYLE.wood.deep}" stroke-width="2" stroke-linecap="round"/>
-      <line x1="1006" y1="56.5" x2="1006" y2="66" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.6"/>
-      <ellipse cx="1006" cy="69" rx="3.4" ry="4.6" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.3"/>
+      <line x1="998" y1="56.5" x2="1044" y2="56.5" stroke="${HOME_STYLE.wood.stroke}" stroke-width="2" stroke-linecap="round"/>
+      <line x1="1006" y1="56.5" x2="1006" y2="66" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.6"/>
+      <ellipse cx="1006" cy="69" rx="3.4" ry="4.6" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.3"/>
       <line x1="1021" y1="56.5" x2="1021" y2="65" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.6"/>
       <rect x="1017" y="65" width="8" height="8" rx="2.5" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.3"/>
       <line x1="1036" y1="56.5" x2="1036" y2="65" stroke="${HOME_STYLE.sky.trim}" stroke-width="1.6"/>
       <circle cx="1036" cy="70" r="5" fill="${HOME_STYLE.sky.fill}" stroke="${HOME_STYLE.sky.trim}" stroke-width="1.3"/>
     </g>
 
-    <!-- 满宽落地水槽橱柜（x=952..1046，严丝合缝贴合地板 y=120） -->
+    <!-- 满宽落地水槽橱柜（x=952..1046，3/4 台面落影 + 柔和木边） -->
     <g>
       <rect x="954" y="86" width="90" height="34" rx="4" fill="${HOME_STYLE.mint.fill}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.8"/>
-      <rect x="959" y="91" width="38" height="24" rx="3.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.2"/>
-      <rect x="1001" y="91" width="38" height="24" rx="3.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.2"/>
-      ${pastelKnob(992, 102, 2.2)}${pastelKnob(1006, 102, 2.2)}
+      <rect x="956" y="87" width="86" height="4" fill="${HOME_STYLE.mint.cast}"/>
+      <rect x="959" y="92" width="38" height="23" rx="3.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.2"/>
+      <rect x="1001" y="92" width="38" height="23" rx="3.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.2"/>
+      ${pastelKnob(992, 103, 2.2)}${pastelKnob(1006, 103, 2.2)}
       <!-- 奶油白台面 -->
-      <rect x="951" y="79" width="96" height="8" rx="3" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.6"/>
+      <rect x="951" y="79" width="96" height="8.5" rx="3" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.6"/>
       <!-- 左侧砧板与水果碗 -->
-      <rect x="958" y="75" width="20" height="4.5" rx="1.8" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.2"/>
+      <rect x="958" y="75" width="20" height="4.5" rx="1.8" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.2"/>
       <circle cx="984" cy="71.5" r="5.2" fill="#FB8A8A" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.3"/>
       <path d="M984 66.5 Q985 61 990 62.5 Q988 66.5 984 66.5 Z" fill="${HOME_STYLE.leaf.mid}" stroke="${HOME_STYLE.leaf.deep}" stroke-width="1"/>
       <circle cx="993" cy="72.5" r="4.4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
@@ -772,10 +789,8 @@ function renderExtendedHomeBackdrop(
     { wall: '#FFFBEB', floor: '#FFF8E7', floorLine: '#F2D9B1' },
     { floorW: kitFloorW },
   );
-  // 50 号：厨房右边接出来的连续院子（天空、草地、步道、泳池、花坛、围栏；§7.2 的雪 / 湿 / 积水）
-  const daylight = (outdoor?.time ?? room.ambience.time) !== 'night';
-  const fair = (outdoor ? weatherKindOf(outdoor.weather) : room.ambience.weather) === 'sunny';
-  const garden = renderGardenBackdrop(tag, surface, daylight && fair);
+  // 50 号：厨房右边接出来的连续院子（天空、草地、步道、泳池、花坛、围栏；蝴蝶与蜜蜂改由 PollinatorLayer 在 fx 层统一驱动）
+  const garden = renderGardenBackdrop(tag, surface);
 
   const defs = [
     bathT ? wallPattern(bathT, `wallpat_${tag}_bath`) : '',
@@ -838,19 +853,16 @@ function renderExtendedHomeBackdrop(
       <path d="${Array.from({ length: 10 }, (_, i) => `M${entryX + 16 + i * 32} 72 V112`).join(' ')}" stroke="#FFC2DF" stroke-width="1.2" opacity="0.7"/>
       <rect x="${entryX}" y="66" width="${entryW}" height="5" fill="#FFF7FA" stroke="#F2C6DC" stroke-width="1.1"/>
     </g>` : ''}
-    <!-- 2D 正视糖果绘本风鞋柜（左侧 x=608，消除 3D 楔形块与暗褐色） -->
-    <g transform="${homePropTransform('entryway_shoe_cabinet')}" data-home-prop="entryway_shoe_cabinet" data-word-en="Shoe Cabinet" data-word-zh="鞋柜" role="button" aria-label="Shoe Cabinet 鞋柜" tabindex="0">
-      ${groundShadow(0, -1, 22, 3.8)}
-      <rect x="-15" y="-6" width="5.5" height="6" rx="2" fill="${HOME_STYLE.wood.shade}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>
-      <rect x="9.5" y="-6" width="5.5" height="6" rx="2" fill="${HOME_STYLE.wood.shade}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>
-      <rect x="-21" y="-35" width="42" height="31" rx="6" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.9"/>
-      <rect x="-17" y="-30" width="34" height="11" rx="3" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.wood.shade}" stroke-width="1.2"/>
-      <rect x="-17" y="-16" width="34" height="11" rx="3" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.wood.shade}" stroke-width="1.2"/>
-      <line x1="-18" y1="-17.5" x2="18" y2="-17.5" stroke="${HOME_STYLE.wood.mid}" stroke-width="2.4"/>
-      <!-- 顶部软粉坐垫（呼应卧室床品/地毯配色） -->
-      <rect x="-23" y="-40" width="46" height="7" rx="3.5" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.8"/>
-      <line x1="-16" y1="-37.5" x2="16" y2="-37.5" stroke="${HOME_STYLE.white}" stroke-width="1.3" stroke-linecap="round" opacity="0.72"/>
-      ${sparkle4(0, -36.5, 2.3, HOME_STYLE.gold.fill)}
+    <!-- 3/4 正交糖果绘本风鞋柜（左侧 x=608，柔蜜木边 + 顶垫落影 + 内凹鞋格） -->
+    <g transform="${homePropTransform('entryway_shoe_cabinet')}" data-home-prop="entryway_shoe_cabinet" data-surface-anchor="entryway_shoe_cabinet:top" data-word-en="Shoe Cabinet" data-word-zh="鞋柜" role="button" aria-label="Shoe Cabinet 鞋柜" tabindex="0">
+      ${boxShadow(-22, -4, 44, 6.5, 3.5)}
+      ${cabinetFeet(-15.5, 9.5, -6, 6, 6, HOME_STYLE.wood.mid, HOME_STYLE.wood.stroke, 1.4)}
+      <rect x="-21" y="-34" width="42" height="30" rx="6.5" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="2"/>
+      ${recessedCubby(-17, -30, 34, 11.5, { fill: HOME_STYLE.cream, stroke: HOME_STYLE.wood.stroke, castFill: HOME_STYLE.wood.cast, rx: 3, shadowH: 3, strokeWidth: 1.2 })}
+      ${recessedCubby(-17, -16, 34, 11.5, { fill: HOME_STYLE.cream, stroke: HOME_STYLE.wood.stroke, castFill: HOME_STYLE.wood.cast, rx: 3, shadowH: 3, strokeWidth: 1.2 })}
+      <!-- 顶部软粉坐垫（3/4 挑檐 + 落影） -->
+      ${topDeck(-23, -41, 46, 8.5, { topFill: HOME_STYLE.pink.soft, lipFill: HOME_STYLE.pink.fill, stroke: HOME_STYLE.pink.stroke, castFill: HOME_STYLE.pink.cast, castH: 3.5, rx: 4, strokeWidth: 1.8, bodyInset: 3 })}
+      ${sparkle4(0, -37, 2.3, HOME_STYLE.gold.fill)}
       ${orderByRecentlyWorn(content.itemsInCategory('shoes').filter((it) => !it.none && (wardrobe?.ownedItems ? wardrobe.ownedItems.includes(it.id) : it.price === 0)), wardrobe?.recentOutfitItems ?? [], '')
         .slice(0, 4).map((it, i) => `<g transform="translate(${i % 2 === 0 ? -13 : 2} ${Math.floor(i / 2) === 0 ? -30 : -16})">${renderItemIconSVG(it, 11)}</g>`).join('')}
     </g>
@@ -948,11 +960,13 @@ function extendedHomeProps(
         <path d="M18 -68 V-72 H21" fill="none" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.5" stroke-linecap="round"/>
         <path d="M-19 -62 L-23 -76 M-15 -62 L-13 -74" stroke="${HOME_STYLE.mint.aqua}" stroke-width="2" stroke-linecap="round"/>
         <path d="M-25 -68 H-11 L-13 -55 H-23 Z" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3" stroke-linejoin="round"/>
-        <!-- 陶瓷台盆与储物柜 -->
-        <path d="M-26 -56 H26 Q24 -38 0 -38 Q-24 -38 -26 -56 Z" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="2.1"/>
+        <!-- 陶瓷台盆与储物柜（贴地影 + 台盆落影） -->
+        ${boxShadow(-24, -4, 48, 7, 4)}
         <rect x="-24" y="-42" width="48" height="42" rx="8" fill="${HOME_STYLE.mint.fill}" stroke="${HOME_STYLE.mint.aqua}" stroke-width="2"/>
+        <rect x="-22" y="-41" width="44" height="5" fill="${HOME_STYLE.mint.cast}" pointer-events="none"/>
         <rect x="-20" y="-36" width="17.5" height="30" rx="3.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.2"/>
         <rect x="2.5" y="-36" width="17.5" height="30" rx="3.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.2"/>
+        <path d="M-26 -56 H26 Q24 -38 0 -38 Q-24 -38 -26 -56 Z" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="2.1"/>
         ${pastelKnob(-6.5, -21, 2.3)}${pastelKnob(6.5, -21, 2.3)}
         ${sinkWater}
       </g>`,
@@ -1154,12 +1168,12 @@ function extendedHomeProps(
     {
       sortY: 262,
       markup: `<g class="room-prop home-zone-prop home-town-guide" data-home-prop="town_guide_book" data-asset-id="book.town_guide" data-word-en="Town Guide Book" data-word-zh="小镇居民手册" data-sort-y="262" tabindex="0" role="button" aria-label="Town Guide Book 小镇居民手册" transform="${homePropTransform('town_guide_book')}">
-        ${groundShadow(0, -1, 18, 4)}
-        <!-- 暖蜜木阅读小几 -->
-        <rect x="-15" y="-30" width="5" height="29" rx="2.2" fill="${HOME_STYLE.wood.shade}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.3"/>
-        <rect x="10" y="-30" width="5" height="29" rx="2.2" fill="${HOME_STYLE.wood.shade}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.3"/>
-        <rect x="-13" y="-12" width="26" height="4.2" rx="2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.2"/>
-        <rect x="-21" y="-36" width="42" height="6.5" rx="3.2" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.6"/>
+        ${boxShadow(-19, -4, 38, 6.5, 3.5)}
+        <!-- 暖蜜木阅读小几（3/4 宽桌面 + 台檐落影 + 柔蜜木边） -->
+        <rect x="-15" y="-30" width="5" height="29" rx="2.2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.4"/>
+        <rect x="10" y="-30" width="5" height="29" rx="2.2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.4"/>
+        <rect x="-13" y="-12" width="26" height="4.2" rx="2" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.2"/>
+        ${topDeck(-22, -39, 44, 9.5, { topFill: HOME_STYLE.cream, lipFill: HOME_STYLE.wood.fill, stroke: HOME_STYLE.wood.stroke, castFill: HOME_STYLE.wood.cast, castH: 3.5, rx: 4, strokeWidth: 1.7, bodyInset: 6 })}
         <!-- 摊开的绘本风天蓝紫封面居民手册 -->
         <path d="M-16 -38 L-1 -42 L-1 -58 L-16 -54 Z" fill="${HOME_STYLE.sky.soft}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="1.6" stroke-linejoin="round"/>
         <path d="M16 -38 L1 -42 L1 -58 L16 -54 Z" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.lavender.stroke}" stroke-width="1.6" stroke-linejoin="round"/>
@@ -1176,18 +1190,17 @@ function extendedHomeProps(
         ${renderHomeFridgeInnerSVG(pantryCount, opts?.bedroomV3?.isContainerOpen?.({ kind: 'builtin', id: 'fridge' }))}
       </g>`,
     },
-    // ───────── 厨房：复古奶油薄荷魔法灶台（无黑块，呼应卧室/卫浴糖果线条） ─────────
+    // ───────── 厨房：复古奶油薄荷魔法灶台（3/4 灶台深台面 + 落影 + 内凹烤箱窗） ─────────
     {
       sortY: 174,
       markup: `<g class="room-prop home-zone-prop" data-home-prop="stove" data-word-en="Stove" data-word-zh="魔法灶台" data-sort-y="174" tabindex="0" role="button" aria-label="Stove 魔法灶台" transform="${homePropTransform('stove')}">
-        ${groundShadow(0, 0, 32, 4.5)}
-        <rect x="-25" y="-5" width="7" height="5.5" rx="2.5" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.4"/>
-        <rect x="18" y="-5" width="7" height="5.5" rx="2.5" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.4"/>
-        <rect x="-33" y="-74" width="66" height="70" rx="10" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="2.2"/>
-        <!-- 柔和薄荷灶面与糖果双灶 -->
-        <rect x="-28" y="-72" width="56" height="14" rx="5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.4"/>
-        <ellipse cx="-10" cy="-65" rx="10.5" ry="4" fill="#FDBA74" stroke="#FB923C" stroke-width="1.2"/>
-        <ellipse cx="14" cy="-65" rx="9" ry="3.6" fill="${HOME_STYLE.sky.fill}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.2"/>
+        ${boxShadow(-33, -4, 66, 8, 4.5)}
+        ${cabinetFeet(-25, 18, -5, 7, 5.5, HOME_STYLE.mint.mid, HOME_STYLE.mint.stroke, 1.4)}
+        <rect x="-33" y="-68" width="66" height="64" rx="10" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="2.2"/>
+        <!-- 3/4 俯视薄荷灶面 + 台沿落影 -->
+        ${topDeck(-34, -77, 68, 17, { topFill: HOME_STYLE.mint.soft, lipFill: HOME_STYLE.mint.light, stroke: HOME_STYLE.mint.stroke, castFill: HOME_STYLE.mint.cast, castH: 4, rx: 6, strokeWidth: 2, bodyInset: 3 })}
+        <ellipse cx="-10" cy="-68" rx="10.5" ry="4" fill="#FDBA74" stroke="#FB923C" stroke-width="1.2"/>
+        <ellipse cx="14" cy="-68" rx="9" ry="3.6" fill="${HOME_STYLE.sky.fill}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.2"/>
         <!-- 粉色珐琅小炖锅 + 袅袅热气 -->
         <g>
           <path d="M-14 -92 Q-16 -96 -12 -99 M-6 -91 Q-4 -95 -8 -98" fill="none" stroke="${HOME_STYLE.pink.fill}" stroke-width="1.5" stroke-linecap="round" opacity="0.85"/>
@@ -1206,46 +1219,47 @@ function extendedHomeProps(
           <circle cx="16" cy="-81.2" r="1.5" fill="${HOME_STYLE.pink.mid}"/>
         </g>
         <!-- 三颗马卡龙旋钮 -->
-        <circle cx="-15" cy="-49" r="3.4" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.3"/>
-        <circle cx="-15" cy="-49" r="1.1" fill="${HOME_STYLE.white}"/>
-        <circle cx="0" cy="-49" r="3.4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3"/>
-        <circle cx="0" cy="-49" r="1.1" fill="${HOME_STYLE.white}"/>
-        <circle cx="15" cy="-49" r="3.4" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.3"/>
-        <circle cx="15" cy="-49" r="1.1" fill="${HOME_STYLE.white}"/>
+        <circle cx="-15" cy="-50" r="3.4" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.3"/>
+        <circle cx="-15" cy="-50" r="1.1" fill="${HOME_STYLE.white}"/>
+        <circle cx="0" cy="-50" r="3.4" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3"/>
+        <circle cx="0" cy="-50" r="1.1" fill="${HOME_STYLE.white}"/>
+        <circle cx="15" cy="-50" r="3.4" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.3"/>
+        <circle cx="15" cy="-50" r="1.1" fill="${HOME_STYLE.white}"/>
         <!-- 暖光烤箱门与小派 -->
         <rect x="-25" y="-42" width="50" height="33" rx="7" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.7"/>
         <rect x="-15" y="-39" width="30" height="3.8" rx="1.9" fill="${HOME_STYLE.gold.mid}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
-        <rect x="-19" y="-32" width="38" height="18" rx="5" fill="${HOME_STYLE.gold.light}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="1.6"/>
-        <path d="M-9 -19 H9 L7 -14 H-7 Z" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1"/>
+        ${recessedCubby(-19, -32, 38, 18, { fill: HOME_STYLE.gold.light, stroke: HOME_STYLE.gold.stroke, castFill: HOME_STYLE.gold.cast, rx: 5, shadowH: 4, strokeWidth: 1.5 })}
+        <path d="M-9 -19 H9 L7 -14 H-7 Z" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1"/>
         <path d="M-8 -19 Q0 -26 8 -19 Z" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1"/>
         ${glassSheen(-13, -29, -5, -17, 2.2, 0.72)}
       </g>`,
     },
-    // 左右餐椅共用同一份画稿和命中面，实例变换同时决定朝向和脚点。
+    // 左右餐椅共用同一份画稿和命中面，实例变换同时决定朝向和脚点（柔化木边 + 椅垫厚沿）
     ...[chairL, chairR].map(chair => ({
       sortY: chair.y,
       markup: `<g class="room-prop home-zone-prop" data-home-prop="${chair.owner}" data-home-instance="${chair.instanceId}" data-word-en="Chair" data-word-zh="高餐椅" data-sort-y="${chair.y}" tabindex="0" role="button" aria-label="Chair 餐椅" transform="translate(${chair.x} ${chair.y}) scale(${chair.scaleX} ${chair.scaleY})">
         <path data-scene-hit="" d="M-17 -58Q-17 -64 -12 -63Q-6 -63 -6 -58V-32H12Q17 -32 17 -27V-23L15 -21V0H8V-8H-8V0H-15V-21L-17 -23Z" fill="transparent"/>
-        ${groundShadow(0, -1, 15, 3)}
+        ${groundShadow(0, -1, 15.5, 3.2, HOME_STYLE.shadowDeep)}
         <rect x="-16" y="-62" width="8.5" height="36" rx="4.2" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.9"/>
-        <rect x="-14" y="-26" width="5.5" height="26" rx="2.5" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>
-        <rect x="8.5" y="-26" width="5.5" height="26" rx="2.5" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>
-        <line x1="-11.5" y1="-10" x2="11.5" y2="-10" stroke="${HOME_STYLE.wood.deep}" stroke-width="2.2" stroke-linecap="round"/>
+        <rect x="-14" y="-26" width="5.5" height="26" rx="2.5" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.5"/>
+        <rect x="8.5" y="-26" width="5.5" height="26" rx="2.5" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.5"/>
+        <line x1="-11.5" y1="-10" x2="11.5" y2="-10" stroke="${HOME_STYLE.wood.stroke}" stroke-width="2.2" stroke-linecap="round"/>
         <rect x="-16" y="-31" width="32" height="9.5" rx="4.5" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.9"/>
         <line x1="-10" y1="-28" x2="10" y2="-28" stroke="${HOME_STYLE.white}" stroke-width="1.4" stroke-linecap="round" opacity="0.72"/>
       </g>`,
     })),
     {
       sortY: dining.y,
-      markup: `<g class="room-prop home-zone-prop" data-home-prop="${dining.owner}" data-home-instance="${dining.instanceId}" data-word-en="Dining Table" data-word-zh="高餐桌" data-sort-y="${dining.y}" tabindex="0" role="button" aria-label="${diningTableLabel(opts?.tableFood ?? [])}" transform="translate(${dining.x} ${dining.y})">
-        ${groundShadow(0, -1, 43, 5)}
+      markup: `<g class="room-prop home-zone-prop" data-home-prop="${dining.owner}" data-home-instance="${dining.instanceId}" data-surface-anchor="dining:top" data-word-en="Dining Table" data-word-zh="高餐桌" data-sort-y="${dining.y}" tabindex="0" role="button" aria-label="${diningTableLabel(opts?.tableFood ?? [])}" transform="translate(${dining.x} ${dining.y})">
+        ${boxShadow(-44, -4, 88, 9, 5)}
         ${[-32, 32].map(x => `<g transform="translate(${x} 0)">
-          <rect x="-4" y="-47" width="8" height="47" rx="3.6" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.7"/>
-          <path d="M-1.5 -24V-6" stroke="${HOME_STYLE.wood.light}" stroke-width="1.5" stroke-linecap="round"/>
+          <rect x="-4" y="-47" width="8" height="47" rx="3.6" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.8"/>
+          <rect x="-4" y="-26" width="8" height="6" fill="${HOME_STYLE.wood.cast}" pointer-events="none"/>
+          <path d="M-1.5 -20V-6" stroke="${HOME_STYLE.wood.light}" stroke-width="1.5" stroke-linecap="round"/>
         </g>`).join('')}
-        <rect x="-29" y="-16" width="58" height="4.2" rx="2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.2"/>
-        <rect x="-61" y="-74" width="122" height="50" rx="20" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="2.1"/>
-        <rect x="-61" y="-79" width="122" height="49" rx="20" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.deep}" stroke-width="2.1"/>
+        <rect x="-29" y="-16" width="58" height="4.2" rx="2" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.3"/>
+        <rect x="-61" y="-74" width="122" height="50" rx="20" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="2.1"/>
+        <rect x="-61" y="-79" width="122" height="49" rx="20" fill="${HOME_STYLE.wood.light}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="2.1"/>
         <rect x="-54" y="-75" width="108" height="41" rx="16" fill="${HOME_STYLE.pink.soft}" stroke="${HOME_STYLE.pink.mid}" stroke-width="1.3" stroke-dasharray="3 2"/>
         <path d="M-42 -27H42" stroke="${HOME_STYLE.cream}" stroke-width="1.4" stroke-linecap="round"/>
         <g data-table-settings="" aria-hidden="true" pointer-events="none">${renderTableSettings(content, opts?.tableFood ?? [])}</g>
@@ -1325,33 +1339,33 @@ export function renderHomeFrontDoorInnerSVG(isOpen: boolean): string {
     <rect x="-38" y="-3" width="76" height="5.5" rx="2.7" fill="${HOME_STYLE.wood.mid}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.4"/>`;
 }
 
-/** 厨房冰箱局部 SVG 内容（供首次渲染与食材数量增量 patch 共用） */
+/** 厨房冰箱局部 SVG 内容（3/4 顶盖 + 落影 + 内凹冷藏腔，供首次渲染与食材数量增量 patch 共用） */
 export function renderHomeFridgeInnerSVG(pantryCount: number, open = false): string {
-  return `${groundShadow(0, 0, 24, 4)}
-    <rect x="-20" y="-4" width="7" height="4.5" rx="2" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.3"/>
-    <rect x="13" y="-4" width="7" height="4.5" rx="2" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.3"/>
-    <rect x="-26" y="-108" width="52" height="105" rx="13" fill="${HOME_STYLE.mint.fill}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="2.2"/>
+  return `${boxShadow(-26, -4, 52, 7.5, 4)}
+    ${cabinetFeet(-20, 13, -4, 7, 4.5, HOME_STYLE.mint.mid, HOME_STYLE.mint.stroke, 1.3)}
+    <rect x="-26" y="-102" width="52" height="99" rx="11" fill="${HOME_STYLE.mint.fill}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="2.2"/>
+    ${topDeck(-27, -112, 54, 13, { topFill: HOME_STYLE.mint.soft, lipFill: HOME_STYLE.mint.light, stroke: HOME_STYLE.mint.stroke, castFill: HOME_STYLE.mint.cast, castH: 4, rx: 6.5, strokeWidth: 2, bodyInset: 3 })}
     ${open ? `<g data-fridge-open="true">
-      <rect x="-21" y="-102" width="42" height="94" rx="8" fill="${HOME_STYLE.mint.soft}" stroke="${HOME_STYLE.mint.aqua}" stroke-width="1.8"/>
-      <path d="M-20 -76 H20 M-20 -48 H20 M-20 -22 H20" stroke="${HOME_STYLE.sky.mid}" stroke-width="2.6"/>
-      <rect x="-17" y="-66" width="10" height="16" rx="2.5" fill="${HOME_STYLE.sky.light}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.2"/>
-      <path d="M-15 -68 H-9" stroke="${HOME_STYLE.sky.trim}" stroke-width="3.2" stroke-linecap="round"/>
-      <circle cx="6" cy="-56" r="5.5" fill="#FB8A8A" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.2"/>
-      <path d="M6 -61 Q6 -67 12 -65 Q11 -61 6 -61 Z" fill="${HOME_STYLE.leaf.mid}"/>
-      <path d="M-13 -37 Q-1 -44 11 -37 L8 -25 H-10 Z" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3" stroke-linejoin="round"/>
-      <path d="M-10 -94 H2 V-78 H-10 Z" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.1"/>
+      ${recessedCubby(-21, -98, 42, 90, { fill: HOME_STYLE.mint.soft, stroke: HOME_STYLE.mint.aqua, castFill: HOME_STYLE.sky.cast, rx: 7, shadowH: 6, strokeWidth: 1.8 })}
+      <path d="M-20 -74 H20 M-20 -46 H20 M-20 -21 H20" stroke="${HOME_STYLE.sky.mid}" stroke-width="2.6"/>
+      <rect x="-17" y="-65" width="10" height="16" rx="2.5" fill="${HOME_STYLE.sky.light}" stroke="${HOME_STYLE.sky.stroke}" stroke-width="1.2"/>
+      <path d="M-15 -67 H-9" stroke="${HOME_STYLE.sky.trim}" stroke-width="3.2" stroke-linecap="round"/>
+      <circle cx="6" cy="-55" r="5.5" fill="#FB8A8A" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1.2"/>
+      <path d="M6 -60 Q6 -66 12 -64 Q11 -60 6 -60 Z" fill="${HOME_STYLE.leaf.mid}"/>
+      <path d="M-13 -36 Q-1 -43 11 -36 L8 -24 H-10 Z" fill="${HOME_STYLE.gold.fill}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M-10 -91 H2 V-76 H-10 Z" fill="${HOME_STYLE.pink.fill}" stroke="${HOME_STYLE.pink.trim}" stroke-width="1.1"/>
       <g data-fridge-door="open" stroke-linejoin="round">
         <path d="M-22 -95Q-22 -103 -27 -105L-39 -109Q-46 -111 -46 -100V-12Q-46 -2 -39 -2L-27 -4Q-22 -5 -22 -13Z" fill="${HOME_STYLE.mint.mid}" stroke="${HOME_STYLE.mint.stroke}" stroke-width="2.2"/>
         <path d="M-25 -94Q-25 -101 -29 -102L-38 -105Q-42 -106 -42 -99V-13Q-42 -6 -38 -7L-29 -8Q-25 -9 -25 -15Z" fill="${HOME_STYLE.mint.fill}"/>
         <path d="M-40 -78l13 4m-13 24l13 2m-13 23l13 -1" stroke="${HOME_STYLE.mint.soft}" stroke-width="3.6" stroke-linecap="round"/>
       </g>
     </g>` : `
-    <rect x="-20" y="-102" width="40" height="40" rx="8" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.3"/>
-    <rect x="-20" y="-54" width="40" height="45" rx="8" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.3"/>
+    <rect x="-20" y="-97" width="40" height="36" rx="7.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.3"/>
+    <rect x="-20" y="-54" width="40" height="45" rx="7.5" fill="${HOME_STYLE.mint.light}" stroke="${HOME_STYLE.mint.trim}" stroke-width="1.3"/>
     <line x1="-25" y1="-58" x2="25" y2="-58" stroke="${HOME_STYLE.mint.stroke}" stroke-width="1.8"/>
-    <rect x="13.5" y="-89" width="5" height="20" rx="2.5" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
+    <rect x="13.5" y="-87" width="5" height="18" rx="2.5" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
     <rect x="13.5" y="-45" width="5" height="23" rx="2.5" fill="${HOME_STYLE.cream}" stroke="${HOME_STYLE.gold.deep}" stroke-width="1.2"/>
-    ${heartMotif(-10, -81, 4, HOME_STYLE.pink.mid, HOME_STYLE.pink.stroke)}
+    ${heartMotif(-10, -80, 4, HOME_STYLE.pink.mid, HOME_STYLE.pink.stroke)}
     ${sparkle4(-10, -68, 3.6, HOME_STYLE.gold.fill)}
     <rect x="-12" y="-44" width="12" height="10" rx="2" fill="${HOME_STYLE.gold.light}" stroke="${HOME_STYLE.gold.stroke}" stroke-width="1.1"/>
     <circle cx="-6" cy="-42.5" r="1.4" fill="${HOME_STYLE.pink.trim}"/>`}
@@ -1547,6 +1561,7 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
             color: opts.pet.color,
             sleeping: opts.pet.sleeping,
             hideZzz: true,
+            hideActionFx: true,
             happy: opts.pet.happy,
           })
         : strip(
@@ -1782,14 +1797,18 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
           const pose = resolveItemWorldPose(item, sceneItems, anchors, pPose, petPos, toyboxOpen);
           if (!pose.visible) continue;
           let sortY = pose.inHand ? pPose.y + 4 : pose.inContainer ? pose.y + 18 : pose.y + 2 + pose.stackIndex * 0.2;
-          if (item.location.kind === 'anchor') {
-            const owner = item.location.owner;
-            if (owner.kind === 'builtin' && owner.id === 'bedroom_bed') {
-              sortY = 286 + pose.stackIndex * 0.2;
-            } else if (owner.kind === 'builtin' && owner.id === 'bedroom_nightstand') {
-              sortY = 274 + pose.stackIndex * 0.2;
-            } else if (owner.kind === 'furniture') {
-              const host = sorted.find((f) => f.instanceId === owner.id);
+          if (item.location.kind === 'anchor' || item.location.kind === 'container') {
+            const loc = item.location;
+            const hostAnchor = anchors.find(
+              (a) =>
+                a.owner.kind === loc.owner.kind &&
+                a.owner.id === loc.owner.id &&
+                (loc.kind === 'container' ? a.kind === 'container' : a.anchorId === loc.anchorId),
+            );
+            if (hostAnchor?.sortY !== undefined) {
+              sortY = Math.max(sortY, hostAnchor.sortY + pose.stackIndex * 0.2);
+            } else if (loc.owner.kind === 'furniture') {
+              const host = sorted.find((f) => f.instanceId === loc.owner.id);
               const hd = host ? defs.get(host.furnitureId) : undefined;
               if (host && hd) {
                 sortY = Math.max(sortY, (host.y + WALL_ROWS + sizeOf(hd, host.rotation).h) * CELL + 2 + pose.stackIndex * 0.2);
@@ -1802,6 +1821,7 @@ export function renderRoomSVG(content: Content, room: RoomRecord, opts: RoomRend
             markup: renderSceneItemSVG(item, pose, {
               picked: opts.bedroomV3?.pickedItemId === item.instanceId,
               playing: Boolean(opts.bedroomV3?.musicPlaying),
+              sortY,
             }),
           });
         }
@@ -2005,8 +2025,9 @@ export function renderHomeBagRackInnerSVG(
   return `
     <!-- 地面柔和糖果椭圆垫 -->
     <ellipse cx="0" cy="-12" rx="22" ry="6" fill="${HOME_STYLE.pink.light}" stroke="${HOME_STYLE.pink.mid}" stroke-width="1.3" opacity="0.78"/>
-    <!-- 墙面奶油蜜木横杆挂架（无固定假图标与角标数字） -->
-    <rect x="-26" y="-98" width="52" height="9" rx="4.5" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.deep}" stroke-width="1.7"/>
+    <!-- 墙面奶油蜜木横杆挂架（柔蜜木边 + 墙面落影） -->
+    <rect x="-24" y="-89" width="48" height="3.2" rx="1.6" fill="${HOME_STYLE.wood.cast}" pointer-events="none"/>
+    <rect x="-26" y="-98" width="52" height="9" rx="4.5" fill="${HOME_STYLE.wood.fill}" stroke="${HOME_STYLE.wood.stroke}" stroke-width="1.8"/>
     <line x1="-20" y1="-95.5" x2="20" y2="-95.5" stroke="${HOME_STYLE.cream}" stroke-width="1.4" stroke-linecap="round" opacity="0.82"/>
     <circle cx="-21.5" cy="-93.5" r="2.3" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1"/>
     <circle cx="21.5" cy="-93.5" r="2.3" fill="${HOME_STYLE.pink.mid}" stroke="${HOME_STYLE.pink.stroke}" stroke-width="1"/>
